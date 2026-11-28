@@ -442,7 +442,11 @@ async fn me(
         csrf_token: csrf,
     }))
 }
-async fn logout(State(state): State<AppState>, headers: HeaderMap, Extension(session): Extension<AuthSession>) -> Result<Response, ApiError> {
+async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
+) -> Result<Response, ApiError> {
     verify_csrf(&headers, &session)?;
     state
         .store
