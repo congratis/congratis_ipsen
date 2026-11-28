@@ -5,7 +5,7 @@ use argon2::{
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        DefaultBodyLimit, State,
+        DefaultBodyLimit, Extension, State,
     },
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{
@@ -261,6 +261,21 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
     }
     Ok(session)
 }
+
+async fn require_session(
+    State(state): State<AppState>,
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let headers = request.headers().clone();
+    match authenticated(&state, &headers).await {
+        Ok(session) => {
+            request.extensions_mut().insert(session);
+            next.run(request).await
+        }
+        Err(error) => error.into_response(),
+    }
+}
 fn verify_csrf(headers: &HeaderMap, session: &AuthSession) -> Result<(), ApiError> {
     let cookie = cookie_value(headers, CSRF_COOKIE)
         .ok_or(ApiError(StatusCode::FORBIDDEN, "Отсутствует CSRF cookie"))?;
@@ -419,8 +434,8 @@ async fn admin_login(
 async fn me(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
 ) -> Result<Json<MeResponse>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     let csrf = cookie_value(&headers, CSRF_COOKIE).unwrap_or_default();
     Ok(Json(MeResponse {
         subject_id: session.subject_id,
@@ -428,8 +443,7 @@ async fn me(
         csrf_token: csrf,
     }))
 }
-async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let session = authenticated(&state, &headers).await?;
+async fn logout(State(state): State<AppState>, headers: HeaderMap, Extension(session): Extension<AuthSession>) -> Result<Response, ApiError> {
     verify_csrf(&headers, &session)?;
     state
         .store
@@ -449,8 +463,8 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
 async fn campaign_summary(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
 ) -> Result<Json<CampaignSummary>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     let campaign_id = session
         .campaign_id
         .as_deref()
@@ -494,8 +508,8 @@ async fn campaign_summary(
 async fn list_greetings(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<Greeting>>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     let campaign_id = session
         .campaign_id
         .as_deref()
@@ -538,9 +552,9 @@ async fn list_greetings(
 async fn toggle_greeting_like(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     axum::extract::Path(target_number): axum::extract::Path<i16>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "participant" {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
@@ -578,8 +592,8 @@ async fn toggle_greeting_like(
 async fn leaderboard(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<LeaderboardEntry>>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     let campaign_id = session
         .campaign_id
         .as_deref()
@@ -616,9 +630,9 @@ async fn leaderboard(
 async fn submit(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     Json(payload): Json<SubmitGreeting>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "participant" {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
@@ -807,9 +821,9 @@ async fn submit(
 async fn admin_create_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     Json(payload): Json<CreateCampaign>,
 ) -> Result<(StatusCode, Json<Vec<CreatedInvitation>>), ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -850,8 +864,8 @@ async fn admin_create_campaign(
 async fn admin_participants(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<christmas_greetings::store::ParticipantSummary>>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -867,9 +881,9 @@ async fn admin_participants(
 async fn admin_reissue_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     axum::extract::Path(number): axum::extract::Path<i16>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -902,9 +916,9 @@ async fn admin_reissue_invitation(
 async fn admin_revoke_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     axum::extract::Path(number): axum::extract::Path<i16>,
 ) -> Result<StatusCode, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -931,8 +945,8 @@ async fn admin_revoke_invitation(
 async fn admin_list_campaigns(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<CampaignAdminItem>>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -977,9 +991,9 @@ async fn admin_list_campaigns(
 async fn admin_create_named_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     Json(payload): Json<CreateNamedCampaign>,
 ) -> Result<(StatusCode, Json<CreateCampaignResponse>), ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -1076,10 +1090,10 @@ async fn remove_campaign_avatar_files(
 async fn admin_delete_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
     Json(payload): Json<DeleteCampaign>,
 ) -> Result<StatusCode, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -1147,9 +1161,9 @@ async fn admin_delete_campaign(
 async fn admin_campaign_participants(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
 ) -> Result<Json<Vec<christmas_greetings::store::ParticipantSummary>>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -1163,10 +1177,10 @@ async fn admin_campaign_participants(
 async fn admin_add_campaign_invitations(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
     Json(payload): Json<AddCampaignInvitations>,
 ) -> Result<(StatusCode, Json<Vec<CreatedInvitation>>), ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -1214,9 +1228,9 @@ async fn admin_add_campaign_invitations(
 async fn admin_reissue_campaign_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     axum::extract::Path((campaign_id, number)): axum::extract::Path<(String, i16)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -1243,9 +1257,9 @@ async fn admin_reissue_campaign_invitation(
 async fn admin_revoke_campaign_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     axum::extract::Path((campaign_id, number)): axum::extract::Path<(String, i16)>,
 ) -> Result<StatusCode, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -1448,9 +1462,9 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
 async fn presence_ws(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     if session.role != "admin" && session.role != "participant" {
         return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
@@ -1462,8 +1476,8 @@ async fn presence_ws(
 async fn sse_events(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
 ) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, ApiError> {
-    let session = authenticated(&state, &headers).await?;
     let is_admin = session.role == "admin";
     let campaign_id = session
         .campaign_id
@@ -1527,10 +1541,7 @@ async fn main() -> anyhow::Result<()> {
     };
     let avatar_dir = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
     tokio::fs::create_dir_all(&avatar_dir).await?;
-    let app = Router::new()
-        .route("/api/health", get(health))
-        .route("/api/auth/participant/exchange", post(participant_exchange))
-        .route("/api/auth/admin/login", post(admin_login))
+    let protected_routes = Router::new()
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me))
         .route("/api/events", get(sse_events))
@@ -1573,6 +1584,16 @@ async fn main() -> anyhow::Result<()> {
             "/api/admin/invitations/{number}/revoke",
             post(admin_revoke_invitation),
         )
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            require_session,
+        ));
+
+    let app = Router::new()
+        .route("/api/health", get(health))
+        .route("/api/auth/participant/exchange", post(participant_exchange))
+        .route("/api/auth/admin/login", post(admin_login))
+        .merge(protected_routes)
         .nest_service("/avatars", ServeDir::new(&avatar_dir))
         .fallback_service(ServeDir::new("frontend").append_index_html_on_directories(true))
         .with_state(state)
