@@ -59,7 +59,10 @@ async fn changefeed_only_publishes_submitted_greetings_across_campaigns() {
     // Creating an unused invitation must not generate a greeting notification.
     let unexpected_campaign_event = tokio::time::timeout(Duration::from_millis(500), async {
         loop {
-            let event = events_rx.recv().await.expect("broadcast event should be available");
+            let event = events_rx
+                .recv()
+                .await
+                .expect("broadcast event should be available");
             if event.campaign_id == campaign_id {
                 break event;
             }
@@ -74,7 +77,10 @@ async fn changefeed_only_publishes_submitted_greetings_across_campaigns() {
 
     // activate_invitation accepts the stored token hash, not the raw token.
     assert_eq!(
-        store.activate_invitation(&hash).await.expect("activate invitation"),
+        store
+            .activate_invitation(&hash)
+            .await
+            .expect("activate invitation"),
         Some((1, campaign_id.clone())),
         "the test invitation must be activated before claiming a greeting"
     );
@@ -96,7 +102,10 @@ async fn changefeed_only_publishes_submitted_greetings_across_campaigns() {
 
     let event = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let event = events_rx.recv().await.expect("broadcast event should be available");
+            let event = events_rx
+                .recv()
+                .await
+                .expect("broadcast event should be available");
             if event.campaign_id == campaign_id {
                 break event;
             }
