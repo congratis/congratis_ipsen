@@ -83,7 +83,14 @@ async fn campaign_data_and_deletion_are_isolated_and_retryable() {
         Some((1, campaign_b.clone()))
     );
     assert!(store
-        .claim_greeting(&campaign_a, 1, "Smith", "Alice", None, "Greeting A")
+        .claim_greeting(
+            &campaign_a,
+            1,
+            "Smith",
+            "Alice",
+            Some("0123456789abcdef0123456789abcdef.png"),
+            "Greeting A"
+        )
         .await
         .unwrap());
     assert!(store
@@ -128,7 +135,13 @@ async fn campaign_data_and_deletion_are_isolated_and_retryable() {
         .await
         .expect("create administrator session");
 
-    assert!(store.delete_campaign(&campaign_a, &name_a).await.unwrap());
+    assert_eq!(
+        store
+            .delete_campaign_with_avatars(&campaign_a, &name_a)
+            .await
+            .unwrap(),
+        Some(vec!["0123456789abcdef0123456789abcdef.png".to_owned()])
+    );
     assert!(
         !store.delete_campaign(&campaign_a, &name_a).await.unwrap(),
         "deleting an already deleted campaign is a safe no-op"
