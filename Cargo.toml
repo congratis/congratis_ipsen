@@ -1,5 +1,6 @@
 [workspace]
 members = [".", "crates/api-types", "crates/domain"]
+exclude = ["web"]
 resolver = "2"
 
 [package]
