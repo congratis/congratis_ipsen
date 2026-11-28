@@ -72,6 +72,12 @@ async fn changefeed_only_publishes_submitted_greetings_across_campaigns() {
         "unused invitations must be filtered out by the database changefeed"
     );
 
+    assert_eq!(
+        store.activate_invitation(&token).await.expect("activate invitation"),
+        Some((1, campaign_id.clone())),
+        "the test invitation must be activated before claiming a greeting"
+    );
+
     assert!(
         store
             .claim_greeting(
