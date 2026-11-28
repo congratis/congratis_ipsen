@@ -137,10 +137,17 @@ async fn campaign_data_and_deletion_are_isolated_and_retryable() {
 
     assert_eq!(
         store
-            .delete_campaign_with_avatars(&campaign_a, &name_a)
+            .prepare_campaign_deletion(&campaign_a, &name_a)
             .await
             .unwrap(),
         Some(vec!["0123456789abcdef0123456789abcdef.png".to_owned()])
+    );
+    assert!(
+        store
+            .finalize_campaign_deletion(&campaign_a)
+            .await
+            .unwrap(),
+        "the campaign record should be finalized after avatar cleanup"
     );
     assert!(
         !store.delete_campaign(&campaign_a, &name_a).await.unwrap(),
