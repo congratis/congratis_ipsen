@@ -461,7 +461,6 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap, Extension(ses
 }
 async fn campaign_summary(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<CampaignSummary>, ApiError> {
     let campaign_id = session
@@ -506,7 +505,6 @@ async fn campaign_summary(
 
 async fn list_greetings(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<Greeting>>, ApiError> {
     let campaign_id = session
@@ -590,7 +588,6 @@ async fn toggle_greeting_like(
 
 async fn leaderboard(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<LeaderboardEntry>>, ApiError> {
     let campaign_id = session
@@ -862,7 +859,6 @@ async fn admin_create_campaign(
 
 async fn admin_participants(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<christmas_greetings::store::ParticipantSummary>>, ApiError> {
     if session.role != "admin" {
@@ -943,7 +939,6 @@ async fn admin_revoke_invitation(
 
 async fn admin_list_campaigns(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<CampaignAdminItem>>, ApiError> {
     if session.role != "admin" {
@@ -1159,7 +1154,6 @@ async fn admin_delete_campaign(
 
 async fn admin_campaign_participants(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
 ) -> Result<Json<Vec<christmas_greetings::store::ParticipantSummary>>, ApiError> {
@@ -1460,7 +1454,6 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
 
 async fn presence_ws(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
@@ -1474,7 +1467,6 @@ async fn presence_ws(
 
 async fn sse_events(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, ApiError> {
     let is_admin = session.role == "admin";
