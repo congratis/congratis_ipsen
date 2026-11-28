@@ -146,3 +146,15 @@ Congratis is an interactive New Year greeting experience. An organizer creates a
 - Enforce one greeting per invitation/participant on the backend.
 - Keep presentation mode separate from ordinary tree interaction.
 - Keep Rust + Dominator + WebAssembly + Rollup as the frontend build pipeline.
+
+## 11. Architecture refactoring (2026-11-29)
+
+The detailed architecture baseline and entity ownership map are maintained in:
+
+- [Architecture and dependency rules](docs/ARCHITECTURE.md)
+- [Module/entity ownership map](docs/MODULES.md)
+- [HTTP and realtime API contracts](docs/API_CONTRACTS.md)
+- [Testing and merge gates](docs/TESTING.md)
+- [Architecture decision records](docs/adr/)
+
+Execution is intentionally incremental. The first implementation PRs are documentation-only; subsequent PRs introduce domain/API boundaries, extract backend features, split the Store facade internally, and then extract frontend features. Every code PR must preserve current API/UI behavior and pass the relevant CI checks. No production deployment is part of this refactor.
