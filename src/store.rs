@@ -798,7 +798,10 @@ impl Store {
 
     /// Backwards-compatible boolean API for callers that do not manage avatar files.
     pub async fn delete_campaign(&self, campaign_id: &str, confirmation: &str) -> Result<bool> {
-        let Some(_) = self.prepare_campaign_deletion(campaign_id, confirmation).await? else {
+        let Some(_) = self
+            .prepare_campaign_deletion(campaign_id, confirmation)
+            .await?
+        else {
             return Ok(false);
         };
         self.finalize_campaign_deletion(campaign_id).await
