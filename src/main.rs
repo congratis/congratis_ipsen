@@ -201,6 +201,10 @@ impl IntoResponse for ApiError {
 fn digest(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }
+
+fn is_valid_secret(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
 fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
     if !(1..=35).contains(&count) {
         return Err(ApiError::new(
@@ -297,7 +301,7 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
         StatusCode::UNAUTHORIZED,
         "Требуется авторизация",
     ))?;
-    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !is_valid_secret(&raw) {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Недействительная сессия",
@@ -402,7 +406,7 @@ async fn participant_exchange(
     Json(payload): Json<ParticipantExchange>,
 ) -> Result<Response, ApiError> {
     let token = payload.token.trim();
-    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !is_valid_secret(token) {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Некорректное приглашение",
@@ -1601,6 +1605,23 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     let store = Store::connect().await?;
+    let cleanup_store = store.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
+        loop {
+            interval.tick().await;
+            let now = chrono::Utc::now().timestamp();
+            match cleanup_store.prune_auth_sessions(now).await {
+                Ok(deleted) if deleted > 0 => {
+                    tracing::info!(deleted, "removed expired or revoked auth sessions");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(?error, "auth session cleanup failed");
+                }
+            }
+        }
+    });
     let (events, _) = broadcast::channel(256);
     let feed_store = store.clone();
     let feed_events = events.clone();
@@ -1773,6 +1794,28 @@ mod campaign_validation_tests {
             counts.get(christmas_greetings::store::LEGACY_CAMPAIGN_ID),
             Some(&(1, 0))
         );
+    }
+}
+
+#[cfg(test)]
+mod session_secret_tests {
+    use super::is_valid_secret;
+
+    #[test]
+    fn session_and_invitation_secrets_require_64_hex_characters() {
+        assert!(is_valid_secret(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ));
+        assert!(is_valid_secret(
+            "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"
+        ));
+        assert!(!is_valid_secret("short"));
+        assert!(!is_valid_secret(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg"
+        ));
+        assert!(!is_valid_secret(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef "
+        ));
     }
 }
 
