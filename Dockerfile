@@ -4,6 +4,7 @@ RUN rustup target add wasm32-unknown-unknown
 WORKDIR /app
 COPY Cargo.toml ./
 COPY Cargo.lock ./
+COPY crates ./crates
 COPY src ./src
 RUN cargo build --release --bins --locked
 COPY frontend ./frontend
