@@ -17,6 +17,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::store::{AuthSession, GreetingEvent, Store};
+use congratis_domain::{is_valid_secret as domain_is_valid_secret, validate_campaign_size};
 use futures::{stream, SinkExt};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -203,10 +204,10 @@ fn digest(value: &str) -> String {
 }
 
 fn is_valid_secret(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    domain_is_valid_secret(value)
 }
 fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
-    if !(1..=35).contains(&count) {
+    if validate_campaign_size(count).is_err() {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Количество участников должно быть от 1 до 35",
