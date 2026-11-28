@@ -308,6 +308,8 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "christmas-greetings"
 version = "0.1.0"
 dependencies = [
+ "congratis-api-types",
+ "congratis-domain",
  "anyhow",
  "argon2",
  "axum",
@@ -327,6 +329,17 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
 ]
+
+[[package]]
+name = "congratis-api-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "congratis-domain"
+version = "0.1.0"
 
 [[package]]
 name = "chrono"
