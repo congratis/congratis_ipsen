@@ -1618,7 +1618,7 @@ impl Store {
                 .get_field("revoked")
                 .default(r.expr(false))
                 .eq(true)
-                .or(session.get_field("expires_at").le(now))
+                .or(session.get_field("expires_at").le(r.expr(now)))
         });
         let result = self
             .first::<WriteResult>(
