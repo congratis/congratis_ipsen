@@ -17,6 +17,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::store::{AuthSession, GreetingEvent, Store};
+use congratis_api_types::greetings::Greeting;
 use congratis_domain::{is_valid_secret as domain_is_valid_secret, validate_campaign_size};
 use futures::{stream, SinkExt};
 use rand::{rngs::OsRng, RngCore};
@@ -48,17 +49,6 @@ struct AppState {
     cookie_secure: bool,
 }
 
-#[derive(Serialize)]
-struct Greeting {
-    ornament_number: i16,
-    display_name: String,
-    surname: String,
-    first_name: String,
-    avatar_url: Option<String>,
-    message: String,
-    like_count: usize,
-    liked_by_me: bool,
-}
 #[derive(Serialize)]
 struct LeaderboardEntry {
     display_name: String,
