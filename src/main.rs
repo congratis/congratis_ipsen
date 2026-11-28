@@ -1080,7 +1080,7 @@ async fn admin_delete_campaign(
 
     let avatar_filenames = state
         .store
-        .delete_campaign_with_avatars(&campaign_id, &payload.confirm_name)
+        .prepare_campaign_deletion(&campaign_id, &payload.confirm_name)
         .await
         .map_err(|error| {
             let message = error.to_string();
@@ -1110,13 +1110,32 @@ async fn admin_delete_campaign(
     )
     .await
     {
-        // The database deletion has completed. Keep the API result successful,
-        // but report orphaned files so an operator can clean them up if needed.
+        // Keep the campaign in "deleting" state with its persisted filename
+        // snapshot. A subsequent request can retry filesystem cleanup safely.
         tracing::error!(
             ?error,
             campaign_id = %campaign_id,
-            "campaign deleted but some avatar files could not be removed"
+            "campaign avatar cleanup failed; deletion remains retryable"
         );
+        return Err(ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Не удалось удалить фотографии кампании; повторите попытку",
+        ));
+    }
+
+    let finalized = state
+        .store
+        .finalize_campaign_deletion(&campaign_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign finalization failed");
+            ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось завершить удаление кампании",
+            )
+        })?;
+    if !finalized {
+        return Err(ApiError(StatusCode::NOT_FOUND, "Кампания не найдена"));
     }
     Ok(StatusCode::NO_CONTENT)
 }
