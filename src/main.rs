@@ -432,7 +432,6 @@ async fn admin_login(
     Ok(response)
 }
 async fn me(
-    State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<MeResponse>, ApiError> {
