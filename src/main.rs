@@ -743,7 +743,7 @@ async fn submit(
         .campaign_id
         .as_deref()
         .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
-    let claimed = state
+    let claimed = match state
         .store
         .claim_greeting(
             campaign_id,
@@ -754,14 +754,36 @@ async fn submit(
             message,
         )
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "greeting claim failed");
-            ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка базы данных")
-        })?;
+    {
+        Ok(claimed) => claimed,
+        Err(error) => {
+            tracing::error!(?error, "greeting claim failed");
+            if let Some(filename) = avatar_filename.as_deref() {
+                let directory =
+                    env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
+                if let Err(cleanup_error) = remove_campaign_avatar_files(
+                    std::path::Path::new(&directory),
+                    &[filename.to_owned()],
+                )
+                .await
+                {
+                    tracing::warn!(?cleanup_error, filename, "failed to clean up unclaimed avatar");
+                }
+            }
+            return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка базы данных"));
+        }
+    };
     if !claimed {
         if let Some(filename) = avatar_filename.as_deref() {
             let directory = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
-            let _ = tokio::fs::remove_file(std::path::Path::new(&directory).join(filename)).await;
+            if let Err(error) = remove_campaign_avatar_files(
+                std::path::Path::new(&directory),
+                &[filename.to_owned()],
+            )
+            .await
+            {
+                tracing::warn!(?error, filename, "failed to clean up unclaimed avatar");
+            }
         }
         return Err(ApiError(
             StatusCode::CONFLICT,
