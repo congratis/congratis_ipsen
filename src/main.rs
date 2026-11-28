@@ -293,8 +293,10 @@ fn clear_cookies(response: &mut Response, state: &AppState) {
     }
 }
 async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSession, ApiError> {
-    let raw = cookie_value(headers, SESSION_COOKIE)
-        .ok_or(ApiError::new(StatusCode::UNAUTHORIZED, "Требуется авторизация"))?;
+    let raw = cookie_value(headers, SESSION_COOKIE).ok_or(ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "Требуется авторизация",
+    ))?;
     if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -335,14 +337,22 @@ async fn require_session(
     }
 }
 fn verify_csrf(headers: &HeaderMap, session: &AuthSession) -> Result<(), ApiError> {
-    let cookie = cookie_value(headers, CSRF_COOKIE)
-        .ok_or(ApiError::new(StatusCode::FORBIDDEN, "Отсутствует CSRF cookie"))?;
+    let cookie = cookie_value(headers, CSRF_COOKIE).ok_or(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "Отсутствует CSRF cookie",
+    ))?;
     let supplied = headers
         .get("x-csrf-token")
         .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::new(StatusCode::FORBIDDEN, "Отсутствует CSRF token"))?;
+        .ok_or(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Отсутствует CSRF token",
+        ))?;
     if cookie != supplied || digest(supplied) != session.csrf_hash {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "Некорректный CSRF token"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Некорректный CSRF token",
+        ));
     }
     Ok(())
 }
@@ -738,9 +748,9 @@ async fn submit(
                 "Поддерживаются только JPEG, PNG и WebP",
             ));
         }
-        let bytes = BASE64
-            .decode(encoded)
-            .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Некорректные данные фотографии"))?;
+        let bytes = BASE64.decode(encoded).map_err(|_| {
+            ApiError::new(StatusCode::BAD_REQUEST, "Некорректные данные фотографии")
+        })?;
         if bytes.is_empty() || bytes.len() > 1024 * 1024 {
             return Err(ApiError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -766,7 +776,9 @@ async fn submit(
         }
         let (width, height) = image::ImageReader::with_format(std::io::Cursor::new(&bytes), format)
             .into_dimensions()
-            .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Не удалось прочитать изображение"))?;
+            .map_err(|_| {
+                ApiError::new(StatusCode::BAD_REQUEST, "Не удалось прочитать изображение")
+            })?;
         if width == 0
             || height == 0
             || width > 10_000
@@ -778,8 +790,9 @@ async fn submit(
                 "Слишком большое разрешение фотографии",
             ));
         }
-        let decoded = image::load_from_memory_with_format(&bytes, format)
-            .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Не удалось прочитать изображение"))?;
+        let decoded = image::load_from_memory_with_format(&bytes, format).map_err(|_| {
+            ApiError::new(StatusCode::BAD_REQUEST, "Не удалось прочитать изображение")
+        })?;
         let normalized = decoded.thumbnail(512, 512);
         let mut output = std::io::Cursor::new(Vec::new());
         normalized
@@ -946,7 +959,10 @@ async fn admin_reissue_invitation(
     }
     verify_csrf(&headers, &session)?;
     if !(1..=35).contains(&number) {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Некорректный номер шара"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный номер шара",
+        ));
     }
     let token = random_secret();
     let changed = state
@@ -981,7 +997,10 @@ async fn admin_revoke_invitation(
     }
     verify_csrf(&headers, &session)?;
     if !(1..=35).contains(&number) {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Некорректный номер шара"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный номер шара",
+        ));
     }
     let changed = state.store.revoke_invitation(number).await.map_err(|e| {
         tracing::error!(?e, "invitation revoke failed");
@@ -1291,7 +1310,10 @@ async fn admin_reissue_campaign_invitation(
     }
     verify_csrf(&headers, &session)?;
     if !(1..=35).contains(&number) {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Некорректный номер шара"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный номер шара",
+        ));
     }
     let token = random_secret();
     let changed = state.store.reissue_campaign_invitation(&campaign_id, number, &digest(&token)).await.map_err(|error| {
@@ -1320,7 +1342,10 @@ async fn admin_revoke_campaign_invitation(
     }
     verify_csrf(&headers, &session)?;
     if !(1..=35).contains(&number) {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Некорректный номер шара"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный номер шара",
+        ));
     }
     let changed = state.store.revoke_campaign_invitation(&campaign_id, number).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, number, "campaign invitation revoke failed");
@@ -1790,4 +1815,3 @@ mod api_error_tests {
         assert_eq!(kind.status(), status);
     }
 }
-
