@@ -137,6 +137,8 @@ pub struct Campaign {
     pub status: String,
     pub created_at: i64,
     pub updated_at: i64,
+    #[serde(default)]
+    pub deletion_avatar_filenames: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -610,6 +612,7 @@ impl Store {
             status: active_campaign_status(),
             created_at: now,
             updated_at: now,
+            deletion_avatar_filenames: None,
         };
         let result = self
             .first::<WriteResult>(
@@ -630,31 +633,67 @@ impl Store {
 
     /// Deletes a non-legacy campaign. The campaign is marked as deleting first;
     /// all cleanup steps are scoped and safe to retry after a partial failure.
-    pub async fn delete_campaign(&self, campaign_id: &str, confirmation: &str) -> Result<bool> {
+    pub async fn prepare_campaign_deletion(
+        &self,
+        campaign_id: &str,
+        confirmation: &str,
+    ) -> Result<Option<Vec<String>>> {
         let Some(campaign) = self.get_campaign(campaign_id).await? else {
-            return Ok(false);
+            return Ok(None);
         };
         validate_campaign_deletion(campaign_id, &campaign.name, confirmation)?;
 
         let now = Utc::now().timestamp();
-        let marked = self
-            .first::<WriteResult>(
-                r.db(self.database.as_str())
-                    .table(CAMPAIGNS_TABLE)
-                    .get(campaign_id)
-                    .update(json!({"status": "deleting", "updated_at": now})),
-            )
-            .await?
-            .ok_or_else(|| anyhow!("missing campaign deletion marker result"))?;
-        if marked.errors != 0 {
-            bail!(
-                "campaign deletion marker failed: {}",
-                marked.first_error.unwrap_or_default()
-            );
+        if campaign.status != "deleting" {
+            let marked = self
+                .first::<WriteResult>(
+                    r.db(self.database.as_str())
+                        .table(CAMPAIGNS_TABLE)
+                        .get(campaign_id)
+                        .update(json!({"status": "deleting", "updated_at": now})),
+                )
+                .await?
+                .ok_or_else(|| anyhow!("missing campaign deletion marker result"))?;
+            if marked.errors != 0 {
+                bail!(
+                    "campaign deletion marker failed: {}",
+                    marked.first_error.unwrap_or_default()
+                );
+            }
         }
 
+        // Persist the avatar snapshot before deleting invitation rows. If a later
+        // cleanup step fails, a retry can still remove files whose DB rows are gone.
+        let avatar_filenames = match campaign.deletion_avatar_filenames {
+            Some(filenames) => filenames,
+            None => {
+                let ornaments = self.list_campaign_ornaments(campaign_id).await?;
+                let filenames = ornaments
+                    .iter()
+                    .filter_map(|ornament| ornament.avatar_filename.clone())
+                    .collect::<Vec<_>>();
+                let saved = self
+                    .first::<WriteResult>(
+                        r.db(self.database.as_str())
+                            .table(CAMPAIGNS_TABLE)
+                            .get(campaign_id)
+                            .update(json!({"deletion_avatar_filenames": filenames})),
+                    )
+                    .await?
+                    .ok_or_else(|| anyhow!("missing campaign avatar snapshot result"))?;
+                if saved.errors != 0 {
+                    bail!(
+                        "campaign avatar snapshot failed: {}",
+                        saved.first_error.unwrap_or_default()
+                    );
+                }
+                filenames
+            }
+        };
+        let ornaments = self.list_campaign_ornaments(campaign_id).await?;
+
         // Remove only invitation documents that still carry this campaign ID.
-        for ornament in self.list_campaign_ornaments(campaign_id).await? {
+        for ornament in ornaments {
             let result = self
                 .first::<WriteResult>(
                     r.db(self.database.as_str())
@@ -727,7 +766,18 @@ impl Store {
             }
         }
 
-        // Delete the campaign record last so an interrupted cleanup can be retried.
+        // Keep the deleting campaign record and its avatar snapshot until the
+        // caller confirms filesystem cleanup. A retry can safely repeat this step.
+        Ok(Some(avatar_filenames))
+    }
+
+    pub async fn finalize_campaign_deletion(&self, campaign_id: &str) -> Result<bool> {
+        let Some(campaign) = self.get_campaign(campaign_id).await? else {
+            return Ok(false);
+        };
+        if campaign.status != "deleting" {
+            bail!("campaign must be marked deleting before finalization");
+        }
         let result = self
             .first::<WriteResult>(
                 r.db(self.database.as_str())
@@ -744,6 +794,17 @@ impl Store {
             );
         }
         Ok(result.deleted == 1)
+    }
+
+    /// Backwards-compatible boolean API for callers that do not manage avatar files.
+    pub async fn delete_campaign(&self, campaign_id: &str, confirmation: &str) -> Result<bool> {
+        let Some(_) = self
+            .prepare_campaign_deletion(campaign_id, confirmation)
+            .await?
+        else {
+            return Ok(false);
+        };
+        self.finalize_campaign_deletion(campaign_id).await
     }
 
     pub async fn list_campaign_ornaments(&self, campaign_id: &str) -> Result<Vec<Ornament>> {

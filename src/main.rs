@@ -743,7 +743,7 @@ async fn submit(
         .campaign_id
         .as_deref()
         .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
-    let claimed = state
+    let claimed = match state
         .store
         .claim_greeting(
             campaign_id,
@@ -754,14 +754,43 @@ async fn submit(
             message,
         )
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "greeting claim failed");
-            ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка базы данных")
-        })?;
+    {
+        Ok(claimed) => claimed,
+        Err(error) => {
+            tracing::error!(?error, "greeting claim failed");
+            if let Some(filename) = avatar_filename.as_deref() {
+                let directory =
+                    env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
+                if let Err(cleanup_error) = remove_campaign_avatar_files(
+                    std::path::Path::new(&directory),
+                    &[filename.to_owned()],
+                )
+                .await
+                {
+                    tracing::warn!(
+                        ?cleanup_error,
+                        filename,
+                        "failed to clean up unclaimed avatar"
+                    );
+                }
+            }
+            return Err(ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Ошибка базы данных",
+            ));
+        }
+    };
     if !claimed {
         if let Some(filename) = avatar_filename.as_deref() {
             let directory = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
-            let _ = tokio::fs::remove_file(std::path::Path::new(&directory).join(filename)).await;
+            if let Err(error) = remove_campaign_avatar_files(
+                std::path::Path::new(&directory),
+                &[filename.to_owned()],
+            )
+            .await
+            {
+                tracing::warn!(?error, filename, "failed to clean up unclaimed avatar");
+            }
         }
         return Err(ApiError(
             StatusCode::CONFLICT,
@@ -1012,6 +1041,38 @@ async fn admin_create_named_campaign(
     ))
 }
 
+fn is_managed_avatar_filename(filename: &str) -> bool {
+    let Some(stem) = filename.strip_suffix(".png") else {
+        return false;
+    };
+    stem.len() == 32 && stem.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+async fn remove_campaign_avatar_files(
+    directory: &std::path::Path,
+    filenames: &[String],
+) -> std::io::Result<()> {
+    let mut first_error = None;
+    for filename in filenames {
+        // Avatar names are generated as 128-bit lowercase hex plus ".png".
+        // Never trust database values as filesystem paths.
+        if !is_managed_avatar_filename(filename) {
+            tracing::warn!(filename, "skipping invalid stored avatar filename");
+            continue;
+        }
+        match tokio::fs::remove_file(directory.join(filename)).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if first_error.is_none() => first_error = Some(error),
+            Err(_) => {}
+        }
+    }
+    match first_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
 async fn admin_delete_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1024,9 +1085,9 @@ async fn admin_delete_campaign(
     }
     verify_csrf(&headers, &session)?;
 
-    let deleted = state
+    let avatar_filenames = state
         .store
-        .delete_campaign(&campaign_id, &payload.confirm_name)
+        .prepare_campaign_deletion(&campaign_id, &payload.confirm_name)
         .await
         .map_err(|error| {
             let message = error.to_string();
@@ -1045,7 +1106,39 @@ async fn admin_delete_campaign(
                 )
             }
         })?;
-    if !deleted {
+    let Some(avatar_filenames) = avatar_filenames else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "Кампания не найдена"));
+    };
+
+    let avatar_dir = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
+    if let Err(error) =
+        remove_campaign_avatar_files(std::path::Path::new(&avatar_dir), &avatar_filenames).await
+    {
+        // Keep the campaign in "deleting" state with its persisted filename
+        // snapshot. A subsequent request can retry filesystem cleanup safely.
+        tracing::error!(
+            ?error,
+            campaign_id = %campaign_id,
+            "campaign avatar cleanup failed; deletion remains retryable"
+        );
+        return Err(ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Не удалось удалить фотографии кампании; повторите попытку",
+        ));
+    }
+
+    let finalized = state
+        .store
+        .finalize_campaign_deletion(&campaign_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign finalization failed");
+            ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось завершить удаление кампании",
+            )
+        })?;
+    if !finalized {
         return Err(ApiError(StatusCode::NOT_FOUND, "Кампания не найдена"));
     }
     Ok(StatusCode::NO_CONTENT)
@@ -1492,6 +1585,66 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Congratis backend listening on {addr}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod avatar_cleanup_tests {
+    use super::{is_managed_avatar_filename, remove_campaign_avatar_files};
+    use std::path::Path;
+
+    #[test]
+    fn only_generated_png_names_are_managed() {
+        assert!(is_managed_avatar_filename(
+            "0123456789abcdef0123456789abcdef.png"
+        ));
+        assert!(!is_managed_avatar_filename("../secret.png"));
+        assert!(!is_managed_avatar_filename(
+            "0123456789abcdef0123456789abcdef.jpg"
+        ));
+        assert!(!is_managed_avatar_filename("short.png"));
+    }
+
+    #[tokio::test]
+    async fn cleanup_is_scoped_safe_and_idempotent() {
+        let root = std::env::temp_dir().join(format!(
+            "congratis-avatar-cleanup-{}",
+            super::random_secret()
+        ));
+        let avatar_dir = root.join("avatars");
+        tokio::fs::create_dir_all(&avatar_dir)
+            .await
+            .expect("create avatar directory");
+        let avatar_name = "0123456789abcdef0123456789abcdef.png";
+        let avatar_path = avatar_dir.join(avatar_name);
+        let outside_path = root.join("keep.txt");
+        tokio::fs::write(&avatar_path, b"avatar")
+            .await
+            .expect("write avatar");
+        tokio::fs::write(&outside_path, b"keep")
+            .await
+            .expect("write unrelated file");
+
+        let filenames = vec![
+            avatar_name.to_owned(),
+            "../keep.txt".to_owned(),
+            "ffffffffffffffffffffffffffffffff.png".to_owned(),
+        ];
+        remove_campaign_avatar_files(Path::new(&avatar_dir), &filenames)
+            .await
+            .expect("remove campaign avatars");
+        remove_campaign_avatar_files(Path::new(&avatar_dir), &filenames)
+            .await
+            .expect("cleanup should be idempotent");
+
+        assert!(!avatar_path.exists(), "managed avatar should be removed");
+        assert!(
+            outside_path.exists(),
+            "path traversal must not remove files outside avatar storage"
+        );
+        tokio::fs::remove_dir_all(root)
+            .await
+            .expect("remove test directory");
+    }
 }
 
 #[cfg(test)]
