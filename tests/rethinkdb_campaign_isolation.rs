@@ -227,7 +227,6 @@ async fn campaign_data_and_deletion_are_isolated_and_retryable() {
     );
 }
 
-
 #[tokio::test]
 async fn auth_session_cleanup_removes_only_expired_or_revoked_sessions() {
     if env::var_os("RETHINKDB_TESTS").is_none() {
@@ -247,21 +246,38 @@ async fn auth_session_cleanup_removes_only_expired_or_revoked_sessions() {
     let revoked_id = format!("cleanup-revoked-{suffix}");
     let active_id = format!("cleanup-active-{suffix}");
 
-    let mut expired = session(expired_id.clone(), "participant", Some("legacy-default"), now);
+    let mut expired = session(
+        expired_id.clone(),
+        "participant",
+        Some("legacy-default"),
+        now,
+    );
     expired.expires_at = now - 1;
     let mut revoked = session(revoked_id.clone(), "admin", None, now);
     revoked.revoked = true;
     let active = session(active_id.clone(), "admin", None, now);
 
-    store.create_auth_session(&expired).await.expect("create expired session");
-    store.create_auth_session(&revoked).await.expect("create revoked session");
-    store.create_auth_session(&active).await.expect("create active session");
+    store
+        .create_auth_session(&expired)
+        .await
+        .expect("create expired session");
+    store
+        .create_auth_session(&revoked)
+        .await
+        .expect("create revoked session");
+    store
+        .create_auth_session(&active)
+        .await
+        .expect("create active session");
 
     let deleted = store
         .prune_auth_sessions(now)
         .await
         .expect("prune expired and revoked sessions");
-    assert!(deleted >= 2, "at least the two obsolete sessions must be deleted");
+    assert!(
+        deleted >= 2,
+        "at least the two obsolete sessions must be deleted"
+    );
     assert!(store.get_auth_session(&expired_id).await.unwrap().is_none());
     assert!(store.get_auth_session(&revoked_id).await.unwrap().is_none());
     assert!(store.get_auth_session(&active_id).await.unwrap().is_some());
