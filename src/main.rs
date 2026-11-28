@@ -767,10 +767,17 @@ async fn submit(
                 )
                 .await
                 {
-                    tracing::warn!(?cleanup_error, filename, "failed to clean up unclaimed avatar");
+                    tracing::warn!(
+                        ?cleanup_error,
+                        filename,
+                        "failed to clean up unclaimed avatar"
+                    );
                 }
             }
-            return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка базы данных"));
+            return Err(ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Ошибка базы данных",
+            ));
         }
     };
     if !claimed {
@@ -1104,11 +1111,8 @@ async fn admin_delete_campaign(
     };
 
     let avatar_dir = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
-    if let Err(error) = remove_campaign_avatar_files(
-        std::path::Path::new(&avatar_dir),
-        &avatar_filenames,
-    )
-    .await
+    if let Err(error) =
+        remove_campaign_avatar_files(std::path::Path::new(&avatar_dir), &avatar_filenames).await
     {
         // Keep the campaign in "deleting" state with its persisted filename
         // snapshot. A subsequent request can retry filesystem cleanup safely.
