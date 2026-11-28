@@ -186,6 +186,17 @@ impl Store {
         Ok(stream.try_next().await?)
     }
 
+    async fn first_optional<T>(&self, query: reql::Command) -> Result<Option<T>>
+    where
+        T: serde::de::DeserializeOwned + Unpin,
+    {
+        let value: Option<Value> = self.first(query).await?;
+        match value {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => Ok(Some(serde_json::from_value(value)?)),
+        }
+    }
+
     async fn initialize(&self) -> Result<()> {
         let databases = self
             .first::<Vec<String>>(r.db_list())
@@ -1066,7 +1077,7 @@ impl Store {
             json!(campaign_ornament_key(campaign_id, target_number))
         };
         let target: Option<Ornament> = self
-            .first(r.db(self.database.as_str()).table(TABLE).get(ornament_id))
+            .first_optional(r.db(self.database.as_str()).table(TABLE).get(ornament_id))
             .await?;
         let Some(target) = target else {
             return Ok(None);
@@ -1079,7 +1090,7 @@ impl Store {
 
         let like_id = format!("{campaign_id}:{target_number}:{voter_number}");
         let existing: Option<GreetingLike> = self
-            .first(
+            .first_optional(
                 r.db(self.database.as_str())
                     .table(LIKES_TABLE)
                     .get(like_id.clone()),
@@ -1119,7 +1130,7 @@ impl Store {
                 // Another request may have inserted the same deterministic key
                 // after our read. Treat that as already liked, not as a 500.
                 let raced: Option<GreetingLike> = self
-                    .first(
+                    .first_optional(
                         r.db(self.database.as_str())
                             .table(LIKES_TABLE)
                             .get(format!("{campaign_id}:{target_number}:{voter_number}")),
