@@ -105,6 +105,26 @@ async fn campaign_data_and_deletion_are_isolated_and_retryable() {
     assert_eq!(greetings_b.len(), 1);
     assert_eq!(greetings_b[0].display_name.as_deref(), Some("Jones Bob"));
 
+    assert_eq!(
+        store
+            .toggle_greeting_like(&campaign_b, 2, 1)
+            .await
+            .expect("insert greeting like"),
+        Some((true, 1))
+    );
+    let liked_greetings = store.list_campaign_greetings(&campaign_b).await.unwrap();
+    assert_eq!(liked_greetings[0].liked_by, vec![2]);
+
+    assert_eq!(
+        store
+            .toggle_greeting_like(&campaign_b, 2, 1)
+            .await
+            .expect("remove greeting like"),
+        Some((false, 0))
+    );
+    let unliked_greetings = store.list_campaign_greetings(&campaign_b).await.unwrap();
+    assert!(unliked_greetings[0].liked_by.is_empty());
+
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
