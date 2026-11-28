@@ -633,7 +633,7 @@ impl Store {
 
     /// Deletes a non-legacy campaign. The campaign is marked as deleting first;
     /// all cleanup steps are scoped and safe to retry after a partial failure.
-    pub async fn delete_campaign_with_avatars(
+    pub async fn prepare_campaign_deletion(
         &self,
         campaign_id: &str,
         confirmation: &str,
@@ -766,7 +766,18 @@ impl Store {
             }
         }
 
-        // Delete the campaign record last so an interrupted cleanup can be retried.
+        // Keep the deleting campaign record and its avatar snapshot until the
+        // caller confirms filesystem cleanup. A retry can safely repeat this step.
+        Ok(Some(avatar_filenames))
+    }
+
+    pub async fn finalize_campaign_deletion(&self, campaign_id: &str) -> Result<bool> {
+        let Some(campaign) = self.get_campaign(campaign_id).await? else {
+            return Ok(false);
+        };
+        if campaign.status != "deleting" {
+            bail!("campaign must be marked deleting before finalization");
+        }
         let result = self
             .first::<WriteResult>(
                 r.db(self.database.as_str())
@@ -782,19 +793,15 @@ impl Store {
                 result.first_error.unwrap_or_default()
             );
         }
-        if result.deleted == 1 {
-            Ok(Some(avatar_filenames))
-        } else {
-            Ok(None)
-        }
+        Ok(result.deleted == 1)
     }
 
-    /// Backwards-compatible boolean API for callers that do not need file cleanup data.
+    /// Backwards-compatible boolean API for callers that do not manage avatar files.
     pub async fn delete_campaign(&self, campaign_id: &str, confirmation: &str) -> Result<bool> {
-        Ok(self
-            .delete_campaign_with_avatars(campaign_id, confirmation)
-            .await?
-            .is_some())
+        let Some(_) = self.prepare_campaign_deletion(campaign_id, confirmation).await? else {
+            return Ok(false);
+        };
+        self.finalize_campaign_deletion(campaign_id).await
     }
 
     pub async fn list_campaign_ornaments(&self, campaign_id: &str) -> Result<Vec<Ornament>> {
