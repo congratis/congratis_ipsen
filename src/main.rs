@@ -132,12 +132,70 @@ struct MeResponse {
     role: String,
     csrf_token: String,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ApiErrorKind {
+    BadRequest,
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    Conflict,
+    ServiceUnavailable,
+    InternalServerError,
+    Other(StatusCode),
+}
+
+impl ApiErrorKind {
+    fn from_status(status: StatusCode) -> Self {
+        match status {
+            StatusCode::BAD_REQUEST => Self::BadRequest,
+            StatusCode::UNAUTHORIZED => Self::Unauthorized,
+            StatusCode::FORBIDDEN => Self::Forbidden,
+            StatusCode::NOT_FOUND => Self::NotFound,
+            StatusCode::CONFLICT => Self::Conflict,
+            StatusCode::SERVICE_UNAVAILABLE => Self::ServiceUnavailable,
+            StatusCode::INTERNAL_SERVER_ERROR => Self::InternalServerError,
+            other => Self::Other(other),
+        }
+    }
+
+    fn status(self) -> StatusCode {
+        match self {
+            Self::BadRequest => StatusCode::BAD_REQUEST,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Conflict => StatusCode::CONFLICT,
+            Self::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::InternalServerError => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Other(status) => status,
+        }
+    }
+}
+
 #[derive(Debug)]
-struct ApiError(StatusCode, &'static str);
+struct ApiError {
+    kind: ApiErrorKind,
+    message: &'static str,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, message: &'static str) -> Self {
+        Self {
+            kind: ApiErrorKind::from_status(status),
+            message,
+        }
+    }
+}
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(ApiMessage { message: self.1 })).into_response()
+        (
+            self.kind.status(),
+            Json(ApiMessage {
+                message: self.message,
+            }),
+        )
+            .into_response()
     }
 }
 fn digest(value: &str) -> String {
@@ -145,7 +203,7 @@ fn digest(value: &str) -> String {
 }
 fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
     if !(1..=35).contains(&count) {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Количество участников должно быть от 1 до 35",
         ));
@@ -235,10 +293,12 @@ fn clear_cookies(response: &mut Response, state: &AppState) {
     }
 }
 async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSession, ApiError> {
-    let raw = cookie_value(headers, SESSION_COOKIE)
-        .ok_or(ApiError(StatusCode::UNAUTHORIZED, "Требуется авторизация"))?;
+    let raw = cookie_value(headers, SESSION_COOKIE).ok_or(ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "Требуется авторизация",
+    ))?;
     if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Недействительная сессия",
         ));
@@ -249,15 +309,15 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
         .await
         .map_err(|e| {
             tracing::error!(?e, "session lookup failed");
-            ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка проверки сессии")
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка проверки сессии")
         })?
-        .ok_or(ApiError(StatusCode::UNAUTHORIZED, "Сессия не найдена"))?;
+        .ok_or(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия не найдена"))?;
     if session.revoked {
-        return Err(ApiError(StatusCode::UNAUTHORIZED, "Сессия отозвана"));
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия отозвана"));
     }
     if session.expires_at <= chrono::Utc::now().timestamp() {
         let _ = state.store.revoke_auth_session(&session.id).await;
-        return Err(ApiError(StatusCode::UNAUTHORIZED, "Сессия истекла"));
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия истекла"));
     }
     Ok(session)
 }
@@ -277,14 +337,22 @@ async fn require_session(
     }
 }
 fn verify_csrf(headers: &HeaderMap, session: &AuthSession) -> Result<(), ApiError> {
-    let cookie = cookie_value(headers, CSRF_COOKIE)
-        .ok_or(ApiError(StatusCode::FORBIDDEN, "Отсутствует CSRF cookie"))?;
+    let cookie = cookie_value(headers, CSRF_COOKIE).ok_or(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "Отсутствует CSRF cookie",
+    ))?;
     let supplied = headers
         .get("x-csrf-token")
         .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError(StatusCode::FORBIDDEN, "Отсутствует CSRF token"))?;
+        .ok_or(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Отсутствует CSRF token",
+        ))?;
     if cookie != supplied || digest(supplied) != session.csrf_hash {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Некорректный CSRF token"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Некорректный CSRF token",
+        ));
     }
     Ok(())
 }
@@ -314,7 +382,7 @@ async fn new_session(
         .await
         .map_err(|e| {
             tracing::error!(?e, "session creation failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось создать сессию",
             )
@@ -325,7 +393,7 @@ async fn new_session(
 async fn health(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
     state.store.ping().await.map_err(|e| {
         tracing::error!(?e, "database health check failed");
-        ApiError(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
     })?;
     Ok((StatusCode::OK, Json(serde_json::json!({"status":"ok"}))))
 }
@@ -335,7 +403,7 @@ async fn participant_exchange(
 ) -> Result<Response, ApiError> {
     let token = payload.token.trim();
     if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Некорректное приглашение",
         ));
@@ -346,12 +414,12 @@ async fn participant_exchange(
         .await
         .map_err(|e| {
             tracing::error!(?e, "invitation activation failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Ошибка активации приглашения",
             )
         })?
-        .ok_or(ApiError(
+        .ok_or(ApiError::new(
             StatusCode::CONFLICT,
             "Приглашение недействительно или уже использовано",
         ))?;
@@ -398,13 +466,13 @@ async fn admin_login(
     let username = env::var("ADMIN_USERNAME").unwrap_or_default();
     let encoded_hash = env::var("ADMIN_PASSWORD_HASH").unwrap_or_default();
     if username.is_empty() || encoded_hash.is_empty() || payload.username != username {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Неверный логин или пароль",
         ));
     }
     let parsed = PasswordHash::new(&encoded_hash).map_err(|_| {
-        ApiError(
+        ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Некорректная конфигурация пароля администратора",
         )
@@ -413,7 +481,7 @@ async fn admin_login(
         .verify_password(payload.password.as_bytes(), &parsed)
         .is_err()
     {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Неверный логин или пароль",
         ));
@@ -454,7 +522,7 @@ async fn logout(
         .await
         .map_err(|e| {
             tracing::error!(?e, "session revocation failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось завершить сессию",
             )
@@ -477,7 +545,7 @@ async fn campaign_summary(
         .await
         .map_err(|e| {
             tracing::error!(?e, "campaign summary lookup failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось загрузить состояние кампании",
             )
@@ -493,7 +561,7 @@ async fn campaign_summary(
         .await
         .map_err(|e| {
             tracing::error!(?e, "campaign title lookup failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось загрузить название кампании",
             )
@@ -521,7 +589,7 @@ async fn list_greetings(
         .await
         .map_err(|e| {
             tracing::error!(?e, "failed to load greetings");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось загрузить поздравления",
             )
@@ -557,20 +625,20 @@ async fn toggle_greeting_like(
     axum::extract::Path(target_number): axum::extract::Path<i16>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     if session.role != "participant" {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Только участник может ставить лайки",
         ));
     }
     verify_csrf(&headers, &session)?;
     let voter_number = session.subject_id.parse::<i16>().map_err(|_| {
-        ApiError(
+        ApiError::new(
             StatusCode::FORBIDDEN,
             "Некорректная учётная запись участника",
         )
     })?;
     if !(1..=35).contains(&target_number) {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Некорректный номер поздравления",
         ));
@@ -581,9 +649,9 @@ async fn toggle_greeting_like(
         .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
     let Some((liked, like_count)) = state.store.toggle_greeting_like(campaign_id, voter_number, target_number).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, target_number, "greeting like toggle failed");
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось сохранить отметку «Нравится»")
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось сохранить отметку «Нравится»")
     })? else {
-        return Err(ApiError(StatusCode::CONFLICT, "Нельзя отметить собственное или неопубликованное поздравление"));
+        return Err(ApiError::new(StatusCode::CONFLICT, "Нельзя отметить собственное или неопубликованное поздравление"));
     };
     Ok(Json(
         serde_json::json!({"liked": liked, "like_count": like_count}),
@@ -604,7 +672,7 @@ async fn leaderboard(
         .await
         .map_err(|error| {
             tracing::error!(?error, "leaderboard lookup failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось загрузить рейтинг поздравлений",
             )
@@ -634,14 +702,14 @@ async fn submit(
     Json(payload): Json<SubmitGreeting>,
 ) -> Result<impl IntoResponse, ApiError> {
     if session.role != "participant" {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Только участник может отправить поздравление",
         ));
     }
     verify_csrf(&headers, &session)?;
     let ornament: i16 = session.subject_id.parse().map_err(|_| {
-        ApiError(
+        ApiError::new(
             StatusCode::FORBIDDEN,
             "Некорректная учётная запись участника",
         )
@@ -654,20 +722,20 @@ async fn submit(
         || first_name.is_empty()
         || first_name.chars().count() > 80
     {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Фамилия и имя обязательны (до 80 символов каждое)",
         ));
     }
     if message.is_empty() || message.chars().count() > 500 {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Поздравление должно содержать от 1 до 500 символов",
         ));
     }
     let mut avatar_filename: Option<String> = None;
     if let Some(data_url) = payload.avatar_data_url.as_deref() {
-        let (declared_type, encoded) = data_url.split_once(",").ok_or(ApiError(
+        let (declared_type, encoded) = data_url.split_once(",").ok_or(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Некорректный формат фотографии",
         ))?;
@@ -675,22 +743,22 @@ async fn submit(
             declared_type,
             "data:image/jpeg;base64" | "data:image/png;base64" | "data:image/webp;base64"
         ) {
-            return Err(ApiError(
+            return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "Поддерживаются только JPEG, PNG и WebP",
             ));
         }
-        let bytes = BASE64
-            .decode(encoded)
-            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Некорректные данные фотографии"))?;
+        let bytes = BASE64.decode(encoded).map_err(|_| {
+            ApiError::new(StatusCode::BAD_REQUEST, "Некорректные данные фотографии")
+        })?;
         if bytes.is_empty() || bytes.len() > 1024 * 1024 {
-            return Err(ApiError(
+            return Err(ApiError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "Фотография должна быть не больше 1 МБ",
             ));
         }
         let format = image::guess_format(&bytes).map_err(|_| {
-            ApiError(
+            ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "Файл не является корректным изображением",
             )
@@ -701,33 +769,36 @@ async fn submit(
             _ => image::ImageFormat::WebP,
         };
         if format != expected {
-            return Err(ApiError(
+            return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "Тип файла не совпадает с содержимым",
             ));
         }
         let (width, height) = image::ImageReader::with_format(std::io::Cursor::new(&bytes), format)
             .into_dimensions()
-            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Не удалось прочитать изображение"))?;
+            .map_err(|_| {
+                ApiError::new(StatusCode::BAD_REQUEST, "Не удалось прочитать изображение")
+            })?;
         if width == 0
             || height == 0
             || width > 10_000
             || height > 10_000
             || (width as u64) * (height as u64) > 40_000_000
         {
-            return Err(ApiError(
+            return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "Слишком большое разрешение фотографии",
             ));
         }
-        let decoded = image::load_from_memory_with_format(&bytes, format)
-            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Не удалось прочитать изображение"))?;
+        let decoded = image::load_from_memory_with_format(&bytes, format).map_err(|_| {
+            ApiError::new(StatusCode::BAD_REQUEST, "Не удалось прочитать изображение")
+        })?;
         let normalized = decoded.thumbnail(512, 512);
         let mut output = std::io::Cursor::new(Vec::new());
         normalized
             .write_to(&mut output, image::ImageFormat::Png)
             .map_err(|_| {
-                ApiError(
+                ApiError::new(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Не удалось обработать фотографию",
                 )
@@ -737,7 +808,7 @@ async fn submit(
         let filename = format!("{}.png", hex::encode(random));
         let directory = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
         tokio::fs::create_dir_all(&directory).await.map_err(|_| {
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Хранилище фотографий недоступно",
             )
@@ -746,7 +817,7 @@ async fn submit(
         tokio::fs::write(&path, output.into_inner())
             .await
             .map_err(|_| {
-                ApiError(
+                ApiError::new(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Не удалось сохранить фотографию",
                 )
@@ -788,7 +859,7 @@ async fn submit(
                     );
                 }
             }
-            return Err(ApiError(
+            return Err(ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Ошибка базы данных",
             ));
@@ -806,7 +877,7 @@ async fn submit(
                 tracing::warn!(?error, filename, "failed to clean up unclaimed avatar");
             }
         }
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::CONFLICT,
             "Поздравление уже отправлено",
         ));
@@ -825,7 +896,7 @@ async fn admin_create_campaign(
     Json(payload): Json<CreateCampaign>,
 ) -> Result<(StatusCode, Json<Vec<CreatedInvitation>>), ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
 
@@ -846,13 +917,13 @@ async fn admin_create_campaign(
         .await
         .map_err(|error| {
             if error.to_string().contains("not empty") {
-                ApiError(
+                ApiError::new(
                     StatusCode::CONFLICT,
                     "Кампания уже создана; изменить занятые слоты нельзя",
                 )
             } else {
                 tracing::error!(?error, "campaign creation failed");
-                ApiError(
+                ApiError::new(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Не удалось создать кампанию",
                 )
@@ -866,11 +937,11 @@ async fn admin_participants(
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<christmas_greetings::store::ParticipantSummary>>, ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     let participants = state.store.list_participants().await.map_err(|e| {
         tracing::error!(?e, "participant listing failed");
-        ApiError(
+        ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Не удалось загрузить участников",
         )
@@ -884,11 +955,14 @@ async fn admin_reissue_invitation(
     axum::extract::Path(number): axum::extract::Path<i16>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
     if !(1..=35).contains(&number) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "Некорректный номер шара"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный номер шара",
+        ));
     }
     let token = random_secret();
     let changed = state
@@ -897,13 +971,13 @@ async fn admin_reissue_invitation(
         .await
         .map_err(|e| {
             tracing::error!(?e, "invitation reissue failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось перевыпустить приглашение",
             )
         })?;
     if !changed {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::CONFLICT,
             "Приглашение уже активировано, использовано или номер не существует",
         ));
@@ -919,21 +993,24 @@ async fn admin_revoke_invitation(
     axum::extract::Path(number): axum::extract::Path<i16>,
 ) -> Result<StatusCode, ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
     if !(1..=35).contains(&number) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "Некорректный номер шара"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный номер шара",
+        ));
     }
     let changed = state.store.revoke_invitation(number).await.map_err(|e| {
         tracing::error!(?e, "invitation revoke failed");
-        ApiError(
+        ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Не удалось отозвать приглашение",
         )
     })?;
     if !changed {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::CONFLICT,
             "Приглашение уже активировано, использовано или номер не существует",
         ));
@@ -946,11 +1023,11 @@ async fn admin_list_campaigns(
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<CampaignAdminItem>>, ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     let campaigns = state.store.list_campaigns().await.map_err(|error| {
         tracing::error!(?error, "campaign list failed");
-        ApiError(
+        ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Не удалось загрузить кампании",
         )
@@ -959,7 +1036,7 @@ async fn admin_list_campaigns(
     // participant lookup (N+1). Counts only need invitation state, not likes.
     let ornaments = state.store.list_ornaments().await.map_err(|error| {
         tracing::error!(?error, "campaign invitation counts lookup failed");
-        ApiError(
+        ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Не удалось загрузить данные кампании",
         )
@@ -993,13 +1070,13 @@ async fn admin_create_named_campaign(
     Json(payload): Json<CreateNamedCampaign>,
 ) -> Result<(StatusCode, Json<CreateCampaignResponse>), ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
 
     let name = payload.name.trim();
     if name.is_empty() || name.chars().count() > 100 {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Название кампании должно содержать от 1 до 100 символов",
         ));
@@ -1012,7 +1089,7 @@ async fn admin_create_named_campaign(
         .await
         .map_err(|error| {
             tracing::error!(?error, "campaign creation failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось создать кампанию",
             )
@@ -1034,7 +1111,7 @@ async fn admin_create_named_campaign(
         .await
     {
         tracing::error!(?error, campaign_id = %campaign_id, "campaign invitations creation failed after campaign record creation");
-        return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Кампания создана, но не удалось создать приглашения; повторите операцию после проверки кампании"));
+        return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Кампания создана, но не удалось создать приглашения; повторите операцию после проверки кампании"));
     }
 
     let campaign_item = CampaignAdminItem {
@@ -1093,7 +1170,7 @@ async fn admin_delete_campaign(
     Json(payload): Json<DeleteCampaign>,
 ) -> Result<StatusCode, ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
 
@@ -1104,22 +1181,22 @@ async fn admin_delete_campaign(
         .map_err(|error| {
             let message = error.to_string();
             if message.contains("legacy campaign") {
-                ApiError(
+                ApiError::new(
                     StatusCode::FORBIDDEN,
                     "Существующую кампанию удалить нельзя",
                 )
             } else if message.contains("confirmation") {
-                ApiError(StatusCode::BAD_REQUEST, "Название кампании не совпадает")
+                ApiError::new(StatusCode::BAD_REQUEST, "Название кампании не совпадает")
             } else {
                 tracing::error!(?error, campaign_id = %campaign_id, "campaign deletion failed");
-                ApiError(
+                ApiError::new(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Не удалось удалить кампанию",
                 )
             }
         })?;
     let Some(avatar_filenames) = avatar_filenames else {
-        return Err(ApiError(StatusCode::NOT_FOUND, "Кампания не найдена"));
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"));
     };
 
     let avatar_dir = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
@@ -1133,7 +1210,7 @@ async fn admin_delete_campaign(
             campaign_id = %campaign_id,
             "campaign avatar cleanup failed; deletion remains retryable"
         );
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Не удалось удалить фотографии кампании; повторите попытку",
         ));
@@ -1145,13 +1222,13 @@ async fn admin_delete_campaign(
         .await
         .map_err(|error| {
             tracing::error!(?error, campaign_id = %campaign_id, "campaign finalization failed");
-            ApiError(
+            ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось завершить удаление кампании",
             )
         })?;
     if !finalized {
-        return Err(ApiError(StatusCode::NOT_FOUND, "Кампания не найдена"));
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1162,11 +1239,11 @@ async fn admin_campaign_participants(
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
 ) -> Result<Json<Vec<christmas_greetings::store::ParticipantSummary>>, ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     let participants = state.store.list_campaign_participants(&campaign_id).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, "campaign participants lookup failed");
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить участников кампании")
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить участников кампании")
     })?;
     Ok(Json(participants))
 }
@@ -1179,19 +1256,19 @@ async fn admin_add_campaign_invitations(
     Json(payload): Json<AddCampaignInvitations>,
 ) -> Result<(StatusCode, Json<Vec<CreatedInvitation>>), ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
     let count = payload.count;
     if !(1..=35).contains(&count) {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Количество приглашений должно быть от 1 до 35",
         ));
     }
     let existing = state.store.list_campaign_ornaments(&campaign_id).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, "campaign invitation lookup failed");
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить приглашения кампании")
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить приглашения кампании")
     })?;
     let occupied: std::collections::HashSet<i16> =
         existing.iter().map(|item| item.ornament_number).collect();
@@ -1200,7 +1277,7 @@ async fn admin_add_campaign_invitations(
         .take(count as usize)
         .collect();
     if available.len() != count as usize {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::CONFLICT,
             "В кампании недостаточно свободных номеров шаров",
         ));
@@ -1217,7 +1294,7 @@ async fn admin_add_campaign_invitations(
     }
     state.store.insert_campaign_invitations(&campaign_id, &hashes).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, "adding campaign invitations failed");
-        ApiError(StatusCode::CONFLICT, "Не удалось добавить приглашения; проверьте занятые номера и повторите попытку")
+        ApiError::new(StatusCode::CONFLICT, "Не удалось добавить приглашения; проверьте занятые номера и повторите попытку")
     })?;
     Ok((StatusCode::CREATED, Json(invitations)))
 }
@@ -1229,19 +1306,22 @@ async fn admin_reissue_campaign_invitation(
     axum::extract::Path((campaign_id, number)): axum::extract::Path<(String, i16)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
     if !(1..=35).contains(&number) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "Некорректный номер шара"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный номер шара",
+        ));
     }
     let token = random_secret();
     let changed = state.store.reissue_campaign_invitation(&campaign_id, number, &digest(&token)).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, number, "campaign invitation reissue failed");
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось перевыпустить приглашение")
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось перевыпустить приглашение")
     })?;
     if !changed {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::CONFLICT,
             "Приглашение уже активировано, использовано или не существует",
         ));
@@ -1258,18 +1338,21 @@ async fn admin_revoke_campaign_invitation(
     axum::extract::Path((campaign_id, number)): axum::extract::Path<(String, i16)>,
 ) -> Result<StatusCode, ApiError> {
     if session.role != "admin" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
     if !(1..=35).contains(&number) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "Некорректный номер шара"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный номер шара",
+        ));
     }
     let changed = state.store.revoke_campaign_invitation(&campaign_id, number).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, number, "campaign invitation revoke failed");
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось отозвать приглашение")
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось отозвать приглашение")
     })?;
     if !changed {
-        return Err(ApiError(
+        return Err(ApiError::new(
             StatusCode::CONFLICT,
             "Приглашение уже активировано, использовано или не существует",
         ));
@@ -1462,7 +1545,7 @@ async fn presence_ws(
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     if session.role != "admin" && session.role != "participant" {
-        return Err(ApiError(StatusCode::FORBIDDEN, "Недостаточно прав"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     Ok(ws
         .on_upgrade(move |socket| presence_connection(socket, state, session))
@@ -1690,5 +1773,45 @@ mod campaign_validation_tests {
             counts.get(christmas_greetings::store::LEGACY_CAMPAIGN_ID),
             Some(&(1, 0))
         );
+    }
+}
+
+#[cfg(test)]
+mod api_error_tests {
+    use super::ApiErrorKind;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn api_error_kinds_preserve_http_status_codes() {
+        let cases = [
+            (StatusCode::BAD_REQUEST, ApiErrorKind::BadRequest),
+            (StatusCode::UNAUTHORIZED, ApiErrorKind::Unauthorized),
+            (StatusCode::FORBIDDEN, ApiErrorKind::Forbidden),
+            (StatusCode::NOT_FOUND, ApiErrorKind::NotFound),
+            (StatusCode::CONFLICT, ApiErrorKind::Conflict),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                ApiErrorKind::ServiceUnavailable,
+            ),
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ApiErrorKind::InternalServerError,
+            ),
+        ];
+
+        for (status, expected_kind) in cases {
+            let kind = ApiErrorKind::from_status(status);
+            assert_eq!(kind, expected_kind);
+            assert_eq!(kind.status(), status);
+        }
+    }
+
+    #[test]
+    fn api_error_kind_preserves_unclassified_status_codes() {
+        let status = StatusCode::TOO_MANY_REQUESTS;
+        let kind = ApiErrorKind::from_status(status);
+
+        assert_eq!(kind, ApiErrorKind::Other(status));
+        assert_eq!(kind.status(), status);
     }
 }
