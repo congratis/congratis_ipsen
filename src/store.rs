@@ -630,7 +630,7 @@ impl Store {
 
     /// Deletes a non-legacy campaign. The campaign is marked as deleting first;
     /// all cleanup steps are scoped and safe to retry after a partial failure.
-    pub async fn delete_campaign(&self, campaign_id: &str, confirmation: &str) -> Result<bool> {
+    pub async fn delete_campaign_with_avatars(\n        &self,\n        campaign_id: &str,\n        confirmation: &str,\n    ) -> Result<Option<Vec<String>>> {
         let Some(campaign) = self.get_campaign(campaign_id).await? else {
             return Ok(false);
         };
@@ -653,8 +653,16 @@ impl Store {
             );
         }
 
+        // Snapshot avatar filenames after marking the campaign as deleting.
+        // New greeting submissions are rejected once the campaign is no longer active.
+        let ornaments = self.list_campaign_ornaments(campaign_id).await?;
+        let avatar_filenames = ornaments
+            .iter()
+            .filter_map(|ornament| ornament.avatar_filename.clone())
+            .collect::<Vec<_>>();
+
         // Remove only invitation documents that still carry this campaign ID.
-        for ornament in self.list_campaign_ornaments(campaign_id).await? {
+        for ornament in ornaments {
             let result = self
                 .first::<WriteResult>(
                     r.db(self.database.as_str())
@@ -743,7 +751,19 @@ impl Store {
                 result.first_error.unwrap_or_default()
             );
         }
-        Ok(result.deleted == 1)
+        if result.deleted == 1 {
+            Ok(Some(avatar_filenames))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Backwards-compatible boolean API for callers that do not need file cleanup data.
+    pub async fn delete_campaign(&self, campaign_id: &str, confirmation: &str) -> Result<bool> {
+        Ok(self
+            .delete_campaign_with_avatars(campaign_id, confirmation)
+            .await?
+            .is_some())
     }
 
     pub async fn list_campaign_ornaments(&self, campaign_id: &str) -> Result<Vec<Ornament>> {
