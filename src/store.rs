@@ -1607,6 +1607,36 @@ impl Store {
             .await?;
         Ok(())
     }
+
+    /// Removes sessions that can no longer authenticate any request.
+    /// Revoked sessions are safe to remove immediately; expired sessions are
+    /// removed once their expiry timestamp has passed.
+    pub async fn prune_auth_sessions(&self, now: i64) -> Result<u64> {
+        let expired_or_revoked = reql::func!(|session| {
+            session
+                .clone()
+                .get_field("revoked")
+                .default(r.expr(false))
+                .eq(true)
+                .or(session.get_field("expires_at").le(now))
+        });
+        let result = self
+            .first::<WriteResult>(
+                r.db(self.database.as_str())
+                    .table(SESSIONS_TABLE)
+                    .filter(expired_or_revoked)
+                    .delete(()),
+            )
+            .await?
+            .ok_or_else(|| anyhow!("missing expired session cleanup result"))?;
+        if result.errors != 0 {
+            bail!(
+                "expired session cleanup failed: {}",
+                result.first_error.unwrap_or_default()
+            );
+        }
+        Ok(result.deleted)
+    }
     pub async fn list_participants(&self) -> Result<Vec<ParticipantSummary>> {
         self.list_campaign_participants(LEGACY_CAMPAIGN_ID).await
     }
