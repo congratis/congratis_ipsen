@@ -645,3 +645,19 @@ pub(crate) fn form_file_input() -> String {
 pub(crate) fn submission_submit() -> String {
     sx("display:block;width:100%;margin-top:12px;padding:13px 18px;border:1px solid var(--line);border-radius:999px;background:linear-gradient(120deg,var(--gold),var(--gold-2));color:var(--ink);font-weight:700")
 }
+
+pub(crate) fn adm_header() -> String {
+    sxe("display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;margin:0 0 28px;padding:0 0 16px;border-bottom:1px solid var(--line);text-align:left", &[Ext::Media("(max-width:600px)", "align-items:flex-start;flex-direction:column;gap:12px;margin-bottom:20px")])
+}
+pub(crate) fn adm_header_brand() -> String {
+    sx("display:flex;align-items:baseline;gap:12px;flex-wrap:wrap")
+}
+pub(crate) fn adm_header_actions() -> String {
+    sx("display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap")
+}
+pub(crate) fn adm_header_user() -> String {
+    sx("color:var(--muted);font-size:13px")
+}
+pub(crate) fn adm_header_button() -> String {
+    sx("min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--cream);font-size:13px")
+}
