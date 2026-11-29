@@ -1,10 +1,10 @@
 use super::*;
-use std::time::Duration;
 use axum::{
     extract::DefaultBodyLimit,
     routing::{delete, get, post},
     Router,
 };
+use std::time::Duration;
 use tower_http::{services::ServeDir, trace::TraceLayer};
 
 pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Result<Router> {
