@@ -9,7 +9,7 @@ use christmas_greetings::store::AuthSession;
 use congratis_domain::validate_campaign_size;
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, env};
+use std::env;
 
 #[derive(Serialize)]
 pub(crate) struct CampaignSummary {
@@ -60,20 +60,6 @@ fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
     Ok((1..=count).collect())
 }
 
-fn add_campaign_count(
-    counts: &mut HashMap<String, (usize, usize)>,
-    campaign_id: Option<&str>,
-    submitted: bool,
-) {
-    let campaign_id = campaign_id
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID)
-        .to_owned();
-    let entry = counts.entry(campaign_id).or_default();
-    entry.0 += 1;
-    if submitted {
-        entry.1 += 1;
-    }
-}
 fn random_campaign_id() -> String {
     let mut bytes = [0u8; 16];
     OsRng.fill_bytes(&mut bytes);
@@ -94,42 +80,21 @@ pub(crate) async fn campaign_summary(
         .campaign_id
         .as_deref()
         .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
-    let participants = state
-        .store
-        .list_campaign_participants(campaign_id)
+    let summary = crate::services::admin::campaign_summary(&state.store, campaign_id)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "campaign summary lookup failed");
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign summary lookup failed");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось загрузить состояние кампании",
             )
         })?;
-    let participant_count = participants.len();
-    let submitted_count = participants
-        .iter()
-        .filter(|participant| participant.submitted)
-        .count();
-    let campaign_name = state
-        .store
-        .get_campaign(campaign_id)
-        .await
-        .map_err(|e| {
-            tracing::error!(?e, "campaign title lookup failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось загрузить название кампании",
-            )
-        })?
-        .map(|campaign| campaign.name)
-        .unwrap_or_else(|| "Congratis".to_owned());
     Ok(Json(CampaignSummary {
-        participant_count,
-        submitted_count,
-        campaign_name,
+        participant_count: summary.participant_count,
+        submitted_count: summary.submitted_count,
+        campaign_name: summary.campaign_name,
     }))
 }
-
 pub(crate) async fn admin_create_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -180,44 +145,28 @@ pub(crate) async fn admin_list_campaigns(
     if session.role != "admin" {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
-    let campaigns = state.store.list_campaigns().await.map_err(|error| {
-        tracing::error!(?error, "campaign list failed");
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Не удалось загрузить кампании",
-        )
-    })?;
-    // One table read for all campaigns replaces the previous per-campaign
-    // participant lookup (N+1). Counts only need invitation state, not likes.
-    let ornaments = state.store.list_ornaments().await.map_err(|error| {
-        tracing::error!(?error, "campaign invitation counts lookup failed");
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Не удалось загрузить данные кампании",
-        )
-    })?;
-    let mut counts = HashMap::<String, (usize, usize)>::new();
-    for ornament in ornaments {
-        add_campaign_count(&mut counts, ornament.campaign_id.as_deref(), ornament.used);
-    }
-
-    let items = campaigns
-        .into_iter()
-        .map(|campaign| {
-            let (participant_count, submitted_count) =
-                counts.get(&campaign.id).copied().unwrap_or_default();
-            CampaignAdminItem {
+    let campaigns = crate::services::admin::list_campaigns(&state.store)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "campaign list failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить кампании",
+            )
+        })?;
+    Ok(Json(
+        campaigns
+            .into_iter()
+            .map(|campaign| CampaignAdminItem {
                 id: campaign.id,
                 name: campaign.name,
                 created_at: campaign.created_at,
-                participant_count,
-                submitted_count,
-            }
-        })
-        .collect();
-    Ok(Json(items))
+                participant_count: campaign.participant_count,
+                submitted_count: campaign.submitted_count,
+            })
+            .collect(),
+    ))
 }
-
 pub(crate) async fn admin_create_named_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -358,8 +307,7 @@ pub(crate) async fn admin_delete_campaign(
 
 #[cfg(test)]
 mod campaign_validation_tests {
-    use super::{add_campaign_count, campaign_numbers};
-    use std::collections::HashMap;
+    use super::campaign_numbers;
 
     #[test]
     fn campaign_size_accepts_only_one_through_thirty_five() {
@@ -367,21 +315,5 @@ mod campaign_validation_tests {
         assert_eq!(campaign_numbers(35).unwrap().len(), 35);
         assert!(campaign_numbers(0).is_err());
         assert!(campaign_numbers(36).is_err());
-    }
-
-    #[test]
-    fn campaign_counts_include_all_invitations_and_track_submissions() {
-        let mut counts = HashMap::new();
-        add_campaign_count(&mut counts, Some("campaign-a"), false);
-        add_campaign_count(&mut counts, Some("campaign-a"), true);
-        add_campaign_count(&mut counts, Some("campaign-b"), true);
-        add_campaign_count(&mut counts, None, false);
-
-        assert_eq!(counts.get("campaign-a"), Some(&(2, 1)));
-        assert_eq!(counts.get("campaign-b"), Some(&(1, 1)));
-        assert_eq!(
-            counts.get(christmas_greetings::store::LEGACY_CAMPAIGN_ID),
-            Some(&(1, 0))
-        );
     }
 }

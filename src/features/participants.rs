@@ -1,4 +1,4 @@
-use crate::{ApiError, AppState};
+use crate::{services, ApiError, AppState};
 use axum::{
     extract::{Extension, State},
     http::StatusCode,
@@ -13,13 +13,15 @@ pub(crate) async fn admin_participants(
     if session.role != "admin" {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
-    let participants = state.store.list_participants().await.map_err(|e| {
-        tracing::error!(?e, "participant listing failed");
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Не удалось загрузить участников",
-        )
-    })?;
+    let participants = services::admin::list_participants(&state.store)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "participant listing failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить участников",
+            )
+        })?;
     Ok(Json(participants))
 }
 
@@ -31,9 +33,14 @@ pub(crate) async fn admin_campaign_participants(
     if session.role != "admin" {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
-    let participants = state.store.list_campaign_participants(&campaign_id).await.map_err(|error| {
-        tracing::error!(?error, campaign_id = %campaign_id, "campaign participants lookup failed");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить участников кампании")
-    })?;
+    let participants = services::admin::list_campaign_participants(&state.store, &campaign_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign participants lookup failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить участников кампании",
+            )
+        })?;
     Ok(Json(participants))
 }
