@@ -47,8 +47,14 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
         .route("/api/me", get(features::auth::me))
         .route("/api/events", get(sse_events))
         .route("/api/presence", get(presence_ws))
-        .route("/api/greetings", get(features::greetings::list_greetings).post(features::greetings::submit))
-        .route("/api/greetings/{number}/like", post(features::greetings::toggle_greeting_like))
+        .route(
+            "/api/greetings",
+            get(features::greetings::list_greetings).post(features::greetings::submit),
+        )
+        .route(
+            "/api/greetings/{number}/like",
+            post(features::greetings::toggle_greeting_like),
+        )
         .route("/api/leaderboard", get(features::leaderboard::leaderboard))
         .route("/api/campaign", get(features::campaigns::campaign_summary))
         .route(
@@ -80,7 +86,10 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
             "/api/admin/campaigns/{campaign_id}/invitations/{number}/revoke",
             post(features::invitations::admin_revoke_campaign_invitation),
         )
-        .route("/api/admin/participants", get(features::participants::admin_participants))
+        .route(
+            "/api/admin/participants",
+            get(features::participants::admin_participants),
+        )
         .route(
             "/api/admin/invitations/{number}/reissue",
             post(features::invitations::admin_reissue_invitation),
