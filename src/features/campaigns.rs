@@ -130,7 +130,6 @@ pub(crate) async fn campaign_summary(
     }))
 }
 
-
 pub(crate) async fn admin_create_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -173,7 +172,6 @@ pub(crate) async fn admin_create_campaign(
         })?;
     Ok((StatusCode::CREATED, Json(created)))
 }
-
 
 pub(crate) async fn admin_list_campaigns(
     State(state): State<AppState>,
@@ -219,7 +217,6 @@ pub(crate) async fn admin_list_campaigns(
         .collect();
     Ok(Json(items))
 }
-
 
 pub(crate) async fn admin_create_named_campaign(
     State(state): State<AppState>,
@@ -287,7 +284,6 @@ pub(crate) async fn admin_create_named_campaign(
         }),
     ))
 }
-
 
 pub(crate) async fn admin_delete_campaign(
     State(state): State<AppState>,
@@ -359,7 +355,6 @@ pub(crate) async fn admin_delete_campaign(
     }
     Ok(StatusCode::NO_CONTENT)
 }
-
 
 #[cfg(test)]
 mod campaign_validation_tests {
