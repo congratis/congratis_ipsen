@@ -145,20 +145,27 @@ pub(crate) async fn admin_list_campaigns(
     if session.role != "admin" {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
-    let campaigns = crate::services::admin::list_campaigns(&state.store).await.map_err(|error| {
-        tracing::error!(?error, "campaign list failed");
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Не удалось загрузить кампании",
-        )
-    })?;
-    Ok(Json(campaigns.into_iter().map(|campaign| CampaignAdminItem {
-        id: campaign.id,
-        name: campaign.name,
-        created_at: campaign.created_at,
-        participant_count: campaign.participant_count,
-        submitted_count: campaign.submitted_count,
-    }).collect()))
+    let campaigns = crate::services::admin::list_campaigns(&state.store)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "campaign list failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить кампании",
+            )
+        })?;
+    Ok(Json(
+        campaigns
+            .into_iter()
+            .map(|campaign| CampaignAdminItem {
+                id: campaign.id,
+                name: campaign.name,
+                created_at: campaign.created_at,
+                participant_count: campaign.participant_count,
+                submitted_count: campaign.submitted_count,
+            })
+            .collect(),
+    ))
 }
 pub(crate) async fn admin_create_named_campaign(
     State(state): State<AppState>,
@@ -309,5 +316,4 @@ mod campaign_validation_tests {
         assert!(campaign_numbers(0).is_err());
         assert!(campaign_numbers(36).is_err());
     }
-
 }

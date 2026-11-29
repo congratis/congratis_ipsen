@@ -35,15 +35,16 @@ pub(crate) async fn admin_reissue_invitation(
         ));
     }
     let token = random_secret();
-    let changed = crate::services::admin::reissue_invitation(&state.store, None, number, &digest(&token))
-        .await
-        .map_err(|e| {
-            tracing::error!(?e, "invitation reissue failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось перевыпустить приглашение",
-            )
-        })?;
+    let changed =
+        crate::services::admin::reissue_invitation(&state.store, None, number, &digest(&token))
+            .await
+            .map_err(|e| {
+                tracing::error!(?e, "invitation reissue failed");
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Не удалось перевыпустить приглашение",
+                )
+            })?;
     if !changed {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -70,13 +71,15 @@ pub(crate) async fn admin_revoke_invitation(
             "Некорректный номер шара",
         ));
     }
-    let changed = crate::services::admin::revoke_invitation(&state.store, None, number).await.map_err(|e| {
-        tracing::error!(?e, "invitation revoke failed");
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Не удалось отозвать приглашение",
-        )
-    })?;
+    let changed = crate::services::admin::revoke_invitation(&state.store, None, number)
+        .await
+        .map_err(|e| {
+            tracing::error!(?e, "invitation revoke failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось отозвать приглашение",
+            )
+        })?;
     if !changed {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
