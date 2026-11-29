@@ -1,6 +1,5 @@
 //! HTTP-клиент: запросы, разбор ошибок, JSON-хелперы.
 
-use crate::prelude::*;
 
 
 async fn api_request<F, E>(
@@ -105,3 +104,5 @@ pub(crate) async fn delete_json(
     api_request(request.send(), false).await?;
     Ok(())
 }
+
+use crate::prelude::*;
