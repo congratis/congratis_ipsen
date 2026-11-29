@@ -104,4 +104,3 @@ pub(crate) async fn delete_json(
     api_request(request.send(), false).await?;
     Ok(())
 }
-

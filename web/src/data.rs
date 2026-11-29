@@ -2,7 +2,10 @@
 
 use crate::api::{get_json, post_json};
 use crate::avatars::preload_avatar_images;
-use crate::models::{CampaignAdminItem, CampaignSummary, LeaderboardEntry, LikeResponse, Participant};
+use crate::models::{
+    CampaignAdminItem, CampaignSummary, LeaderboardEntry, LikeResponse, Participant,
+};
+use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
 use crate::prelude::*;
