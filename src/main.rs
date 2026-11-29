@@ -10,7 +10,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Extension, State,
     },
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
@@ -18,14 +18,11 @@ use axum::{
     Json,
 };
 use christmas_greetings::store::{AuthSession, GreetingEvent, Store};
-use features::auth::random_secret;
 use futures::{stream, SinkExt};
-use rand::{rngs::OsRng, RngCore};
 use serde::Serialize;
 use std::{
     collections::HashMap,
     convert::Infallible,
-    env,
     net::SocketAddr,
     sync::Arc,
     time::{Duration, Instant},
@@ -423,7 +420,7 @@ mod avatar_cleanup_tests {
     async fn cleanup_is_scoped_safe_and_idempotent() {
         let root = std::env::temp_dir().join(format!(
             "congratis-avatar-cleanup-{}",
-            super::random_secret()
+            crate::features::auth::random_secret()
         ));
         let avatar_dir = root.join("avatars");
         tokio::fs::create_dir_all(&avatar_dir)
