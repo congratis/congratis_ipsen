@@ -10,7 +10,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Extension, State,
     },
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, StatusCode},
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
@@ -21,7 +21,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::store::{AuthSession, GreetingEvent, Store};
 use congratis_api_types::greetings::Greeting;
 use congratis_domain::validate_campaign_size;
-use features::auth::{digest, is_valid_secret, random_secret, verify_csrf};
+use features::auth::{digest, random_secret, verify_csrf};
 use futures::{stream, SinkExt};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
