@@ -1,4 +1,4 @@
-use crate::features::auth::{digest, random_secret, verify_csrf};
+use crate::features::auth::verify_csrf;
 use crate::{ApiError, AppState};
 use axum::{
     extract::{Extension, State},
@@ -6,16 +6,11 @@ use axum::{
     Json,
 };
 use christmas_greetings::store::AuthSession;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub(crate) struct AddCampaignInvitations {
     count: i16,
-}
-#[derive(Serialize)]
-pub(crate) struct CreatedInvitation {
-    ornament_number: i16,
-    token: String,
 }
 
 pub(crate) async fn admin_reissue_invitation(
@@ -34,27 +29,26 @@ pub(crate) async fn admin_reissue_invitation(
             "Некорректный номер шара",
         ));
     }
-    let token = random_secret();
-    let changed =
-        crate::services::admin::reissue_invitation(&state.store, None, number, &digest(&token))
-            .await
-            .map_err(|e| {
-                tracing::error!(?e, "invitation reissue failed");
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Не удалось перевыпустить приглашение",
-                )
-            })?;
-    if !changed {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "Приглашение уже активировано, использовано или номер не существует",
-        ));
-    }
+    let token = crate::services::admin::reissue_invitation(&state.store, None, number)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "invitation reissue failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось перевыпустить приглашение",
+            )
+        })?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "Приглашение уже активировано, использовано или номер не существует",
+            )
+        })?;
     Ok(Json(
         serde_json::json!({"ornament_number":number,"token":token}),
     ))
 }
+
 pub(crate) async fn admin_revoke_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -73,8 +67,8 @@ pub(crate) async fn admin_revoke_invitation(
     }
     let changed = crate::services::admin::revoke_invitation(&state.store, None, number)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "invitation revoke failed");
+        .map_err(|error| {
+            tracing::error!(?error, "invitation revoke failed");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось отозвать приглашение",
@@ -95,47 +89,42 @@ pub(crate) async fn admin_add_campaign_invitations(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
     Json(payload): Json<AddCampaignInvitations>,
-) -> Result<(StatusCode, Json<Vec<CreatedInvitation>>), ApiError> {
+) -> Result<
+    (
+        StatusCode,
+        Json<Vec<crate::services::admin::CreatedInvitation>>,
+    ),
+    ApiError,
+> {
     if session.role != "admin" {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
-    let count = payload.count;
-    if !(1..=35).contains(&count) {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Количество приглашений должно быть от 1 до 35",
-        ));
-    }
-    let existing = state.store.list_campaign_ornaments(&campaign_id).await.map_err(|error| {
-        tracing::error!(?error, campaign_id = %campaign_id, "campaign invitation lookup failed");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить приглашения кампании")
-    })?;
-    let occupied: std::collections::HashSet<i16> =
-        existing.iter().map(|item| item.ornament_number).collect();
-    let available: Vec<i16> = (1..=35)
-        .filter(|number| !occupied.contains(number))
-        .take(count as usize)
-        .collect();
-    if available.len() != count as usize {
-        return Err(ApiError::new(
+    let invitations = crate::services::admin::add_campaign_invitations(
+        &state.store,
+        &campaign_id,
+        payload.count,
+    )
+    .await
+    .map_err(|error| match error {
+        crate::services::admin::AddCampaignInvitationsError::Lookup(error) => {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign invitation lookup failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить приглашения кампании",
+            )
+        }
+        crate::services::admin::AddCampaignInvitationsError::InsufficientSlots => ApiError::new(
             StatusCode::CONFLICT,
             "В кампании недостаточно свободных номеров шаров",
-        ));
-    }
-    let mut hashes = Vec::with_capacity(available.len());
-    let mut invitations = Vec::with_capacity(available.len());
-    for number in available {
-        let token = random_secret();
-        hashes.push((number, digest(&token)));
-        invitations.push(CreatedInvitation {
-            ornament_number: number,
-            token,
-        });
-    }
-    state.store.insert_campaign_invitations(&campaign_id, &hashes).await.map_err(|error| {
-        tracing::error!(?error, campaign_id = %campaign_id, "adding campaign invitations failed");
-        ApiError::new(StatusCode::CONFLICT, "Не удалось добавить приглашения; проверьте занятые номера и повторите попытку")
+        ),
+        crate::services::admin::AddCampaignInvitationsError::Insert(error) => {
+            tracing::error!(?error, campaign_id = %campaign_id, "adding campaign invitations failed");
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "Не удалось добавить приглашения; проверьте занятые номера и повторите попытку",
+            )
+        }
     })?;
     Ok((StatusCode::CREATED, Json(invitations)))
 }
@@ -156,17 +145,25 @@ pub(crate) async fn admin_reissue_campaign_invitation(
             "Некорректный номер шара",
         ));
     }
-    let token = random_secret();
-    let changed = crate::services::admin::reissue_invitation(&state.store, Some(&campaign_id), number, &digest(&token)).await.map_err(|error| {
+    let token = crate::services::admin::reissue_invitation(
+        &state.store,
+        Some(&campaign_id),
+        number,
+    )
+    .await
+    .map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, number, "campaign invitation reissue failed");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось перевыпустить приглашение")
-    })?;
-    if !changed {
-        return Err(ApiError::new(
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Не удалось перевыпустить приглашение",
+        )
+    })?
+    .ok_or_else(|| {
+        ApiError::new(
             StatusCode::CONFLICT,
             "Приглашение уже активировано, использовано или не существует",
-        ));
-    }
+        )
+    })?;
     Ok(Json(
         serde_json::json!({"ornament_number":number,"token":token}),
     ))
@@ -188,9 +185,18 @@ pub(crate) async fn admin_revoke_campaign_invitation(
             "Некорректный номер шара",
         ));
     }
-    let changed = crate::services::admin::revoke_invitation(&state.store, Some(&campaign_id), number).await.map_err(|error| {
+    let changed = crate::services::admin::revoke_invitation(
+        &state.store,
+        Some(&campaign_id),
+        number,
+    )
+    .await
+    .map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, number, "campaign invitation revoke failed");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось отозвать приглашение")
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Не удалось отозвать приглашение",
+        )
     })?;
     if !changed {
         return Err(ApiError::new(
