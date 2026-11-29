@@ -1,6 +1,11 @@
-use crate::{remove_campaign_avatar_files, ApiError, AppState};
 use crate::features::auth::verify_csrf;
-use axum::{extract::{Extension, State}, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
+use crate::{remove_campaign_avatar_files, ApiError, AppState};
+use axum::{
+    extract::{Extension, State},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    Json,
+};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::store::AuthSession;
 use congratis_api_types::greetings::Greeting;
