@@ -42,7 +42,7 @@ pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
     restore_dialog_focus(state);
 }
 
-fn focus_first_dialog_control(dialog_id: &'static str) {
+fn focus_first_dialog_control(dialog_id: String) {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
@@ -74,7 +74,7 @@ pub(crate) fn open_dialog(dialog_id: &'static str) {
         let Some(window) = web_sys::window() else {
             return;
         };
-        let callback = Closure::once_into_js(move || focus_first_dialog_control(dialog_id));
+        let callback = Closure::once_into_js(move || focus_first_dialog_control(dialog_id.to_owned()));
         let _ = window.request_animation_frame(callback.unchecked_ref());
     });
     let _ = window.request_animation_frame(callback.unchecked_ref());
@@ -230,4 +230,19 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
     {
         callback.forget();
     }
+}
+
+/// Открывает диалог с динамическим id (например, для каждой карточки кампании).
+pub(crate) fn open_dialog_owned(dialog_id: String) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let callback = Closure::once_into_js(move || {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let callback = Closure::once_into_js(move || focus_first_dialog_control(dialog_id));
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    });
+    let _ = window.request_animation_frame(callback.unchecked_ref());
 }

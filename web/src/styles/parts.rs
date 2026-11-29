@@ -747,3 +747,7 @@ pub(crate) fn adm_new_campaign_button() -> String {
 pub(crate) fn adm_dialog_box() -> String {
     sxe("position:relative;width:min(100%,520px);max-height:min(88vh,760px);overflow-y:auto;padding:34px 28px 28px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(145deg,var(--bg),var(--bg-deep));box-shadow:0 25px 90px #0009;text-align:left", &[Ext::Media("(max-width:480px)", "padding:34px 18px 22px")])
 }
+
+pub(crate) fn adm_danger_button() -> String {
+    sx("display:block;width:100%;margin-top:16px;padding:12px 16px;border:1px solid var(--ruby);border-radius:10px;background:color-mix(in srgb,var(--ruby) 14%,transparent);color:var(--ruby);font-weight:700")
+}

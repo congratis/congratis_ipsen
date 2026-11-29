@@ -7,7 +7,7 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::set_note;
-use crate::dialog::{close_dialog, open_dialog};
+use crate::dialog::{close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger};
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     html!("div", {
@@ -15,7 +15,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
             .class(styles::adm_new_campaign_button())
             .attr("type", "button")
             .text("+ Новая кампания")
-            .event(|_: events::Click| open_dialog("admin-create-campaign-dialog"))
+            .event(clone!(state => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog("admin-create-campaign-dialog"); }))
         }))
         .child(html!("dialog", {
             .class(styles::overlay())
@@ -108,6 +108,103 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     })
 }
 
+
+fn delete_campaign_dialog(state: &AppState, campaign_id: &str, campaign_name: &str) -> Dom {
+    let state = state.clone();
+    let campaign_id = campaign_id.to_owned();
+    let campaign_name = campaign_name.to_owned();
+    let dialog_id = format!("delete-campaign-{campaign_id}");
+    let title_id = format!("{dialog_id}-title");
+    let confirmation = Mutable::new(String::new());
+    html!("div", {
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .text("Удалить кампанию…")
+            .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog_owned(dialog_id.clone()); }))
+        }))
+        .child(html!("dialog", {
+            .class(styles::overlay())
+            .attr("id", &dialog_id)
+            .attr("aria-labelledby", &title_id)
+            .event(clone!(state, dialog_id => move |event: events::KeyDown| {
+                if event.key() == "Escape" {
+                    event.prevent_default();
+                    close_dialog(&state, &dialog_id);
+                }
+            }))
+            .child(html!("section", {
+                .class(styles::adm_dialog_box())
+                .child(html!("button", {
+                    .class(styles::close())
+                    .attr("type", "button")
+                    .attr("aria-label", "Закрыть удаление кампании")
+                    .text("×")
+                    .event(clone!(state, dialog_id => move |_: events::Click| close_dialog(&state, &dialog_id)))
+                }))
+                .child(html!("div", {.class(styles::kicker_center()).text("DANGER ZONE")}))
+                .child(html!("h2", {
+                    .class(styles::adm_create_title())
+                    .attr("id", &title_id)
+                    .text("Удалить кампанию?")
+                }))
+                .child(html!("p", {
+                    .class(styles::muted())
+                    .text("Будут безвозвратно удалены приглашения, участники, сессии, поздравления и фотографии этой кампании.")
+                }))
+                .child(html!("label", {
+                    .class(styles::adm_list_label())
+                    .text(&format!("Для подтверждения введи название: {campaign_name}"))
+                    .child(html!("input", {
+                        .class(styles::adm_list_input())
+                        .attr("type", "text")
+                        .attr("autocomplete", "off")
+                        .attr("aria-label", "Подтверждение названия кампании")
+                        .prop("value", &confirmation.get_cloned())
+                        .event(clone!(confirmation => move |event: events::Input| {
+                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
+                                confirmation.set(input.value());
+                            }
+                        }))
+                    }))
+                }))
+                .child(html!("button", {
+                    .class(styles::adm_danger_button())
+                    .attr("type", "button")
+                    .text("Удалить без возможности восстановления")
+                    .event(clone!(state, dialog_id, campaign_id, campaign_name, confirmation => move |_: events::Click| {
+                        if confirmation.get_cloned() != campaign_name {
+                            set_note(&state, "Название кампании не совпадает");
+                            return;
+                        }
+                        let csrf = state.csrf();
+                        let current = state.clone();
+                        let path = format!("/api/admin/campaigns/{campaign_id}");
+                        let deleted_id = campaign_id.clone();
+                        let deleted_name = campaign_name.clone();
+                        let dialog_id = dialog_id.clone();
+                        spawn_local(async move {
+                            let body = serde_json::json!({ "confirm_name": deleted_name });
+                            match delete_json(&path, &body, &csrf).await {
+                                Ok(()) => {
+                                    if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
+                                        current.admin.selected_campaign.set(None);
+                                        current.admin.campaign_participants.set(None);
+                                    }
+                                    close_dialog(&current, &dialog_id);
+                                    set_note(&current, format!("Кампания «{deleted_name}» удалена."));
+                                    load_campaigns(current.clone()).await;
+                                }
+                                Err(error) => set_note(&current, error),
+                            }
+                        });
+                    }))
+                }))
+            }))
+        }))
+    })
+}
+
 fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     let id = campaign.id.clone();
     let name = campaign.name.clone();
@@ -133,34 +230,7 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
         .child(if protected {
             html!("span", {.class(styles::muted()).text("Удаление запрещено")})
         } else {
-            html!("button", {
-                .class(styles::adm_item_button())
-                .text("Удалить кампанию")
-                .event(clone!(state => move |_: events::Click| {
-                    let prompt = format!("Удаление кампании «{name}» необратимо удалит её приглашения, участников, сессии и поздравления.\n\nВведите точное название кампании для подтверждения:");
-                    let confirmation = web_sys::window().and_then(|window| window.prompt_with_message(&prompt).ok()).flatten();
-                    let Some(confirmation) = confirmation else { return; };
-                    let csrf = state.csrf();
-                    let current = state.clone();
-                    let path = format!("/api/admin/campaigns/{id}");
-                    let deleted_name = name.clone();
-                    let deleted_id = id.clone();
-                    spawn_local(async move {
-                        let body = serde_json::json!({ "confirm_name": confirmation });
-                        match delete_json(&path, &body, &csrf).await {
-                            Ok(()) => {
-                                if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
-                                    current.admin.selected_campaign.set(None);
-                                    current.admin.campaign_participants.set(None);
-                                }
-                                set_note(&current, format!("Кампания «{deleted_name}» удалена."));
-                                load_campaigns(current.clone()).await;
-                            }
-                            Err(error) => set_note(&current, error),
-                        }
-                    });
-                }))
-            })
+            delete_campaign_dialog(&state, &id, &name)
         })
     })
 }
