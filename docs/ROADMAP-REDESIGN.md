@@ -18,12 +18,19 @@
 
 | Патч | Задача | Суть |
 |---|---|---|
-| до patch-6 | ROADMAP, A4, A5.1 | roadmap; `close_dialog` / `open_dialog`; `PresentationState` |
+| patch-1 | A1, A2, A3 | `participant_tree` разнесён на `views/participant/*`; общие функции `own_ornament`, `logout`, `step_prev/next`, `nav_button`, `slide_content`, `like_button`; шары строятся один раз |
+| patch-2 | A6 | стили перенесены в код (`styles/`), `style.css` удалён, единая константа `SLIDE_MS` |
+| patch-3 | ROADMAP | `docs/ROADMAP-REDESIGN.md` |
+| patch-4 | A4 | `close_dialog(state, id)` и `open_dialog(id)` |
+| patch-5 | A5.1 | `PresentationState` |
 | patch-6 | A5.2 | `SubmissionState` |
 | patch-7 | A5.3 | `AdminState` |
 | patch-8 | A5.4 | `RealtimeState`, конец этапа A |
 | patch-9 | B1.1 | `styles/tokens.rs`, переменные `:root` |
 | patch-10 | B1.2 | цвета и радиус в `parts.rs` / `global.rs` на токены |
+| patch-11 | B2.1 | `frame_to_image` и `ornament_positions_in_image`, 6 юнит-тестов |
+
+Нумерация patch-1…5 восстановлена по порядку выдачи; patch-1 и patch-2 были выданы в предыдущей сессии (ветка `refactor/participant-split`).
 
 Проверено: `cargo check` и `cargo clippy`. В браузере и e2e патчи не запускались, это делает владелец репозитория.
 
@@ -53,7 +60,7 @@
 
 - [x] **B1.1** Токены: цвета, радиус, шрифты в `styles/tokens.rs` (константы и `:root` переменные в `global.rs`).
 - [x] **B1.2** Перекрасить существующие части на токены, без смены DOM. Заменены точные совпадения hex (`#e8c77b`, `#c69a4c`, `#fff5dc`, `#0b2a24`, `#24352a`, `#d8b96d55`) и `border-radius:22px`. Цвета с альфой (`#e8c77b88`) и оттенки вне палитры оставлены как есть.
-- [ ] **B2.1** `ornament_positions`: пересчёт «% кадра» в «% картинки» (K ≈ 0.837), юнит-тест длины и границ.
+- [x] **B2.1** Пересчёт «% кадра» в «% картинки» (K ≈ 0.837): `ornament_positions_in_image`, юнит-тесты длины, границ и пересчёта. Текущая сцена по-прежнему использует `ornament_positions` (% кадра), переключение в B2.2.
 - [ ] **B2.2** Компонент `scene(mode)`: контейнер `container-type:size`, «мир» `max(100cqw, 100cqh*1.7917)`.
 - [ ] **B2.3** Размер шара через `clamp()`, `.dense` для больших кампаний, область нажатия ≥24px.
 - [ ] **B3.1** Layout: сцена + боковая панель 400px (desktop).

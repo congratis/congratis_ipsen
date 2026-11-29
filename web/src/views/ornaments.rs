@@ -1,4 +1,25 @@
 //! Раскладка игрушек на ёлке.
+//!
+//! `ornament_positions` отдаёт координаты в процентах кадра 3:2 (текущая сцена).
+//! `ornament_positions_in_image` пересчитывает их в проценты самой картинки: так
+//! считает сцена макета (`object-fit: cover` без JS, B2.2).
+
+/// Соотношение сторон картинки сцены (2752×1536).
+pub(crate) const IMAGE_ASPECT: f64 = 2752.0 / 1536.0;
+/// Соотношение сторон кадра, в котором заданы исходные координаты.
+const FRAME_ASPECT: f64 = 1.5;
+/// Коэффициент пересчёта по горизонтали: кадр уже картинки, K ≈ 0.837.
+pub(crate) const FRAME_TO_IMAGE_X: f64 = FRAME_ASPECT / IMAGE_ASPECT;
+
+/// Координаты из «% кадра 3:2» в «% картинки»: `x' = 50 + (x − 50)·K`, `y` не меняется.
+pub(crate) fn frame_to_image(point: (f64, f64)) -> (f64, f64) {
+    (50.0 + (point.0 - 50.0) * FRAME_TO_IMAGE_X, point.1)
+}
+
+#[allow(dead_code)] // используется сценой макета в B2.2
+pub(crate) fn ornament_positions_in_image(count: usize) -> Vec<(f64, f64)> {
+    ornament_positions(count).into_iter().map(frame_to_image).collect()
+}
 
 pub(crate) fn ornament_positions(count: usize) -> Vec<(f64, f64)> {
     const DEFAULT: [(f64, f64); 20] = [
@@ -51,4 +72,51 @@ pub(crate) fn ornament_positions(count: usize) -> Vec<(f64, f64)> {
         remaining -= columns;
     }
     points
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn length_matches_count_up_to_35() {
+        for count in 0..=35 {
+            assert_eq!(ornament_positions(count).len(), count, "count={count}");
+            assert_eq!(ornament_positions_in_image(count).len(), count, "count={count}");
+        }
+    }
+
+    #[test]
+    fn count_above_35_is_capped() {
+        assert_eq!(ornament_positions(50).len(), 35);
+    }
+
+    #[test]
+    fn coordinates_stay_inside_bounds() {
+        for count in 0..=35 {
+            for (x, y) in ornament_positions(count).into_iter().chain(ornament_positions_in_image(count)) {
+                assert!((0.0..=100.0).contains(&x), "x={x} count={count}");
+                assert!((0.0..=100.0).contains(&y), "y={y} count={count}");
+            }
+        }
+    }
+
+    #[test]
+    fn layout_is_deterministic() {
+        assert_eq!(ornament_positions(13), ornament_positions(13));
+    }
+
+    #[test]
+    fn factor_is_about_0_837() {
+        assert!((FRAME_TO_IMAGE_X - 0.837).abs() < 0.001);
+    }
+
+    #[test]
+    fn conversion_keeps_center_and_y_and_narrows_x() {
+        assert_eq!(frame_to_image((50.0, 40.0)), (50.0, 40.0));
+        let (x, y) = frame_to_image((70.0, 33.0));
+        assert_eq!(y, 33.0);
+        assert!((x - (50.0 + 20.0 * FRAME_TO_IMAGE_X)).abs() < 1e-9);
+        assert!(x < 70.0);
+    }
 }
