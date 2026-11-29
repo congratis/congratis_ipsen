@@ -1,6 +1,10 @@
-use crate::{remove_campaign_avatar_files, ApiError, AppState};
 use crate::features::auth::{digest, random_secret, verify_csrf};
-use axum::{extract::{Extension, State}, http::{HeaderMap, StatusCode}, Json};
+use crate::{remove_campaign_avatar_files, ApiError, AppState};
+use axum::{
+    extract::{Extension, State},
+    http::{HeaderMap, StatusCode},
+    Json,
+};
 use christmas_greetings::store::AuthSession;
 use congratis_domain::validate_campaign_size;
 use rand::{rngs::OsRng, RngCore};
@@ -8,26 +12,26 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, env};
 
 #[derive(Serialize)]
-struct CampaignSummary {
+pub(crate) struct CampaignSummary {
     participant_count: usize,
     submitted_count: usize,
     campaign_name: String,
 }
 #[derive(Deserialize)]
-struct CreateCampaign {
+pub(crate) struct CreateCampaign {
     participant_count: i16,
 }
 #[derive(Deserialize)]
-struct CreateNamedCampaign {
+pub(crate) struct CreateNamedCampaign {
     name: String,
     participant_count: i16,
 }
 #[derive(Deserialize)]
-struct DeleteCampaign {
+pub(crate) struct DeleteCampaign {
     confirm_name: String,
 }
 #[derive(Serialize)]
-struct CampaignAdminItem {
+pub(crate) struct CampaignAdminItem {
     id: String,
     name: String,
     created_at: i64,
@@ -35,13 +39,13 @@ struct CampaignAdminItem {
     submitted_count: usize,
 }
 #[derive(Serialize)]
-struct CreateCampaignResponse {
+pub(crate) struct CreateCampaignResponse {
     campaign: CampaignAdminItem,
     invitations: Vec<CreatedInvitation>,
 }
 
 #[derive(Serialize)]
-struct CreatedInvitation {
+pub(crate) struct CreatedInvitation {
     ornament_number: i16,
     token: String,
 }
