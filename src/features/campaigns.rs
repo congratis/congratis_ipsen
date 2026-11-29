@@ -9,7 +9,7 @@ use christmas_greetings::store::AuthSession;
 use congratis_domain::validate_campaign_size;
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, env};
+use std::env;
 
 #[derive(Serialize)]
 pub(crate) struct CampaignSummary {
@@ -60,20 +60,6 @@ fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
     Ok((1..=count).collect())
 }
 
-fn add_campaign_count(
-    counts: &mut HashMap<String, (usize, usize)>,
-    campaign_id: Option<&str>,
-    submitted: bool,
-) {
-    let campaign_id = campaign_id
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID)
-        .to_owned();
-    let entry = counts.entry(campaign_id).or_default();
-    entry.0 += 1;
-    if submitted {
-        entry.1 += 1;
-    }
-}
 fn random_campaign_id() -> String {
     let mut bytes = [0u8; 16];
     OsRng.fill_bytes(&mut bytes);
@@ -314,8 +300,7 @@ pub(crate) async fn admin_delete_campaign(
 
 #[cfg(test)]
 mod campaign_validation_tests {
-    use super::{add_campaign_count, campaign_numbers};
-    use std::collections::HashMap;
+    use super::campaign_numbers;
 
     #[test]
     fn campaign_size_accepts_only_one_through_thirty_five() {
@@ -325,19 +310,4 @@ mod campaign_validation_tests {
         assert!(campaign_numbers(36).is_err());
     }
 
-    #[test]
-    fn campaign_counts_include_all_invitations_and_track_submissions() {
-        let mut counts = HashMap::new();
-        add_campaign_count(&mut counts, Some("campaign-a"), false);
-        add_campaign_count(&mut counts, Some("campaign-a"), true);
-        add_campaign_count(&mut counts, Some("campaign-b"), true);
-        add_campaign_count(&mut counts, None, false);
-
-        assert_eq!(counts.get("campaign-a"), Some(&(2, 1)));
-        assert_eq!(counts.get("campaign-b"), Some(&(1, 1)));
-        assert_eq!(
-            counts.get(christmas_greetings::store::LEGACY_CAMPAIGN_ID),
-            Some(&(1, 0))
-        );
-    }
 }
