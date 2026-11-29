@@ -3,7 +3,7 @@
 use super::engine::{at_rule, global};
 
 pub(crate) fn install() {
-    global(":root", "color-scheme:dark;--gold:#e8c77b;--cream:#fff5dc");
+    super::tokens::install();
     global("*", "box-sizing:border-box");
     global(
         "body",
