@@ -1,14 +1,23 @@
 use crate::{ApiError, AppState};
 use axum::{
-    extract::{Extension, State, ws::{Message, WebSocket, WebSocketUpgrade}},
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Extension, State,
+    },
     http::StatusCode,
-    response::{sse::{Event, KeepAlive, Sse}, IntoResponse, Response,},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
     Json,
 };
 use christmas_greetings::store::AuthSession;
 use futures::{stream, SinkExt};
 use serde::Serialize;
-use std::{convert::Infallible, time::{Duration, Instant}};
+use std::{
+    convert::Infallible,
+    time::{Duration, Instant},
+};
 use tokio::sync::broadcast;
 
 pub(crate) async fn health(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
