@@ -45,8 +45,8 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
     let protected_routes = Router::new()
         .route("/api/auth/logout", post(features::auth::logout))
         .route("/api/me", get(features::auth::me))
-        .route("/api/events", get(sse_events))
-        .route("/api/presence", get(presence_ws))
+        .route("/api/events", get(features::runtime::sse_events))
+        .route("/api/presence", get(features::runtime::presence_ws))
         .route(
             "/api/greetings",
             get(features::greetings::list_greetings).post(features::greetings::submit),
@@ -104,7 +104,7 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
         ));
 
     let app = Router::new()
-        .route("/api/health", get(health))
+        .route("/api/health", get(features::runtime::health))
         .route(
             "/api/auth/participant/exchange",
             post(features::auth::participant_exchange),
