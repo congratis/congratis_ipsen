@@ -1,11 +1,14 @@
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
 use futures::TryStreamExt;
-use reql::{cmd::connect::Options, r, Session};
+use reql::{r, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{env, time::Duration};
 use tokio::sync::{broadcast, watch};
+
+mod connection;
+use connection::ConnectionConfig;
 
 const TABLE: &str = "ornaments";
 const TOKEN_INDEX: &str = "token_hash";
@@ -48,41 +51,6 @@ fn campaign_index_options() -> reql::cmd::get_all::Options {
     let mut options = reql::cmd::get_all::Options::default();
     options.index = Some(CAMPAIGN_INDEX.into());
     options
-}
-
-#[derive(Clone)]
-struct ConnectionConfig {
-    host: String,
-    port: u16,
-    user: String,
-    password: String,
-}
-
-impl ConnectionConfig {
-    fn from_env() -> Result<Self> {
-        Ok(Self {
-            host: env::var("RETHINKDB_HOST").unwrap_or_else(|_| "127.0.0.1".into()),
-            port: env::var("RETHINKDB_PORT")
-                .unwrap_or_else(|_| "28015".into())
-                .parse()
-                .context("RETHINKDB_PORT must be a valid TCP port")?,
-            user: env::var("RETHINKDB_USER").unwrap_or_else(|_| "admin".into()),
-            password: env::var("RETHINKDB_PASSWORD").unwrap_or_default(),
-        })
-    }
-
-    async fn connect(&self) -> Result<Session> {
-        let options = Options::new()
-            .host(self.host.clone())
-            .port(self.port)
-            .user(self.user.clone())
-            .password(self.password.clone());
-        Ok(
-            tokio::time::timeout(Duration::from_secs(10), r.connect(options))
-                .await
-                .context("timed out connecting to RethinkDB")??,
-        )
-    }
 }
 
 #[derive(Clone)]
