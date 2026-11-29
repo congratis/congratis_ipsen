@@ -661,3 +661,22 @@ pub(crate) fn adm_header_user() -> String {
 pub(crate) fn adm_header_button() -> String {
     sx("min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--cream);font-size:13px")
 }
+
+pub(crate) fn adm_workspace() -> String {
+    sxe("display:grid;grid-template-columns:320px minmax(0,1fr);gap:24px;width:100%;text-align:left", &[Ext::Media("(max-width:900px)", "grid-template-columns:1fr;gap:18px")])
+}
+pub(crate) fn adm_sidebar() -> String {
+    sx("display:flex;min-width:0;flex-direction:column;align-items:stretch;gap:16px")
+}
+pub(crate) fn adm_main() -> String {
+    sx("min-width:0;text-align:left")
+}
+pub(crate) fn adm_campaign_list() -> String {
+    sx("width:100%;margin:0;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);text-align:left")
+}
+pub(crate) fn adm_campaign_grid() -> String {
+    sx("display:flex;flex-direction:column;gap:10px;margin-top:12px;text-align:left")
+}
+pub(crate) fn adm_system_badge() -> String {
+    sx("flex:none;padding:3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--bg-deep);color:var(--muted);font-size:10px;font-weight:700;white-space:nowrap")
+}

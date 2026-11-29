@@ -86,24 +86,20 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     html!("article", {
         .class(styles::adm_item())
         .attr("data-testid", "admin-item")
-        .child(html!("strong", {.class(styles::adm_item_name()).text(&campaign.name)}))
+        .child(html!("div", {\n            .style("display", "flex")\n            .style("align-items", "center")\n            .style("justify-content", "space-between")\n            .style("gap", "8px")\n            .child(html!("strong", {.class(styles::adm_item_name()).text(&campaign.name)}))\n            .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))\n        }))
         .child(html!("small", {.class(styles::adm_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
         .child(html!("small", {.class(styles::adm_item_note()).text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
-        .child(if protected {
-            html!("span", {.class(styles::muted()).text("Системная кампания — защищена")})
-        } else {
-            html!("button", {
-                .class(styles::adm_item_button())
-                .text("Участники и приглашения")
-                .event(clone!(state => move |_: events::Click| {
-                    state.admin.selected_campaign.set(Some(campaign_for_manage.clone()));
-                    state.admin.campaign_invite_count.set("5".into());
-                    let current = state.clone();
-                    let campaign_id = campaign_for_manage.id.clone();
-                    spawn_local(async move { load_campaign_participants(current, &campaign_id).await; });
-                }))
-            })
-        })
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .text("Участники и приглашения")
+            .event(clone!(state => move |_: events::Click| {
+                state.admin.selected_campaign.set(Some(campaign_for_manage.clone()));
+                state.admin.campaign_invite_count.set("5".into());
+                let current = state.clone();
+                let campaign_id = campaign_for_manage.id.clone();
+                spawn_local(async move { load_campaign_participants(current, &campaign_id).await; });
+            }))
+        }))
         .child(if protected {
             html!("span", {.class(styles::muted()).text("Удаление запрещено")})
         } else {
@@ -141,14 +137,14 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
 
 pub(crate) fn campaigns_panel(state: AppState) -> Dom {
     html!("section", {
-        .class(styles::adm_invite_list())
+        .class(styles::adm_campaign_list())
         .child(html!("h2", {.class(styles::adm_list_title()).text("Кампании")}))
         .child_signal(state.admin.campaigns.signal_cloned().map(clone!(state => move |campaigns| {
             Some(match campaigns {
                 None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
                 Some(items) if items.is_empty() => html!("p", {.class(styles::muted()).text("Кампании не найдены.")}),
                 Some(items) => html!("div", {
-                    .class(styles::adm_grid())
+                    .class(styles::adm_campaign_grid())
                     .children(items.into_iter().map(clone!(state => move |campaign| campaign_card(state.clone(), campaign))))
                 })
             })
