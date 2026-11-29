@@ -1,4 +1,4 @@
-use crate::features::auth::{digest, random_secret, verify_csrf};
+use crate::features::auth::verify_csrf;
 use crate::{remove_campaign_avatar_files, ApiError, AppState};
 use axum::{
     extract::{Extension, State},
@@ -7,7 +7,6 @@ use axum::{
 };
 use christmas_greetings::store::AuthSession;
 use congratis_domain::validate_campaign_size;
-use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use std::env;
 
@@ -44,11 +43,7 @@ pub(crate) struct CreateCampaignResponse {
     invitations: Vec<CreatedInvitation>,
 }
 
-#[derive(Serialize)]
-pub(crate) struct CreatedInvitation {
-    ornament_number: i16,
-    token: String,
-}
+pub(crate) type CreatedInvitation = crate::services::admin::CreatedInvitation;
 
 fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
     if validate_campaign_size(count).is_err() {
@@ -58,18 +53,6 @@ fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
         ));
     }
     Ok((1..=count).collect())
-}
-
-fn random_campaign_id() -> String {
-    let mut bytes = [0u8; 16];
-    OsRng.fill_bytes(&mut bytes);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
-    )
 }
 
 pub(crate) async fn campaign_summary(
@@ -106,35 +89,24 @@ pub(crate) async fn admin_create_campaign(
     }
     verify_csrf(&headers, &session)?;
 
-    let numbers = campaign_numbers(payload.participant_count)?;
-    let mut invitations = Vec::with_capacity(numbers.len());
-    let mut created = Vec::with_capacity(numbers.len());
-    for number in numbers {
-        let token = random_secret();
-        invitations.push((number, digest(&token)));
-        created.push(CreatedInvitation {
-            ornament_number: number,
-            token,
-        });
-    }
-    state
-        .store
-        .insert_invitations(&invitations)
-        .await
-        .map_err(|error| {
-            if error.to_string().contains("not empty") {
-                ApiError::new(
-                    StatusCode::CONFLICT,
-                    "Кампания уже создана; изменить занятые слоты нельзя",
-                )
-            } else {
-                tracing::error!(?error, "campaign creation failed");
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Не удалось создать кампанию",
-                )
-            }
-        })?;
+    let _numbers = campaign_numbers(payload.participant_count)?;
+    let created =
+        crate::services::admin::create_legacy_campaign(&state.store, payload.participant_count)
+            .await
+            .map_err(|error| {
+                if error.to_string().contains("not empty") {
+                    ApiError::new(
+                        StatusCode::CONFLICT,
+                        "Кампания уже создана; изменить занятые слоты нельзя",
+                    )
+                } else {
+                    tracing::error!(?error, "campaign creation failed");
+                    ApiError::new(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "Не удалось создать кампанию",
+                    )
+                }
+            })?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -185,51 +157,53 @@ pub(crate) async fn admin_create_named_campaign(
             "Название кампании должно содержать от 1 до 100 символов",
         ));
     }
-    let numbers = campaign_numbers(payload.participant_count)?;
-    let campaign_id = random_campaign_id();
-    let campaign = state
-        .store
-        .create_campaign(&campaign_id, name)
-        .await
-        .map_err(|error| {
+    let _numbers = campaign_numbers(payload.participant_count)?;
+    let created = crate::services::admin::create_named_campaign(
+        &state.store,
+        name,
+        payload.participant_count,
+    )
+    .await
+    .map_err(|error| match error {
+        crate::services::admin::CreateNamedCampaignError::Create(error) => {
             tracing::error!(?error, "campaign creation failed");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось создать кампанию",
             )
-        })?;
-
-    let mut hashes = Vec::with_capacity(numbers.len());
-    let mut invitations = Vec::with_capacity(numbers.len());
-    for number in numbers {
-        let token = random_secret();
-        hashes.push((number, digest(&token)));
-        invitations.push(CreatedInvitation {
-            ornament_number: number,
-            token,
-        });
-    }
-    if let Err(error) = state
-        .store
-        .insert_campaign_invitations(&campaign_id, &hashes)
-        .await
-    {
-        tracing::error!(?error, campaign_id = %campaign_id, "campaign invitations creation failed after campaign record creation");
-        return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Кампания создана, но не удалось создать приглашения; повторите операцию после проверки кампании"));
-    }
+        }
+        crate::services::admin::CreateNamedCampaignError::Invitations {
+            source,
+            cleanup_error,
+        } => {
+            tracing::error!(
+                ?source,
+                ?cleanup_error,
+                "campaign invitation creation failed; cleanup attempted"
+            );
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                if cleanup_error.is_some() {
+                    "Кампания создана, но приглашения не созданы; очистка не завершена, обратитесь к администратору"
+                } else {
+                    "Не удалось создать приглашения; кампания автоматически удалена"
+                },
+            )
+        }
+    })?;
 
     let campaign_item = CampaignAdminItem {
-        id: campaign.id,
-        name: campaign.name,
-        created_at: campaign.created_at,
-        participant_count: invitations.len(),
+        id: created.id,
+        name: created.name,
+        created_at: created.created_at,
+        participant_count: created.invitations.len(),
         submitted_count: 0,
     };
     Ok((
         StatusCode::CREATED,
         Json(CreateCampaignResponse {
             campaign: campaign_item,
-            invitations,
+            invitations: created.invitations,
         }),
     ))
 }

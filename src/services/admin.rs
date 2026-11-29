@@ -112,6 +112,128 @@ pub(crate) struct CreatedInvitation {
     pub(crate) token: String,
 }
 
+/// Create invitations for the legacy campaign and persist only token digests.
+pub(crate) async fn create_legacy_campaign(
+    store: &Store,
+    count: i16,
+) -> anyhow::Result<Vec<CreatedInvitation>> {
+    if !(1..=35).contains(&count) {
+        anyhow::bail!("campaign size must be between 1 and 35");
+    }
+    let mut hashes = Vec::with_capacity(count as usize);
+    let mut invitations = Vec::with_capacity(count as usize);
+    for number in 1..=count {
+        let token = random_secret();
+        hashes.push((number, digest(&token)));
+        invitations.push(CreatedInvitation {
+            ornament_number: number,
+            token,
+        });
+    }
+    store.insert_invitations(&hashes).await?;
+    Ok(invitations)
+}
+
+pub(crate) struct CreatedNamedCampaign {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) created_at: i64,
+    pub(crate) invitations: Vec<CreatedInvitation>,
+}
+
+pub(crate) enum CreateNamedCampaignError {
+    Create(anyhow::Error),
+    Invitations {
+        source: anyhow::Error,
+        cleanup_error: Option<anyhow::Error>,
+    },
+}
+
+/// Create a named campaign and its invitation batch. If invitation insertion
+/// fails, attempt to remove the newly-created campaign and any partial rows.
+pub(crate) async fn create_named_campaign(
+    store: &Store,
+    name: &str,
+    count: i16,
+) -> Result<CreatedNamedCampaign, CreateNamedCampaignError> {
+    if !(1..=35).contains(&count) {
+        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!(
+            "campaign size must be between 1 and 35"
+        )));
+    }
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!(
+            "campaign name must contain 1 to 100 characters"
+        )));
+    }
+
+    let mut id_bytes = [0u8; 16];
+    OsRng.fill_bytes(&mut id_bytes);
+    id_bytes[6] = (id_bytes[6] & 0x0f) | 0x40;
+    id_bytes[8] = (id_bytes[8] & 0x3f) | 0x80;
+    let campaign_id = format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        id_bytes[0], id_bytes[1], id_bytes[2], id_bytes[3], id_bytes[4], id_bytes[5],
+        id_bytes[6], id_bytes[7], id_bytes[8], id_bytes[9], id_bytes[10], id_bytes[11],
+        id_bytes[12], id_bytes[13], id_bytes[14], id_bytes[15]
+    );
+
+    let campaign = store
+        .create_campaign(&campaign_id, name)
+        .await
+        .map_err(CreateNamedCampaignError::Create)?;
+
+    let mut hashes = Vec::with_capacity(count as usize);
+    let mut invitations = Vec::with_capacity(count as usize);
+    for number in 1..=count {
+        let token = random_secret();
+        hashes.push((number, digest(&token)));
+        invitations.push(CreatedInvitation {
+            ornament_number: number,
+            token,
+        });
+    }
+
+    if let Err(source) = store
+        .insert_campaign_invitations(&campaign_id, &hashes)
+        .await
+    {
+        // No invitation token has been returned to a caller yet, so this newly
+        // created campaign should have no participant avatars. The store cleanup
+        // still snapshots and checks that invariant before deleting the record.
+        let cleanup_error = match store.prepare_campaign_deletion(&campaign_id, name).await {
+            Ok(Some(avatar_filenames)) if avatar_filenames.is_empty() => {
+                match store.finalize_campaign_deletion(&campaign_id).await {
+                    Ok(true) => None,
+                    Ok(false) => Some(anyhow::anyhow!(
+                        "campaign disappeared before cleanup finalization"
+                    )),
+                    Err(error) => Some(error),
+                }
+            }
+            Ok(Some(_)) => Some(anyhow::anyhow!(
+                "unexpected avatar files found during new campaign rollback"
+            )),
+            Ok(None) => Some(anyhow::anyhow!(
+                "campaign disappeared before cleanup could start"
+            )),
+            Err(error) => Some(error),
+        };
+        return Err(CreateNamedCampaignError::Invitations {
+            source,
+            cleanup_error,
+        });
+    }
+
+    Ok(CreatedNamedCampaign {
+        id: campaign.id,
+        name: campaign.name,
+        created_at: campaign.created_at,
+        invitations,
+    })
+}
+
 pub(crate) enum AddCampaignInvitationsError {
     Lookup(anyhow::Error),
     InsufficientSlots,
