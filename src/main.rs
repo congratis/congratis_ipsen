@@ -12,11 +12,7 @@ use axum::{
 };
 use christmas_greetings::store::{GreetingEvent, Store};
 use serde::Serialize;
-use std::{
-    collections::HashMap,
-    net::SocketAddr,
-    sync::Arc,
-};
+use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 use tokio::sync::{broadcast, Mutex};
 use tracing_subscriber::EnvFilter;
 
