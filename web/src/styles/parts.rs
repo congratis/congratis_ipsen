@@ -40,21 +40,21 @@ pub(crate) fn kicker_center() -> String {
 }
 
 pub(crate) fn lead() -> String {
-    sxe("color:#c3d5c9;margin:0 auto 20px;max-width:650px;font-size:15px", &[Ext::Media("(max-width:600px)", "font-size:14px")])
+    sxe("color:#c3d5c9;margin:0 0 20px;max-width:650px;font-size:15px", &[Ext::Media("(max-width:600px)", "font-size:14px")])
 }
 
 pub(crate) fn team_subtitle() -> String {
-    sx("margin:-5px auto 18px;color:var(--gold);font-size:clamp(16px,2vw,20px);font-weight:400;letter-spacing:.02em")
+    sx("margin:-5px 0 18px;color:var(--gold);font-size:clamp(16px,2vw,20px);font-weight:400;letter-spacing:.02em")
 }
 
 pub(crate) fn toolbar() -> String {
-    sx("display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:16px 0")
+    sxe("display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:16px 0", &[Ext::Media("(min-width:900px)", "justify-content:flex-start")])
 }
 
 pub(crate) fn online_count() -> String { sx(&format!("{PILL};padding:8px 13px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap")) }
 
 pub(crate) fn legend() -> String {
-    sx("display:flex;justify-content:center;gap:24px;flex-wrap:wrap;color:#c3d5c9;font-size:12px;margin:18px auto")
+    sxe("display:flex;justify-content:center;gap:24px;flex-wrap:wrap;color:#c3d5c9;font-size:12px;margin:18px auto", &[Ext::Media("(min-width:900px)", "justify-content:flex-start;gap:18px;margin:12px 0")])
 }
 
 pub(crate) fn legend_item() -> String {
@@ -76,7 +76,14 @@ pub(crate) fn muted_in_dialog() -> String {
 }
 
 pub(crate) fn tree_frame() -> String {
-    sxe("position:relative;container-type:size;width:min(100%,920px);margin:12px auto 0;aspect-ratio:3/2;border-radius:20px;overflow:hidden;box-shadow:0 22px 75px #0007;border:1px solid #d8b96d44;background:#10251e", &[Ext::Media("(max-width:600px)", "border-radius:12px")])
+    sxe(
+        "position:relative;container-type:size;width:min(100%,920px);margin:12px auto 0;aspect-ratio:3/2;border-radius:20px;overflow:hidden;box-shadow:0 22px 75px #0007;border:1px solid var(--line);background:#10251e",
+        &[
+            Ext::Media("(max-width:600px)", "border-radius:12px"),
+            // Десктоп: сцена занимает всю левую колонку.
+            Ext::Media("(min-width:900px)", "width:100%;height:100%;margin:0;aspect-ratio:auto;border-radius:0;border:0;box-shadow:none"),
+        ],
+    )
 }
 
 /// «Мир» сцены: картинка с её пропорциями, покрывающая контейнер без JS
@@ -371,4 +378,35 @@ pub(crate) fn admin_invite_text() -> String {
 
 pub(crate) fn admin_invite_input() -> String {
     sxe("margin:0;cursor:text;font-size:13px;color:var(--gold)", &[Ext::Pseudo(":focus", "outline:2px solid var(--gold);outline-offset:2px")])
+}
+
+/// Корень экрана участника: на десктопе две колонки (сцена + боковая панель 400px).
+pub(crate) fn participant_shell() -> String {
+    sx("position:relative;min-height:100vh;text-align:center")
+}
+
+pub(crate) fn participant_layout() -> String {
+    sxe(
+        "display:flex;flex-direction:column;min-height:100vh",
+        &[Ext::Media("(min-width:900px)", "display:grid;grid-template-columns:minmax(0,1fr) 400px;height:100vh;min-height:0")],
+    )
+}
+
+pub(crate) fn participant_stage() -> String {
+    sxe("order:2;padding:0 12px 20px", &[Ext::Media("(min-width:900px)", "order:0;padding:0;min-height:0;height:100%")])
+}
+
+pub(crate) fn participant_sidebar() -> String {
+    sxe(
+        "order:1;padding:84px 16px 8px;display:flex;flex-direction:column;align-items:center",
+        &[Ext::Media(
+            "(min-width:900px)",
+            "order:0;align-items:stretch;text-align:left;padding:84px 28px 28px;overflow-y:auto;height:100%;background:linear-gradient(180deg,var(--bg),var(--bg-deep));border-left:1px solid var(--line)",
+        )],
+    )
+}
+
+/// Заголовок боковой панели (компактнее глобального `h1`).
+pub(crate) fn hero_title() -> String {
+    sx("font:600 clamp(32px,4.4vw,44px)/1.05 'Playfair Display',serif;margin:13px 0")
 }
