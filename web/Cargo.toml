@@ -1,3 +1,5 @@
+[workspace]
+
 [package]
 name = "congratis-web"
 version = "0.1.0"
@@ -7,6 +9,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
+congratis-api-types = { path = "../crates/api-types" }
 dominator = "0.5.38"
 futures-signals = "0.3"
 wasm-bindgen = "0.2"

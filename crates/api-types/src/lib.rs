@@ -1,0 +1,163 @@
+//! Transport DTOs shared by the HTTP backend and browser client.
+//!
+//! Feature-specific DTOs are grouped here while the application is being split
+//! into feature modules. These types deliberately contain no Axum, ReQL or DOM
+//! dependencies.
+
+pub mod auth {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct User {
+        pub subject_id: String,
+        pub role: String,
+        pub csrf_token: String,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct ParticipantExchange {
+        pub token: String,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct AdminLogin {
+        pub username: String,
+        pub password: String,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct MeResponse {
+        pub subject_id: String,
+        pub role: String,
+        pub csrf_token: String,
+    }
+}
+
+pub mod greetings {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct Greeting {
+        pub ornament_number: i16,
+        pub display_name: String,
+        #[serde(default)]
+        pub surname: String,
+        #[serde(default)]
+        pub first_name: String,
+        #[serde(default)]
+        pub avatar_url: Option<String>,
+        pub message: String,
+        #[serde(default)]
+        pub like_count: usize,
+        #[serde(default)]
+        pub liked_by_me: bool,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct SubmitGreeting {
+        pub surname: String,
+        pub first_name: String,
+        pub message: String,
+        #[serde(default)]
+        pub avatar_data_url: Option<String>,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct LikeResponse {
+        pub liked: bool,
+        pub like_count: usize,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct RealtimeGreeting {
+        pub campaign_id: String,
+        pub ornament_number: i16,
+        pub display_name: String,
+        #[serde(default)]
+        pub surname: Option<String>,
+        #[serde(default)]
+        pub first_name: Option<String>,
+        #[serde(default)]
+        pub avatar_filename: Option<String>,
+        pub message: String,
+    }
+}
+
+pub mod campaigns {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct CampaignSummary {
+        pub participant_count: usize,
+        pub submitted_count: usize,
+        pub campaign_name: String,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct CampaignAdminItem {
+        pub id: String,
+        pub name: String,
+        #[serde(default)]
+        pub created_at: i64,
+        pub participant_count: usize,
+        pub submitted_count: usize,
+        #[serde(default)]
+        pub online_count: usize,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct CreateCampaignResponse {
+        pub campaign: CampaignAdminItem,
+        pub invitations: Vec<super::invitations::CreatedInvitation>,
+    }
+}
+
+pub mod invitations {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct CreatedInvitation {
+        pub ornament_number: i16,
+        pub token: String,
+    }
+}
+
+pub mod participants {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct Participant {
+        pub ornament_number: i16,
+        pub activated: bool,
+        pub submitted: bool,
+        pub revoked: bool,
+        #[serde(default)]
+        pub online: bool,
+        #[serde(default)]
+        pub filling: bool,
+        #[serde(default)]
+        pub display_name: Option<String>,
+        #[serde(default)]
+        pub surname: Option<String>,
+        #[serde(default)]
+        pub first_name: Option<String>,
+        #[serde(default)]
+        pub avatar_filename: Option<String>,
+        pub created_at: i64,
+        pub used_at: Option<i64>,
+        #[serde(default)]
+        pub like_count: usize,
+    }
+}
+
+pub mod leaderboard {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct LeaderboardEntry {
+        pub display_name: String,
+        #[serde(default)]
+        pub avatar_url: Option<String>,
+        pub like_count: usize,
+    }
+}

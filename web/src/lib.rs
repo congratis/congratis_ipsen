@@ -1,3 +1,4 @@
+use congratis_api_types::{auth::User, greetings::Greeting};
 use dominator::{append_dom, clone, events, html, routing, Dom};
 use futures_signals::{
     map_ref,
@@ -16,13 +17,6 @@ use web_sys::{
 thread_local! {
     // Keep detached Image elements alive while the browser fetches avatars ahead of first use.
     static AVATAR_PRELOADS: RefCell<Vec<(String, web_sys::HtmlImageElement)>> = const { RefCell::new(Vec::new()) };
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-struct User {
-    subject_id: String,
-    role: String,
-    csrf_token: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,22 +51,6 @@ impl Route {
             _ => Self::Landing,
         }
     }
-}
-#[derive(Clone, Deserialize, Serialize)]
-struct Greeting {
-    ornament_number: i16,
-    display_name: String,
-    #[serde(default)]
-    surname: String,
-    #[serde(default)]
-    first_name: String,
-    #[serde(default)]
-    avatar_url: Option<String>,
-    message: String,
-    #[serde(default)]
-    like_count: usize,
-    #[serde(default)]
-    liked_by_me: bool,
 }
 
 fn preload_avatar_images(greetings: &[Greeting]) {
