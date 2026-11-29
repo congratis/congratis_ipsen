@@ -426,67 +426,67 @@ pub(crate) fn panel() -> String {
 pub(crate) fn panel_title() -> String {
     sx("font:600 28px 'Playfair Display',serif;text-align:center;margin:10px 0 18px")
 }
-pub(crate) fn admin_create_campaign() -> String {
+pub(crate) fn adm_create_campaign() -> String {
     sxe(
         &format!("{PANEL};margin:28px auto"),
         &[Ext::Media("(max-width:600px)", "padding:28px 20px")],
     )
 }
-pub(crate) fn admin_create_title() -> String {
+pub(crate) fn adm_create_title() -> String {
     sx("font:600 27px 'Playfair Display',serif;text-align:center;margin:12px 0")
 }
 
-pub(crate) fn admin_grid() -> String {
+pub(crate) fn adm_grid() -> String {
     sx("display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:20px;text-align:left")
 }
 
-pub(crate) fn admin_item() -> String {
-    sx("border:1px solid #d8b96d44;border-radius:12px;padding:12px;background:#071e19")
+pub(crate) fn adm_item() -> String {
+    sx("border:1px solid var(--line);border-radius:var(--r);padding:12px;background:var(--bg-deep)")
 }
 
-pub(crate) fn admin_item_name() -> String {
+pub(crate) fn adm_item_name() -> String {
     sx("color:var(--gold)")
 }
 
-pub(crate) fn admin_item_note() -> String {
-    sx("display:block;color:#a9c0b3;margin:5px 0 10px")
+pub(crate) fn adm_item_note() -> String {
+    sx("display:block;color:var(--muted);margin:5px 0 10px")
 }
 
-pub(crate) fn admin_like_count() -> String {
-    sx("display:block;color:#ff9ba2;margin:5px 0 10px;font-weight:700")
+pub(crate) fn adm_like_count() -> String {
+    sx("display:block;color:var(--ruby);margin:5px 0 10px;font-weight:700")
 }
 
-pub(crate) fn admin_item_button() -> String {
+pub(crate) fn adm_item_button() -> String {
     sx(&format!(
         "{PILL};font-size:12px;padding:7px 10px;margin:2px"
     ))
 }
 
-pub(crate) fn admin_invite_list() -> String {
-    sx("max-width:760px;margin:24px auto;padding:22px;border:1px solid var(--line);border-radius:16px;background:#071e19;text-align:left")
+pub(crate) fn adm_invite_list() -> String {
+    sx("max-width:760px;margin:24px auto;padding:22px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);text-align:left")
 }
 
-pub(crate) fn admin_list_title() -> String {
+pub(crate) fn adm_list_title() -> String {
     sx("font:600 24px 'Playfair Display',serif;text-align:center;color:var(--gold)")
 }
 
-pub(crate) fn admin_list_label() -> String {
-    sx("display:block;margin:12px 0;font-size:13px;color:#e6d8b7")
+pub(crate) fn adm_list_label() -> String {
+    sx("display:block;margin:12px 0;font-size:13px;color:var(--cream)")
 }
 
-pub(crate) fn admin_list_input() -> String {
+pub(crate) fn adm_list_input() -> String {
     sx("font-size:12px;color:var(--gold)")
 }
 
-pub(crate) fn admin_invite() -> String {
-    sx("max-width:620px;margin:22px auto;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:#071e19;text-align:left")
+pub(crate) fn adm_invite() -> String {
+    sx("max-width:620px;margin:22px auto;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);text-align:left")
 }
 
-pub(crate) fn admin_invite_text() -> String {
-    sx("margin:0 0 10px;color:#c3d5c9;font-size:13px;line-height:1.5")
+pub(crate) fn adm_invite_text() -> String {
+    sx("margin:0 0 10px;color:var(--muted);font-size:13px;line-height:1.5")
 }
 
-pub(crate) fn admin_invite_input() -> String {
+pub(crate) fn adm_invite_input() -> String {
     sxe(
         "margin:0;cursor:text;font-size:13px;color:var(--gold)",
         &[Ext::Pseudo(

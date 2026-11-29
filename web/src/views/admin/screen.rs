@@ -79,18 +79,18 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                 None
             } else {
                 Some(html!("section", {
-                    .class(styles::admin_invite_list())
-                    .child(html!("h2", {.class(styles::admin_list_title()).text("Одноразовые ссылки кампании")}))
+                    .class(styles::adm_invite_list())
+                    .child(html!("h2", {.class(styles::adm_list_title()).text("Одноразовые ссылки кампании")}))
                     .child(html!("p", {
                         .class(styles::muted())
                         .text("Скопируй и сохрани каждую ссылку сейчас. После закрытия страницы восстановить токены нельзя.")
                     }))
                     .children(links.into_iter().map(|invite| {
                         html!("label", {
-                            .class(styles::admin_list_label())
+                            .class(styles::adm_list_label())
                             .text(&format!("Шар №{}", invite.ornament_number))
                             .child(html!("input", {
-                                .class(styles::admin_list_input())
+                                .class(styles::adm_list_input())
                                 .attr("type", "url")
                                 .attr("readonly", "")
                                 .attr("aria-label", &format!("Ссылка для шара №{}", invite.ornament_number))
@@ -111,13 +111,13 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                 None
             } else {
                 Some(html!("div", {
-                    .class(styles::admin_invite())
+                    .class(styles::adm_invite())
                     .child(html!("p", {
-                        .class(styles::admin_invite_text())
+                        .class(styles::adm_invite_text())
                         .text("Одноразовая ссылка. Нажми на поле, чтобы выделить её, затем скопируй.")
                     }))
                     .child(html!("input", {
-                        .class(styles::admin_invite_input())
+                        .class(styles::adm_invite_input())
                         .attr("type", "url")
                         .attr("readonly", "")
                         .attr("aria-label", "Одноразовая ссылка-приглашение")

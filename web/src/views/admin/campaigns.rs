@@ -10,9 +10,9 @@ use crate::util::set_note;
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     html!("section", {
-        .class(styles::admin_create_campaign())
+        .class(styles::adm_create_campaign())
         .child(html!("div", {.class(styles::kicker_center()).text("NEW CAMPAIGN")}))
-        .child(html!("h2", {.class(styles::admin_create_title()).text("Создать кампанию")}))
+        .child(html!("h2", {.class(styles::adm_create_title()).text("Создать кампанию")}))
         .child(html!("label", {
             .text("Название кампании")
             .child(html!("input", {
@@ -84,16 +84,16 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     let protected = id == "legacy-default";
     let campaign_for_manage = campaign.clone();
     html!("article", {
-        .class(styles::admin_item())
+        .class(styles::adm_item())
         .attr("data-testid", "admin-item")
-        .child(html!("strong", {.class(styles::admin_item_name()).text(&campaign.name)}))
-        .child(html!("small", {.class(styles::admin_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
-        .child(html!("small", {.class(styles::admin_item_note()).text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
+        .child(html!("strong", {.class(styles::adm_item_name()).text(&campaign.name)}))
+        .child(html!("small", {.class(styles::adm_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
+        .child(html!("small", {.class(styles::adm_item_note()).text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
         .child(if protected {
             html!("span", {.class(styles::muted()).text("Системная кампания — защищена")})
         } else {
             html!("button", {
-                .class(styles::admin_item_button())
+                .class(styles::adm_item_button())
                 .text("Участники и приглашения")
                 .event(clone!(state => move |_: events::Click| {
                     state.admin.selected_campaign.set(Some(campaign_for_manage.clone()));
@@ -108,7 +108,7 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             html!("span", {.class(styles::muted()).text("Удаление запрещено")})
         } else {
             html!("button", {
-                .class(styles::admin_item_button())
+                .class(styles::adm_item_button())
                 .text("Удалить кампанию")
                 .event(clone!(state => move |_: events::Click| {
                     let prompt = format!("Удаление кампании «{name}» необратимо удалит её приглашения, участников, сессии и поздравления.\n\nВведите точное название кампании для подтверждения:");
@@ -141,14 +141,14 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
 
 pub(crate) fn campaigns_panel(state: AppState) -> Dom {
     html!("section", {
-        .class(styles::admin_invite_list())
-        .child(html!("h2", {.class(styles::admin_list_title()).text("Кампании")}))
+        .class(styles::adm_invite_list())
+        .child(html!("h2", {.class(styles::adm_list_title()).text("Кампании")}))
         .child_signal(state.admin.campaigns.signal_cloned().map(clone!(state => move |campaigns| {
             Some(match campaigns {
                 None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
                 Some(items) if items.is_empty() => html!("p", {.class(styles::muted()).text("Кампании не найдены.")}),
                 Some(items) => html!("div", {
-                    .class(styles::admin_grid())
+                    .class(styles::adm_grid())
                     .children(items.into_iter().map(clone!(state => move |campaign| campaign_card(state.clone(), campaign))))
                 })
             })

@@ -10,12 +10,12 @@ use crate::util::set_note;
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     html!("section", {
-        .class(styles::admin_invite_list())
+        .class(styles::adm_invite_list())
         .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state => move |selected| {
             selected.map(|campaign| {
                 let campaign_id = campaign.id.clone();
                 html!("div", {
-                    .child(html!("h2", {.class(styles::admin_list_title()).text(&format!("Участники: {} · Онлайн: {}", campaign.name, campaign.online_count))}))
+                    .child(html!("h2", {.class(styles::adm_list_title()).text(&format!("Участники: {} · Онлайн: {}", campaign.name, campaign.online_count))}))
                     .child(html!("button", {
                         .class(styles::secondary())
                         .text("К списку кампаний")
@@ -26,10 +26,10 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                     }))
                     .child(html!("div", {
                         .child(html!("label", {
-                            .class(styles::admin_list_label())
+                            .class(styles::adm_list_label())
                             .text("Количество новых приглашений (1–35)")
                             .child(html!("input", {
-                                .class(styles::admin_list_input())
+                                .class(styles::adm_list_input())
                                 .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
                                 .attr("aria-label", "Количество новых приглашений")
                                 .prop("value", &state.admin.campaign_invite_count.get_cloned())
@@ -108,7 +108,7 @@ pub(crate) fn participants_grid(
     show_like_count: bool,
 ) -> Dom {
     html!("div", {
-        .class(styles::admin_grid())
+        .class(styles::adm_grid())
         .children(participants.into_iter().map(clone!(state, invitation_base, refresh => move |participant| {
             let number = participant.ornament_number;
             let display_name = participant.display_name.unwrap_or_default();
@@ -127,14 +127,14 @@ pub(crate) fn participants_grid(
             };
             let like_count = participant.like_count;
             html!("div", {
-                .class(styles::admin_item())
+                .class(styles::adm_item())
         .attr("data-testid", "admin-item")
-                .child(html!("strong", {.class(styles::admin_item_name()).text(&format!("Шар №{number}"))}))
-                .child(html!("small", {.class(styles::admin_item_note()).text(status)}))
-                .child(html!("small", {.class(styles::admin_item_note()).text(&display_name)}))
+                .child(html!("strong", {.class(styles::adm_item_name()).text(&format!("Шар №{number}"))}))
+                .child(html!("small", {.class(styles::adm_item_note()).text(status)}))
+                .child(html!("small", {.class(styles::adm_item_note()).text(&display_name)}))
                 .child_signal(futures_signals::signal::always(
                     if show_like_count && participant.submitted {
-                        Some(html!("small", {.class(styles::admin_like_count()).text(&format!("♥ {like_count} лайков"))}))
+                        Some(html!("small", {.class(styles::adm_like_count()).text(&format!("♥ {like_count} лайков"))}))
                     } else {
                         None
                     }
@@ -142,7 +142,7 @@ pub(crate) fn participants_grid(
                 .children(if !participant.activated && !participant.submitted && !participant.revoked {
                     vec![
                         html!("button", {
-                            .class(styles::admin_item_button())
+                            .class(styles::adm_item_button())
                             .text("Перевыпустить ссылку")
                             .event(clone!(state, invitation_base, refresh => move |_: events::Click| {
                                 let csrf = state.csrf();
@@ -167,7 +167,7 @@ pub(crate) fn participants_grid(
                             }))
                         }),
                         html!("button", {
-                            .class(styles::admin_item_button())
+                            .class(styles::adm_item_button())
                             .text("Отозвать")
                             .event(clone!(state, invitation_base, refresh => move |_: events::Click| {
                                 let confirmed = web_sys::window()
