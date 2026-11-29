@@ -10,7 +10,7 @@ struct LeaderboardEntry {
     like_count: usize,
 }
 
-async fn leaderboard(
+pub(crate) async fn leaderboard(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<LeaderboardEntry>>, ApiError> {
