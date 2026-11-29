@@ -7,6 +7,7 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::set_note;
+use crate::views::admin::detail::campaign_detail;
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     html!("section", {
@@ -15,15 +16,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
             selected.map(|campaign| {
                 let campaign_id = campaign.id.clone();
                 html!("div", {
-                    .child(html!("h2", {.class(styles::adm_list_title()).text(&format!("Участники: {} · Онлайн: {}", campaign.name, campaign.online_count))}))
-                    .child(html!("button", {
-                        .class(styles::secondary())
-                        .text("К списку кампаний")
-                        .event(clone!(state => move |_: events::Click| {
-                            state.admin.selected_campaign.set(None);
-                            state.admin.campaign_participants.set(None);
-                        }))
-                    }))
+                    .child(campaign_detail(&state, &campaign))
                     .child(html!("div", {
                         .child(html!("label", {
                             .class(styles::adm_list_label())

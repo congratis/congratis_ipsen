@@ -684,3 +684,22 @@ pub(crate) fn adm_system_badge() -> String {
 pub(crate) fn adm_search_input() -> String {
     sx("width:100%;min-height:42px;margin:10px 0 4px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream);font-size:13px")
 }
+
+pub(crate) fn adm_detail() -> String {
+    sx("display:flex;flex-direction:column;gap:18px;width:100%;margin:0 0 22px")
+}
+pub(crate) fn adm_detail_header() -> String {
+    sxe("display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap", &[Ext::Media("(max-width:600px)", "flex-direction:column")])
+}
+pub(crate) fn adm_detail_actions() -> String {
+    sx("display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap")
+}
+pub(crate) fn adm_kpis() -> String {
+    sx("display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%")
+}
+pub(crate) fn adm_kpi() -> String {
+    sx("display:flex;min-width:0;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
+}
+pub(crate) fn adm_kpi_value() -> String {
+    sx("font:600 clamp(22px,2.5vw,30px) 'Playfair Display',serif;color:var(--cream);font-variant-numeric:tabular-nums")
+}
