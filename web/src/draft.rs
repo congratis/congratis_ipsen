@@ -17,13 +17,13 @@ pub(crate) fn restore_draft(state: &AppState, subject_id: &str) {
         return;
     };
     if let Some(name) = draft.get("surname").and_then(serde_json::Value::as_str) {
-        state.name.set(name.to_owned());
+        state.submission.name.set(name.to_owned());
     }
     if let Some(name) = draft.get("first_name").and_then(serde_json::Value::as_str) {
-        state.first_name.set(name.to_owned());
+        state.submission.first_name.set(name.to_owned());
     }
     if let Some(message) = draft.get("message").and_then(serde_json::Value::as_str) {
-        state.message.set(message.to_owned());
+        state.submission.message.set(message.to_owned());
     }
 }
 pub(crate) fn persist_draft(state: &AppState, subject_id: &str) {
@@ -32,9 +32,9 @@ pub(crate) fn persist_draft(state: &AppState, subject_id: &str) {
         return;
     };
     let draft = serde_json::json!({
-        "surname": state.name.get_cloned(),
-        "first_name": state.first_name.get_cloned(),
-        "message": state.message.get_cloned()
+        "surname": state.submission.name.get_cloned(),
+        "first_name": state.submission.first_name.get_cloned(),
+        "message": state.submission.message.get_cloned()
     });
     if let Ok(raw) = serde_json::to_string(&draft) {
         let _ = storage.set_item(&draft_storage_key(subject_id), &raw);

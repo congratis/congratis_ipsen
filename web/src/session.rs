@@ -87,14 +87,14 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.presentation.ornament.set(None);
     state.invite_url.set(String::new());
     state.invite_urls.set(Vec::new());
-    state.name.set(String::new());
-    state.first_name.set(String::new());
-    state.avatar_data_url.set(None);
-    state.message.set(String::new());
+    state.submission.name.set(String::new());
+    state.submission.first_name.set(String::new());
+    state.submission.avatar_data_url.set(None);
+    state.submission.message.set(String::new());
     state.admin_name.set(String::new());
     state.admin_password.set(String::new());
     state.campaign_creating.set(false);
-    state.submitting.set(false);
+    state.submission.submitting.set(false);
     state.logging_in.set(false);
     state.note.set(String::new());
 }

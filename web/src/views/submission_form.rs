@@ -54,26 +54,26 @@ pub(crate) fn show_form(state: AppState) {
                 .class(styles::muted_in_dialog())
                 .text("Твоё приглашение одноразовое. После публикации поздравление появится у всей команды.")
             }))
-            .child(field("Фамилия", "Твоя фамилия", state.name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
-            .child(field("Имя", "Твоё имя", state.first_name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
+            .child(field("Фамилия", "Твоя фамилия", state.submission.name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
+            .child(field("Имя", "Твоё имя", state.submission.first_name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
             .child(html!("label", { .text("Фотография (необязательно)") .child(html!("input", {
                 .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
                 .event(clone!(form_state => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
                     let Some(file) = input.files().and_then(|files| files.get(0)) else { return; };
-                    if file.size() > 1024.0 * 1024.0 { input.set_value(""); form_state.avatar_data_url.set(None); set_note(&form_state, "Фотография должна быть не больше 1 МБ"); return; }
-                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") { input.set_value(""); form_state.avatar_data_url.set(None); set_note(&form_state, "Поддерживаются только JPEG, PNG и WebP"); return; }
+                    if file.size() > 1024.0 * 1024.0 { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_note(&form_state, "Фотография должна быть не больше 1 МБ"); return; }
+                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_note(&form_state, "Поддерживаются только JPEG, PNG и WebP"); return; }
                     let Ok(reader) = web_sys::FileReader::new() else { set_note(&form_state, "Не удалось прочитать фотографию"); return; };
                     let callback = Closure::<dyn FnMut(web_sys::Event)>::new(clone!(form_state => move |event: web_sys::Event| {
                         if let Some(reader) = event.target().and_then(|target| target.dyn_into::<web_sys::FileReader>().ok()) {
-                            if let Ok(value) = reader.result() { if let Some(data) = value.as_string() { form_state.avatar_data_url.set(Some(data)); set_note(&form_state, "Фотография добавлена"); } }
+                            if let Ok(value) = reader.result() { if let Some(data) = value.as_string() { form_state.submission.avatar_data_url.set(Some(data)); set_note(&form_state, "Фотография добавлена"); } }
                         }
                     }));
                     reader.set_onload(Some(callback.as_ref().unchecked_ref())); callback.forget();
                     if reader.read_as_data_url(&file).is_err() { set_note(&form_state, "Не удалось прочитать фотографию"); }
                 }))
             })) }))
-            .child(field("Твоё поздравление", "Пусть в новом году...", state.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
+            .child(field("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
             .child(html!("div", {
                 .class(styles::note())
                 .text_signal(state.note.signal_cloned())
@@ -82,21 +82,21 @@ pub(crate) fn show_form(state: AppState) {
                 .class(styles::primary_block(0))
                 .text("Опубликовать поздравление")
                                 .event(clone!(form_state => move |_: events::Click| {
-                    if form_state.submitting.get() {
+                    if form_state.submission.submitting.get() {
                         return;
                     }
-                    let surname = form_state.name.get_cloned();
-                    let first_name = form_state.first_name.get_cloned();
+                    let surname = form_state.submission.name.get_cloned();
+                    let first_name = form_state.submission.first_name.get_cloned();
                     if surname.trim().is_empty() || surname.chars().count() > 80 || first_name.trim().is_empty() || first_name.chars().count() > 80 {
                         set_note(&form_state, "Укажи фамилию и имя (до 80 символов каждое)");
                         return;
                     }
-                    let message = form_state.message.get_cloned();
+                    let message = form_state.submission.message.get_cloned();
                     if message.trim().is_empty() || message.chars().count() > 500 {
                         set_note(&form_state, "Поздравление должно содержать от 1 до 500 символов");
                         return;
                     }
-                    form_state.submitting.set(true);
+                    form_state.submission.submitting.set(true);
                     let csrf = form_state.csrf();
                     let current = form_state.clone();
                     let subject_id = current.user.lock_ref().as_ref().map(|user| user.subject_id.clone()).unwrap_or_default();
@@ -104,23 +104,23 @@ pub(crate) fn show_form(state: AppState) {
                         let body = serde_json::json!({
                             "surname": surname,
                             "first_name": first_name,
-                            "avatar_data_url": current.avatar_data_url.get_cloned(),
+                            "avatar_data_url": current.submission.avatar_data_url.get_cloned(),
                             "message": message
                         });
                         match post_json::<serde_json::Value>("/api/greetings", &body, Some(&csrf)).await {
                             Ok(_) => {
                                 set_note(&current, "Поздравление опубликовано! ✨");
                                 clear_draft(&subject_id);
-                                current.name.set(String::new());
-                                current.first_name.set(String::new());
-                                current.avatar_data_url.set(None);
-                                current.message.set(String::new());
+                                current.submission.name.set(String::new());
+                                current.submission.first_name.set(String::new());
+                                current.submission.avatar_data_url.set(None);
+                                current.submission.message.set(String::new());
                                 load_greetings(current.clone()).await;
-                                current.submitting.set(false);
+                                current.submission.submitting.set(false);
                                 close_dialog(&current, SUBMISSION_DIALOG_ID);
                             }
                             Err(error) => {
-                                current.submitting.set(false);
+                                current.submission.submitting.set(false);
                                 set_note(&current, error);
                             }
                         }

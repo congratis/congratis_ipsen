@@ -45,6 +45,27 @@ impl PresentationState {
     }
 }
 
+/// Форма поздравления участника.
+#[derive(Clone)]
+pub(crate) struct SubmissionState {
+    pub(crate) name: Mutable<String>,
+    pub(crate) first_name: Mutable<String>,
+    pub(crate) avatar_data_url: Mutable<Option<String>>,
+    pub(crate) message: Mutable<String>,
+    pub(crate) submitting: Mutable<bool>,
+}
+impl SubmissionState {
+    pub(crate) fn new() -> Self {
+        Self {
+            name: Mutable::new(String::new()),
+            first_name: Mutable::new(String::new()),
+            avatar_data_url: Mutable::new(None),
+            message: Mutable::new(String::new()),
+            submitting: Mutable::new(false),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) user: Mutable<Option<User>>,
@@ -63,14 +84,11 @@ pub(crate) struct AppState {
     pub(crate) submitted_count: Mutable<usize>,
     pub(crate) selected: Mutable<Option<Greeting>>,
     pub(crate) presentation: PresentationState,
+    pub(crate) submission: SubmissionState,
     pub(crate) sse_connection: Rc<RefCell<Option<EventSourceConnection>>>,
     pub(crate) presence_connection: Rc<RefCell<Option<PresenceConnection>>>,
     pub(crate) online_count: Mutable<usize>,
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
-    pub(crate) name: Mutable<String>,
-    pub(crate) first_name: Mutable<String>,
-    pub(crate) avatar_data_url: Mutable<Option<String>>,
-    pub(crate) message: Mutable<String>,
     pub(crate) admin_name: Mutable<String>,
     pub(crate) admin_password: Mutable<String>,
     pub(crate) note: Mutable<String>,
@@ -78,7 +96,6 @@ pub(crate) struct AppState {
     pub(crate) invite_urls: Mutable<Vec<InvitationLink>>,
     pub(crate) campaign_size: Mutable<String>,
     pub(crate) campaign_creating: Mutable<bool>,
-    pub(crate) submitting: Mutable<bool>,
     pub(crate) logging_in: Mutable<bool>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
 }
@@ -101,14 +118,11 @@ impl AppState {
             submitted_count: Mutable::new(0),
             selected: Mutable::new(None),
             presentation: PresentationState::new(),
+            submission: SubmissionState::new(),
             sse_connection: Rc::new(RefCell::new(None)),
             presence_connection: Rc::new(RefCell::new(None)),
             online_count: Mutable::new(0),
             presence_activity_at: Rc::new(RefCell::new(0.0)),
-            name: Mutable::new(String::new()),
-            first_name: Mutable::new(String::new()),
-            avatar_data_url: Mutable::new(None),
-            message: Mutable::new(String::new()),
             admin_name: Mutable::new(String::new()),
             admin_password: Mutable::new(String::new()),
             note: Mutable::new(String::new()),
@@ -116,7 +130,6 @@ impl AppState {
             invite_urls: Mutable::new(Vec::new()),
             campaign_size: Mutable::new("20".into()),
             campaign_creating: Mutable::new(false),
-            submitting: Mutable::new(false),
             logging_in: Mutable::new(false),
             dialog_return_focus: Mutable::new(None),
         }
