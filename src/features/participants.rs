@@ -1,5 +1,9 @@
 use crate::{ApiError, AppState};
-use axum::{extract::{Extension, State}, http::StatusCode, Json};
+use axum::{
+    extract::{Extension, State},
+    http::StatusCode,
+    Json,
+};
 use christmas_greetings::store::{AuthSession, ParticipantSummary};
 
 pub(crate) async fn admin_participants(
