@@ -2,9 +2,10 @@ use anyhow::{bail, Result};
 use futures::TryStreamExt;
 use reql::{r, Session};
 use serde_json::Value;
+use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 
-use super::{GreetingEvent, Ornament, Store, LEGACY_CAMPAIGN_ID};
+use super::{GreetingEvent, Ornament, Store, LEGACY_CAMPAIGN_ID, TABLE};
 
 impl Store {
     pub async fn supervise_changefeed(self, sender: broadcast::Sender<GreetingEvent>) {
