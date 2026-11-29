@@ -2,7 +2,7 @@
 
 use crate::api::{post_empty, post_json};
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::models::{CreatedInvitation, InvitationLink, Participant};
+use crate::models::{CampaignAdminItem, CreatedInvitation, InvitationLink, Participant};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -16,15 +16,16 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
         .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
             selected.map(|campaign| {
                 let campaign_id = campaign.id.clone();
+                let campaign_for_tabs = campaign.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
                     .child(tab_bar(&active_tab))
-                    .child_signal(active_tab.signal_cloned().map(clone!(state, campaign_id => move |tab| {
+                    .child_signal(active_tab.signal_cloned().map(clone!(state, campaign_id, campaign_for_tabs => move |tab| {
                         Some(match tab.as_str() {
                             "participants" => participants_tab(&state, &campaign_id),
                             "invitations" => invitations_tab(&state, &campaign_id),
-                            "leaderboard" => tab_placeholder("Лидерборд появится на следующем этапе."),
-                            _ => tab_placeholder("Настройки кампании появятся на следующем этапе."),
+                            "leaderboard" => leaderboard_tab(&state),
+                            _ => settings_tab(&campaign_for_tabs),
                         })
                     })))
                 })
@@ -123,6 +124,79 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 },
             })
         })))
+    })
+}
+
+
+fn leaderboard_tab(state: &AppState) -> Dom {
+    let state = state.clone();
+    html!("div", {
+        .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
+            Some(match participants {
+                None => html!("p", {.class(styles::muted()).text("Загружаем рейтинг…")}),
+                Some(mut items) => {
+                    items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then_with(|| a.ornament_number.cmp(&b.ornament_number)));
+                    let ranked = items.into_iter().filter(|item| item.submitted && item.like_count > 0).collect::<Vec<_>>();
+                    if ranked.is_empty() {
+                        html!("p", {.class(styles::muted()).text("Пока нет лайков. Рейтинг появится после первых голосов.")})
+                    } else {
+                        html!("div", {
+                            .class(styles::adm_leaderboard())
+                            .children(ranked.into_iter().enumerate().map(|(index, participant)| {
+                                let name = participant.display_name.unwrap_or_else(|| format!("Шар №{}", participant.ornament_number));
+                                let avatar = participant.avatar_filename.map(|filename| format!("/avatars/{filename}"));
+                                html!("article", {
+                                    .class(styles::adm_leaderboard_row())
+                                    .child(html!("span", {.class(styles::adm_leaderboard_rank()).text(&(index + 1).to_string())}))
+                                    .child(crate::views::components::avatar_dom(
+                                        participant.surname.as_deref().unwrap_or(""),
+                                        participant.first_name.as_deref().unwrap_or(""),
+                                        avatar,
+                                    ))
+                                    .child(html!("strong", {.style("flex", "1").text(&name)}))
+                                    .child(html!("b", {.class(styles::adm_like_count()).text(&format!("♥ {}", participant.like_count))}))
+                                })
+                            }))
+                        })
+                    }
+                }
+            })
+        }))
+    })
+}
+
+fn settings_tab(campaign: &CampaignAdminItem) -> Dom {
+    html!("section", {
+        .class(styles::adm_settings())
+        .child(html!("h3", {
+            .style("margin", "0 0 14px")
+            .style("font", "600 20px 'Playfair Display',serif")
+            .text("Параметры кампании")
+        }))
+        .child(html!("label", {
+            .class(styles::adm_list_label())
+            .text("Название кампании")
+            .child(html!("input", {
+                .class(styles::adm_list_input())
+                .attr("type", "text")
+                .attr("readonly", "")
+                .prop("value", &campaign.name)
+            }))
+        }))
+        .child(html!("label", {
+            .class(styles::adm_list_label())
+            .text("Количество участников")
+            .child(html!("input", {
+                .class(styles::adm_list_input())
+                .attr("type", "number")
+                .attr("readonly", "")
+                .prop("value", &campaign.participant_count.to_string())
+            }))
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .text("Изменение названия и размера кампании пока не поддерживается серверным API.")
+        }))
     })
 }
 

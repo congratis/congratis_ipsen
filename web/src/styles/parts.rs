@@ -723,3 +723,16 @@ pub(crate) fn adm_tab() -> String {
 pub(crate) fn adm_invitation_tools() -> String {
     sx("display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:0 0 18px;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
 }
+
+pub(crate) fn adm_leaderboard() -> String {
+    sx("display:flex;flex-direction:column;gap:8px;max-width:760px")
+}
+pub(crate) fn adm_leaderboard_row() -> String {
+    sx("display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)")
+}
+pub(crate) fn adm_leaderboard_rank() -> String {
+    sx("display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:800")
+}
+pub(crate) fn adm_settings() -> String {
+    sx("max-width:620px;padding:18px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
+}
