@@ -99,6 +99,38 @@ impl IntoResponse for ApiError {
             .into_response()
     }
 }
+fn is_managed_avatar_filename(filename: &str) -> bool {
+    let Some(stem) = filename.strip_suffix(".png") else {
+        return false;
+    };
+    stem.len() == 32 && stem.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+pub(crate) async fn remove_campaign_avatar_files(
+    directory: &std::path::Path,
+    filenames: &[String],
+) -> std::io::Result<()> {
+    let mut first_error = None;
+    for filename in filenames {
+        // Avatar names are generated as 128-bit lowercase hex plus ".png".
+        // Never trust database values as filesystem paths.
+        if !is_managed_avatar_filename(filename) {
+            tracing::warn!(filename, "skipping invalid stored avatar filename");
+            continue;
+        }
+        match tokio::fs::remove_file(directory.join(filename)).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if first_error.is_none() => first_error = Some(error),
+            Err(_) => {}
+        }
+    }
+    match first_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
