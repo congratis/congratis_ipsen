@@ -17,7 +17,7 @@ struct SubmitGreeting {
     avatar_data_url: Option<String>,
 }
 
-async fn list_greetings(
+pub(crate) async fn list_greetings(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<Greeting>>, ApiError> {
@@ -60,7 +60,7 @@ async fn list_greetings(
     ))
 }
 
-async fn toggle_greeting_like(
+pub(crate) async fn toggle_greeting_like(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
@@ -100,7 +100,7 @@ async fn toggle_greeting_like(
     ))
 }
 
-async fn submit(
+pub(crate) async fn submit(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
