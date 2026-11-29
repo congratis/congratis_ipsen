@@ -160,7 +160,7 @@ pub(crate) async fn admin_create_named_campaign(
             "Название кампании должно содержать от 1 до 100 символов",
         ));
     }
-    campaign_numbers(payload.participant_count)?;
+    let _numbers = campaign_numbers(payload.participant_count)?;
     let created = crate::services::admin::create_named_campaign(
         &state.store,
         name,
