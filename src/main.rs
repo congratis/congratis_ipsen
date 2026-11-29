@@ -1,13 +1,10 @@
 mod app;
 mod config;
 mod shared;
+mod features;
 
 use config::Config;
 
-use argon2::{
-    password_hash::{PasswordHash, PasswordVerifier},
-    Argon2,
-};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -23,11 +20,11 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::store::{AuthSession, GreetingEvent, Store};
 use congratis_api_types::greetings::Greeting;
-use congratis_domain::{is_valid_secret as domain_is_valid_secret, validate_campaign_size};
+use congratis_domain::validate_campaign_size;
+use features::auth::{digest, is_valid_secret, random_secret, verify_csrf};
 use futures::{stream, SinkExt};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     convert::Infallible,
@@ -64,15 +61,6 @@ struct CampaignSummary {
     participant_count: usize,
     submitted_count: usize,
     campaign_name: String,
-}
-#[derive(Deserialize)]
-struct ParticipantExchange {
-    token: String,
-}
-#[derive(Deserialize)]
-struct AdminLogin {
-    username: String,
-    password: String,
 }
 #[derive(Deserialize)]
 struct CreateCampaign {
@@ -120,12 +108,6 @@ struct SubmitGreeting {
 #[derive(Serialize)]
 struct ApiMessage {
     message: &'static str,
-}
-#[derive(Serialize)]
-struct MeResponse {
-    subject_id: String,
-    role: String,
-    csrf_token: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ApiErrorKind {
@@ -193,13 +175,6 @@ impl IntoResponse for ApiError {
             .into_response()
     }
 }
-fn digest(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
-}
-
-fn is_valid_secret(value: &str) -> bool {
-    domain_is_valid_secret(value)
-}
 fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
     if validate_campaign_size(count).is_err() {
         return Err(ApiError::new(
@@ -224,11 +199,6 @@ fn add_campaign_count(
         entry.1 += 1;
     }
 }
-fn random_secret() -> String {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    hex::encode(bytes)
-}
 fn random_campaign_id() -> String {
     let mut bytes = [0u8; 16];
     OsRng.fill_bytes(&mut bytes);
@@ -240,295 +210,12 @@ fn random_campaign_id() -> String {
         bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
     )
 }
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
-    headers
-        .get(header::COOKIE)?
-        .to_str()
-        .ok()?
-        .split(';')
-        .find_map(|part| {
-            let (key, value) = part.trim().split_once('=')?;
-            (key == name).then(|| value.to_owned())
-        })
-}
-fn secure_suffix(state: &AppState) -> &'static str {
-    if state.cookie_secure {
-        "; Secure"
-    } else {
-        ""
-    }
-}
-fn issue_cookies(response: &mut Response, state: &AppState, session: &str, csrf: &str, ttl: i64) {
-    let headers = response.headers_mut();
-    let session_cookie = format!(
-        "{SESSION_COOKIE}={session}; Path=/; Max-Age={ttl}; HttpOnly; SameSite=Strict{}",
-        secure_suffix(state)
-    );
-    let csrf_cookie = format!(
-        "{CSRF_COOKIE}={csrf}; Path=/; Max-Age={ttl}; SameSite=Strict{}",
-        secure_suffix(state)
-    );
-    if let Ok(v) = HeaderValue::from_str(&session_cookie) {
-        headers.append(header::SET_COOKIE, v);
-    }
-    if let Ok(v) = HeaderValue::from_str(&csrf_cookie) {
-        headers.append(header::SET_COOKIE, v);
-    }
-}
-fn clear_cookies(response: &mut Response, state: &AppState) {
-    for value in [
-        format!(
-            "{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{}",
-            secure_suffix(state)
-        ),
-        format!(
-            "{CSRF_COOKIE}=; Path=/; Max-Age=0; SameSite=Strict{}",
-            secure_suffix(state)
-        ),
-    ] {
-        if let Ok(v) = HeaderValue::from_str(&value) {
-            response.headers_mut().append(header::SET_COOKIE, v);
-        }
-    }
-}
-async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSession, ApiError> {
-    let raw = cookie_value(headers, SESSION_COOKIE).ok_or(ApiError::new(
-        StatusCode::UNAUTHORIZED,
-        "Требуется авторизация",
-    ))?;
-    if !is_valid_secret(&raw) {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Недействительная сессия",
-        ));
-    }
-    let session = state
-        .store
-        .get_auth_session(&digest(&raw))
-        .await
-        .map_err(|e| {
-            tracing::error!(?e, "session lookup failed");
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка проверки сессии")
-        })?
-        .ok_or(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия не найдена"))?;
-    if session.revoked {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия отозвана"));
-    }
-    if session.expires_at <= chrono::Utc::now().timestamp() {
-        let _ = state.store.revoke_auth_session(&session.id).await;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия истекла"));
-    }
-    Ok(session)
-}
-
-async fn require_session(
-    State(state): State<AppState>,
-    mut request: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> Response {
-    let headers = request.headers().clone();
-    match authenticated(&state, &headers).await {
-        Ok(session) => {
-            request.extensions_mut().insert(session);
-            next.run(request).await
-        }
-        Err(error) => error.into_response(),
-    }
-}
-fn verify_csrf(headers: &HeaderMap, session: &AuthSession) -> Result<(), ApiError> {
-    let cookie = cookie_value(headers, CSRF_COOKIE).ok_or(ApiError::new(
-        StatusCode::FORBIDDEN,
-        "Отсутствует CSRF cookie",
-    ))?;
-    let supplied = headers
-        .get("x-csrf-token")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "Отсутствует CSRF token",
-        ))?;
-    if cookie != supplied || digest(supplied) != session.csrf_hash {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "Некорректный CSRF token",
-        ));
-    }
-    Ok(())
-}
-async fn new_session(
-    state: &AppState,
-    subject_id: String,
-    role: &str,
-    campaign_id: Option<String>,
-    ttl: i64,
-) -> Result<(String, String), ApiError> {
-    let raw_session = random_secret();
-    let raw_csrf = random_secret();
-    let now = chrono::Utc::now().timestamp();
-    let session = AuthSession {
-        id: digest(&raw_session),
-        subject_id,
-        role: role.to_owned(),
-        csrf_hash: digest(&raw_csrf),
-        created_at: now,
-        expires_at: now + ttl,
-        revoked: false,
-        campaign_id,
-    };
-    state
-        .store
-        .create_auth_session(&session)
-        .await
-        .map_err(|e| {
-            tracing::error!(?e, "session creation failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось создать сессию",
-            )
-        })?;
-    Ok((raw_session, raw_csrf))
-}
-
 async fn health(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
     state.store.ping().await.map_err(|e| {
         tracing::error!(?e, "database health check failed");
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
     })?;
     Ok((StatusCode::OK, Json(serde_json::json!({"status":"ok"}))))
-}
-async fn participant_exchange(
-    State(state): State<AppState>,
-    Json(payload): Json<ParticipantExchange>,
-) -> Result<Response, ApiError> {
-    let token = payload.token.trim();
-    if !is_valid_secret(token) {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Некорректное приглашение",
-        ));
-    }
-    let (ornament, campaign_id) = state
-        .store
-        .activate_invitation(&digest(token))
-        .await
-        .map_err(|e| {
-            tracing::error!(?e, "invitation activation failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Ошибка активации приглашения",
-            )
-        })?
-        .ok_or(ApiError::new(
-            StatusCode::CONFLICT,
-            "Приглашение недействительно или уже использовано",
-        ))?;
-    let (session, csrf) = match new_session(
-        &state,
-        ornament.to_string(),
-        "participant",
-        Some(campaign_id.clone()),
-        PARTICIPANT_TTL,
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(error) => {
-            if let Err(rollback_error) = state
-                .store
-                .rollback_invitation_activation(&digest(token))
-                .await
-            {
-                tracing::error!(
-                    ?rollback_error,
-                    "failed to roll back invitation activation after session creation error"
-                );
-            }
-            return Err(error);
-        }
-    };
-    let mut response = (
-        StatusCode::OK,
-        Json(MeResponse {
-            subject_id: ornament.to_string(),
-            role: "participant".into(),
-            csrf_token: csrf.clone(),
-        }),
-    )
-        .into_response();
-    issue_cookies(&mut response, &state, &session, &csrf, PARTICIPANT_TTL);
-    Ok(response)
-}
-async fn admin_login(
-    State(state): State<AppState>,
-    Json(payload): Json<AdminLogin>,
-) -> Result<Response, ApiError> {
-    let username = env::var("ADMIN_USERNAME").unwrap_or_default();
-    let encoded_hash = env::var("ADMIN_PASSWORD_HASH").unwrap_or_default();
-    if username.is_empty() || encoded_hash.is_empty() || payload.username != username {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Неверный логин или пароль",
-        ));
-    }
-    let parsed = PasswordHash::new(&encoded_hash).map_err(|_| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Некорректная конфигурация пароля администратора",
-        )
-    })?;
-    if Argon2::default()
-        .verify_password(payload.password.as_bytes(), &parsed)
-        .is_err()
-    {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Неверный логин или пароль",
-        ));
-    }
-    let (session, csrf) = new_session(&state, username, "admin", None, ADMIN_TTL).await?;
-    let mut response = (
-        StatusCode::OK,
-        Json(MeResponse {
-            subject_id: "admin".into(),
-            role: "admin".into(),
-            csrf_token: csrf.clone(),
-        }),
-    )
-        .into_response();
-    issue_cookies(&mut response, &state, &session, &csrf, ADMIN_TTL);
-    Ok(response)
-}
-async fn me(
-    headers: HeaderMap,
-    Extension(session): Extension<AuthSession>,
-) -> Result<Json<MeResponse>, ApiError> {
-    let csrf = cookie_value(&headers, CSRF_COOKIE).unwrap_or_default();
-    Ok(Json(MeResponse {
-        subject_id: session.subject_id,
-        role: session.role,
-        csrf_token: csrf,
-    }))
-}
-async fn logout(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Extension(session): Extension<AuthSession>,
-) -> Result<Response, ApiError> {
-    verify_csrf(&headers, &session)?;
-    state
-        .store
-        .revoke_auth_session(&session.id)
-        .await
-        .map_err(|e| {
-            tracing::error!(?e, "session revocation failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось завершить сессию",
-            )
-        })?;
-    let mut response = StatusCode::NO_CONTENT.into_response();
-    clear_cookies(&mut response, &state);
-    Ok(response)
 }
 async fn campaign_summary(
     State(state): State<AppState>,
