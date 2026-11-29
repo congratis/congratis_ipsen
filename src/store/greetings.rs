@@ -14,7 +14,7 @@ impl Store {
         self.list_campaign_greetings(LEGACY_CAMPAIGN_ID).await
     }
 
-    pub(super) async fn list_campaign_like_rows(&self, campaign_id: &str) -> Result<Vec<GreetingLike>> {
+    pub(super) async fn list_campaign_like_rows(\n        &self,\n        campaign_id: &str,\n    ) -> Result<Vec<GreetingLike>> {
         let mut stream = r
             .db(self.database.as_str())
             .table(LIKES_TABLE)
