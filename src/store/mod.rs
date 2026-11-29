@@ -8,8 +8,8 @@ use std::{env, time::Duration};
 use tokio::sync::{broadcast, watch};
 
 mod campaigns;
-mod invitations;
 mod connection;
+mod invitations;
 use connection::ConnectionConfig;
 
 const TABLE: &str = "ornaments";
@@ -676,10 +676,6 @@ impl Store {
         Ok(Some((liked, like_count)))
     }
 
-
-
-
-
     pub async fn supervise_changefeed(self, sender: broadcast::Sender<GreetingEvent>) {
         let mut backoff_seconds = 1u64;
         loop {
@@ -791,11 +787,7 @@ impl Store {
     }
 }
 
-impl Store {
-
-
-
-}
+impl Store {}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AuthSession {
@@ -829,7 +821,6 @@ pub struct ParticipantSummary {
     pub like_count: usize,
 }
 impl Store {
-
     pub async fn create_auth_session(&self, session: &AuthSession) -> Result<()> {
         let result = self
             .first::<WriteResult>(
@@ -968,9 +959,7 @@ impl Store {
     }
 }
 
-impl Store {
-
-}
+impl Store {}
 
 #[cfg(test)]
 mod campaign_storage_model_tests {
