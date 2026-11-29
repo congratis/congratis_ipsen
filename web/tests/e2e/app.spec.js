@@ -524,7 +524,7 @@ test("SSE reconnect reconciles greetings and campaign progress after a dropped c
   await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
 
   const ornament = page.getByRole("button", { name: "Шар номер 2", exact: true });
-  await expect(ornament).toHaveClass(/filled/);
+  await expect(ornament).toHaveAttribute("data-filled", "true");
   await expect(page.getByRole("progressbar", { name: "Опубликованные поздравления" }))
     .toHaveAttribute("aria-valuenow", "1");
   await expect(page.locator("[data-testid=progress-count]")).toHaveText("1 из 20");
