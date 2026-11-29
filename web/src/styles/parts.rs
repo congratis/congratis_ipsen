@@ -75,15 +75,9 @@ pub(crate) fn muted_in_dialog() -> String {
     sx("font-size:13px;color:#e5e6d8;text-align:center;line-height:1.65;white-space:pre-wrap")
 }
 
+/// Рамка сцены заполняет свою ячейку (колонку на десктопе, верх экрана на мобильном).
 pub(crate) fn tree_frame() -> String {
-    sxe(
-        "position:relative;container-type:size;width:min(100%,920px);margin:12px auto 0;aspect-ratio:3/2;border-radius:20px;overflow:hidden;box-shadow:0 22px 75px #0007;border:1px solid var(--line);background:#10251e",
-        &[
-            Ext::Media("(max-width:600px)", "border-radius:12px"),
-            // Десктоп: сцена занимает всю левую колонку.
-            Ext::Media("(min-width:900px)", "width:100%;height:100%;margin:0;aspect-ratio:auto;border-radius:0;border:0;box-shadow:none"),
-        ],
-    )
+    sx("position:relative;container-type:size;width:100%;height:100%;overflow:hidden;background:#10251e")
 }
 
 /// «Мир» сцены: картинка с её пропорциями, покрывающая контейнер без JS
@@ -380,30 +374,50 @@ pub(crate) fn admin_invite_input() -> String {
     sxe("margin:0;cursor:text;font-size:13px;color:var(--gold)", &[Ext::Pseudo(":focus", "outline:2px solid var(--gold);outline-offset:2px")])
 }
 
-/// Корень экрана участника: на десктопе две колонки (сцена + боковая панель 400px).
+/// Корень экрана участника: на десктопе две колонки (сцена + боковая панель 400px),
+/// на мобильном сцена сверху и шторка снизу. Высота сцены на мобильном — `--stage-h`.
 pub(crate) fn participant_shell() -> String {
     sx("position:relative;min-height:100vh;text-align:center")
 }
 
 pub(crate) fn participant_layout() -> String {
     sxe(
-        "display:flex;flex-direction:column;min-height:100vh",
-        &[Ext::Media("(min-width:900px)", "display:grid;grid-template-columns:minmax(0,1fr) 400px;height:100vh;min-height:0")],
+        "display:flex;flex-direction:column;height:100vh;height:100dvh",
+        &[Ext::Media("(min-width:900px)", "display:grid;grid-template-columns:minmax(0,1fr) 400px")],
     )
 }
 
 pub(crate) fn participant_stage() -> String {
-    sxe("order:2;padding:0 12px 20px", &[Ext::Media("(min-width:900px)", "order:0;padding:0;min-height:0;height:100%")])
+    sxe(
+        "flex:none;height:var(--stage-h,46dvh);min-height:0;transition:height .35s ease",
+        &[
+            Ext::Media("(min-width:900px)", "height:100%"),
+            Ext::Media("(prefers-reduced-motion:reduce)", "transition:none"),
+        ],
+    )
 }
 
+/// Боковая панель на десктопе, шторка на мобильном.
 pub(crate) fn participant_sidebar() -> String {
     sxe(
-        "order:1;padding:84px 16px 8px;display:flex;flex-direction:column;align-items:center",
+        "flex:1;min-height:0;overflow-y:auto;position:relative;z-index:2;margin-top:-16px;padding:0 16px 24px;display:flex;flex-direction:column;align-items:center;border-radius:22px 22px 0 0;border-top:1px solid var(--line);box-shadow:0 -12px 30px #0008;background:linear-gradient(180deg,var(--bg),var(--bg-deep))",
         &[Ext::Media(
             "(min-width:900px)",
-            "order:0;align-items:stretch;text-align:left;padding:84px 28px 28px;overflow-y:auto;height:100%;background:linear-gradient(180deg,var(--bg),var(--bg-deep));border-left:1px solid var(--line)",
+            "flex:none;margin-top:0;align-items:stretch;text-align:left;padding:84px 28px 28px;height:100%;border-radius:0;border-top:0;border-left:1px solid var(--line);box-shadow:none",
         )],
     )
+}
+
+/// Ручка шторки (только на мобильном).
+pub(crate) fn sheet_handle() -> String {
+    sxe(
+        "position:sticky;top:0;z-index:1;flex:none;display:grid;place-items:center;width:100%;height:30px;margin:0 0 4px;padding:0;border:0;background:transparent",
+        &[Ext::Media("(min-width:900px)", "display:none")],
+    )
+}
+
+pub(crate) fn sheet_handle_bar() -> String {
+    sx("display:block;width:44px;height:5px;border-radius:99px;background:var(--gold)")
 }
 
 /// Заголовок боковой панели (компактнее глобального `h1`).
