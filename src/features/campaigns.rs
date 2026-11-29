@@ -55,7 +55,6 @@ fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
     Ok((1..=count).collect())
 }
 
-
 pub(crate) async fn campaign_summary(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
@@ -91,25 +90,23 @@ pub(crate) async fn admin_create_campaign(
     verify_csrf(&headers, &session)?;
 
     let _numbers = campaign_numbers(payload.participant_count)?;
-    let created = crate::services::admin::create_legacy_campaign(
-        &state.store,
-        payload.participant_count,
-    )
-    .await
-    .map_err(|error| {
-        if error.to_string().contains("not empty") {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "Кампания уже создана; изменить занятые слоты нельзя",
-            )
-        } else {
-            tracing::error!(?error, "campaign creation failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось создать кампанию",
-            )
-        }
-    })?;
+    let created =
+        crate::services::admin::create_legacy_campaign(&state.store, payload.participant_count)
+            .await
+            .map_err(|error| {
+                if error.to_string().contains("not empty") {
+                    ApiError::new(
+                        StatusCode::CONFLICT,
+                        "Кампания уже создана; изменить занятые слоты нельзя",
+                    )
+                } else {
+                    tracing::error!(?error, "campaign creation failed");
+                    ApiError::new(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "Не удалось создать кампанию",
+                    )
+                }
+            })?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 

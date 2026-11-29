@@ -112,7 +112,6 @@ pub(crate) struct CreatedInvitation {
     pub(crate) token: String,
 }
 
-
 /// Create invitations for the legacy campaign and persist only token digests.
 pub(crate) async fn create_legacy_campaign(
     store: &Store,
@@ -203,10 +202,7 @@ pub(crate) async fn create_named_campaign(
         // No invitation token has been returned to a caller yet, so this newly
         // created campaign should have no participant avatars. The store cleanup
         // still snapshots and checks that invariant before deleting the record.
-        let cleanup_error = match store
-            .prepare_campaign_deletion(&campaign_id, name)
-            .await
-        {
+        let cleanup_error = match store.prepare_campaign_deletion(&campaign_id, name).await {
             Ok(Some(avatar_filenames)) if avatar_filenames.is_empty() => {
                 match store.finalize_campaign_deletion(&campaign_id).await {
                     Ok(true) => None,
