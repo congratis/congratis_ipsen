@@ -8,7 +8,10 @@ use christmas_greetings::store::{Campaign, Ornament, ParticipantSummary, Store};
 use rand::{rngs::OsRng, RngCore};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::{collections::{HashMap, HashSet}, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 /// Return all participants for the legacy administrator overview.
 pub(crate) async fn list_participants(store: &Store) -> anyhow::Result<Vec<ParticipantSummary>> {
@@ -401,7 +404,9 @@ mod campaign_avatar_filename_tests {
         assert!(is_managed_avatar_filename(
             "0123456789ABCDEF0123456789ABCDEF.png"
         ));
-        assert!(!is_managed_avatar_filename("../0123456789abcdef0123456789abcdef.png"));
+        assert!(!is_managed_avatar_filename(
+            "../0123456789abcdef0123456789abcdef.png"
+        ));
         assert!(!is_managed_avatar_filename(
             "0123456789abcdef0123456789abcdef.jpg"
         ));
