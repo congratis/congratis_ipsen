@@ -24,10 +24,13 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     });
     let _ = window.request_animation_frame(callback.unchecked_ref());
 }
-pub(crate) fn close_submission_dialog(state: &AppState) {
+pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
+
+/// Закрывает и удаляет диалог по id, затем возвращает фокус на вызвавший элемент.
+pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
     if let Some(dialog) = web_sys::window()
         .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("submission-dialog"))
+        .and_then(|document| document.get_element_by_id(dialog_id))
     {
         if let Ok(dialog) = dialog.dyn_into::<web_sys::HtmlDialogElement>() {
             if dialog.open() {
@@ -60,7 +63,8 @@ fn focus_first_dialog_control(dialog_id: &'static str) {
         }
     }
 }
-pub(crate) fn schedule_dialog_focus(dialog_id: &'static str) {
+/// Открывает модально и фокусирует первый контрол диалога после обновления DOM.
+pub(crate) fn open_dialog(dialog_id: &'static str) {
     let Some(window) = web_sys::window() else {
         return;
     };
@@ -168,7 +172,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 match event.key().as_str() {
                     "Escape" => {
                         event.prevent_default();
-                        close_submission_dialog(&state);
+                        close_dialog(&state, SUBMISSION_DIALOG_ID);
                     }
                     "Tab" => {
                         trap_dialog_focus(&event, "submission-dialog");

@@ -1,6 +1,6 @@
 //! Диалог поздравления с навигацией назад/вперёд.
 
-use crate::dialog::{restore_dialog_focus, schedule_dialog_focus};
+use crate::dialog::{restore_dialog_focus, open_dialog};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -27,7 +27,7 @@ fn dialog(state: &AppState, greeting: &Greeting) -> Dom {
             let state = state.clone();
             Box::new(move || {
                 state.selected.set(Some(item.clone()));
-                schedule_dialog_focus("greeting-dialog");
+                open_dialog("greeting-dialog");
             }) as Box<dyn Fn()>
         })
     };

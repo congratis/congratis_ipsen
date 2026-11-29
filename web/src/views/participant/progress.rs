@@ -1,6 +1,6 @@
 //! Прогресс публикаций (candy-track) и кнопка Play.
 
-use crate::dialog::{remember_dialog_trigger, schedule_dialog_focus};
+use crate::dialog::{remember_dialog_trigger, open_dialog};
 use crate::prelude::*;
 use crate::presentation::start_presentation;
 use crate::state::AppState;
@@ -47,7 +47,7 @@ fn progress_content(state: &AppState, total: usize, submitted: usize) -> Dom {
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 start_presentation(state.clone());
-                schedule_dialog_focus("presentation-dialog");
+                open_dialog("presentation-dialog");
             }))
         }))
     })

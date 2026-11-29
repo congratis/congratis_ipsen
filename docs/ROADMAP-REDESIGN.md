@@ -29,8 +29,8 @@
 
 ## Этап A. Остаток
 
-- [ ] **A4.1** `dialog::close_dialog(id)` вместо `close_submission_dialog`, вызовы обновить.
-- [ ] **A4.2** `dialog::open_dialog(id)` + общий focus-trap для будущих диалогов админки.
+- [x] **A4.1** `dialog::close_dialog(id)` вместо `close_submission_dialog`, вызовы обновить.
+- [x] **A4.2** `dialog::open_dialog(id)` (бывший `schedule_dialog_focus`). Общий Escape/Tab для админ-диалогов подключается в C4.
 - [ ] **A5.1** Выделить `PresentationState` из `AppState` (поля презентации, музыки, финала).
 - [ ] **A5.2** Выделить `SubmissionState` (форма, черновик, ошибки отправки).
 - [ ] **A5.3** Выделить `AdminState` (кампании, участники, ссылки, ошибки админки).

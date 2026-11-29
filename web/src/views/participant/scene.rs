@@ -2,7 +2,7 @@
 //! а состояния (`filled`, `presenting`) приходят сигналами на каждую кнопку.
 
 use super::{own_ornament, progress::progress};
-use crate::dialog::{remember_dialog_trigger, schedule_dialog_focus};
+use crate::dialog::{remember_dialog_trigger, open_dialog};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -66,7 +66,7 @@ fn ornament(state: &AppState, number: i16, (x, y): (f64, f64), dense: bool, own:
             if let Some(greeting) = greeting {
                 remember_dialog_trigger(&state, &event);
                 state.selected.set(Some(greeting));
-                schedule_dialog_focus("greeting-dialog");
+                open_dialog("greeting-dialog");
             } else if mine {
                 remember_dialog_trigger(&state, &event);
                 show_form(state.clone());

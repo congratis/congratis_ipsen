@@ -2,7 +2,7 @@
 
 use crate::api::post_json;
 use crate::data::load_greetings;
-use crate::dialog::{close_submission_dialog, schedule_dialog_focus};
+use crate::dialog::{close_dialog, open_dialog, SUBMISSION_DIALOG_ID};
 use crate::draft::clear_draft;
 use crate::prelude::*;
 use crate::styles;
@@ -25,7 +25,7 @@ pub(crate) fn show_form(state: AppState) {
         .event(clone!(form_state => move |event: events::KeyDown| {
             if event.key() == "Escape" {
                 event.prevent_default();
-                close_submission_dialog(&form_state);
+                close_dialog(&form_state, SUBMISSION_DIALOG_ID);
             }
         }))
         .child(html!("section", {
@@ -38,7 +38,7 @@ pub(crate) fn show_form(state: AppState) {
                 .attr("autofocus", "")
                 .text("×")
                 .event(clone!(form_state => move |_: events::Click| {
-                    close_submission_dialog(&form_state);
+                    close_dialog(&form_state, SUBMISSION_DIALOG_ID);
                 }))
             }))
             .child(html!("div", {
@@ -117,7 +117,7 @@ pub(crate) fn show_form(state: AppState) {
                                 current.message.set(String::new());
                                 load_greetings(current.clone()).await;
                                 current.submitting.set(false);
-                                close_submission_dialog(&current);
+                                close_dialog(&current, SUBMISSION_DIALOG_ID);
                             }
                             Err(error) => {
                                 current.submitting.set(false);
@@ -132,7 +132,7 @@ pub(crate) fn show_form(state: AppState) {
     if let Some(document) = web_sys::window().and_then(|window| window.document()) {
         if let Some(root) = document.get_element_by_id("app") {
             append_dom(&root, dialog);
-            schedule_dialog_focus("submission-dialog");
+            open_dialog(SUBMISSION_DIALOG_ID);
         }
     }
 }
