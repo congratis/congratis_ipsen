@@ -179,9 +179,49 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     }
                     _ => {}
                 }
-            } else if state.presentation.active.get() && event.key() == "Escape" {
-                event.prevent_default();
-                exit_presentation(state.clone());
+            } else if state.presentation.active.get() {
+                // Не перехватываем клавиши, пока пользователь управляет полем громкости.
+                let editing = event
+                    .target()
+                    .and_then(|target| target.dyn_into::<Element>().ok())
+                    .is_some_and(|target| {
+                        matches!(target.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
+                            || target.get_attribute("contenteditable").as_deref() == Some("true")
+                    });
+                match event.key().as_str() {
+                    "Escape" => {
+                        event.prevent_default();
+                        exit_presentation(state.clone());
+                    }
+                    _ if editing => {}
+                    "ArrowLeft" => {
+                        event.prevent_default();
+                        crate::presentation::step_prev(&state);
+                    }
+                    "ArrowRight" => {
+                        event.prevent_default();
+                        crate::presentation::step_next(&state);
+                    }
+                    " " | "Spacebar" => {
+                        event.prevent_default();
+                        crate::presentation::toggle_presentation_pause(state.clone());
+                    }
+                    "m" | "M" => {
+                        event.prevent_default();
+                        crate::presentation::toggle_music_mute(state.clone());
+                    }
+                    "f" | "F" => {
+                        event.prevent_default();
+                        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+                            if document.fullscreen_element().is_some() {
+                                let _ = document.exit_fullscreen();
+                            } else if let Some(dialog) = document.get_element_by_id("presentation-dialog") {
+                                let _ = dialog.request_fullscreen();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
         });
     if document
