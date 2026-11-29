@@ -1,0 +1,83 @@
+//! Админка: вход.
+
+use crate::prelude::*;
+use crate::api::post_json;
+use crate::session::load_session_data;
+use crate::state::AppState;
+use crate::util::set_note;
+use crate::views::components::field;
+
+pub(crate) fn admin_login(state: AppState) -> Dom {
+    html!("main", {
+        .class("shell")
+        .child(html!("div", {
+            .class("eyebrow")
+            .text("CONGRATIS · ADMIN")
+        }))
+        .child(html!("h1", {
+            .text("Вход в ")
+            .child(html!("span", {.text("админку")}))
+        }))
+        .child(html!("section", {
+            .class("panel")
+            .child(html!("div", {
+                .class("kicker")
+                .text("AUTHORIZED ACCESS")
+            }))
+            .child(field("Логин", "admin", state.admin_name.clone(), false, None, None))
+            .child(html!("label", {
+                .text("Пароль")
+                .child(html!("input", {
+                    .attr("type", "password")
+                    .attr("placeholder", "Пароль администратора")
+                    .event(clone!(state => move |event: events::Input| {
+                        if let Some(target) = event.target() {
+                            if let Ok(input) = target.dyn_into::<HtmlInputElement>() {
+                                state.admin_password.set(input.value());
+                            }
+                        }
+                    }))
+                }))
+            }))
+            .child(html!("div", {
+                .class("note")
+                .text_signal(state.note.signal_cloned())
+            }))
+            .child(html!("button", {
+                .class("primary")
+                .text_signal(state.logging_in.signal().map(|logging_in| {
+                    if logging_in { "Входим…" } else { "Войти" }
+                }))
+                .event(clone!(state => move |_: events::Click| {
+                    if state.logging_in.replace(true) { return; }
+                    let username = state.admin_name.get_cloned();
+                    let password = state.admin_password.get_cloned();
+                    let current = state.clone();
+                    spawn_local(async move {
+                        let body = serde_json::json!({
+                            "username": username,
+                            "password": password
+                        });
+                        match post_json::<User>("/api/auth/admin/login", &body, None).await {
+                            Ok(user) => {
+                                set_note(&current, "");
+                                current.participants.set(None);
+                                load_session_data(current.clone(), &user).await;
+                                current.admin_password.set(String::new());
+                                current.user.set(Some(user));
+                                current.logging_in.set(false);
+                            }
+                            Err(error) => {
+                                current.logging_in.set(false);
+                                set_note(&current, error);
+                            }
+                        }
+                    });
+                }))
+            }))
+        }))
+        .child(html!("footer", {
+            .text("Доступ только для администратора.")
+        }))
+    })
+}

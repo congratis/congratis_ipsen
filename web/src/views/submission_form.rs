@@ -1,0 +1,136 @@
+//! Форма отправки поздравления.
+
+use crate::prelude::*;
+use crate::api::post_json;
+use crate::data::load_greetings;
+use crate::dialog::{close_submission_dialog, schedule_dialog_focus};
+use crate::draft::clear_draft;
+use crate::state::AppState;
+use crate::util::set_note;
+use crate::views::components::field;
+
+pub(crate) fn show_form(state: AppState) {
+    let form_state = state.clone();
+    let subject_id = state
+        .user
+        .lock_ref()
+        .as_ref()
+        .map(|user| user.subject_id.clone())
+        .unwrap_or_default();
+    let dialog = html!("dialog", {
+        .class("overlay")
+        .attr("id", "submission-dialog")
+        .attr("aria-labelledby", "submission-title")
+        .event(clone!(form_state => move |event: events::KeyDown| {
+            if event.key() == "Escape" {
+                event.prevent_default();
+                close_submission_dialog(&form_state);
+            }
+        }))
+        .child(html!("section", {
+            .class("dialog")
+
+            .child(html!("button", {
+                .class("close")
+                .attr("type", "button")
+                .attr("aria-label", "Закрыть форму поздравления")
+                .attr("autofocus", "")
+                .text("×")
+                .event(clone!(form_state => move |_: events::Click| {
+                    close_submission_dialog(&form_state);
+                }))
+            }))
+            .child(html!("div", {
+                .class("kicker")
+                .text("YOUR PERSONAL ORNAMENT")
+            }))
+            .child(html!("h2", {
+                .attr("id", "submission-title")
+                .text("Добавь своё пожелание")
+            }))
+            .child(html!("p", {
+                .class("muted")
+                .text("Твоё приглашение одноразовое. После публикации поздравление появится у всей команды.")
+            }))
+            .child(field("Фамилия", "Твоя фамилия", state.name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
+            .child(field("Имя", "Твоё имя", state.first_name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
+            .child(html!("label", { .text("Фотография (необязательно)") .child(html!("input", {
+                .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
+                .event(clone!(form_state => move |event: events::Change| {
+                    let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
+                    let Some(file) = input.files().and_then(|files| files.get(0)) else { return; };
+                    if file.size() > 1024.0 * 1024.0 { input.set_value(""); form_state.avatar_data_url.set(None); set_note(&form_state, "Фотография должна быть не больше 1 МБ"); return; }
+                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") { input.set_value(""); form_state.avatar_data_url.set(None); set_note(&form_state, "Поддерживаются только JPEG, PNG и WebP"); return; }
+                    let Ok(reader) = web_sys::FileReader::new() else { set_note(&form_state, "Не удалось прочитать фотографию"); return; };
+                    let callback = Closure::<dyn FnMut(web_sys::Event)>::new(clone!(form_state => move |event: web_sys::Event| {
+                        if let Some(reader) = event.target().and_then(|target| target.dyn_into::<web_sys::FileReader>().ok()) {
+                            if let Ok(value) = reader.result() { if let Some(data) = value.as_string() { form_state.avatar_data_url.set(Some(data)); set_note(&form_state, "Фотография добавлена"); } }
+                        }
+                    }));
+                    reader.set_onload(Some(callback.as_ref().unchecked_ref())); callback.forget();
+                    if reader.read_as_data_url(&file).is_err() { set_note(&form_state, "Не удалось прочитать фотографию"); }
+                }))
+            })) }))
+            .child(field("Твоё поздравление", "Пусть в новом году...", state.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
+            .child(html!("div", {
+                .class("note")
+                .text_signal(state.note.signal_cloned())
+            }))
+            .child(html!("button", {
+                .class("primary")
+                .text("Опубликовать поздравление")
+                                .event(clone!(form_state => move |_: events::Click| {
+                    if form_state.submitting.get() {
+                        return;
+                    }
+                    let surname = form_state.name.get_cloned();
+                    let first_name = form_state.first_name.get_cloned();
+                    if surname.trim().is_empty() || surname.chars().count() > 80 || first_name.trim().is_empty() || first_name.chars().count() > 80 {
+                        set_note(&form_state, "Укажи фамилию и имя (до 80 символов каждое)");
+                        return;
+                    }
+                    let message = form_state.message.get_cloned();
+                    if message.trim().is_empty() || message.chars().count() > 500 {
+                        set_note(&form_state, "Поздравление должно содержать от 1 до 500 символов");
+                        return;
+                    }
+                    form_state.submitting.set(true);
+                    let csrf = form_state.csrf();
+                    let current = form_state.clone();
+                    let subject_id = current.user.lock_ref().as_ref().map(|user| user.subject_id.clone()).unwrap_or_default();
+                    spawn_local(async move {
+                        let body = serde_json::json!({
+                            "surname": surname,
+                            "first_name": first_name,
+                            "avatar_data_url": current.avatar_data_url.get_cloned(),
+                            "message": message
+                        });
+                        match post_json::<serde_json::Value>("/api/greetings", &body, Some(&csrf)).await {
+                            Ok(_) => {
+                                set_note(&current, "Поздравление опубликовано! ✨");
+                                clear_draft(&subject_id);
+                                current.name.set(String::new());
+                                current.first_name.set(String::new());
+                                current.avatar_data_url.set(None);
+                                current.message.set(String::new());
+                                load_greetings(current.clone()).await;
+                                current.submitting.set(false);
+                                close_submission_dialog(&current);
+                            }
+                            Err(error) => {
+                                current.submitting.set(false);
+                                set_note(&current, error);
+                            }
+                        }
+                    });
+                }))
+            }))
+        }))
+    });
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        if let Some(root) = document.get_element_by_id("app") {
+            append_dom(&root, dialog);
+            schedule_dialog_focus("submission-dialog");
+        }
+    }
+}
