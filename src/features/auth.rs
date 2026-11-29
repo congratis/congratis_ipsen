@@ -1,4 +1,8 @@
-use crate::{AppState, ApiError, AuthSession};
+use crate::{ApiError, AppState, AuthSession};
+use argon2::{
+    password_hash::{PasswordHash, PasswordVerifier},
+    Argon2,
+};
 use axum::{
     extract::{Extension, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
@@ -6,11 +10,10 @@ use axum::{
     Json,
 };
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
-use serde::{Deserialize, Serialize};
-use std::env;
-use argon2::{password_hash::{PasswordHash, PasswordVerifier}, Argon2};
 use rand::{rngs::OsRng, RngCore};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::env;
 
 const SESSION_COOKIE: &str = "congratis_session";
 const CSRF_COOKIE: &str = "congratis_csrf";
