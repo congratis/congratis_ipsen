@@ -135,19 +135,54 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     })
 }
 
-pub(crate) fn campaigns_panel(state: AppState) -> Dom {
+pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
     html!("section", {
         .class(styles::adm_campaign_list())
         .child(html!("h2", {.class(styles::adm_list_title()).text("Кампании")}))
-        .child_signal(state.admin.campaigns.signal_cloned().map(clone!(state => move |campaigns| {
+        .child(html!("input", {
+            .class(styles::adm_search_input())
+            .attr("type", "search")
+            .attr("placeholder", "Поиск кампании")
+            .attr("aria-label", "Поиск кампании")
+            .prop("value", &search.get_cloned())
+            .event(clone!(search => move |event: events::Input| {
+                if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
+                    search.set(input.value());
+                }
+            }))
+        }))
+        .child_signal(map_ref! {
+            let campaigns = state.admin.campaigns.signal_cloned(),
+            let query = search.signal_cloned() => (campaigns, query)
+        }.map(clone!(state => move |(campaigns, query)| {
             Some(match campaigns {
                 None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
                 Some(items) if items.is_empty() => html!("p", {.class(styles::muted()).text("Кампании не найдены.")}),
-                Some(items) => html!("div", {
-                    .class(styles::adm_campaign_grid())
-                    .children(items.into_iter().map(clone!(state => move |campaign| campaign_card(state.clone(), campaign))))
-                })
+                Some(items) => {
+                    let filtered = filter_campaigns(&items, &query);
+                    if filtered.is_empty() {
+                        html!("p", {.class(styles::muted()).text("По запросу ничего не найдено.")})
+                    } else {
+                        html!("div", {
+                            .class(styles::adm_campaign_grid())
+                            .children(filtered.into_iter().map(clone!(state => move |campaign| campaign_card(state.clone(), campaign))))
+                        })
+                    }
+                }
             })
         })))
     })
+}
+
+/// Фильтрует кампании по имени без изменения исходного списка.
+pub(crate) fn filter_campaigns(items: &[CampaignAdminItem], query: &str) -> Vec<CampaignAdminItem> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return items.to_vec();
+    }
+    items
+        .iter()
+        .filter(|campaign| campaign.name.to_lowercase().contains(&query))
+        .cloned()
+        .collect()
 }

@@ -680,3 +680,7 @@ pub(crate) fn adm_campaign_grid() -> String {
 pub(crate) fn adm_system_badge() -> String {
     sx("flex:none;padding:3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--bg-deep);color:var(--muted);font-size:10px;font-weight:700;white-space:nowrap")
 }
+
+pub(crate) fn adm_search_input() -> String {
+    sx("width:100%;min-height:42px;margin:10px 0 4px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream);font-size:13px")
+}
