@@ -7,7 +7,7 @@ use axum::{
 };
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
 use serde::{Deserialize, Serialize};
-use std::{env, str::FromStr};
+use std::env;
 use argon2::{password_hash::{PasswordHash, PasswordVerifier}, Argon2};
 use rand::{rngs::OsRng, RngCore};
 use sha2::{Digest, Sha256};
@@ -18,16 +18,16 @@ const PARTICIPANT_TTL: i64 = 60 * 60 * 24 * 30;
 const ADMIN_TTL: i64 = 60 * 60 * 8;
 
 #[derive(Deserialize)]
-struct ParticipantExchange {
+pub(crate) struct ParticipantExchange {
     token: String,
 }
 #[derive(Deserialize)]
-struct AdminLogin {
+pub(crate) struct AdminLogin {
     username: String,
     password: String,
 }
 #[derive(Serialize)]
-struct MeResponse {
+pub(crate) struct MeResponse {
     subject_id: String,
     role: String,
     csrf_token: String,
