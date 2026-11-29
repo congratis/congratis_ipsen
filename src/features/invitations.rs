@@ -1,6 +1,10 @@
-use crate::{ApiError, AppState};
 use crate::features::auth::{digest, random_secret, verify_csrf};
-use axum::{extract::{Extension, State}, http::{HeaderMap, StatusCode}, Json};
+use crate::{ApiError, AppState};
+use axum::{
+    extract::{Extension, State},
+    http::{HeaderMap, StatusCode},
+    Json,
+};
 use christmas_greetings::store::AuthSession;
 use serde::{Deserialize, Serialize};
 
