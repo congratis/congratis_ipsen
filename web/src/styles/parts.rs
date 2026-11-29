@@ -720,3 +720,6 @@ pub(crate) fn adm_tabs() -> String {
 pub(crate) fn adm_tab() -> String {
     sx("flex:none;padding:12px 4px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;background:transparent;font-size:13px;font-weight:600;white-space:nowrap")
 }
+pub(crate) fn adm_invitation_tools() -> String {
+    sx("display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:0 0 18px;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
+}

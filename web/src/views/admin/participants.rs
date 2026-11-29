@@ -13,80 +13,18 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     let active_tab = Mutable::new("participants".to_owned());
     html!("section", {
         .class(styles::adm_invite_list())
-        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state => move |selected| {
+        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
             selected.map(|campaign| {
                 let campaign_id = campaign.id.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
                     .child(tab_bar(&active_tab))
-                    .child(html!("div", {
-                        .child(html!("label", {
-                            .class(styles::adm_list_label())
-                            .text("Количество новых приглашений (1–35)")
-                            .child(html!("input", {
-                                .class(styles::adm_list_input())
-                                .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
-                                .attr("aria-label", "Количество новых приглашений")
-                                .prop("value", &state.admin.campaign_invite_count.get_cloned())
-                                .event(clone!(state => move |event: events::Input| {
-                                    if let Some(target) = event.target() {
-                                        if let Ok(input) = target.dyn_into::<HtmlInputElement>() { state.admin.campaign_invite_count.set(input.value()); }
-                                    }
-                                }))
-                            }))
-                        }))
-                        .child(html!("button", {
-                            .class(styles::primary())
-                            .text("Добавить приглашения")
-                            .event(clone!(state, campaign_id => move |_: events::Click| {
-                                let count = match state.admin.campaign_invite_count.get_cloned().parse::<i16>() {
-                                    Ok(value) if (1..=35).contains(&value) => value,
-                                    _ => { set_note(&state, "Количество новых приглашений должно быть от 1 до 35"); return; }
-                                };
-                                let csrf = state.csrf();
-                                let current = state.clone();
-                                let path = format!("/api/admin/campaigns/{campaign_id}/invitations");
-                                let refresh_campaign_id = campaign_id.clone();
-                                spawn_local(async move {
-                                    let body = serde_json::json!({ "count": count });
-                                    match post_json::<Vec<CreatedInvitation>>(&path, &body, Some(&csrf)).await {
-                                        Ok(created) => {
-                                            let origin = web_sys::window().map(|window| window.location().origin().unwrap_or_default()).unwrap_or_default();
-                                            let links = created.into_iter().map(|invitation| InvitationLink {
-                                                ornament_number: invitation.ornament_number,
-                                                url: format!("{origin}/#invite={}", invitation.token),
-                                            }).collect();
-                                            current.admin.invite_urls.set(links);
-                                            set_note(&current, "Новые приглашения созданы. Сохраните одноразовые ссылки.");
-                                            load_campaign_participants(current.clone(), &refresh_campaign_id).await;
-                                            load_campaigns(current.clone()).await;
-                                        }
-                                        Err(error) => set_note(&current, error),
-                                    }
-                                });
-                            }))
-                        }))
-                    }))
-                    .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
-                        Some(match participants {
-                            None => html!("p", {.class(styles::muted()).text("Загружаем участников…")}),
-                            Some(items) => {
-                                let refresh_campaign_id = campaign_id.clone();
-                                let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
-                                    let campaign_id = refresh_campaign_id.clone();
-                                    spawn_local(async move {
-                                        load_campaign_participants(current.clone(), &campaign_id).await;
-                                        load_campaigns(current).await;
-                                    });
-                                });
-                                participants_grid(
-                                    state.clone(),
-                                    items,
-                                    format!("/api/admin/campaigns/{campaign_id}/invitations"),
-                                    refresh,
-                                    true,
-                                )
-                            },
+                    .child_signal(active_tab.signal_cloned().map(clone!(state, campaign_id => move |tab| {
+                        Some(match tab.as_str() {
+                            "participants" => participants_tab(&state, &campaign_id),
+                            "invitations" => invitations_tab(&state, &campaign_id),
+                            "leaderboard" => tab_placeholder("Лидерборд появится на следующем этапе."),
+                            _ => tab_placeholder("Настройки кампании появятся на следующем этапе."),
                         })
                     })))
                 })
@@ -95,6 +33,106 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     })
 }
 
+fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
+    let state = state.clone();
+    let campaign_id = campaign_id.to_owned();
+    html!("div", {
+        .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
+            Some(match participants {
+                None => html!("p", {.class(styles::muted()).text("Загружаем участников…")}),
+                Some(items) => {
+                    let refresh_campaign_id = campaign_id.clone();
+                    let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
+                        let campaign_id = refresh_campaign_id.clone();
+                        spawn_local(async move {
+                            load_campaign_participants(current.clone(), &campaign_id).await;
+                            load_campaigns(current).await;
+                        });
+                    });
+                    participants_grid(state.clone(), items, format!("/api/admin/campaigns/{campaign_id}/invitations"), refresh, true, false)
+                },
+            })
+        })))
+    })
+}
+
+fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
+    let state = state.clone();
+    let campaign_id = campaign_id.to_owned();
+    html!("section", {
+        .class(styles::adm_invitation_tools())
+        .child(html!("label", {
+            .class(styles::adm_list_label())
+            .text("Количество новых приглашений (1–35)")
+            .child(html!("input", {
+                .class(styles::adm_list_input())
+                .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
+                .attr("aria-label", "Количество новых приглашений")
+                .prop("value", &state.admin.campaign_invite_count.get_cloned())
+                .event(clone!(state => move |event: events::Input| {
+                    if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
+                        state.admin.campaign_invite_count.set(input.value());
+                    }
+                }))
+            }))
+        }))
+        .child(html!("button", {
+            .class(styles::primary())
+            .text("Добавить приглашения")
+            .event(clone!(state, campaign_id => move |_: events::Click| {
+                let count = match state.admin.campaign_invite_count.get_cloned().parse::<i16>() {
+                    Ok(value) if (1..=35).contains(&value) => value,
+                    _ => { set_note(&state, "Количество новых приглашений должно быть от 1 до 35"); return; }
+                };
+                let csrf = state.csrf();
+                let current = state.clone();
+                let path = format!("/api/admin/campaigns/{campaign_id}/invitations");
+                let refresh_campaign_id = campaign_id.clone();
+                spawn_local(async move {
+                    let body = serde_json::json!({ "count": count });
+                    match post_json::<Vec<CreatedInvitation>>(&path, &body, Some(&csrf)).await {
+                        Ok(created) => {
+                            let origin = web_sys::window().map(|window| window.location().origin().unwrap_or_default()).unwrap_or_default();
+                            let links = created.into_iter().map(|invitation| InvitationLink {
+                                ornament_number: invitation.ornament_number,
+                                url: format!("{origin}/#invite={}", invitation.token),
+                            }).collect();
+                            current.admin.invite_urls.set(links);
+                            set_note(&current, "Новые приглашения созданы. Сохраните одноразовые ссылки.");
+                            load_campaign_participants(current.clone(), &refresh_campaign_id).await;
+                            load_campaigns(current.clone()).await;
+                        }
+                        Err(error) => set_note(&current, error),
+                    }
+                });
+            }))
+        }))
+        .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
+            Some(match participants {
+                None => html!("p", {.class(styles::muted()).text("Загружаем приглашения…")}),
+                Some(items) => {
+                    let refresh_campaign_id = campaign_id.clone();
+                    let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
+                        let campaign_id = refresh_campaign_id.clone();
+                        spawn_local(async move {
+                            load_campaign_participants(current.clone(), &campaign_id).await;
+                            load_campaigns(current).await;
+                        });
+                    });
+                    participants_grid(state.clone(), items, format!("/api/admin/campaigns/{campaign_id}/invitations"), refresh, false, true)
+                },
+            })
+        })))
+    })
+}
+
+fn tab_placeholder(message: &'static str) -> Dom {
+    html!("p", {
+        .class(styles::muted())
+        .style("padding", "20px 0")
+        .text(message)
+    })
+}
 
 fn tab_bar(active: &Mutable<String>) -> Dom {
     html!("nav", {
@@ -126,6 +164,7 @@ pub(crate) fn participants_grid(
     invitation_base: String,
     refresh: Rc<dyn Fn(AppState)>,
     show_like_count: bool,
+    show_invitation_actions: bool,
 ) -> Dom {
     html!("div", {
         .class(styles::adm_grid())
@@ -147,7 +186,7 @@ pub(crate) fn participants_grid(
                         None
                     }
                 ))
-                .children(if !participant.activated && !participant.submitted && !participant.revoked {
+                .children(if show_invitation_actions && !participant.activated && !participant.submitted && !participant.revoked {
                     vec![
                         html!("button", {
                             .class(styles::adm_item_button())

@@ -142,7 +142,7 @@ fn system_participants_panel(state: &AppState) -> Dom {
                     let refresh: Rc<dyn Fn(AppState)> = Rc::new(|current| {
                         spawn_local(async move { load_participants(current).await; });
                     });
-                    participants_grid(state.clone(), list, "/api/admin/invitations".to_owned(), refresh, false)
+                    participants_grid(state.clone(), list, "/api/admin/invitations".to_owned(), refresh, false, false)
                 },
             })
         })))
