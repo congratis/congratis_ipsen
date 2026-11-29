@@ -43,8 +43,8 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
     let avatar_dir = config.avatar_dir.clone();
     tokio::fs::create_dir_all(&avatar_dir).await?;
     let protected_routes = Router::new()
-        .route("/api/auth/logout", post(logout))
-        .route("/api/me", get(me))
+        .route("/api/auth/logout", post(features::auth::logout))
+        .route("/api/me", get(features::auth::me))
         .route("/api/events", get(sse_events))
         .route("/api/presence", get(presence_ws))
         .route("/api/greetings", get(list_greetings).post(submit))
@@ -87,13 +87,16 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            require_session,
+            features::auth::require_session,
         ));
 
     let app = Router::new()
         .route("/api/health", get(health))
-        .route("/api/auth/participant/exchange", post(participant_exchange))
-        .route("/api/auth/admin/login", post(admin_login))
+        .route(
+            "/api/auth/participant/exchange",
+            post(features::auth::participant_exchange),
+        )
+        .route("/api/auth/admin/login", post(features::auth::admin_login))
         .merge(protected_routes)
         .nest_service("/avatars", ServeDir::new(&avatar_dir))
         .fallback_service(ServeDir::new("frontend").append_index_html_on_directories(true))
