@@ -9,7 +9,7 @@ use serde::Deserialize;
 use std::env;
 
 #[derive(Deserialize)]
-struct SubmitGreeting {
+pub(crate) struct SubmitGreeting {
     surname: String,
     first_name: String,
     message: String,
