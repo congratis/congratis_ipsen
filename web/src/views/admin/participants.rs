@@ -10,6 +10,7 @@ use crate::util::set_note;
 use crate::views::admin::detail::campaign_detail;
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
+    let active_tab = Mutable::new("participants".to_owned());
     html!("section", {
         .class(styles::adm_invite_list())
         .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state => move |selected| {
@@ -17,6 +18,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                 let campaign_id = campaign.id.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
+                    .child(tab_bar(&active_tab))
                     .child(html!("div", {
                         .child(html!("label", {
                             .class(styles::adm_list_label())
@@ -90,6 +92,31 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                 })
             })
         })))
+    })
+}
+
+
+fn tab_bar(active: &Mutable<String>) -> Dom {
+    html!("nav", {
+        .class(styles::adm_tabs())
+        .attr("aria-label", "Разделы кампании")
+        .child(tab_button("Участники", "participants", active))
+        .child(tab_button("Приглашения", "invitations", active))
+        .child(tab_button("Лидерборд", "leaderboard", active))
+        .child(tab_button("Настройки", "settings", active))
+    })
+}
+
+fn tab_button(label: &'static str, id: &'static str, active: &Mutable<String>) -> Dom {
+    html!("button", {
+        .class(styles::adm_tab())
+        .attr("type", "button")
+        .attr("role", "tab")
+        .attr_signal("aria-selected", active.signal_cloned().map(move |selected| if selected == id { "true" } else { "false" }))
+        .style_signal("color", active.signal_cloned().map(move |selected| if selected == id { "var(--cream)" } else { "var(--muted)" }))
+        .style_signal("border-bottom-color", active.signal_cloned().map(move |selected| if selected == id { "var(--gold)" } else { "transparent" }))
+        .text(label)
+        .event(clone!(active => move |_: events::Click| active.set(id.to_owned())))
     })
 }
 

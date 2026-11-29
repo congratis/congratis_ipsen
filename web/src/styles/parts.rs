@@ -713,3 +713,10 @@ pub(crate) fn adm_status(tone: &'static str) -> String {
     };
     sx(&format!("display:inline-flex;width:max-content;max-width:100%;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:{background};color:{color};font-size:11px;font-weight:600"))
 }
+
+pub(crate) fn adm_tabs() -> String {
+    sx("display:flex;align-items:center;gap:24px;overflow-x:auto;margin:18px 0 20px;border-bottom:1px solid var(--line)")
+}
+pub(crate) fn adm_tab() -> String {
+    sx("flex:none;padding:12px 4px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;background:transparent;font-size:13px;font-weight:600;white-space:nowrap")
+}
