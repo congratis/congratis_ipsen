@@ -259,4 +259,3 @@ pub(crate) async fn sse_events(
             .text("keep-alive"),
     ))
 }
-
