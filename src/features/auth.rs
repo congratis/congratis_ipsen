@@ -1,4 +1,5 @@
-use crate::{ApiError, AppState, AuthSession};
+use crate::{ApiError, AppState};
+use christmas_greetings::store::AuthSession;
 use argon2::{
     password_hash::{PasswordHash, PasswordVerifier},
     Argon2,
