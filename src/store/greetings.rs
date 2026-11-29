@@ -14,7 +14,10 @@ impl Store {
         self.list_campaign_greetings(LEGACY_CAMPAIGN_ID).await
     }
 
-    pub(super) async fn list_campaign_like_rows(\n        &self,\n        campaign_id: &str,\n    ) -> Result<Vec<GreetingLike>> {
+    pub(super) async fn list_campaign_like_rows(
+        &self,
+        campaign_id: &str,
+    ) -> Result<Vec<GreetingLike>> {
         let mut stream = r
             .db(self.database.as_str())
             .table(LIKES_TABLE)
@@ -44,7 +47,6 @@ impl Store {
             .filter(|ornament| ornament.used)
             .collect())
     }
-
 
     /// Toggles a campaign-scoped like using a deterministic primary key.
     /// The likes table guarantees at most one record per voter and greeting.
@@ -139,7 +141,6 @@ impl Store {
             .count();
         Ok(Some((liked, like_count)))
     }
-
 
     pub async fn claim_greeting(
         &self,

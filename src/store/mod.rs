@@ -8,8 +8,8 @@ use std::{env, time::Duration};
 use tokio::sync::{broadcast, watch};
 
 mod campaigns;
-mod greetings;
 mod connection;
+mod greetings;
 mod invitations;
 use connection::ConnectionConfig;
 
@@ -111,8 +111,6 @@ pub struct Campaign {
     #[serde(default)]
     pub deletion_avatar_filenames: Option<Vec<String>>,
 }
-
-
 
 #[derive(Debug, Default, Deserialize)]
 struct WriteResult {
