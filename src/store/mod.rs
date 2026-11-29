@@ -8,8 +8,8 @@ use std::{env, time::Duration};
 use tokio::sync::{broadcast, watch};
 
 mod campaigns;
-mod connection;
 mod greetings;
+mod connection;
 mod invitations;
 use connection::ConnectionConfig;
 
@@ -112,7 +112,7 @@ pub struct Campaign {
     pub deletion_avatar_filenames: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+
 
 #[derive(Debug, Default, Deserialize)]
 struct WriteResult {
@@ -541,16 +541,6 @@ impl Store {
         Ok(ornaments)
     }
 
-    pub async 
-
-    async 
-
-    pub async 
-
-    /// Toggles a campaign-scoped like using a deterministic primary key.
-    /// The likes table guarantees at most one record per voter and greeting.
-    pub async 
-
     pub async fn supervise_changefeed(self, sender: broadcast::Sender<GreetingEvent>) {
         let mut backoff_seconds = 1u64;
         loop {
@@ -766,7 +756,7 @@ impl Store {
     pub async fn list_participants(&self) -> Result<Vec<ParticipantSummary>> {
         self.list_campaign_participants(LEGACY_CAMPAIGN_ID).await
     }
-    pub async 
+
 }
 
 impl Store {}

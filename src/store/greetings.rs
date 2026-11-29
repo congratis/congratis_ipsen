@@ -1,5 +1,6 @@
 use super::*;
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
 struct GreetingLike {
     id: String,
     campaign_id: String,
@@ -8,11 +9,12 @@ struct GreetingLike {
     created_at: i64,
 }
 
-fn list_greetings(&self) -> Result<Vec<Ornament>> {
+impl Store {
+    pub async fn list_greetings(&self) -> Result<Vec<Ornament>> {
         self.list_campaign_greetings(LEGACY_CAMPAIGN_ID).await
     }
 
-fn list_campaign_like_rows(&self, campaign_id: &str) -> Result<Vec<GreetingLike>> {
+    async fn list_campaign_like_rows(&self, campaign_id: &str) -> Result<Vec<GreetingLike>> {
         let mut stream = r
             .db(self.database.as_str())
             .table(LIKES_TABLE)
@@ -27,7 +29,7 @@ fn list_campaign_like_rows(&self, campaign_id: &str) -> Result<Vec<GreetingLike>
         Ok(likes)
     }
 
-fn list_campaign_greetings(&self, campaign_id: &str) -> Result<Vec<Ornament>> {
+    pub async fn list_campaign_greetings(&self, campaign_id: &str) -> Result<Vec<Ornament>> {
         let mut ornaments = self.list_campaign_ornaments(campaign_id).await?;
         let likes = self.list_campaign_like_rows(campaign_id).await?;
         for ornament in &mut ornaments {
@@ -43,7 +45,10 @@ fn list_campaign_greetings(&self, campaign_id: &str) -> Result<Vec<Ornament>> {
             .collect())
     }
 
-fn toggle_greeting_like(
+
+    /// Toggles a campaign-scoped like using a deterministic primary key.
+    /// The likes table guarantees at most one record per voter and greeting.
+    pub async fn toggle_greeting_like(
         &self,
         campaign_id: &str,
         voter_number: i16,
@@ -135,7 +140,8 @@ fn toggle_greeting_like(
         Ok(Some((liked, like_count)))
     }
 
-fn claim_greeting(
+
+    pub async fn claim_greeting(
         &self,
         campaign_id: &str,
         number: i16,
@@ -201,3 +207,4 @@ fn claim_greeting(
         }
         Ok(result.replaced == 1)
     }
+}
