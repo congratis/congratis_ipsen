@@ -327,7 +327,7 @@ fn is_managed_avatar_filename(filename: &str) -> bool {
     stem.len() == 32 && stem.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-async fn remove_campaign_avatar_files(
+pub(crate) async fn remove_campaign_avatar_files(
     directory: &Path,
     filenames: &[String],
 ) -> std::io::Result<()> {
