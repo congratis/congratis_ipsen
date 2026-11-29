@@ -5,8 +5,8 @@ mod shared;
 
 use config::Config;
 
-pub(crate) use shared::errors::ApiError;
 use christmas_greetings::store::{GreetingEvent, Store};
+pub(crate) use shared::errors::ApiError;
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 use tokio::sync::{broadcast, Mutex};
 use tracing_subscriber::EnvFilter;
