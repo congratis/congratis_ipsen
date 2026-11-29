@@ -78,7 +78,7 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.campaign_title.set(String::new());
     state.campaign_count.set(0);
     state.submitted_count.set(0);
-    state.online_count.set(0);
+    state.realtime.online_count.set(0);
     state.selected.set(None);
     state.presentation.active.set(false);
     state.presentation.paused.set(false);

@@ -18,7 +18,7 @@ pub(super) fn toolbar(state: &AppState, user: &User) -> Dom {
         .child(html!("span", {
             .class(styles::online_count())
             .attr("aria-label", "Участников онлайн")
-            .text_signal(state.online_count.signal().map(|count| format!("● {count} онлайн")))
+            .text_signal(state.realtime.online_count.signal().map(|count| format!("● {count} онлайн")))
         }))
         .apply_if(!is_mine, |b| b.child(html!("button", {
             .class(styles::secondary())

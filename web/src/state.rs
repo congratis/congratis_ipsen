@@ -103,6 +103,25 @@ impl AdminState {
     }
 }
 
+/// Соединения реального времени (SSE, presence) и счётчик онлайна.
+#[derive(Clone)]
+pub(crate) struct RealtimeState {
+    pub(crate) sse_connection: Rc<RefCell<Option<EventSourceConnection>>>,
+    pub(crate) presence_connection: Rc<RefCell<Option<PresenceConnection>>>,
+    pub(crate) online_count: Mutable<usize>,
+    pub(crate) presence_activity_at: Rc<RefCell<f64>>,
+}
+impl RealtimeState {
+    pub(crate) fn new() -> Self {
+        Self {
+            sse_connection: Rc::new(RefCell::new(None)),
+            presence_connection: Rc::new(RefCell::new(None)),
+            online_count: Mutable::new(0),
+            presence_activity_at: Rc::new(RefCell::new(0.0)),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) user: Mutable<Option<User>>,
@@ -117,10 +136,7 @@ pub(crate) struct AppState {
     pub(crate) presentation: PresentationState,
     pub(crate) submission: SubmissionState,
     pub(crate) admin: AdminState,
-    pub(crate) sse_connection: Rc<RefCell<Option<EventSourceConnection>>>,
-    pub(crate) presence_connection: Rc<RefCell<Option<PresenceConnection>>>,
-    pub(crate) online_count: Mutable<usize>,
-    pub(crate) presence_activity_at: Rc<RefCell<f64>>,
+    pub(crate) realtime: RealtimeState,
     pub(crate) note: Mutable<String>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
 }
@@ -139,10 +155,7 @@ impl AppState {
             presentation: PresentationState::new(),
             submission: SubmissionState::new(),
             admin: AdminState::new(),
-            sse_connection: Rc::new(RefCell::new(None)),
-            presence_connection: Rc::new(RefCell::new(None)),
-            online_count: Mutable::new(0),
-            presence_activity_at: Rc::new(RefCell::new(0.0)),
+            realtime: RealtimeState::new(),
             note: Mutable::new(String::new()),
             dialog_return_focus: Mutable::new(None),
         }

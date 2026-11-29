@@ -4,7 +4,7 @@ use crate::prelude::*;
 use crate::state::{AppState, PresenceConnection};
 
 pub(crate) fn disconnect_presence_events(state: &AppState) {
-    let Some(connection) = state.presence_connection.borrow_mut().take() else {
+    let Some(connection) = state.realtime.presence_connection.borrow_mut().take() else {
         return;
     };
     connection.socket.set_onmessage(None);
@@ -21,7 +21,7 @@ fn apply_presence_update(state: &AppState, value: serde_json::Value) {
         if kind == "count"
             || value.get("campaign_id").and_then(|v| v.as_str()) == Some("legacy-default")
         {
-            state.online_count.set(count as usize);
+            state.realtime.online_count.set(count as usize);
         }
     }
     if kind != "presence" {
@@ -124,7 +124,7 @@ pub(crate) fn connect_presence_events(state: AppState) {
         }
     });
     socket.set_onclose(Some(close_handler.as_ref().unchecked_ref()));
-    *state.presence_connection.borrow_mut() = Some(PresenceConnection {
+    *state.realtime.presence_connection.borrow_mut() = Some(PresenceConnection {
         socket,
         _message_handler: message_handler,
         _close_handler: close_handler,
@@ -133,11 +133,11 @@ pub(crate) fn connect_presence_events(state: AppState) {
 
 pub(crate) fn send_presence_activity(state: &AppState) {
     let now = js_sys::Date::now();
-    let mut last_sent = state.presence_activity_at.borrow_mut();
+    let mut last_sent = state.realtime.presence_activity_at.borrow_mut();
     if now - *last_sent < 2000.0 {
         return;
     }
-    if let Some(connection) = state.presence_connection.borrow().as_ref() {
+    if let Some(connection) = state.realtime.presence_connection.borrow().as_ref() {
         if connection.socket.ready_state() == WebSocket::OPEN
             && connection
                 .socket

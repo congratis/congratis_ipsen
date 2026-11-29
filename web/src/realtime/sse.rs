@@ -4,10 +4,10 @@ use crate::avatars::preload_avatar_images;
 use crate::data::{load_campaign, load_greetings, refresh_admin_participants};
 use crate::models::RealtimeGreeting;
 use crate::prelude::*;
-use crate::state::{AppState, EventSourceConnection};
+use crate::state::{AppState, EventSourceConnection, RealtimeState};
 
 pub(crate) fn disconnect_events(state: &AppState) {
-    let Some(connection) = state.sse_connection.borrow_mut().take() else {
+    let Some(connection) = state.realtime.sse_connection.borrow_mut().take() else {
         return;
     };
     for (event_name, handler) in &connection.handlers {
@@ -27,7 +27,10 @@ pub(crate) fn connect_events(state: AppState) {
     let mut handlers = Vec::with_capacity(3);
     // Event callbacks share application data but must not retain the connection that owns them.
     let callback_state = AppState {
-        sse_connection: Rc::new(RefCell::new(None)),
+        realtime: RealtimeState {
+            sse_connection: Rc::new(RefCell::new(None)),
+            ..state.realtime.clone()
+        },
         ..state.clone()
     };
 
@@ -128,5 +131,5 @@ pub(crate) fn connect_events(state: AppState) {
     let _ = source.add_event_listener_with_callback("open", open_handler.as_ref().unchecked_ref());
     handlers.push(("open", open_handler));
 
-    *state.sse_connection.borrow_mut() = Some(EventSourceConnection { source, handlers });
+    *state.realtime.sse_connection.borrow_mut() = Some(EventSourceConnection { source, handlers });
 }
