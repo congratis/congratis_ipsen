@@ -8,7 +8,7 @@ pub(crate) fn install() {
     global(
         "body",
         "margin:0;min-height:100vh;color:var(--cream);font-family:'DM Sans',sans-serif;\
-         background:radial-gradient(ellipse at 50% 35%,#174b3b 0,#0b2a24 48%,#061713 100%);overflow-x:hidden",
+         background:radial-gradient(ellipse at 50% 35%,#174b3b 0,var(--bg) 48%,#061713 100%);overflow-x:hidden",
     );
     global(
         "body::before",
@@ -28,8 +28,8 @@ pub(crate) fn install() {
     global("label", "display:block;margin:16px 0 6px;font-size:13px;color:#e6d8b7");
     global(
         "input,textarea",
-        "display:block;width:100%;margin-top:8px;padding:12px 13px;border:1px solid #d8b96d55;\
-         border-radius:10px;background:#061d18;color:#fff5dc;resize:vertical",
+        "display:block;width:100%;margin-top:8px;padding:12px 13px;border:1px solid var(--line);\
+         border-radius:10px;background:#061d18;color:var(--cream);resize:vertical",
     );
     global("input:focus,textarea:focus", "outline:1px solid var(--gold)");
     global("a", "color:var(--gold)");

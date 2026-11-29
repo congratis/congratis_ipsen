@@ -5,7 +5,7 @@ use super::engine::{sx, sxe, Ext};
 
 /// Базовая «пилюля» (плашка и вторичная кнопка).
 pub(crate) const PILL: &str = "border-radius:30px;padding:11px 19px;border:1px solid #d8b96d66;color:#f8e9c4;background:#0b2c24d9";
-const PRIMARY: &str = "border:0;background:linear-gradient(120deg,#f0d58d,#c69a4c);color:#24352a;font-weight:700";
+const PRIMARY: &str = "border:0;background:linear-gradient(120deg,#f0d58d,var(--gold-2));color:var(--ink);font-weight:700";
 const PLAYFAIR: &str = "'Playfair Display',serif";
 const PANEL: &str = "width:min(100%,480px);margin:34px auto;padding:34px 30px;border:1px solid #d8b96d66;border-radius:20px;background:linear-gradient(145deg,#174336,#0a251f);box-shadow:0 25px 90px #0006;text-align:left";
 const DIALOG_P: &str = "color:#e5e6d8;line-height:1.65;white-space:pre-wrap";
@@ -126,11 +126,11 @@ pub(crate) fn candy_fill() -> String {
 }
 
 pub(crate) fn progress_count() -> String {
-    sxe("flex:none;min-width:54px;padding:5px 10px;border:1px solid #fff5;border-radius:999px;background:#08241de8;color:#fff5dc;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000", &[Ext::Media("(max-width:600px)", "min-width:46px;padding:4px 7px;font-size:10px")])
+    sxe("flex:none;min-width:54px;padding:5px 10px;border:1px solid #fff5;border-radius:999px;background:#08241de8;color:var(--cream);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000", &[Ext::Media("(max-width:600px)", "min-width:46px;padding:4px 7px;font-size:10px")])
 }
 
 pub(crate) fn presentation_launch() -> String {
-    sx("pointer-events:auto;flex:none;border:1px solid #f8e9c4aa;border-radius:999px;padding:8px 13px;background:linear-gradient(120deg,#f0d58d,#c69a4c);color:#24352a;font-weight:800;font-size:12px;box-shadow:0 3px 12px #0008")
+    sx("pointer-events:auto;flex:none;border:1px solid #f8e9c4aa;border-radius:999px;padding:8px 13px;background:linear-gradient(120deg,#f0d58d,var(--gold-2));color:var(--ink);font-weight:800;font-size:12px;box-shadow:0 3px 12px #0008")
 }
 
 pub(crate) fn overlay() -> String {
@@ -184,7 +184,7 @@ pub(crate) fn presentation_title(finale: bool) -> String {
     if finale { sx(&format!("{base};font-size:clamp(38px,6vw,62px);text-shadow:0 3px 28px #e8bd6555")) } else { sx(base) }
 }
 pub(crate) fn presentation_message(finale: bool) -> String {
-    let base = "max-height:38vh;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff5dc;font-size:clamp(17px,2.2vw,22px);line-height:1.7;margin:22px auto";
+    let base = "max-height:38vh;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap;color:var(--cream);font-size:clamp(17px,2.2vw,22px);line-height:1.7;margin:22px auto";
     let width = if finale { "max-width:560px" } else { "max-width:620px" };
     sxe(&format!("{base};{width}"), &[Ext::Media("(max-width:600px)", "max-height:34vh")])
 }
@@ -244,7 +244,7 @@ pub(crate) fn progress_fill_running(slide_ms: i32) -> String {
     sxe(&format!("animation:story-progress {slide_ms}ms linear forwards"), &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none;width:100%!important")])
 }
 pub(crate) fn presentation_like(liked: bool) -> String {
-    let base = "display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:12px auto 0;min-width:76px;padding:10px 18px;border:1px solid #e8c77b88;border-radius:999px;background:#09251edb;color:#fff5dc;font-size:18px;font-weight:700;box-shadow:0 5px 18px #0004";
+    let base = "display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:12px auto 0;min-width:76px;padding:10px 18px;border:1px solid #e8c77b88;border-radius:999px;background:#09251edb;color:var(--cream);font-size:18px;font-weight:700;box-shadow:0 5px 18px #0004";
     let media = [Ext::Media("(max-width:600px)", "margin-top:8px")];
     if liked { sxe(&format!("{base};color:#ff7885;border-color:#ff7885;background:#4b1723"), &media) } else { sxe(base, &media) }
 }
@@ -270,7 +270,7 @@ pub(crate) fn leaderboard_rank() -> String {
 }
 
 pub(crate) fn leaderboard_name() -> String {
-    sx("flex:1;color:#fff5dc;font-size:14px")
+    sx("flex:1;color:var(--cream);font-size:14px")
 }
 
 pub(crate) fn leaderboard_likes() -> String {
@@ -278,9 +278,9 @@ pub(crate) fn leaderboard_likes() -> String {
 }
 
 pub(crate) fn avatar(initials: bool) -> String {
-    let base = "display:block;width:76px;height:76px;flex:none;margin:12px auto;border-radius:50%;object-fit:cover;border:2px solid #e8c77b;box-shadow:0 4px 18px #0006";
+    let base = "display:block;width:76px;height:76px;flex:none;margin:12px auto;border-radius:50%;object-fit:cover;border:2px solid var(--gold);box-shadow:0 4px 18px #0006";
     if initials {
-        sx(&format!("{base};display:grid;place-items:center;background:linear-gradient(145deg,#477c65,#173c31);color:#fff5dc;font-weight:600;font-size:22px;letter-spacing:.04em"))
+        sx(&format!("{base};display:grid;place-items:center;background:linear-gradient(145deg,#477c65,#173c31);color:var(--cream);font-weight:600;font-size:22px;letter-spacing:.04em"))
     } else {
         sx(base)
     }
@@ -329,7 +329,7 @@ pub(crate) fn admin_like_count() -> String {
 pub(crate) fn admin_item_button() -> String { sx(&format!("{PILL};font-size:12px;padding:7px 10px;margin:2px")) }
 
 pub(crate) fn admin_invite_list() -> String {
-    sx("max-width:760px;margin:24px auto;padding:22px;border:1px solid #d8b96d55;border-radius:16px;background:#071e19;text-align:left")
+    sx("max-width:760px;margin:24px auto;padding:22px;border:1px solid var(--line);border-radius:16px;background:#071e19;text-align:left")
 }
 
 pub(crate) fn admin_list_title() -> String {
@@ -345,7 +345,7 @@ pub(crate) fn admin_list_input() -> String {
 }
 
 pub(crate) fn admin_invite() -> String {
-    sx("max-width:620px;margin:22px auto;padding:16px 18px;border:1px solid #d8b96d55;border-radius:14px;background:#071e19;text-align:left")
+    sx("max-width:620px;margin:22px auto;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:#071e19;text-align:left")
 }
 
 pub(crate) fn admin_invite_text() -> String {
