@@ -1,0 +1,156 @@
+//! Админка: кампании.
+
+use crate::api::{delete_json, post_json};
+use crate::data::{load_campaign_participants, load_campaigns};
+use crate::models::{CampaignAdminItem, CreateCampaignResponse, InvitationLink};
+use crate::prelude::*;
+use crate::state::AppState;
+use crate::util::set_note;
+
+pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
+    html!("section", {
+        .class("panel")
+        .class("admin-create-campaign")
+        .child(html!("div", {.class("kicker").text("NEW CAMPAIGN")}))
+        .child(html!("h2", {.text("Создать кампанию")}))
+        .child(html!("label", {
+            .text("Название кампании")
+            .child(html!("input", {
+                .attr("type", "text").attr("maxlength", "100")
+                .attr("aria-label", "Название кампании")
+                .prop("value", &state.campaign_name.get_cloned())
+                .event(clone!(state => move |event: events::Input| {
+                    if let Some(target) = event.target() {
+                        if let Ok(input) = target.dyn_into::<HtmlInputElement>() { state.campaign_name.set(input.value()); }
+                    }
+                }))
+            }))
+        }))
+        .child(html!("label", {
+            .text("Количество участников (от 1 до 35)")
+            .child(html!("input", {
+                .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
+                .attr("aria-label", "Размер новой кампании")
+                .prop("value", &state.campaign_size.get_cloned())
+                .event(clone!(state => move |event: events::Input| {
+                    if let Some(target) = event.target() {
+                        if let Ok(input) = target.dyn_into::<HtmlInputElement>() { state.campaign_size.set(input.value()); }
+                    }
+                }))
+            }))
+        }))
+        .child(html!("button", {
+            .class("primary")
+            .text_signal(state.campaign_creating.signal().map(|creating| if creating { "Создаём кампанию…" } else { "Создать именованную кампанию" }))
+            .event(clone!(state => move |_: events::Click| {
+                if state.campaign_creating.get() { return; }
+                let name = state.campaign_name.get_cloned();
+                if name.trim().is_empty() || name.chars().count() > 100 {
+                    set_note(&state, "Название должно содержать от 1 до 100 символов"); return;
+                }
+                let count = match state.campaign_size.get_cloned().parse::<i16>() {
+                    Ok(count) if (1..=35).contains(&count) => count,
+                    _ => { set_note(&state, "Количество участников должно быть от 1 до 35"); return; }
+                };
+                state.campaign_creating.set(true);
+                let csrf = state.csrf();
+                let current = state.clone();
+                spawn_local(async move {
+                    let body = serde_json::json!({ "name": name, "participant_count": count });
+                    match post_json::<CreateCampaignResponse>("/api/admin/campaigns", &body, Some(&csrf)).await {
+                        Ok(created) => {
+                            let origin = web_sys::window().map(|window| window.location().origin().unwrap_or_default()).unwrap_or_default();
+                            let links = created.invitations.into_iter().map(|invitation| InvitationLink {
+                                ornament_number: invitation.ornament_number,
+                                url: format!("{origin}/#invite={}", invitation.token),
+                            }).collect();
+                            current.invite_urls.set(links);
+                            current.campaign_name.set(String::new());
+                            set_note(&current, format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name));
+                            load_campaigns(current.clone()).await;
+                        }
+                        Err(error) => set_note(&current, error),
+                    }
+                    current.campaign_creating.set(false);
+                });
+            }))
+        }))
+    })
+}
+
+fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
+    let id = campaign.id.clone();
+    let name = campaign.name.clone();
+    let protected = id == "legacy-default";
+    let campaign_for_manage = campaign.clone();
+    html!("article", {
+        .class("admin-item")
+        .child(html!("strong", {.text(&campaign.name)}))
+        .child(html!("small", {.text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
+        .child(html!("small", {.text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
+        .child(if protected {
+            html!("span", {.class("muted").text("Системная кампания — защищена")})
+        } else {
+            html!("button", {
+                .class("secondary")
+                .text("Участники и приглашения")
+                .event(clone!(state => move |_: events::Click| {
+                    state.selected_campaign.set(Some(campaign_for_manage.clone()));
+                    state.campaign_invite_count.set("5".into());
+                    let current = state.clone();
+                    let campaign_id = campaign_for_manage.id.clone();
+                    spawn_local(async move { load_campaign_participants(current, &campaign_id).await; });
+                }))
+            })
+        })
+        .child(if protected {
+            html!("span", {.class("muted").text("Удаление запрещено")})
+        } else {
+            html!("button", {
+                .class("secondary")
+                .text("Удалить кампанию")
+                .event(clone!(state => move |_: events::Click| {
+                    let prompt = format!("Удаление кампании «{name}» необратимо удалит её приглашения, участников, сессии и поздравления.\n\nВведите точное название кампании для подтверждения:");
+                    let confirmation = web_sys::window().and_then(|window| window.prompt_with_message(&prompt).ok()).flatten();
+                    let Some(confirmation) = confirmation else { return; };
+                    let csrf = state.csrf();
+                    let current = state.clone();
+                    let path = format!("/api/admin/campaigns/{id}");
+                    let deleted_name = name.clone();
+                    let deleted_id = id.clone();
+                    spawn_local(async move {
+                        let body = serde_json::json!({ "confirm_name": confirmation });
+                        match delete_json(&path, &body, &csrf).await {
+                            Ok(()) => {
+                                if current.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
+                                    current.selected_campaign.set(None);
+                                    current.campaign_participants.set(None);
+                                }
+                                set_note(&current, format!("Кампания «{deleted_name}» удалена."));
+                                load_campaigns(current.clone()).await;
+                            }
+                            Err(error) => set_note(&current, error),
+                        }
+                    });
+                }))
+            })
+        })
+    })
+}
+
+pub(crate) fn campaigns_panel(state: AppState) -> Dom {
+    html!("section", {
+        .class("admin-invite-list")
+        .child(html!("h2", {.text("Кампании")}))
+        .child_signal(state.campaigns.signal_cloned().map(clone!(state => move |campaigns| {
+            Some(match campaigns {
+                None => html!("p", {.class("muted").text("Загружаем кампании…")}),
+                Some(items) if items.is_empty() => html!("p", {.class("muted").text("Кампании не найдены.")}),
+                Some(items) => html!("div", {
+                    .class("admin-grid")
+                    .children(items.into_iter().map(clone!(state => move |campaign| campaign_card(state.clone(), campaign))))
+                })
+            })
+        })))
+    })
+}

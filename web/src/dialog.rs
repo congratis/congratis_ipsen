@@ -1,0 +1,189 @@
+//! Диалоги: фокус-ловушка, возврат фокуса, клавиатура.
+
+use crate::prelude::*;
+use crate::presentation::exit_presentation;
+use crate::state::AppState;
+
+pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
+    if let Some(target) = event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        state.dialog_return_focus.set(Some(target));
+    }
+}
+pub(crate) fn restore_dialog_focus(state: &AppState) {
+    let Some(element) = state.dialog_return_focus.get_cloned() else {
+        return;
+    };
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let callback = Closure::once_into_js(move || {
+        let _ = element.focus();
+    });
+    let _ = window.request_animation_frame(callback.unchecked_ref());
+}
+pub(crate) fn close_submission_dialog(state: &AppState) {
+    if let Some(dialog) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id("submission-dialog"))
+    {
+        if let Ok(dialog) = dialog.dyn_into::<web_sys::HtmlDialogElement>() {
+            if dialog.open() {
+                dialog.close();
+            }
+            dialog.remove();
+        }
+    }
+    restore_dialog_focus(state);
+}
+
+fn focus_first_dialog_control(dialog_id: &'static str) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(dialog) = document.get_element_by_id(dialog_id) else {
+        return;
+    };
+    let Ok(dialog) = dialog.dyn_into::<web_sys::HtmlDialogElement>() else {
+        return;
+    };
+    if !dialog.open() {
+        let _ = dialog.show_modal();
+    }
+    if let Ok(Some(control)) = dialog.query_selector(
+        "button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"
+    ) {
+        if let Ok(control) = control.dyn_into::<web_sys::HtmlElement>() {
+            let _ = control.focus();
+        }
+    }
+}
+pub(crate) fn schedule_dialog_focus(dialog_id: &'static str) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    // child_signal replaces the dialog node asynchronously; wait two frames so
+    // focus/showModal run against the final node, not the node being removed.
+    let callback = Closure::once_into_js(move || {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let callback = Closure::once_into_js(move || focus_first_dialog_control(dialog_id));
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    });
+    let _ = window.request_animation_frame(callback.unchecked_ref());
+}
+
+fn dialog_focusable_selector() -> String {
+    const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true'])";
+
+    [
+        "button:not([disabled])",
+        "input:not([disabled]):not([type='hidden'])",
+        "select:not([disabled])",
+        "textarea:not([disabled])",
+        "a[href]",
+        "summary",
+        "[contenteditable='true']",
+        "[tabindex]:not([tabindex='-1'])",
+    ]
+    .iter()
+    .map(|selector| format!("{selector}{VISIBLE}"))
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+fn html_elements(list: &NodeList) -> Vec<HtmlElement> {
+    (0..list.length())
+        .filter_map(|i| list.item(i)?.dyn_into().ok())
+        .collect()
+}
+
+fn same(a: &Element, b: &Element) -> bool {
+    a.is_same_node(Some(b.as_ref()))
+}
+
+fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<()> {
+    (event.key() == "Tab").then_some(())?;
+
+    let document = web_sys::window()?.document()?;
+    let dialog_element = document.get_element_by_id(dialog_id)?;
+    let dialog = dialog_element
+        .dyn_into::<web_sys::HtmlDialogElement>()
+        .ok()?;
+    if !dialog.open() {
+        let _ = dialog.show_modal();
+    }
+    let active = document.active_element()?;
+
+    let items = html_elements(
+        &dialog
+            .query_selector_all(&dialog_focusable_selector())
+            .ok()?,
+    );
+    let (first, last) = (items.first()?, items.last()?);
+
+    // Shift+Tab уходит с первого на последний, Tab — с последнего на первый.
+    let (edge, opposite) = if event.shift_key() {
+        (first, last)
+    } else {
+        (last, first)
+    };
+
+    let outside = !dialog.contains(Some(active.as_ref()));
+    let must_wrap = outside || same(&active, dialog.as_ref()) || same(&active, edge);
+
+    if must_wrap {
+        event.prevent_default();
+        let _ = opposite.focus();
+    }
+    Some(())
+}
+
+pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let callback =
+        Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+            if state.selected.get_cloned().is_some() {
+                match event.key().as_str() {
+                    "Escape" => {
+                        event.prevent_default();
+                        state.selected.set(None);
+                        restore_dialog_focus(&state);
+                    }
+                    "Tab" => {
+                        trap_dialog_focus(&event, "greeting-dialog");
+                    }
+                    _ => {}
+                }
+            } else if web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.get_element_by_id("submission-dialog"))
+                .is_some()
+            {
+                match event.key().as_str() {
+                    "Escape" => {
+                        event.prevent_default();
+                        close_submission_dialog(&state);
+                    }
+                    "Tab" => {
+                        trap_dialog_focus(&event, "submission-dialog");
+                    }
+                    _ => {}
+                }
+            } else if state.presentation.get() && event.key() == "Escape" {
+                event.prevent_default();
+                exit_presentation(state.clone());
+            }
+        });
+    if document
+        .add_event_listener_with_callback("keydown", callback.as_ref().unchecked_ref())
+        .is_ok()
+    {
+        callback.forget();
+    }
+}
