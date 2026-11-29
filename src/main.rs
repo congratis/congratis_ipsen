@@ -1384,7 +1384,7 @@ mod campaign_validation_tests {
 
 #[cfg(test)]
 mod session_secret_tests {
-    use super::is_valid_secret;
+    use crate::features::auth::is_valid_secret;
 
     #[test]
     fn session_and_invitation_secrets_require_64_hex_characters() {
