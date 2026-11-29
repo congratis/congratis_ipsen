@@ -4,7 +4,7 @@ use christmas_greetings::store::AuthSession;
 use serde::Serialize;
 
 #[derive(Serialize)]
-struct LeaderboardEntry {
+pub(crate) struct LeaderboardEntry {
     display_name: String,
     avatar_url: Option<String>,
     like_count: usize,
