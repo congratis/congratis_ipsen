@@ -94,42 +94,21 @@ pub(crate) async fn campaign_summary(
         .campaign_id
         .as_deref()
         .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
-    let participants = state
-        .store
-        .list_campaign_participants(campaign_id)
+    let summary = services::admin::campaign_summary(&state.store, campaign_id)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "campaign summary lookup failed");
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign summary lookup failed");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось загрузить состояние кампании",
             )
         })?;
-    let participant_count = participants.len();
-    let submitted_count = participants
-        .iter()
-        .filter(|participant| participant.submitted)
-        .count();
-    let campaign_name = state
-        .store
-        .get_campaign(campaign_id)
-        .await
-        .map_err(|e| {
-            tracing::error!(?e, "campaign title lookup failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось загрузить название кампании",
-            )
-        })?
-        .map(|campaign| campaign.name)
-        .unwrap_or_else(|| "Congratis".to_owned());
     Ok(Json(CampaignSummary {
-        participant_count,
-        submitted_count,
-        campaign_name,
+        participant_count: summary.participant_count,
+        submitted_count: summary.submitted_count,
+        campaign_name: summary.campaign_name,
     }))
 }
-
 pub(crate) async fn admin_create_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -180,44 +159,21 @@ pub(crate) async fn admin_list_campaigns(
     if session.role != "admin" {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
-    let campaigns = state.store.list_campaigns().await.map_err(|error| {
+    let campaigns = services::admin::list_campaigns(&state.store).await.map_err(|error| {
         tracing::error!(?error, "campaign list failed");
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Не удалось загрузить кампании",
         )
     })?;
-    // One table read for all campaigns replaces the previous per-campaign
-    // participant lookup (N+1). Counts only need invitation state, not likes.
-    let ornaments = state.store.list_ornaments().await.map_err(|error| {
-        tracing::error!(?error, "campaign invitation counts lookup failed");
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Не удалось загрузить данные кампании",
-        )
-    })?;
-    let mut counts = HashMap::<String, (usize, usize)>::new();
-    for ornament in ornaments {
-        add_campaign_count(&mut counts, ornament.campaign_id.as_deref(), ornament.used);
-    }
-
-    let items = campaigns
-        .into_iter()
-        .map(|campaign| {
-            let (participant_count, submitted_count) =
-                counts.get(&campaign.id).copied().unwrap_or_default();
-            CampaignAdminItem {
-                id: campaign.id,
-                name: campaign.name,
-                created_at: campaign.created_at,
-                participant_count,
-                submitted_count,
-            }
-        })
-        .collect();
-    Ok(Json(items))
+    Ok(Json(campaigns.into_iter().map(|campaign| CampaignAdminItem {
+        id: campaign.id,
+        name: campaign.name,
+        created_at: campaign.created_at,
+        participant_count: campaign.participant_count,
+        submitted_count: campaign.submitted_count,
+    }).collect()))
 }
-
 pub(crate) async fn admin_create_named_campaign(
     State(state): State<AppState>,
     headers: HeaderMap,
