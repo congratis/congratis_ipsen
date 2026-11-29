@@ -100,6 +100,12 @@ pub(crate) async fn admin_add_campaign_invitations(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
+    if !(1..=35).contains(&payload.count) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Количество приглашений должно быть от 1 до 35",
+        ));
+    }
     let invitations = crate::services::admin::add_campaign_invitations(
         &state.store,
         &campaign_id,
