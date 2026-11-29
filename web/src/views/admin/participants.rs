@@ -8,6 +8,7 @@ use crate::state::AppState;
 use crate::styles;
 use crate::util::set_note;
 use crate::views::admin::detail::campaign_detail;
+use crate::dialog::open_dialog;
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     let active_tab = Mutable::new("participants".to_owned());
@@ -99,6 +100,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                                 url: format!("{origin}/#invite={}", invitation.token),
                             }).collect();
                             current.admin.invite_urls.set(links);
+                            open_dialog("admin-links-dialog");
                             set_note(&current, "Новые приглашения созданы. Сохраните одноразовые ссылки.");
                             load_campaign_participants(current.clone(), &refresh_campaign_id).await;
                             load_campaigns(current.clone()).await;

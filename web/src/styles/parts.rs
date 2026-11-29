@@ -751,3 +751,7 @@ pub(crate) fn adm_dialog_box() -> String {
 pub(crate) fn adm_danger_button() -> String {
     sx("display:block;width:100%;margin-top:16px;padding:12px 16px;border:1px solid var(--ruby);border-radius:10px;background:color-mix(in srgb,var(--ruby) 14%,transparent);color:var(--ruby);font-weight:700")
 }
+
+pub(crate) fn adm_links_row() -> String {
+    sx("display:block;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted);font-size:12px")
+}

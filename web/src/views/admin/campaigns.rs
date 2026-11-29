@@ -92,6 +92,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                                         url: format!("{origin}/#invite={}", invitation.token),
                                     }).collect();
                                     current.admin.invite_urls.set(links);
+                                    open_dialog("admin-links-dialog");
                                     current.admin.campaign_name.set(String::new());
                                     set_note(&current, format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name));
                                     load_campaigns(current.clone()).await;
