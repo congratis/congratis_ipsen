@@ -1,3 +1,9 @@
+mod app;
+mod config;
+mod shared;
+
+use config::Config;
+
 use argon2::{
     password_hash::{PasswordHash, PasswordVerifier},
     Argon2,
@@ -5,15 +11,14 @@ use argon2::{
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        DefaultBodyLimit, Extension, State,
+        Extension, State,
     },
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
     },
-    routing::{delete, get, post},
-    Json, Router,
+    Json,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::store::{AuthSession, GreetingEvent, Store};
@@ -32,7 +37,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{broadcast, Mutex};
-use tower_http::{services::ServeDir, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 
 const SESSION_COOKIE: &str = "congratis_session";
@@ -1595,103 +1599,11 @@ async fn main() -> anyhow::Result<()> {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
-    let store = Store::connect().await?;
-    let cleanup_store = store.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
-        loop {
-            interval.tick().await;
-            let now = chrono::Utc::now().timestamp();
-            match cleanup_store.prune_auth_sessions(now).await {
-                Ok(deleted) if deleted > 0 => {
-                    tracing::info!(deleted, "removed expired or revoked auth sessions");
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(?error, "auth session cleanup failed");
-                }
-            }
-        }
-    });
-    let (events, _) = broadcast::channel(256);
-    let feed_store = store.clone();
-    let feed_events = events.clone();
-    tokio::spawn(async move {
-        feed_store.supervise_changefeed(feed_events).await;
-    });
-    let (presence_events, _) = broadcast::channel(512);
-    let state = AppState {
-        store,
-        events,
-        presence_events,
-        presence: Arc::new(Mutex::new(HashMap::new())),
-        cookie_secure: env::var("COOKIE_SECURE")
-            .map(|v| v != "false")
-            .unwrap_or(true),
-    };
-    let avatar_dir = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
-    tokio::fs::create_dir_all(&avatar_dir).await?;
-    let protected_routes = Router::new()
-        .route("/api/auth/logout", post(logout))
-        .route("/api/me", get(me))
-        .route("/api/events", get(sse_events))
-        .route("/api/presence", get(presence_ws))
-        .route("/api/greetings", get(list_greetings).post(submit))
-        .route("/api/greetings/{number}/like", post(toggle_greeting_like))
-        .route("/api/leaderboard", get(leaderboard))
-        .route("/api/campaign", get(campaign_summary))
-        .route("/api/admin/campaign", post(admin_create_campaign))
-        .route(
-            "/api/admin/campaigns",
-            get(admin_list_campaigns).post(admin_create_named_campaign),
-        )
-        .route(
-            "/api/admin/campaigns/{campaign_id}",
-            delete(admin_delete_campaign),
-        )
-        .route(
-            "/api/admin/campaigns/{campaign_id}/participants",
-            get(admin_campaign_participants),
-        )
-        .route(
-            "/api/admin/campaigns/{campaign_id}/invitations",
-            post(admin_add_campaign_invitations),
-        )
-        .route(
-            "/api/admin/campaigns/{campaign_id}/invitations/{number}/reissue",
-            post(admin_reissue_campaign_invitation),
-        )
-        .route(
-            "/api/admin/campaigns/{campaign_id}/invitations/{number}/revoke",
-            post(admin_revoke_campaign_invitation),
-        )
-        .route("/api/admin/participants", get(admin_participants))
-        .route(
-            "/api/admin/invitations/{number}/reissue",
-            post(admin_reissue_invitation),
-        )
-        .route(
-            "/api/admin/invitations/{number}/revoke",
-            post(admin_revoke_invitation),
-        )
-        .route_layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            require_session,
-        ));
 
-    let app = Router::new()
-        .route("/api/health", get(health))
-        .route("/api/auth/participant/exchange", post(participant_exchange))
-        .route("/api/auth/admin/login", post(admin_login))
-        .merge(protected_routes)
-        .nest_service("/avatars", ServeDir::new(&avatar_dir))
-        .fallback_service(ServeDir::new("frontend").append_index_html_on_directories(true))
-        .with_state(state)
-        .layer(DefaultBodyLimit::max(7 * 1024 * 1024))
-        .layer(TraceLayer::new_for_http());
-    let host = env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
-    let port: u16 = env::var("PORT").unwrap_or_else(|_| "8080".into()).parse()?;
-    let addr: SocketAddr = format!("{host}:{port}").parse()?;
+    let config = Config::from_env()?;
+    let store = Store::connect().await?;
+    let app = app::build_router(store, &config).await?;
+    let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("Congratis backend listening on {addr}");
     axum::serve(listener, app).await?;

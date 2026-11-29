@@ -1,0 +1,105 @@
+use super::*;
+use axum::{
+    extract::DefaultBodyLimit,
+    routing::{delete, get, post},
+    Router,
+};
+use tower_http::{services::ServeDir, trace::TraceLayer};
+
+pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Result<Router> {
+    let cleanup_store = store.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
+        loop {
+            interval.tick().await;
+            let now = chrono::Utc::now().timestamp();
+            match cleanup_store.prune_auth_sessions(now).await {
+                Ok(deleted) if deleted > 0 => {
+                    tracing::info!(deleted, "removed expired or revoked auth sessions");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(?error, "auth session cleanup failed");
+                }
+            }
+        }
+    });
+
+    let events = shared::realtime::greeting_events();
+    let feed_store = store.clone();
+    let feed_events = events.clone();
+    tokio::spawn(async move {
+        feed_store.supervise_changefeed(feed_events).await;
+    });
+    let presence_events = shared::realtime::presence_events();
+    let state = AppState {
+        store,
+        events,
+        presence_events,
+        presence: Arc::new(Mutex::new(HashMap::new())),
+        cookie_secure: config.cookie_secure,
+    };
+
+    let avatar_dir = config.avatar_dir.clone();
+    tokio::fs::create_dir_all(&avatar_dir).await?;
+    let protected_routes = Router::new()
+        .route("/api/auth/logout", post(logout))
+        .route("/api/me", get(me))
+        .route("/api/events", get(sse_events))
+        .route("/api/presence", get(presence_ws))
+        .route("/api/greetings", get(list_greetings).post(submit))
+        .route("/api/greetings/{number}/like", post(toggle_greeting_like))
+        .route("/api/leaderboard", get(leaderboard))
+        .route("/api/campaign", get(campaign_summary))
+        .route("/api/admin/campaign", post(admin_create_campaign))
+        .route(
+            "/api/admin/campaigns",
+            get(admin_list_campaigns).post(admin_create_named_campaign),
+        )
+        .route(
+            "/api/admin/campaigns/{campaign_id}",
+            delete(admin_delete_campaign),
+        )
+        .route(
+            "/api/admin/campaigns/{campaign_id}/participants",
+            get(admin_campaign_participants),
+        )
+        .route(
+            "/api/admin/campaigns/{campaign_id}/invitations",
+            post(admin_add_campaign_invitations),
+        )
+        .route(
+            "/api/admin/campaigns/{campaign_id}/invitations/{number}/reissue",
+            post(admin_reissue_campaign_invitation),
+        )
+        .route(
+            "/api/admin/campaigns/{campaign_id}/invitations/{number}/revoke",
+            post(admin_revoke_campaign_invitation),
+        )
+        .route("/api/admin/participants", get(admin_participants))
+        .route(
+            "/api/admin/invitations/{number}/reissue",
+            post(admin_reissue_invitation),
+        )
+        .route(
+            "/api/admin/invitations/{number}/revoke",
+            post(admin_revoke_invitation),
+        )
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            require_session,
+        ));
+
+    let app = Router::new()
+        .route("/api/health", get(health))
+        .route("/api/auth/participant/exchange", post(participant_exchange))
+        .route("/api/auth/admin/login", post(admin_login))
+        .merge(protected_routes)
+        .nest_service("/avatars", ServeDir::new(&avatar_dir))
+        .fallback_service(ServeDir::new("frontend").append_index_html_on_directories(true))
+        .with_state(state)
+        .layer(DefaultBodyLimit::max(7 * 1024 * 1024))
+        .layer(TraceLayer::new_for_http());
+
+    Ok(app)
+}
