@@ -754,7 +754,6 @@ impl Store {
     pub async fn list_participants(&self) -> Result<Vec<ParticipantSummary>> {
         self.list_campaign_participants(LEGACY_CAMPAIGN_ID).await
     }
-
 }
 
 impl Store {}
