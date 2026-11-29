@@ -740,3 +740,10 @@ pub(crate) fn adm_settings() -> String {
 pub(crate) fn adm_more_menu() -> String {
     sx("display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep)")
 }
+
+pub(crate) fn adm_new_campaign_button() -> String {
+    sx("width:100%;min-height:46px;padding:11px 16px;border:1px solid var(--gold);border-radius:12px;background:var(--gold);color:var(--ink);font-weight:700;text-align:center")
+}
+pub(crate) fn adm_dialog_box() -> String {
+    sxe("position:relative;width:min(100%,520px);max-height:min(88vh,760px);overflow-y:auto;padding:34px 28px 28px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(145deg,var(--bg),var(--bg-deep));box-shadow:0 25px 90px #0009;text-align:left", &[Ext::Media("(max-width:480px)", "padding:34px 18px 22px")])
+}

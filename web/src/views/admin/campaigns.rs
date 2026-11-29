@@ -7,72 +7,102 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::set_note;
+use crate::dialog::{close_dialog, open_dialog};
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
-    html!("section", {
-        .class(styles::adm_create_campaign())
-        .child(html!("div", {.class(styles::kicker_center()).text("NEW CAMPAIGN")}))
-        .child(html!("h2", {.class(styles::adm_create_title()).text("Создать кампанию")}))
-        .child(html!("label", {
-            .text("Название кампании")
-            .child(html!("input", {
-                .attr("type", "text").attr("maxlength", "100")
-                .attr("aria-label", "Название кампании")
-                .prop("value", &state.admin.campaign_name.get_cloned())
-                .event(clone!(state => move |event: events::Input| {
-                    if let Some(target) = event.target() {
-                        if let Ok(input) = target.dyn_into::<HtmlInputElement>() { state.admin.campaign_name.set(input.value()); }
-                    }
-                }))
-            }))
-        }))
-        .child(html!("label", {
-            .text("Количество участников (от 1 до 35)")
-            .child(html!("input", {
-                .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
-                .attr("aria-label", "Размер новой кампании")
-                .prop("value", &state.admin.campaign_size.get_cloned())
-                .event(clone!(state => move |event: events::Input| {
-                    if let Some(target) = event.target() {
-                        if let Ok(input) = target.dyn_into::<HtmlInputElement>() { state.admin.campaign_size.set(input.value()); }
-                    }
-                }))
-            }))
-        }))
+    html!("div", {
         .child(html!("button", {
-            .class(styles::primary_block(16))
-            .text_signal(state.admin.campaign_creating.signal().map(|creating| if creating { "Создаём кампанию…" } else { "Создать именованную кампанию" }))
-            .event(clone!(state => move |_: events::Click| {
-                if state.admin.campaign_creating.get() { return; }
-                let name = state.admin.campaign_name.get_cloned();
-                if name.trim().is_empty() || name.chars().count() > 100 {
-                    set_note(&state, "Название должно содержать от 1 до 100 символов"); return;
-                }
-                let count = match state.admin.campaign_size.get_cloned().parse::<i16>() {
-                    Ok(count) if (1..=35).contains(&count) => count,
-                    _ => { set_note(&state, "Количество участников должно быть от 1 до 35"); return; }
-                };
-                state.admin.campaign_creating.set(true);
-                let csrf = state.csrf();
-                let current = state.clone();
-                spawn_local(async move {
-                    let body = serde_json::json!({ "name": name, "participant_count": count });
-                    match post_json::<CreateCampaignResponse>("/api/admin/campaigns", &body, Some(&csrf)).await {
-                        Ok(created) => {
-                            let origin = web_sys::window().map(|window| window.location().origin().unwrap_or_default()).unwrap_or_default();
-                            let links = created.invitations.into_iter().map(|invitation| InvitationLink {
-                                ornament_number: invitation.ornament_number,
-                                url: format!("{origin}/#invite={}", invitation.token),
-                            }).collect();
-                            current.admin.invite_urls.set(links);
-                            current.admin.campaign_name.set(String::new());
-                            set_note(&current, format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name));
-                            load_campaigns(current.clone()).await;
+            .class(styles::adm_new_campaign_button())
+            .attr("type", "button")
+            .text("+ Новая кампания")
+            .event(|_: events::Click| open_dialog("admin-create-campaign-dialog"))
+        }))
+        .child(html!("dialog", {
+            .class(styles::overlay())
+            .attr("id", "admin-create-campaign-dialog")
+            .attr("aria-labelledby", "admin-create-campaign-title")
+            .child(html!("section", {
+                .class(styles::adm_dialog_box())
+                .child(html!("button", {
+                    .class(styles::close())
+                    .attr("type", "button")
+                    .attr("aria-label", "Закрыть создание кампании")
+                    .text("×")
+                    .event(clone!(state => move |_: events::Click| { close_dialog(&state, "admin-create-campaign-dialog"); }))
+                }))
+                .child(html!("div", {.class(styles::kicker_center()).text("NEW CAMPAIGN")}))
+                .child(html!("h2", {
+                    .class(styles::adm_create_title())
+                    .attr("id", "admin-create-campaign-title")
+                    .text("Создать кампанию")
+                }))
+                .child(html!("label", {
+                    .class(styles::adm_list_label())
+                    .text("Название кампании")
+                    .child(html!("input", {
+                        .class(styles::adm_list_input())
+                        .attr("type", "text").attr("maxlength", "100")
+                        .attr("aria-label", "Название кампании")
+                        .prop("value", &state.admin.campaign_name.get_cloned())
+                        .event(clone!(state => move |event: events::Input| {
+                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
+                                state.admin.campaign_name.set(input.value());
+                            }
+                        }))
+                    }))
+                }))
+                .child(html!("label", {
+                    .class(styles::adm_list_label())
+                    .text("Количество участников (от 1 до 35)")
+                    .child(html!("input", {
+                        .class(styles::adm_list_input())
+                        .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
+                        .attr("aria-label", "Размер новой кампании")
+                        .prop("value", &state.admin.campaign_size.get_cloned())
+                        .event(clone!(state => move |event: events::Input| {
+                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
+                                state.admin.campaign_size.set(input.value());
+                            }
+                        }))
+                    }))
+                }))
+                .child(html!("button", {
+                    .class(styles::primary_block(16))
+                    .text_signal(state.admin.campaign_creating.signal().map(|creating| if creating { "Создаём кампанию…" } else { "Создать кампанию" }))
+                    .event(clone!(state => move |_: events::Click| {
+                        if state.admin.campaign_creating.get() { return; }
+                        let name = state.admin.campaign_name.get_cloned();
+                        if name.trim().is_empty() || name.chars().count() > 100 {
+                            set_note(&state, "Название должно содержать от 1 до 100 символов"); return;
                         }
-                        Err(error) => set_note(&current, error),
-                    }
-                    current.admin.campaign_creating.set(false);
-                });
+                        let count = match state.admin.campaign_size.get_cloned().parse::<i16>() {
+                            Ok(count) if (1..=35).contains(&count) => count,
+                            _ => { set_note(&state, "Количество участников должно быть от 1 до 35"); return; }
+                        };
+                        state.admin.campaign_creating.set(true);
+                        let csrf = state.csrf();
+                        let current = state.clone();
+                        spawn_local(async move {
+                            let body = serde_json::json!({ "name": name, "participant_count": count });
+                            match post_json::<CreateCampaignResponse>("/api/admin/campaigns", &body, Some(&csrf)).await {
+                                Ok(created) => {
+                                    let origin = web_sys::window().map(|window| window.location().origin().unwrap_or_default()).unwrap_or_default();
+                                    let links = created.invitations.into_iter().map(|invitation| InvitationLink {
+                                        ornament_number: invitation.ornament_number,
+                                        url: format!("{origin}/#invite={}", invitation.token),
+                                    }).collect();
+                                    current.admin.invite_urls.set(links);
+                                    current.admin.campaign_name.set(String::new());
+                                    set_note(&current, format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name));
+                                    load_campaigns(current.clone()).await;
+                                    close_dialog(&current, "admin-create-campaign-dialog");
+                                }
+                                Err(error) => set_note(&current, error),
+                            }
+                            current.admin.campaign_creating.set(false);
+                        });
+                    }))
+                }))
             }))
         }))
     })
