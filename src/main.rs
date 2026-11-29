@@ -1,7 +1,7 @@
 mod app;
 mod config;
-mod shared;
 mod features;
+mod shared;
 
 use config::Config;
 
