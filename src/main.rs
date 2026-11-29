@@ -6,9 +6,6 @@ mod shared;
 use config::Config;
 
 use axum::{
-    extract::{
-        Extension, State,
-    },
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -19,7 +16,6 @@ use std::{
     collections::HashMap,
     net::SocketAddr,
     sync::Arc,
-    time::Duration,
 };
 use tokio::sync::{broadcast, Mutex};
 use tracing_subscriber::EnvFilter;
