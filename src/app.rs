@@ -92,7 +92,10 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
 
     let app = Router::new()
         .route("/api/health", get(health))
-        .route("/api/auth/participant/exchange", post(features::auth::participant_exchange))
+        .route(
+            "/api/auth/participant/exchange",
+            post(features::auth::participant_exchange),
+        )
         .route("/api/auth/admin/login", post(features::auth::admin_login))
         .merge(protected_routes)
         .nest_service("/avatars", ServeDir::new(&avatar_dir))
