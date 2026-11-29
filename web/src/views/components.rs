@@ -15,7 +15,8 @@ pub(crate) fn field(
     draft_subject_id: Option<String>,
 ) -> Dom {
     if is_textarea {
-        html!("label", { .text(label).child(html!("textarea", {
+        html!("label", { .class(styles::form_field_label()).text(label).child(html!("textarea", {
+            .class(styles::form_field_input())
             .attr("rows", "4").attr("maxlength", "500").attr("placeholder", placeholder)
             .prop("value", &value.get_cloned())
             .event(clone!(value, draft_state, draft_subject_id => move |event: events::Input| {
@@ -31,7 +32,8 @@ pub(crate) fn field(
             }))
         })) })
     } else {
-        html!("label", { .text(label).child(html!("input", {
+        html!("label", { .class(styles::form_field_label()).text(label).child(html!("input", {
+            .class(styles::form_field_input())
             .attr("type", "text").attr("maxlength", "80").attr("placeholder", placeholder)
             .prop("value", &value.get_cloned())
             .event(clone!(value, draft_state, draft_subject_id => move |event: events::Input| {

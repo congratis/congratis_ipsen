@@ -628,3 +628,20 @@ pub(crate) fn guest_scene_art() -> String {
 pub(crate) fn guest_lock() -> String {
     sx("position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:76px;height:76px;border:1px solid #e8c77b99;border-radius:50%;background:#071e19d9;box-shadow:0 8px 32px #0009;font-size:34px")
 }
+
+/// Токенизированная оболочка формы участника.
+pub(crate) fn submission_dialog_box() -> String {
+    sxe("position:relative;width:min(100%,520px);max-height:min(90vh,800px);overflow-y:auto;padding:38px 32px 30px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(145deg,var(--bg),var(--bg-deep));box-shadow:0 25px 90px #0009;text-align:left", &[Ext::Media("(max-width:480px)", "padding:38px 18px 22px")])
+}
+pub(crate) fn form_field_label() -> String {
+    sx("display:block;margin:16px 0 6px;font-size:13px;color:var(--muted)")
+}
+pub(crate) fn form_field_input() -> String {
+    sx("display:block;width:100%;margin-top:8px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream);resize:vertical")
+}
+pub(crate) fn form_file_input() -> String {
+    sx("display:block;width:100%;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted)")
+}
+pub(crate) fn submission_submit() -> String {
+    sx("display:block;width:100%;margin-top:12px;padding:13px 18px;border:1px solid var(--line);border-radius:999px;background:linear-gradient(120deg,var(--gold),var(--gold-2));color:var(--ink);font-weight:700")
+}

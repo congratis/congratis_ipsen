@@ -29,7 +29,7 @@ pub(crate) fn show_form(state: AppState) {
             }
         }))
         .child(html!("section", {
-            .class(styles::dialog_box())
+            .class(styles::submission_dialog_box())
 
             .child(html!("button", {
                 .class(styles::close())
@@ -56,7 +56,8 @@ pub(crate) fn show_form(state: AppState) {
             }))
             .child(field("Фамилия", "Твоя фамилия", state.submission.name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
             .child(field("Имя", "Твоё имя", state.submission.first_name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
-            .child(html!("label", { .text("Фотография (необязательно)") .child(html!("input", {
+            .child(html!("label", { .class(styles::form_field_label()).text("Фотография (необязательно)") .child(html!("input", {
+                .class(styles::form_file_input())
                 .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
                 .event(clone!(form_state => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
@@ -80,7 +81,7 @@ pub(crate) fn show_form(state: AppState) {
                 .text_signal(state.note.signal_cloned())
             }))
             .child(html!("button", {
-                .class(styles::primary_block(0))
+                .class(styles::submission_submit())
                 .text("Опубликовать поздравление")
                                 .event(clone!(form_state => move |_: events::Click| {
                     if form_state.submission.submitting.get() {
