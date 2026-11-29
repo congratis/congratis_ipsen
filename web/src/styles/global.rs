@@ -1,0 +1,50 @@
+//! Глобальные базовые правила: элементы (`body`, `h1`, `label`, `input`…), `@keyframes`.
+
+use super::engine::{at_rule, global};
+
+pub(crate) fn install() {
+    global(":root", "color-scheme:dark;--gold:#e8c77b;--cream:#fff5dc");
+    global("*", "box-sizing:border-box");
+    global(
+        "body",
+        "margin:0;min-height:100vh;color:var(--cream);font-family:'DM Sans',sans-serif;\
+         background:radial-gradient(ellipse at 50% 35%,#174b3b 0,#0b2a24 48%,#061713 100%);overflow-x:hidden",
+    );
+    global(
+        "body::before",
+        "content:\"\";position:fixed;inset:0;pointer-events:none;opacity:.45;\
+         background-image:radial-gradient(2px 2px at 20% 30%,#fff 50%,transparent 60%),\
+         radial-gradient(1px 1px at 70% 20%,#fff 50%,transparent 60%),\
+         radial-gradient(2px 2px at 85% 65%,#fff 50%,transparent 60%);\
+         background-size:220px 220px;animation:snow 18s linear infinite",
+    );
+    global("button,input,textarea", "font:inherit");
+    global("button", "cursor:pointer");
+    global(
+        "h1",
+        "font:600 clamp(36px,6vw,62px)/1.05 'Playfair Display',serif;margin:13px 0",
+    );
+    global("h1 span", "color:var(--gold)");
+    global("label", "display:block;margin:16px 0 6px;font-size:13px;color:#e6d8b7");
+    global(
+        "input,textarea",
+        "display:block;width:100%;margin-top:8px;padding:12px 13px;border:1px solid #d8b96d55;\
+         border-radius:10px;background:#061d18;color:#fff5dc;resize:vertical",
+    );
+    global("input:focus,textarea:focus", "outline:1px solid var(--gold)");
+    global("a", "color:var(--gold)");
+    global("footer", "margin-top:26px;color:#8da99a;font-size:12px");
+    global(
+        "button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible",
+        "outline:2px solid var(--gold);outline-offset:3px",
+    );
+
+    at_rule("@keyframes snow{to{background-position:0 220px}}");
+    at_rule("@keyframes presentation-glow{to{box-shadow:0 0 18px #ffe7a0,0 0 30px #f2c96d}}");
+    at_rule("@keyframes story-progress{from{width:0}to{width:100%}}");
+    at_rule("@keyframes finale-arrive{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}");
+    at_rule(
+        "@media(prefers-reduced-motion:reduce){body::before{animation:none}\
+         *,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}",
+    );
+}

@@ -15,6 +15,7 @@ mod realtime;
 mod route;
 mod session;
 mod state;
+mod styles;
 mod util;
 mod views;
 
@@ -28,6 +29,7 @@ use crate::util::set_note;
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn main() {
     console_error_panic_hook::set_once();
+    styles::install();
     let state = AppState::new();
     install_dialog_keyboard_handler(state.clone());
     watch_routes(state.clone());

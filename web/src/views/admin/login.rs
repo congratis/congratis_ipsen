@@ -2,6 +2,7 @@
 
 use crate::api::post_json;
 use crate::prelude::*;
+use crate::styles;
 use crate::session::load_session_data;
 use crate::state::AppState;
 use crate::util::set_note;
@@ -9,9 +10,9 @@ use crate::views::components::field;
 
 pub(crate) fn admin_login(state: AppState) -> Dom {
     html!("main", {
-        .class("shell")
+        .class(styles::shell(false))
         .child(html!("div", {
-            .class("eyebrow")
+            .class(styles::eyebrow())
             .text("CONGRATIS · ADMIN")
         }))
         .child(html!("h1", {
@@ -19,9 +20,9 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
             .child(html!("span", {.text("админку")}))
         }))
         .child(html!("section", {
-            .class("panel")
+            .class(styles::panel())
             .child(html!("div", {
-                .class("kicker")
+                .class(styles::kicker_center())
                 .text("AUTHORIZED ACCESS")
             }))
             .child(field("Логин", "admin", state.admin_name.clone(), false, None, None))
@@ -40,11 +41,11 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                 }))
             }))
             .child(html!("div", {
-                .class("note")
+                .class(styles::note())
                 .text_signal(state.note.signal_cloned())
             }))
             .child(html!("button", {
-                .class("primary")
+                .class(styles::primary_block(18))
                 .text_signal(state.logging_in.signal().map(|logging_in| {
                     if logging_in { "Входим…" } else { "Войти" }
                 }))

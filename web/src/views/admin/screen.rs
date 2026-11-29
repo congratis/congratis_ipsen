@@ -2,15 +2,16 @@
 
 use crate::data::{load_campaigns, load_participants};
 use crate::prelude::*;
+use crate::styles;
 use crate::state::AppState;
 use crate::views::admin::campaigns::{campaigns_panel, create_named_campaign_panel};
 use crate::views::admin::participants::{campaign_participants_panel, participants_grid};
 
 pub(crate) fn admin_screen(state: AppState) -> Dom {
     html!("main", {
-        .class("shell")
+        .class(styles::shell(false))
         .child(html!("div", {
-            .class("eyebrow")
+            .class(styles::eyebrow())
             .text("CONGRATIS · CONTROL ROOM")
         }))
         .child(html!("h1", {
@@ -18,20 +19,20 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
             .child(html!("span", {.text("администратора")}))
         }))
         .child(html!("p", {
-            .class("lead")
+            .class(styles::lead())
             .text("Управление приглашениями и статусом участников кампании.")
         }))
         .child(html!("div", {
-            .class("toolbar")
+            .class(styles::toolbar())
             .child(html!("button", {
-                .class("secondary")
+                .class(styles::secondary())
                 .text("К ёлке")
                 .event(|_: events::Click| {
                     routing::go_to_url("/");
                 })
             }))
             .child(html!("button", {
-                .class("secondary")
+                .class(styles::secondary())
                 .text("Обновить")
                 .event(clone!(state => move |_: events::Click| {
                     let current = state.clone();
@@ -48,14 +49,14 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
         .child_signal(state.participants.signal_cloned().map(clone!(state => move |participants| {
             Some(match participants {
                 None => html!("section", {
-                    .class("panel")
+                    .class(styles::panel())
                     .attr("aria-busy", "true")
-                    .child(html!("p", {.class("muted").text("Загружаем участников…")}))
+                    .child(html!("p", {.class(styles::muted()).text("Загружаем участников…")}))
                 }),
                 Some(list) if list.is_empty() => html!("section", {
-                    .class("panel")
+                    .class(styles::panel())
                     .child(html!("p", {
-                        .class("muted")
+                        .class(styles::muted())
                         .text("В системной кампании пока нет участников. Создайте отдельную кампанию в форме выше.")
                     }))
                 }),
@@ -78,16 +79,18 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                 None
             } else {
                 Some(html!("section", {
-                    .class("admin-invite-list")
-                    .child(html!("h2", {.text("Одноразовые ссылки кампании")}))
+                    .class(styles::admin_invite_list())
+                    .child(html!("h2", {.class(styles::admin_list_title()).text("Одноразовые ссылки кампании")}))
                     .child(html!("p", {
-                        .class("muted")
+                        .class(styles::muted())
                         .text("Скопируй и сохрани каждую ссылку сейчас. После закрытия страницы восстановить токены нельзя.")
                     }))
                     .children(links.into_iter().map(|invite| {
                         html!("label", {
+                            .class(styles::admin_list_label())
                             .text(&format!("Шар №{}", invite.ornament_number))
                             .child(html!("input", {
+                                .class(styles::admin_list_input())
                                 .attr("type", "url")
                                 .attr("readonly", "")
                                 .attr("aria-label", &format!("Ссылка для шара №{}", invite.ornament_number))
@@ -108,11 +111,13 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                 None
             } else {
                 Some(html!("div", {
-                    .class("admin-invite")
+                    .class(styles::admin_invite())
                     .child(html!("p", {
+                        .class(styles::admin_invite_text())
                         .text("Одноразовая ссылка. Нажми на поле, чтобы выделить её, затем скопируй.")
                     }))
                     .child(html!("input", {
+                        .class(styles::admin_invite_input())
                         .attr("type", "url")
                         .attr("readonly", "")
                         .attr("aria-label", "Одноразовая ссылка-приглашение")
@@ -129,7 +134,7 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
             }
         }))
         .child(html!("div", {
-            .class("note")
+            .class(styles::note())
             .text_signal(state.note.signal_cloned())
         }))
         .child(html!("footer", {

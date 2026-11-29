@@ -4,15 +4,15 @@ use crate::api::{delete_json, post_json};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::models::{CampaignAdminItem, CreateCampaignResponse, InvitationLink};
 use crate::prelude::*;
+use crate::styles;
 use crate::state::AppState;
 use crate::util::set_note;
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     html!("section", {
-        .class("panel")
-        .class("admin-create-campaign")
-        .child(html!("div", {.class("kicker").text("NEW CAMPAIGN")}))
-        .child(html!("h2", {.text("Создать кампанию")}))
+        .class(styles::admin_create_campaign())
+        .child(html!("div", {.class(styles::kicker_center()).text("NEW CAMPAIGN")}))
+        .child(html!("h2", {.class(styles::admin_create_title()).text("Создать кампанию")}))
         .child(html!("label", {
             .text("Название кампании")
             .child(html!("input", {
@@ -40,7 +40,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
             }))
         }))
         .child(html!("button", {
-            .class("primary")
+            .class(styles::primary_block(16))
             .text_signal(state.campaign_creating.signal().map(|creating| if creating { "Создаём кампанию…" } else { "Создать именованную кампанию" }))
             .event(clone!(state => move |_: events::Click| {
                 if state.campaign_creating.get() { return; }
@@ -84,15 +84,15 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     let protected = id == "legacy-default";
     let campaign_for_manage = campaign.clone();
     html!("article", {
-        .class("admin-item")
-        .child(html!("strong", {.text(&campaign.name)}))
-        .child(html!("small", {.text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
-        .child(html!("small", {.text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
+        .class(styles::admin_item())
+        .child(html!("strong", {.class(styles::admin_item_name()).text(&campaign.name)}))
+        .child(html!("small", {.class(styles::admin_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
+        .child(html!("small", {.class(styles::admin_item_note()).text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
         .child(if protected {
-            html!("span", {.class("muted").text("Системная кампания — защищена")})
+            html!("span", {.class(styles::muted()).text("Системная кампания — защищена")})
         } else {
             html!("button", {
-                .class("secondary")
+                .class(styles::admin_item_button())
                 .text("Участники и приглашения")
                 .event(clone!(state => move |_: events::Click| {
                     state.selected_campaign.set(Some(campaign_for_manage.clone()));
@@ -104,10 +104,10 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             })
         })
         .child(if protected {
-            html!("span", {.class("muted").text("Удаление запрещено")})
+            html!("span", {.class(styles::muted()).text("Удаление запрещено")})
         } else {
             html!("button", {
-                .class("secondary")
+                .class(styles::admin_item_button())
                 .text("Удалить кампанию")
                 .event(clone!(state => move |_: events::Click| {
                     let prompt = format!("Удаление кампании «{name}» необратимо удалит её приглашения, участников, сессии и поздравления.\n\nВведите точное название кампании для подтверждения:");
@@ -140,14 +140,14 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
 
 pub(crate) fn campaigns_panel(state: AppState) -> Dom {
     html!("section", {
-        .class("admin-invite-list")
-        .child(html!("h2", {.text("Кампании")}))
+        .class(styles::admin_invite_list())
+        .child(html!("h2", {.class(styles::admin_list_title()).text("Кампании")}))
         .child_signal(state.campaigns.signal_cloned().map(clone!(state => move |campaigns| {
             Some(match campaigns {
-                None => html!("p", {.class("muted").text("Загружаем кампании…")}),
-                Some(items) if items.is_empty() => html!("p", {.class("muted").text("Кампании не найдены.")}),
+                None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
+                Some(items) if items.is_empty() => html!("p", {.class(styles::muted()).text("Кампании не найдены.")}),
                 Some(items) => html!("div", {
-                    .class("admin-grid")
+                    .class(styles::admin_grid())
                     .children(items.into_iter().map(clone!(state => move |campaign| campaign_card(state.clone(), campaign))))
                 })
             })

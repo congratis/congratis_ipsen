@@ -9,6 +9,9 @@ use crate::util::set_note;
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
 
+/// Длительность одного слайда: и таймер, и CSS-анимация сегмента берут отсюда.
+pub(crate) const SLIDE_MS: i32 = 4000;
+
 pub(crate) fn clear_presentation_timeout(state: &AppState) {
     if let Some(id) = state.presentation_timeout.borrow_mut().take() {
         if let Some(window) = web_sys::window() {
@@ -35,7 +38,7 @@ fn schedule_presentation_timeout(state: &AppState) {
     });
     if let Some(window) = web_sys::window() {
         if let Ok(id) = window
-            .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), 4000)
+            .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), SLIDE_MS)
         {
             *state.presentation_timeout.borrow_mut() = Some(id);
         }
@@ -51,6 +54,21 @@ pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
             .map(|greeting| greeting.ornament_number),
     );
     schedule_presentation_timeout(state);
+}
+
+pub(crate) fn step_prev(state: &AppState) {
+    let current = state.presentation_index.get();
+    if current > 0 {
+        set_presentation_index(state, current - 1);
+    }
+}
+
+pub(crate) fn step_next(state: &AppState) {
+    let current = state.presentation_index.get();
+    let total = state.greetings.lock_ref().len();
+    if current < total {
+        set_presentation_index(state, current + 1);
+    }
 }
 
 pub(crate) fn play_presentation_audio(state: AppState) {

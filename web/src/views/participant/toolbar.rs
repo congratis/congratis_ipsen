@@ -1,0 +1,34 @@
+//! Тулбар: плашка роли, онлайн, «Админка», «Выйти».
+
+use crate::prelude::*;
+use crate::session::logout;
+use crate::state::AppState;
+use crate::styles;
+
+pub(super) fn toolbar(state: &AppState, user: &User) -> Dom {
+    let is_mine = user.role == "participant";
+    let pill_label = if is_mine {
+        format!("Твой шар №{}", user.subject_id)
+    } else {
+        "Режим администратора".to_string()
+    };
+    html!("div", {
+        .class(styles::toolbar())
+        .child(html!("span", {.class(styles::pill()).text(&pill_label)}))
+        .child(html!("span", {
+            .class(styles::online_count())
+            .attr("aria-label", "Участников онлайн")
+            .text_signal(state.online_count.signal().map(|count| format!("● {count} онлайн")))
+        }))
+        .apply_if(!is_mine, |b| b.child(html!("button", {
+            .class(styles::secondary())
+            .text("Админка")
+            .event(|_: events::Click| routing::go_to_url("/#/admin"))
+        })))
+        .child(html!("button", {
+            .class(styles::secondary())
+            .text("Выйти")
+            .event(clone!(state => move |_: events::Click| logout(state.clone())))
+        }))
+    })
+}

@@ -1,6 +1,6 @@
 //! Сессия: восстановление, сброс, приглашения.
 
-use crate::api::{fetch_me, post_json};
+use crate::api::{fetch_me, post_empty, post_json};
 use crate::avatars::clear_avatar_preloads;
 use crate::data::{load_campaign, load_campaigns, load_greetings, load_participants};
 use crate::draft::restore_draft;
@@ -33,6 +33,20 @@ pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> 
         state.user.set(Some(user));
     }
     Ok(())
+}
+
+/// Выход: серверный logout, затем сброс локального состояния и переход на главную.
+pub(crate) fn logout(state: AppState) {
+    let csrf = state.csrf();
+    spawn_local(async move {
+        match post_empty("/api/auth/logout", &csrf).await {
+            Ok(()) => {
+                reset_session_state(&state);
+                routing::go_to_url("/");
+            }
+            Err(error) => set_note(&state, error),
+        }
+    });
 }
 
 pub(crate) fn reset_session_state(state: &AppState) {

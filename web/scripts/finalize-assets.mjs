@@ -10,16 +10,12 @@ async function fingerprint(relativePath) {
     return createHash("sha256").update(contents).digest("hex").slice(0, 16);
 }
 
-const [cssVersion, jsVersion] = await Promise.all([
-    fingerprint("style.css"),
-    fingerprint("js/index.js"),
-]);
+const jsVersion = await fingerprint("js/index.js");
 
 const htmlPath = join(distDir, "index.html");
 let html = await readFile(htmlPath, "utf8");
 
 for (const [placeholder, version] of [
-    ["__CSS_VERSION__", cssVersion],
     ["__JS_VERSION__", jsVersion],
 ]) {
     if (!html.includes(placeholder)) {
@@ -28,9 +24,9 @@ for (const [placeholder, version] of [
     html = html.replaceAll(placeholder, version);
 }
 
-if (html.includes("__CSS_VERSION__") || html.includes("__JS_VERSION__")) {
+if (html.includes("__JS_VERSION__")) {
     throw new Error("An asset version placeholder was not replaced");
 }
 
 await writeFile(htmlPath, html);
-console.log(`Finalized frontend asset URLs (css=${cssVersion}, js=${jsVersion})`);
+console.log(`Finalized frontend asset URLs (js=${jsVersion})`);

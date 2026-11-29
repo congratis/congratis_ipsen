@@ -4,6 +4,7 @@ use crate::draft::persist_draft;
 use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
 use crate::state::AppState;
+use crate::styles;
 
 pub(crate) fn field(
     label: &'static str,
@@ -49,12 +50,13 @@ pub(crate) fn field(
 }
 pub(crate) fn ipsen_brand() -> Dom {
     html!("a", {
-        .class("ipsen-brand")
+        .class(styles::ipsen_brand())
         .attr("href", "https://www.ipsen.com/")
         .attr("target", "_blank")
         .attr("rel", "noopener noreferrer")
         .attr("aria-label", "Ipsen — официальный сайт")
         .child(html!("img", {
+            .class(styles::ipsen_brand_img())
             .attr("src", "https://www.ipsen.com/wp-content/uploads/2023/12/Latest_Ipsen-logo_168x48.svg")
             .attr("alt", "Ipsen")
             .attr("width", "168")
@@ -65,7 +67,7 @@ pub(crate) fn ipsen_brand() -> Dom {
 
 pub(crate) fn avatar_dom(surname: &str, first_name: &str, avatar_url: Option<String>) -> Dom {
     if let Some(url) = avatar_url {
-        html!("img", { .class("participant-avatar").attr("src", &url).attr("alt", &format!("{surname} {first_name}")).attr("loading", "eager").attr("decoding", "async") })
+        html!("img", { .class(styles::avatar(false)).attr("src", &url).attr("alt", &format!("{surname} {first_name}")).attr("loading", "eager").attr("decoding", "async") })
     } else {
         let initials = format!(
             "{}{}",
@@ -73,6 +75,30 @@ pub(crate) fn avatar_dom(surname: &str, first_name: &str, avatar_url: Option<Str
             first_name.chars().next().unwrap_or('?')
         )
         .to_uppercase();
-        html!("div", { .class("participant-avatar").class("avatar-initials").attr("aria-label", &format!("{surname} {first_name}")).text(&initials) })
+        html!("div", { .class(styles::avatar(true)).attr("aria-label", &format!("{surname} {first_name}")).text(&initials) })
     }
+}
+
+/// Кнопка «назад/вперёд». `None` вместо обработчика даёт неактивную кнопку.
+pub(crate) fn nav_button(
+    class: String,
+    label: &'static str,
+    aria: &'static str,
+    autofocus: bool,
+    on_click: Option<Box<dyn Fn()>>,
+) -> Dom {
+    let enabled = on_click.is_some();
+    html!("button", {
+        .class(class)
+        .attr("type", "button")
+        .attr("aria-label", aria)
+        .text(label)
+        .apply_if(autofocus, |b| b.attr("autofocus", ""))
+        .apply_if(!enabled, |b| b.attr("disabled", ""))
+        .apply_if(enabled, |b| b.event(move |_: events::Click| {
+            if let Some(handler) = &on_click {
+                handler();
+            }
+        }))
+    })
 }

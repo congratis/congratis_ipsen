@@ -13,7 +13,6 @@ WORKDIR /app/web
 RUN npm ci --no-audit --no-fund \
     && npm run build \
     && cp index.html dist/index.html \
-    && cp style.css dist/style.css \
     && cp ../frontend/christmas-tree.webp dist/christmas-tree.webp \
     && npm run finalize:assets
 

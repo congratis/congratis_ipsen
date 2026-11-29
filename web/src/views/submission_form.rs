@@ -5,6 +5,7 @@ use crate::data::load_greetings;
 use crate::dialog::{close_submission_dialog, schedule_dialog_focus};
 use crate::draft::clear_draft;
 use crate::prelude::*;
+use crate::styles;
 use crate::state::AppState;
 use crate::util::set_note;
 use crate::views::components::field;
@@ -18,7 +19,7 @@ pub(crate) fn show_form(state: AppState) {
         .map(|user| user.subject_id.clone())
         .unwrap_or_default();
     let dialog = html!("dialog", {
-        .class("overlay")
+        .class(styles::overlay())
         .attr("id", "submission-dialog")
         .attr("aria-labelledby", "submission-title")
         .event(clone!(form_state => move |event: events::KeyDown| {
@@ -28,10 +29,10 @@ pub(crate) fn show_form(state: AppState) {
             }
         }))
         .child(html!("section", {
-            .class("dialog")
+            .class(styles::dialog_box())
 
             .child(html!("button", {
-                .class("close")
+                .class(styles::close())
                 .attr("type", "button")
                 .attr("aria-label", "Закрыть форму поздравления")
                 .attr("autofocus", "")
@@ -41,15 +42,16 @@ pub(crate) fn show_form(state: AppState) {
                 }))
             }))
             .child(html!("div", {
-                .class("kicker")
+                .class(styles::kicker())
                 .text("YOUR PERSONAL ORNAMENT")
             }))
             .child(html!("h2", {
+                .class(styles::dialog_title())
                 .attr("id", "submission-title")
                 .text("Добавь своё пожелание")
             }))
             .child(html!("p", {
-                .class("muted")
+                .class(styles::muted_in_dialog())
                 .text("Твоё приглашение одноразовое. После публикации поздравление появится у всей команды.")
             }))
             .child(field("Фамилия", "Твоя фамилия", state.name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
@@ -73,11 +75,11 @@ pub(crate) fn show_form(state: AppState) {
             })) }))
             .child(field("Твоё поздравление", "Пусть в новом году...", state.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
             .child(html!("div", {
-                .class("note")
+                .class(styles::note())
                 .text_signal(state.note.signal_cloned())
             }))
             .child(html!("button", {
-                .class("primary")
+                .class(styles::primary_block(0))
                 .text("Опубликовать поздравление")
                                 .event(clone!(form_state => move |_: events::Click| {
                     if form_state.submitting.get() {

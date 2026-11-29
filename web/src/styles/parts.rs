@@ -1,0 +1,357 @@
+//! Именованные стили компонентов (бывшие классы `style.css`).
+#![allow(dead_code)]
+
+use super::engine::{sx, sxe, Ext};
+
+/// Базовая «пилюля» (плашка и вторичная кнопка).
+pub(crate) const PILL: &str = "border-radius:30px;padding:11px 19px;border:1px solid #d8b96d66;color:#f8e9c4;background:#0b2c24d9";
+const PRIMARY: &str = "border:0;background:linear-gradient(120deg,#f0d58d,#c69a4c);color:#24352a;font-weight:700";
+const PLAYFAIR: &str = "'Playfair Display',serif";
+const PANEL: &str = "width:min(100%,480px);margin:34px auto;padding:34px 30px;border:1px solid #d8b96d66;border-radius:20px;background:linear-gradient(145deg,#174336,#0a251f);box-shadow:0 25px 90px #0006;text-align:left";
+const DIALOG_P: &str = "color:#e5e6d8;line-height:1.65;white-space:pre-wrap";
+const MODAL: &str = "position:fixed;inset:0;display:flex;align-items:center;justify-content:center;border:0;margin:0;max-width:none;max-height:none;width:100%;height:100%;background:transparent;color:inherit";
+
+pub(crate) fn pill() -> String { sx(PILL) }
+pub(crate) fn secondary() -> String { sx(PILL) }
+pub(crate) fn secondary_with(extra: &str) -> String { sx(&format!("{PILL};{extra}")) }
+pub(crate) fn primary() -> String { sx(&format!("{PILL};{PRIMARY}")) }
+/// Основная кнопка на всю ширину (панели, формы).
+pub(crate) fn primary_block(margin_top: u32) -> String { sx(&format!("{PILL};{PRIMARY};width:100%;margin-top:{margin_top}px")) }
+
+pub(crate) fn shell(authenticated: bool) -> String {
+    let base = "width:min(1120px,100%);margin:auto;padding:36px 22px 28px;position:relative;text-align:center";
+    if authenticated {
+        sxe(&format!("{base};padding-top:92px"), &[Ext::Media("(max-width:600px)", "padding:28px 12px;padding-top:72px")])
+    } else {
+        sxe(base, &[Ext::Media("(max-width:600px)", "padding:28px 12px")])
+    }
+}
+
+pub(crate) fn kicker() -> String {
+    sx("font-size:10px;letter-spacing:3px;color:var(--gold);font-weight:700")
+}
+
+pub(crate) fn eyebrow() -> String {
+    sx("font-size:10px;letter-spacing:3px;color:var(--gold);font-weight:700")
+}
+
+pub(crate) fn kicker_center() -> String {
+    sx("font-size:10px;letter-spacing:3px;color:var(--gold);font-weight:700;text-align:center")
+}
+
+pub(crate) fn lead() -> String {
+    sxe("color:#c3d5c9;margin:0 auto 20px;max-width:650px;font-size:15px", &[Ext::Media("(max-width:600px)", "font-size:14px")])
+}
+
+pub(crate) fn team_subtitle() -> String {
+    sx("margin:-5px auto 18px;color:var(--gold);font-size:clamp(16px,2vw,20px);font-weight:400;letter-spacing:.02em")
+}
+
+pub(crate) fn toolbar() -> String {
+    sx("display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:16px 0")
+}
+
+pub(crate) fn online_count() -> String { sx(&format!("{PILL};padding:8px 13px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap")) }
+
+pub(crate) fn legend() -> String {
+    sx("display:flex;justify-content:center;gap:24px;flex-wrap:wrap;color:#c3d5c9;font-size:12px;margin:18px auto")
+}
+
+pub(crate) fn legend_item() -> String {
+    sx("display:flex;align-items:center;gap:8px")
+}
+
+pub(crate) fn dot(filled: bool) -> String { sx(if filled { "width:9px;height:9px;border-radius:50%;display:inline-block;background:#c74b50" } else { "width:9px;height:9px;border-radius:50%;display:inline-block;background:#d6a64e" }) }
+
+pub(crate) fn note() -> String {
+    sx("font-size:13px;color:#ffd0a0;min-height:18px;margin-top:12px;white-space:pre-wrap")
+}
+
+pub(crate) fn muted() -> String {
+    sx("font-size:13px;color:#b8c9bd;text-align:center;line-height:1.55")
+}
+
+pub(crate) fn muted_in_dialog() -> String {
+    sx("font-size:13px;color:#e5e6d8;text-align:center;line-height:1.65;white-space:pre-wrap")
+}
+
+pub(crate) fn tree_frame() -> String {
+    sxe("position:relative;width:min(100%,920px);margin:12px auto 0;aspect-ratio:3/2;border-radius:20px;overflow:hidden;box-shadow:0 22px 75px #0007;border:1px solid #d8b96d44;background:#10251e", &[Ext::Media("(max-width:600px)", "border-radius:12px")])
+}
+
+pub(crate) fn tree_art() -> String {
+    sx("position:absolute;inset:0;width:100%;height:100%;object-fit:cover")
+}
+
+pub(crate) fn hotspots() -> String {
+    sx("position:absolute;inset:0")
+}
+
+pub(crate) fn ornament(dense: bool) -> String {
+    let base = "position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #fff9;box-shadow:inset -6px -7px 9px #0007,inset 4px 4px 7px #ffffff66,0 3px 8px #0009;transition:transform .18s,filter .18s;display:grid;place-items:center;color:#fff8e5;font-weight:700;padding:0";
+    let size = if dense {
+        "width:clamp(16px,2.1vw,28px);height:clamp(16px,2.1vw,28px);font-size:clamp(7px,.7vw,10px)"
+    } else {
+        "width:clamp(22px,3.1vw,42px);height:clamp(22px,3.1vw,42px);font-size:clamp(8px,.9vw,12px)"
+    };
+    sxe(&format!("{base};{size}"), &[Ext::Pseudo(":hover", "transform:translate(-50%,-50%) scale(1.2);filter:brightness(1.2);z-index:3")])
+}
+/// Цвет шара: свободный / с поздравлением.
+pub(crate) fn ornament_bg(filled: bool) -> &'static str {
+    if filled {
+        "radial-gradient(circle at 30% 25%,#ffb4a7,#c53c43 48%,#711c2c)"
+    } else {
+        "radial-gradient(circle at 30% 25%,#ffe4a5,#c18a35 45%,#754514)"
+    }
+}
+/// Пульсация шара, который сейчас показывает презентация.
+pub(crate) fn ornament_presenting() -> String {
+    sxe("animation:presentation-glow 1.6s ease-in-out infinite alternate", &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none")])
+}
+
+pub(crate) fn tree_progress() -> String {
+    sxe("position:absolute;z-index:4;left:clamp(12px,5%,44px);right:clamp(12px,5%,44px);bottom:clamp(10px,2.2%,20px);pointer-events:none", &[Ext::Media("(max-width:600px)", "left:10px;right:10px;bottom:8px")])
+}
+
+pub(crate) fn progress_content() -> String {
+    sxe("display:flex;align-items:center;gap:12px", &[Ext::Media("(max-width:600px)", "gap:7px")])
+}
+
+pub(crate) fn candy_track() -> String {
+    sxe("height:19px;flex:1;min-width:0;padding:2px;border:1px solid #fff9;border-radius:999px;background:#08241dcc;box-shadow:0 3px 12px #0009,inset 0 1px 3px #0009;overflow:hidden", &[Ext::Media("(max-width:600px)", "height:15px")])
+}
+
+pub(crate) fn candy_fill() -> String {
+    sxe("height:100%;border-radius:999px;background:repeating-linear-gradient(45deg,#fff8e8 0 7px,#c93648 7px 14px);box-shadow:0 0 8px #fff5;transition:width .55s ease", &[Ext::Media("(prefers-reduced-motion:reduce)", "transition:none")])
+}
+
+pub(crate) fn progress_count() -> String {
+    sxe("flex:none;min-width:54px;padding:5px 10px;border:1px solid #fff5;border-radius:999px;background:#08241de8;color:#fff5dc;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000", &[Ext::Media("(max-width:600px)", "min-width:46px;padding:4px 7px;font-size:10px")])
+}
+
+pub(crate) fn presentation_launch() -> String {
+    sx("pointer-events:auto;flex:none;border:1px solid #f8e9c4aa;border-radius:999px;padding:8px 13px;background:linear-gradient(120deg,#f0d58d,#c69a4c);color:#24352a;font-weight:800;font-size:12px;box-shadow:0 3px 12px #0008")
+}
+
+pub(crate) fn overlay() -> String {
+    sxe(&format!("{MODAL};z-index:10;padding:18px"), &[Ext::Pseudo("::backdrop", "background:#020b09c9;backdrop-filter:blur(8px)")])
+}
+pub(crate) fn dialog_box() -> String {
+    sxe("position:relative;width:min(100%,480px);max-height:min(88vh,760px);overflow-y:auto;padding:38px 32px 30px;border:1px solid #d8b96d66;border-radius:20px;background:linear-gradient(145deg,#174336,#0a251f);box-shadow:0 25px 90px #0009;text-align:center", &[Ext::Media("(max-width:480px)", "padding:38px 18px 22px")])
+}
+pub(crate) fn dialog_title() -> String { sx("font:600 28px 'Playfair Display',serif;margin:12px 0") }
+pub(crate) fn greeting_message() -> String { sx(&format!("{DIALOG_P};max-height:42vh;overflow-y:auto;overflow-wrap:anywhere;text-align:left;padding:0 4px")) }
+
+pub(crate) fn close() -> String {
+    sx("position:absolute;right:15px;top:10px;border:0;background:none;color:#d9d0b9;font-size:28px")
+}
+
+pub(crate) fn greeting_navigation() -> String {
+    sxe("display:flex;align-items:center;justify-content:space-between;gap:10px;margin:22px 0 16px", &[Ext::Media("(max-width:480px)", "gap:6px")])
+}
+
+pub(crate) fn nav_secondary_dialog() -> String {
+    sxe(&format!("{PILL};padding:9px 13px;white-space:nowrap"), &[Ext::Pseudo(":disabled", "opacity:.38;cursor:not-allowed"), Ext::Media("(max-width:480px)", "padding:9px 10px;font-size:12px")])
+}
+pub(crate) fn nav_secondary_presentation() -> String { sx(&format!("{PILL};padding:10px 16px")) }
+
+pub(crate) fn greeting_counter() -> String {
+    sxe("font-size:12px;color:#c3d5c9;white-space:nowrap", &[Ext::Media("(max-width:480px)", "font-size:11px")])
+}
+
+pub(crate) fn presentation_overlay() -> String {
+    sxe(&format!("{MODAL};z-index:30;padding:20px"), &[
+        Ext::Pseudo("::backdrop", "background:radial-gradient(ellipse at 50% 20%,#205644f5,#061a16f7 72%);backdrop-filter:blur(12px)"),
+        Ext::Media("(max-width:600px)", "padding:10px"),
+    ])
+}
+pub(crate) fn presentation_card() -> String {
+    sxe("position:relative;width:min(100%,760px);max-height:92vh;overflow-y:auto;padding:clamp(24px,5vw,52px);padding-top:clamp(24px,4vw,44px);padding-bottom:96px;border:1px solid #e8c77b88;border-radius:26px;background:linear-gradient(145deg,#174336f5,#071e19f8);box-shadow:0 28px 100px #000b;text-align:center;touch-action:pan-y",
+        &[Ext::Media("(max-width:600px)", "max-height:calc(100dvh - 20px);padding:24px 14px 100px;overflow-y:auto;border-radius:18px")])
+}
+pub(crate) fn presentation_content(finale: bool) -> String {
+    if !finale {
+        return sx("display:block");
+    }
+    sxe("position:relative;isolation:isolate;padding:14px 0 20px;animation:finale-arrive .65s cubic-bezier(.2,.8,.2,1) both", &[
+        Ext::Pseudo("::before", "content:\"✦\";position:absolute;z-index:-1;color:#f6d88e;opacity:.65;pointer-events:none;text-shadow:0 0 18px #f6d88e;top:8px;left:clamp(20px,8%,64px);font-size:25px"),
+        Ext::Pseudo("::after", "content:\"✦\";position:absolute;z-index:-1;color:#f6d88e;opacity:.65;pointer-events:none;text-shadow:0 0 18px #f6d88e;right:clamp(20px,8%,64px);bottom:12px;font-size:34px"),
+        Ext::Media("(prefers-reduced-motion:reduce)", "animation:none"),
+    ])
+}
+pub(crate) fn presentation_title(finale: bool) -> String {
+    let base = "font:600 clamp(30px,5vw,48px)/1.12 'Playfair Display',serif;color:var(--gold);margin:18px 0";
+    if finale { sx(&format!("{base};font-size:clamp(38px,6vw,62px);text-shadow:0 3px 28px #e8bd6555")) } else { sx(base) }
+}
+pub(crate) fn presentation_message(finale: bool) -> String {
+    let base = "max-height:38vh;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap;color:#fff5dc;font-size:clamp(17px,2.2vw,22px);line-height:1.7;margin:22px auto";
+    let width = if finale { "max-width:560px" } else { "max-width:620px" };
+    sxe(&format!("{base};{width}"), &[Ext::Media("(max-width:600px)", "max-height:34vh")])
+}
+
+pub(crate) fn presentation_counter() -> String {
+    sx("color:#c3d5c9;font-size:13px;font-variant-numeric:tabular-nums;margin:14px 0")
+}
+
+pub(crate) fn presentation_controls() -> String {
+    sxe("display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:24px", &[Ext::Media("(max-width:600px)", "display:none")])
+}
+
+pub(crate) fn presentation_footer_controls() -> String {
+    sx("display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:16px")
+}
+
+pub(crate) fn audio_dock() -> String {
+    sxe("display:flex;align-items:center;justify-content:center;gap:10px;position:fixed;z-index:40;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);flex-wrap:nowrap;width:max-content;max-width:calc(100vw - 24px);padding:10px 14px;border:1px solid #e8c77b88;border-radius:999px;background:#071e19ed;box-shadow:0 8px 32px #000b;backdrop-filter:blur(12px)", &[Ext::Media("(max-width:600px)", "bottom:max(12px,env(safe-area-inset-bottom));gap:7px;padding:8px 10px")])
+}
+
+pub(crate) fn icon_control() -> String {
+    sxe(&format!("{PILL};padding:0;width:42px;height:42px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1"), &[Ext::Media("(max-width:600px)", "width:38px;height:38px;font-size:16px")])
+}
+
+pub(crate) fn volume_control() -> String {
+    sxe("display:flex;align-items:center;gap:9px;margin:0 4px;color:#e6d8b7;font-size:12px", &[Ext::Media("(max-width:600px)", "width:100%;justify-content:center;gap:6px")])
+}
+
+pub(crate) fn volume_icon() -> String {
+    sx("font-size:16px;line-height:1")
+}
+
+pub(crate) fn volume_input() -> String {
+    sxe("margin:0;padding:0;accent-color:var(--gold);width:88px", &[Ext::Media("(max-width:600px)", "width:70px")])
+}
+
+/// Невидимые зоны тапа (только на мобильных).
+pub(crate) fn tap_zone(prev: bool) -> String {
+    let side = if prev { "left:0" } else { "right:0" };
+    sxe("display:none", &[Ext::Media("(max-width:600px)", &format!("display:block;position:absolute;z-index:3;top:34%;bottom:30%;width:12%;padding:0;border:0;border-radius:0;background:transparent;opacity:0;touch-action:pan-y;{side}"))])
+}
+
+pub(crate) fn presentation_progress() -> String {
+    sxe("display:flex;gap:5px;width:100%;margin:0 0 24px", &[Ext::Media("(max-width:600px)", "gap:3px;margin-bottom:18px")])
+}
+
+pub(crate) fn progress_segment() -> String {
+    sxe("height:4px;flex:1;min-width:0;overflow:hidden;border-radius:99px;background:#ffffff38", &[Ext::Media("(max-width:600px)", "height:3px")])
+}
+
+pub(crate) fn progress_fill() -> String {
+    sx("display:block;height:100%;width:0;background:#f8e9c4;border-radius:99px")
+}
+
+/// Бегущий сегмент; длительность задаётся единственной константой `SLIDE_MS`.
+pub(crate) fn progress_fill_running(slide_ms: i32) -> String {
+    sxe(&format!("animation:story-progress {slide_ms}ms linear forwards"), &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none;width:100%!important")])
+}
+pub(crate) fn presentation_like(liked: bool) -> String {
+    let base = "display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:12px auto 0;min-width:76px;padding:10px 18px;border:1px solid #e8c77b88;border-radius:999px;background:#09251edb;color:#fff5dc;font-size:18px;font-weight:700;box-shadow:0 5px 18px #0004";
+    let media = [Ext::Media("(max-width:600px)", "margin-top:8px")];
+    if liked { sxe(&format!("{base};color:#ff7885;border-color:#ff7885;background:#4b1723"), &media) } else { sxe(base, &media) }
+}
+
+pub(crate) fn presentation_like_heart() -> String {
+    sx("font-size:36px;line-height:1")
+}
+
+pub(crate) fn leaderboard() -> String {
+    sx("width:min(100%,500px);margin:24px auto 4px;text-align:left")
+}
+
+pub(crate) fn leaderboard_title() -> String {
+    sxe("margin:0 0 14px;text-align:center;color:var(--gold);font:600 21px 'Playfair Display',serif", &[Ext::Media("(max-width:600px)", "font-size:19px")])
+}
+
+pub(crate) fn leaderboard_row() -> String {
+    sx("display:flex;align-items:center;gap:12px;padding:10px 14px;margin:7px 0;border:1px solid #e8c77b45;border-radius:12px;background:#061d18a8")
+}
+
+pub(crate) fn leaderboard_rank() -> String {
+    sx("display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:#d9b96d;color:#183329;font-weight:800")
+}
+
+pub(crate) fn leaderboard_name() -> String {
+    sx("flex:1;color:#fff5dc;font-size:14px")
+}
+
+pub(crate) fn leaderboard_likes() -> String {
+    sx("color:#ff8790;font-size:13px;font-weight:700;white-space:nowrap")
+}
+
+pub(crate) fn avatar(initials: bool) -> String {
+    let base = "display:block;width:76px;height:76px;flex:none;margin:12px auto;border-radius:50%;object-fit:cover;border:2px solid #e8c77b;box-shadow:0 4px 18px #0006";
+    if initials {
+        sx(&format!("{base};display:grid;place-items:center;background:linear-gradient(145deg,#477c65,#173c31);color:#fff5dc;font-weight:600;font-size:22px;letter-spacing:.04em"))
+    } else {
+        sx(base)
+    }
+}
+pub(crate) fn ipsen_brand() -> String {
+    sxe("position:fixed;top:18px;right:24px;z-index:20;display:block;width:168px;height:48px", &[Ext::Media("(max-width:600px)", "top:12px;right:14px;width:126px;height:36px")])
+}
+
+pub(crate) fn ipsen_brand_img() -> String {
+    sx("display:block;width:100%;height:100%;object-fit:contain")
+}
+
+pub(crate) fn no_invitation_art() -> String {
+    sxe("width:min(100%,760px);margin:18px auto 24px;overflow:hidden;border:1px solid #d8b96d66;border-radius:18px;background:#10251e;box-shadow:0 22px 75px #0007", &[Ext::Media("(max-width:600px)", "margin:14px auto 20px;border-radius:12px")])
+}
+
+pub(crate) fn no_invitation_img() -> String {
+    sx("display:block;width:100%;height:auto;aspect-ratio:1280/853;object-fit:contain")
+}
+
+pub(crate) fn panel() -> String { sxe(PANEL, &[Ext::Media("(max-width:600px)", "padding:28px 20px")]) }
+pub(crate) fn panel_title() -> String { sx("font:600 28px 'Playfair Display',serif;text-align:center;margin:10px 0 18px") }
+pub(crate) fn admin_create_campaign() -> String { sxe(&format!("{PANEL};margin:28px auto"), &[Ext::Media("(max-width:600px)", "padding:28px 20px")]) }
+pub(crate) fn admin_create_title() -> String { sx("font:600 27px 'Playfair Display',serif;text-align:center;margin:12px 0") }
+
+pub(crate) fn admin_grid() -> String {
+    sx("display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:20px;text-align:left")
+}
+
+pub(crate) fn admin_item() -> String {
+    sx("border:1px solid #d8b96d44;border-radius:12px;padding:12px;background:#071e19")
+}
+
+pub(crate) fn admin_item_name() -> String {
+    sx("color:var(--gold)")
+}
+
+pub(crate) fn admin_item_note() -> String {
+    sx("display:block;color:#a9c0b3;margin:5px 0 10px")
+}
+
+pub(crate) fn admin_like_count() -> String {
+    sx("display:block;color:#ff9ba2;margin:5px 0 10px;font-weight:700")
+}
+
+pub(crate) fn admin_item_button() -> String { sx(&format!("{PILL};font-size:12px;padding:7px 10px;margin:2px")) }
+
+pub(crate) fn admin_invite_list() -> String {
+    sx("max-width:760px;margin:24px auto;padding:22px;border:1px solid #d8b96d55;border-radius:16px;background:#071e19;text-align:left")
+}
+
+pub(crate) fn admin_list_title() -> String {
+    sx("font:600 24px 'Playfair Display',serif;text-align:center;color:var(--gold)")
+}
+
+pub(crate) fn admin_list_label() -> String {
+    sx("display:block;margin:12px 0;font-size:13px;color:#e6d8b7")
+}
+
+pub(crate) fn admin_list_input() -> String {
+    sx("font-size:12px;color:var(--gold)")
+}
+
+pub(crate) fn admin_invite() -> String {
+    sx("max-width:620px;margin:22px auto;padding:16px 18px;border:1px solid #d8b96d55;border-radius:14px;background:#071e19;text-align:left")
+}
+
+pub(crate) fn admin_invite_text() -> String {
+    sx("margin:0 0 10px;color:#c3d5c9;font-size:13px;line-height:1.5")
+}
+
+pub(crate) fn admin_invite_input() -> String {
+    sxe("margin:0;cursor:text;font-size:13px;color:var(--gold)", &[Ext::Pseudo(":focus", "outline:2px solid var(--gold);outline-offset:2px")])
+}
