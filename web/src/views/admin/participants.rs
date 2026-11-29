@@ -6,6 +6,7 @@ use crate::models::{CreatedInvitation, InvitationLink, Participant};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
+use crate::prelude::*;
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     html!("section", {

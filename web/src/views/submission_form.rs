@@ -8,6 +8,7 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
 use crate::views::components::field;
+use crate::prelude::*;
 
 pub(crate) fn show_form(state: AppState) {
     let form_state = state.clone();

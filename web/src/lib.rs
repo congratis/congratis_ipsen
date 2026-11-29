@@ -24,6 +24,7 @@ use crate::prelude::*;
 use crate::session::restore_session;
 use crate::state::AppState;
 use crate::util::set_note;
+use crate::prelude::*;
 
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn main() {

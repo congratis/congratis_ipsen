@@ -5,6 +5,7 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::views::admin::campaigns::{campaigns_panel, create_named_campaign_panel};
 use crate::views::admin::participants::{campaign_participants_panel, participants_grid};
+use crate::prelude::*;
 
 pub(crate) fn admin_screen(state: AppState) -> Dom {
     html!("main", {
