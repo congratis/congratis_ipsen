@@ -14,7 +14,7 @@ struct CreatedInvitation {
     token: String,
 }
 
-async fn admin_reissue_invitation(
+pub(crate) async fn admin_reissue_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
@@ -52,7 +52,7 @@ async fn admin_reissue_invitation(
         serde_json::json!({"ornament_number":number,"token":token}),
     ))
 }
-async fn admin_revoke_invitation(
+pub(crate) async fn admin_revoke_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
@@ -84,7 +84,7 @@ async fn admin_revoke_invitation(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn admin_add_campaign_invitations(
+pub(crate) async fn admin_add_campaign_invitations(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
@@ -135,7 +135,7 @@ async fn admin_add_campaign_invitations(
     Ok((StatusCode::CREATED, Json(invitations)))
 }
 
-async fn admin_reissue_campaign_invitation(
+pub(crate) async fn admin_reissue_campaign_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
@@ -167,7 +167,7 @@ async fn admin_reissue_campaign_invitation(
     ))
 }
 
-async fn admin_revoke_campaign_invitation(
+pub(crate) async fn admin_revoke_campaign_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
