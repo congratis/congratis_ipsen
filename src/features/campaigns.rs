@@ -385,4 +385,3 @@ mod campaign_validation_tests {
         );
     }
 }
-
