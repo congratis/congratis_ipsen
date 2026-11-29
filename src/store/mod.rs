@@ -653,7 +653,6 @@ impl Store {
 }
 
 
-
 #[cfg(test)]
 mod campaign_storage_model_tests {
     use super::{campaign_ornament_key, Ornament};

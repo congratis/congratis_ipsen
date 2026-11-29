@@ -13,6 +13,7 @@ pub struct AuthSession {
     #[serde(default)]
     pub campaign_id: Option<String>,
 }
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ParticipantSummary {
     pub ornament_number: i16,
