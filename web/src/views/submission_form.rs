@@ -1,6 +1,5 @@
 //! Форма отправки поздравления.
 
-use crate::prelude::*;
 use crate::api::post_json;
 use crate::data::load_greetings;
 use crate::dialog::{close_submission_dialog, schedule_dialog_focus};
@@ -8,6 +7,7 @@ use crate::draft::clear_draft;
 use crate::state::AppState;
 use crate::util::set_note;
 use crate::views::components::field;
+use crate::prelude::*;
 
 pub(crate) fn show_form(state: AppState) {
     let form_state = state.clone();

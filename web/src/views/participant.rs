@@ -1,16 +1,19 @@
 //! Экран участника (ёлка, лента, лидерборд).
 
-use crate::prelude::*;
 use crate::api::post_empty;
 use crate::data::toggle_greeting_like;
 use crate::dialog::{remember_dialog_trigger, restore_dialog_focus, schedule_dialog_focus};
-use crate::presentation::{exit_presentation, play_presentation_audio, set_music_volume, set_presentation_index, start_presentation, toggle_music_mute, toggle_presentation_pause};
+use crate::presentation::{
+    exit_presentation, play_presentation_audio, set_music_volume, set_presentation_index,
+    start_presentation, toggle_music_mute, toggle_presentation_pause,
+};
 use crate::session::reset_session_state;
 use crate::state::AppState;
 use crate::util::set_note;
 use crate::views::components::{avatar_dom, ipsen_brand};
 use crate::views::ornaments::ornament_positions;
 use crate::views::submission_form::show_form;
+use crate::prelude::*;
 
 pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     let is_mine = user.role == "participant";

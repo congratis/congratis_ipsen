@@ -9,6 +9,7 @@ mod data;
 mod dialog;
 mod draft;
 mod models;
+mod prelude;
 mod presentation;
 mod realtime;
 mod route;
@@ -16,14 +17,13 @@ mod session;
 mod state;
 mod util;
 mod views;
-mod prelude;
 
-use crate::prelude::*;
 use crate::app::{render, watch_routes};
 use crate::dialog::install_dialog_keyboard_handler;
 use crate::session::restore_session;
 use crate::state::AppState;
 use crate::util::set_note;
+use crate::prelude::*;
 
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn main() {

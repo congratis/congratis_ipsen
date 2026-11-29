@@ -1,6 +1,5 @@
 //! HTTP-клиент: запросы, разбор ошибок, JSON-хелперы.
 
-use crate::prelude::*;
 
 async fn api_request<F, E>(
     request: F,
@@ -91,7 +90,11 @@ pub(crate) async fn post_empty(path: &str, csrf: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) async fn delete_json(path: &str, body: &impl Serialize, csrf: &str) -> Result<(), String> {
+pub(crate) async fn delete_json(
+    path: &str,
+    body: &impl Serialize,
+    csrf: &str,
+) -> Result<(), String> {
     let request = Request::delete(path)
         .header("content-type", "application/json")
         .header("x-csrf-token", csrf)

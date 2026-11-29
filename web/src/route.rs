@@ -1,6 +1,5 @@
 //! Маршруты (hash-роутинг).
 
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Route {
     Landing,

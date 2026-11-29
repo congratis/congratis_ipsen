@@ -1,6 +1,5 @@
 //! Раскладка игрушек на ёлке.
 
-
 pub(crate) fn ornament_positions(count: usize) -> Vec<(f64, f64)> {
     const DEFAULT: [(f64, f64); 20] = [
         (50.2, 18.3),

@@ -1,7 +1,7 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
-use crate::prelude::*;
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
+use crate::prelude::*;
 
 type EventSourceHandler = (&'static str, Closure<dyn FnMut(web_sys::Event)>);
 
