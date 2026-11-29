@@ -25,7 +25,7 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                 .class(styles::kicker_center())
                 .text("AUTHORIZED ACCESS")
             }))
-            .child(field("Логин", "admin", state.admin_name.clone(), false, None, None))
+            .child(field("Логин", "admin", state.admin.admin_name.clone(), false, None, None))
             .child(html!("label", {
                 .text("Пароль")
                 .child(html!("input", {
@@ -34,7 +34,7 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                     .event(clone!(state => move |event: events::Input| {
                         if let Some(target) = event.target() {
                             if let Ok(input) = target.dyn_into::<HtmlInputElement>() {
-                                state.admin_password.set(input.value());
+                                state.admin.admin_password.set(input.value());
                             }
                         }
                     }))
@@ -46,13 +46,13 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
             }))
             .child(html!("button", {
                 .class(styles::primary_block(18))
-                .text_signal(state.logging_in.signal().map(|logging_in| {
+                .text_signal(state.admin.logging_in.signal().map(|logging_in| {
                     if logging_in { "Входим…" } else { "Войти" }
                 }))
                 .event(clone!(state => move |_: events::Click| {
-                    if state.logging_in.replace(true) { return; }
-                    let username = state.admin_name.get_cloned();
-                    let password = state.admin_password.get_cloned();
+                    if state.admin.logging_in.replace(true) { return; }
+                    let username = state.admin.admin_name.get_cloned();
+                    let password = state.admin.admin_password.get_cloned();
                     let current = state.clone();
                     spawn_local(async move {
                         let body = serde_json::json!({
@@ -62,14 +62,14 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                         match post_json::<User>("/api/auth/admin/login", &body, None).await {
                             Ok(user) => {
                                 set_note(&current, "");
-                                current.participants.set(None);
+                                current.admin.participants.set(None);
                                 load_session_data(current.clone(), &user).await;
-                                current.admin_password.set(String::new());
+                                current.admin.admin_password.set(String::new());
                                 current.user.set(Some(user));
-                                current.logging_in.set(false);
+                                current.admin.logging_in.set(false);
                             }
                             Err(error) => {
-                                current.logging_in.set(false);
+                                current.admin.logging_in.set(false);
                                 set_note(&current, error);
                             }
                         }

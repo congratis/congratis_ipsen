@@ -46,7 +46,7 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
         .child(create_named_campaign_panel(state.clone()))
         .child(campaigns_panel(state.clone()))
         .child(campaign_participants_panel(state.clone()))
-        .child_signal(state.participants.signal_cloned().map(clone!(state => move |participants| {
+        .child_signal(state.admin.participants.signal_cloned().map(clone!(state => move |participants| {
             Some(match participants {
                 None => html!("section", {
                     .class(styles::panel())
@@ -74,7 +74,7 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                 },
             })
         })))
-        .child_signal(state.invite_urls.signal_cloned().map(|links| {
+        .child_signal(state.admin.invite_urls.signal_cloned().map(|links| {
             if links.is_empty() {
                 None
             } else {
@@ -106,7 +106,7 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                 }))
             }
         }))
-        .child_signal(state.invite_url.signal_cloned().map(|url| {
+        .child_signal(state.admin.invite_url.signal_cloned().map(|url| {
             if url.is_empty() {
                 None
             } else {

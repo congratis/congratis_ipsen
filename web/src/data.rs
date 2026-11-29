@@ -63,7 +63,7 @@ pub(crate) async fn load_greetings(state: AppState) {
 pub(crate) async fn load_participants(state: AppState) {
     match get_json::<Vec<Participant>>("/api/admin/participants").await {
         Ok(mut items) => {
-            let previous = state.participants.get_cloned().unwrap_or_default();
+            let previous = state.admin.participants.get_cloned().unwrap_or_default();
             for item in &mut items {
                 if let Some(old) = previous
                     .iter()
@@ -73,7 +73,7 @@ pub(crate) async fn load_participants(state: AppState) {
                     item.filling = old.filling;
                 }
             }
-            state.participants.set(Some(items));
+            state.admin.participants.set(Some(items));
         }
         Err(error) => set_note(&state, format!("Не удалось загрузить участников: {error}")),
     }
@@ -82,21 +82,21 @@ pub(crate) async fn load_participants(state: AppState) {
 pub(crate) async fn load_campaigns(state: AppState) {
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(mut items) => {
-            let previous = state.campaigns.get_cloned().unwrap_or_default();
+            let previous = state.admin.campaigns.get_cloned().unwrap_or_default();
             for item in &mut items {
                 if let Some(old) = previous.iter().find(|old| old.id == item.id) {
                     item.online_count = old.online_count;
                 }
             }
-            if let Some(selected) = state.selected_campaign.get_cloned() {
+            if let Some(selected) = state.admin.selected_campaign.get_cloned() {
                 if let Some(updated) = items.iter().find(|item| item.id == selected.id) {
-                    state.selected_campaign.set(Some(updated.clone()));
+                    state.admin.selected_campaign.set(Some(updated.clone()));
                 }
             }
-            state.campaigns.set(Some(items));
+            state.admin.campaigns.set(Some(items));
         }
         Err(error) => {
-            state.campaigns.set(Some(Vec::new()));
+            state.admin.campaigns.set(Some(Vec::new()));
             set_note(&state, format!("Не удалось загрузить кампании: {error}"));
         }
     }
@@ -105,7 +105,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
         Ok(mut items) => {
-            let previous = state.campaign_participants.get_cloned().unwrap_or_default();
+            let previous = state.admin.campaign_participants.get_cloned().unwrap_or_default();
             for item in &mut items {
                 if let Some(old) = previous
                     .iter()
@@ -115,7 +115,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
                     item.filling = old.filling;
                 }
             }
-            state.campaign_participants.set(Some(items));
+            state.admin.campaign_participants.set(Some(items));
         }
         Err(error) => set_note(
             &state,
@@ -128,7 +128,7 @@ pub(crate) async fn refresh_admin_participants(state: AppState) {
     load_participants(state.clone()).await;
     load_campaigns(state.clone()).await;
     if let Some(campaign_id) = state
-        .selected_campaign
+        .admin.selected_campaign
         .lock_ref()
         .as_ref()
         .map(|campaign| campaign.id.clone())

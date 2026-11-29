@@ -45,42 +45,42 @@ fn apply_presence_update(state: &AppState, value: serde_json::Value) {
         .unwrap_or(false);
 
     if campaign_id == "legacy-default" {
-        if let Some(mut items) = state.participants.get_cloned() {
+        if let Some(mut items) = state.admin.participants.get_cloned() {
             if let Some(item) = items.iter_mut().find(|item| item.ornament_number == number) {
                 item.online = online;
                 item.filling = filling;
             }
-            state.participants.set(Some(items));
+            state.admin.participants.set(Some(items));
         }
     }
     if state
-        .selected_campaign
+        .admin.selected_campaign
         .lock_ref()
         .as_ref()
         .is_some_and(|campaign| campaign.id == campaign_id)
     {
-        if let Some(mut items) = state.campaign_participants.get_cloned() {
+        if let Some(mut items) = state.admin.campaign_participants.get_cloned() {
             if let Some(item) = items.iter_mut().find(|item| item.ornament_number == number) {
                 item.online = online;
                 item.filling = filling;
             }
-            state.campaign_participants.set(Some(items));
+            state.admin.campaign_participants.set(Some(items));
         }
     }
     let online_count = value
         .get("online_count")
         .and_then(|v| v.as_u64())
         .unwrap_or(0) as usize;
-    if let Some(mut items) = state.campaigns.get_cloned() {
+    if let Some(mut items) = state.admin.campaigns.get_cloned() {
         if let Some(item) = items.iter_mut().find(|item| item.id == campaign_id) {
             item.online_count = online_count;
         }
-        state.campaigns.set(Some(items));
+        state.admin.campaigns.set(Some(items));
     }
-    if let Some(mut selected) = state.selected_campaign.get_cloned() {
+    if let Some(mut selected) = state.admin.selected_campaign.get_cloned() {
         if selected.id == campaign_id {
             selected.online_count = online_count;
-            state.selected_campaign.set(Some(selected));
+            state.admin.selected_campaign.set(Some(selected));
         }
     }
 }

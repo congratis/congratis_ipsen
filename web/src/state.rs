@@ -66,6 +66,43 @@ impl SubmissionState {
     }
 }
 
+/// Вход и управление кампаниями в админке.
+#[derive(Clone)]
+pub(crate) struct AdminState {
+    pub(crate) participants: Mutable<Option<Vec<Participant>>>,
+    pub(crate) campaigns: Mutable<Option<Vec<CampaignAdminItem>>>,
+    pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
+    pub(crate) campaign_participants: Mutable<Option<Vec<Participant>>>,
+    pub(crate) campaign_invite_count: Mutable<String>,
+    pub(crate) campaign_name: Mutable<String>,
+    pub(crate) campaign_size: Mutable<String>,
+    pub(crate) campaign_creating: Mutable<bool>,
+    pub(crate) admin_name: Mutable<String>,
+    pub(crate) admin_password: Mutable<String>,
+    pub(crate) invite_url: Mutable<String>,
+    pub(crate) invite_urls: Mutable<Vec<InvitationLink>>,
+    pub(crate) logging_in: Mutable<bool>,
+}
+impl AdminState {
+    pub(crate) fn new() -> Self {
+        Self {
+            participants: Mutable::new(None),
+            campaigns: Mutable::new(None),
+            selected_campaign: Mutable::new(None),
+            campaign_participants: Mutable::new(None),
+            campaign_invite_count: Mutable::new("5".into()),
+            campaign_name: Mutable::new(String::new()),
+            campaign_size: Mutable::new("20".into()),
+            campaign_creating: Mutable::new(false),
+            admin_name: Mutable::new(String::new()),
+            admin_password: Mutable::new(String::new()),
+            invite_url: Mutable::new(String::new()),
+            invite_urls: Mutable::new(Vec::new()),
+            logging_in: Mutable::new(false),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) user: Mutable<Option<User>>,
@@ -73,30 +110,18 @@ pub(crate) struct AppState {
     pub(crate) exchanging: Mutable<bool>,
     pub(crate) greetings: Mutable<Vec<Greeting>>,
     pub(crate) leaderboard: Mutable<Vec<LeaderboardEntry>>,
-    pub(crate) participants: Mutable<Option<Vec<Participant>>>,
-    pub(crate) campaigns: Mutable<Option<Vec<CampaignAdminItem>>>,
-    pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
-    pub(crate) campaign_participants: Mutable<Option<Vec<Participant>>>,
-    pub(crate) campaign_invite_count: Mutable<String>,
-    pub(crate) campaign_name: Mutable<String>,
     pub(crate) campaign_title: Mutable<String>,
     pub(crate) campaign_count: Mutable<usize>,
     pub(crate) submitted_count: Mutable<usize>,
     pub(crate) selected: Mutable<Option<Greeting>>,
     pub(crate) presentation: PresentationState,
     pub(crate) submission: SubmissionState,
+    pub(crate) admin: AdminState,
     pub(crate) sse_connection: Rc<RefCell<Option<EventSourceConnection>>>,
     pub(crate) presence_connection: Rc<RefCell<Option<PresenceConnection>>>,
     pub(crate) online_count: Mutable<usize>,
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
-    pub(crate) admin_name: Mutable<String>,
-    pub(crate) admin_password: Mutable<String>,
     pub(crate) note: Mutable<String>,
-    pub(crate) invite_url: Mutable<String>,
-    pub(crate) invite_urls: Mutable<Vec<InvitationLink>>,
-    pub(crate) campaign_size: Mutable<String>,
-    pub(crate) campaign_creating: Mutable<bool>,
-    pub(crate) logging_in: Mutable<bool>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
 }
 impl AppState {
@@ -107,30 +132,18 @@ impl AppState {
             exchanging: Mutable::new(false),
             greetings: Mutable::new(Vec::new()),
             leaderboard: Mutable::new(Vec::new()),
-            participants: Mutable::new(None),
-            campaigns: Mutable::new(None),
-            selected_campaign: Mutable::new(None),
-            campaign_participants: Mutable::new(None),
-            campaign_invite_count: Mutable::new("5".into()),
-            campaign_name: Mutable::new(String::new()),
             campaign_title: Mutable::new(String::new()),
             campaign_count: Mutable::new(0),
             submitted_count: Mutable::new(0),
             selected: Mutable::new(None),
             presentation: PresentationState::new(),
             submission: SubmissionState::new(),
+            admin: AdminState::new(),
             sse_connection: Rc::new(RefCell::new(None)),
             presence_connection: Rc::new(RefCell::new(None)),
             online_count: Mutable::new(0),
             presence_activity_at: Rc::new(RefCell::new(0.0)),
-            admin_name: Mutable::new(String::new()),
-            admin_password: Mutable::new(String::new()),
             note: Mutable::new(String::new()),
-            invite_url: Mutable::new(String::new()),
-            invite_urls: Mutable::new(Vec::new()),
-            campaign_size: Mutable::new("20".into()),
-            campaign_creating: Mutable::new(false),
-            logging_in: Mutable::new(false),
             dialog_return_focus: Mutable::new(None),
         }
     }

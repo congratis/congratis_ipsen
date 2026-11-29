@@ -11,7 +11,7 @@ use crate::util::set_note;
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     html!("section", {
         .class(styles::admin_invite_list())
-        .child_signal(state.selected_campaign.signal_cloned().map(clone!(state => move |selected| {
+        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state => move |selected| {
             selected.map(|campaign| {
                 let campaign_id = campaign.id.clone();
                 html!("div", {
@@ -20,8 +20,8 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                         .class(styles::secondary())
                         .text("К списку кампаний")
                         .event(clone!(state => move |_: events::Click| {
-                            state.selected_campaign.set(None);
-                            state.campaign_participants.set(None);
+                            state.admin.selected_campaign.set(None);
+                            state.admin.campaign_participants.set(None);
                         }))
                     }))
                     .child(html!("div", {
@@ -32,10 +32,10 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                                 .class(styles::admin_list_input())
                                 .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
                                 .attr("aria-label", "Количество новых приглашений")
-                                .prop("value", &state.campaign_invite_count.get_cloned())
+                                .prop("value", &state.admin.campaign_invite_count.get_cloned())
                                 .event(clone!(state => move |event: events::Input| {
                                     if let Some(target) = event.target() {
-                                        if let Ok(input) = target.dyn_into::<HtmlInputElement>() { state.campaign_invite_count.set(input.value()); }
+                                        if let Ok(input) = target.dyn_into::<HtmlInputElement>() { state.admin.campaign_invite_count.set(input.value()); }
                                     }
                                 }))
                             }))
@@ -44,7 +44,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             .class(styles::primary())
                             .text("Добавить приглашения")
                             .event(clone!(state, campaign_id => move |_: events::Click| {
-                                let count = match state.campaign_invite_count.get_cloned().parse::<i16>() {
+                                let count = match state.admin.campaign_invite_count.get_cloned().parse::<i16>() {
                                     Ok(value) if (1..=35).contains(&value) => value,
                                     _ => { set_note(&state, "Количество новых приглашений должно быть от 1 до 35"); return; }
                                 };
@@ -61,7 +61,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                                                 ornament_number: invitation.ornament_number,
                                                 url: format!("{origin}/#invite={}", invitation.token),
                                             }).collect();
-                                            current.invite_urls.set(links);
+                                            current.admin.invite_urls.set(links);
                                             set_note(&current, "Новые приглашения созданы. Сохраните одноразовые ссылки.");
                                             load_campaign_participants(current.clone(), &refresh_campaign_id).await;
                                             load_campaigns(current.clone()).await;
@@ -72,7 +72,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             }))
                         }))
                     }))
-                    .child_signal(state.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
+                    .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
                         Some(match participants {
                             None => html!("p", {.class(styles::muted()).text("Загружаем участников…")}),
                             Some(items) => {
@@ -156,7 +156,7 @@ pub(crate) fn participants_grid(
                                                 .map(|window| window.location().origin().unwrap_or_default())
                                                 .unwrap_or_default();
                                             let url = format!("{origin}/#invite={token}");
-                                            current.invite_url.set(url.clone());
+                                            current.admin.invite_url.set(url.clone());
                                             set_note(&current, format!("Одноразовая ссылка для шара №{number}: {url}"));
                                             refresh(current);
                                         }
