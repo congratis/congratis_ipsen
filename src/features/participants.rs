@@ -2,7 +2,7 @@ use crate::{ApiError, AppState};
 use axum::{extract::{Extension, State}, http::StatusCode, Json};
 use christmas_greetings::store::{AuthSession, ParticipantSummary};
 
-async fn admin_participants(
+pub(crate) async fn admin_participants(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<ParticipantSummary>>, ApiError> {
@@ -19,7 +19,7 @@ async fn admin_participants(
     Ok(Json(participants))
 }
 
-async fn admin_campaign_participants(
+pub(crate) async fn admin_campaign_participants(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
