@@ -1,5 +1,5 @@
-use dominator::{append_dom, clone, events, html, routing, Dom};
 use congratis_api_types::{auth::User, greetings::Greeting};
+use dominator::{append_dom, clone, events, html, routing, Dom};
 use futures_signals::{
     map_ref,
     signal::{Mutable, SignalExt},
@@ -18,7 +18,6 @@ thread_local! {
     // Keep detached Image elements alive while the browser fetches avatars ahead of first use.
     static AVATAR_PRELOADS: RefCell<Vec<(String, web_sys::HtmlImageElement)>> = const { RefCell::new(Vec::new()) };
 }
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Route {
