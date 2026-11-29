@@ -51,10 +51,14 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
         .route("/api/greetings/{number}/like", post(toggle_greeting_like))
         .route("/api/leaderboard", get(leaderboard))
         .route("/api/campaign", get(features::campaigns::campaign_summary))
-        .route("/api/admin/campaign", post(features::campaigns::admin_create_campaign))
+        .route(
+            "/api/admin/campaign",
+            post(features::campaigns::admin_create_campaign),
+        )
         .route(
             "/api/admin/campaigns",
-            get(features::campaigns::admin_list_campaigns).post(features::campaigns::admin_create_named_campaign),
+            get(features::campaigns::admin_list_campaigns)
+                .post(features::campaigns::admin_create_named_campaign),
         )
         .route(
             "/api/admin/campaigns/{campaign_id}",
