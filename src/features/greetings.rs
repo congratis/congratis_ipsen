@@ -1,5 +1,5 @@
 use crate::features::auth::verify_csrf;
-use crate::{remove_campaign_avatar_files, ApiError, AppState};
+use crate::{services::admin::remove_campaign_avatar_files, ApiError, AppState};
 use axum::{
     extract::{Extension, State},
     http::{HeaderMap, StatusCode},

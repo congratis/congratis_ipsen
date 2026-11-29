@@ -1,5 +1,5 @@
 use crate::features::auth::verify_csrf;
-use crate::{remove_campaign_avatar_files, ApiError, AppState};
+use crate::{ApiError, AppState};
 use axum::{
     extract::{Extension, State},
     http::{HeaderMap, StatusCode},
@@ -8,7 +8,6 @@ use axum::{
 use christmas_greetings::store::AuthSession;
 use congratis_domain::validate_campaign_size;
 use serde::{Deserialize, Serialize};
-use std::env;
 
 #[derive(Serialize)]
 pub(crate) struct CampaignSummary {
@@ -220,62 +219,51 @@ pub(crate) async fn admin_delete_campaign(
     }
     verify_csrf(&headers, &session)?;
 
-    let avatar_filenames = state
-        .store
-        .prepare_campaign_deletion(&campaign_id, &payload.confirm_name)
-        .await
-        .map_err(|error| {
-            let message = error.to_string();
-            if message.contains("legacy campaign") {
-                ApiError::new(
-                    StatusCode::FORBIDDEN,
-                    "Существующую кампанию удалить нельзя",
-                )
-            } else if message.contains("confirmation") {
-                ApiError::new(StatusCode::BAD_REQUEST, "Название кампании не совпадает")
-            } else {
-                tracing::error!(?error, campaign_id = %campaign_id, "campaign deletion failed");
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Не удалось удалить кампанию",
-                )
-            }
-        })?;
-    let Some(avatar_filenames) = avatar_filenames else {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"));
-    };
-
-    let avatar_dir = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
-    if let Err(error) =
-        remove_campaign_avatar_files(std::path::Path::new(&avatar_dir), &avatar_filenames).await
-    {
-        // Keep the campaign in "deleting" state with its persisted filename
-        // snapshot. A subsequent request can retry filesystem cleanup safely.
-        tracing::error!(
-            ?error,
-            campaign_id = %campaign_id,
-            "campaign avatar cleanup failed; deletion remains retryable"
-        );
-        return Err(ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Не удалось удалить фотографии кампании; повторите попытку",
-        ));
-    }
-
-    let finalized = state
-        .store
-        .finalize_campaign_deletion(&campaign_id)
-        .await
-        .map_err(|error| {
+    let avatar_dir = std::env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
+    crate::services::admin::delete_campaign(
+        &state.store,
+        &campaign_id,
+        &payload.confirm_name,
+        std::path::Path::new(&avatar_dir),
+    )
+    .await
+    .map_err(|error| match error {
+        crate::services::admin::DeleteCampaignError::NotFound => {
+            ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена")
+        }
+        crate::services::admin::DeleteCampaignError::Legacy => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Существующую кампанию удалить нельзя",
+        ),
+        crate::services::admin::DeleteCampaignError::Confirmation => {
+            ApiError::new(StatusCode::BAD_REQUEST, "Название кампании не совпадает")
+        }
+        crate::services::admin::DeleteCampaignError::Prepare(error) => {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign deletion preparation failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось удалить кампанию",
+            )
+        }
+        crate::services::admin::DeleteCampaignError::AvatarCleanup(error) => {
+            tracing::error!(
+                ?error,
+                campaign_id = %campaign_id,
+                "campaign avatar cleanup failed; deletion remains retryable"
+            );
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось удалить фотографии кампании; повторите попытку",
+            )
+        }
+        crate::services::admin::DeleteCampaignError::Finalize(error) => {
             tracing::error!(?error, campaign_id = %campaign_id, "campaign finalization failed");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось завершить удаление кампании",
             )
-        })?;
-    if !finalized {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"));
-    }
+        }
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
