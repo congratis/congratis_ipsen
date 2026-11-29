@@ -618,3 +618,13 @@ pub(crate) fn presentation_confetti() -> String {
 pub(crate) fn presentation_confetti_piece() -> String {
     sxe("position:absolute;top:-16px;width:8px;height:14px;border-radius:2px;opacity:.85;animation:confetti-fall 3.2s linear infinite", &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none;display:none")])
 }
+
+pub(crate) fn guest_scene() -> String {
+    sxe("position:relative;width:min(100%,760px);height:clamp(220px,42vh,420px);margin:18px auto 22px;overflow:hidden;border:1px solid var(--line);border-radius:20px;background:#10251e;box-shadow:0 22px 75px #0007", &[Ext::Media("(max-width:600px)", "height:32vh;min-height:210px;margin:14px auto 18px;border-radius:14px")])
+}
+pub(crate) fn guest_scene_art() -> String {
+    sx("display:block;width:100%;height:100%;object-fit:cover;filter:brightness(.55) saturate(.75)")
+}
+pub(crate) fn guest_lock() -> String {
+    sx("position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:76px;height:76px;border:1px solid #e8c77b99;border-radius:50%;background:#071e19d9;box-shadow:0 8px 32px #0009;font-size:34px")
+}
