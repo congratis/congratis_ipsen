@@ -2,11 +2,11 @@ use super::*;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(super) struct GreetingLike {
-    id: String,
-    campaign_id: String,
-    target_number: i16,
-    voter_number: i16,
-    created_at: i64,
+    pub(super) id: String,
+    pub(super) campaign_id: String,
+    pub(super) target_number: i16,
+    pub(super) voter_number: i16,
+    pub(super) created_at: i64,
 }
 
 impl Store {
