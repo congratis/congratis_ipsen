@@ -703,3 +703,13 @@ pub(crate) fn adm_kpi() -> String {
 pub(crate) fn adm_kpi_value() -> String {
     sx("font:600 clamp(22px,2.5vw,30px) 'Playfair Display',serif;color:var(--cream);font-variant-numeric:tabular-nums")
 }
+
+pub(crate) fn adm_status(tone: &'static str) -> String {
+    let (color, background) = match tone {
+        "submitted" => ("var(--gold)", "color-mix(in srgb,var(--gold) 14%,transparent)"),
+        "filling" => ("var(--gold-2)", "color-mix(in srgb,var(--gold-2) 16%,transparent)"),
+        "revoked" => ("var(--ruby)", "color-mix(in srgb,var(--ruby) 14%,transparent)"),
+        _ => ("var(--muted)", "var(--bg-deep)"),
+    };
+    sx(&format!("display:inline-flex;width:max-content;max-width:100%;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:{background};color:{color};font-size:11px;font-weight:600"))
+}

@@ -105,25 +105,13 @@ pub(crate) fn participants_grid(
         .children(participants.into_iter().map(clone!(state, invitation_base, refresh => move |participant| {
             let number = participant.ornament_number;
             let display_name = participant.display_name.unwrap_or_default();
-            let status = if participant.submitted {
-                "Поздравление опубликовано"
-            } else if participant.filling {
-                "Заполняет приглашение сейчас"
-            } else if participant.online {
-                "Сейчас онлайн"
-            } else if participant.activated {
-                "Приглашение активировано"
-            } else if participant.revoked {
-                "Приглашение отозвано"
-            } else {
-                "Ожидает участника"
-            };
+            let participant_status = status(&participant);
             let like_count = participant.like_count;
             html!("div", {
                 .class(styles::adm_item())
         .attr("data-testid", "admin-item")
                 .child(html!("strong", {.class(styles::adm_item_name()).text(&format!("Шар №{number}"))}))
-                .child(html!("small", {.class(styles::adm_item_note()).text(status)}))
+                .child(html!("span", {.class(styles::adm_status(participant_status.tone())).text(participant_status.label())}))
                 .child(html!("small", {.class(styles::adm_item_note()).text(&display_name)}))
                 .child_signal(futures_signals::signal::always(
                     if show_like_count && participant.submitted {
@@ -186,4 +174,92 @@ pub(crate) fn participants_grid(
             })
         })))
     })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Submitted,
+    Filling,
+    Online,
+    Activated,
+    Revoked,
+    Waiting,
+}
+
+impl Status {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Submitted => "Поздравление опубликовано",
+            Self::Filling => "Заполняет приглашение сейчас",
+            Self::Online => "Сейчас онлайн",
+            Self::Activated => "Приглашение активировано",
+            Self::Revoked => "Приглашение отозвано",
+            Self::Waiting => "Ожидает участника",
+        }
+    }
+
+    pub(crate) fn tone(self) -> &'static str {
+        match self {
+            Self::Submitted => "submitted",
+            Self::Filling => "filling",
+            Self::Online | Self::Activated | Self::Waiting => "waiting",
+            Self::Revoked => "revoked",
+        }
+    }
+}
+
+/// Определяет единственный актуальный статус участника с прежним приоритетом состояний.
+pub(crate) fn status(participant: &Participant) -> Status {
+    if participant.submitted {
+        Status::Submitted
+    } else if participant.filling {
+        Status::Filling
+    } else if participant.online {
+        Status::Online
+    } else if participant.activated {
+        Status::Activated
+    } else if participant.revoked {
+        Status::Revoked
+    } else {
+        Status::Waiting
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::{status, Status};
+    use crate::models::Participant;
+
+    fn participant(activated: bool, submitted: bool, revoked: bool, online: bool, filling: bool) -> Participant {
+        Participant {
+            ornament_number: 1,
+            activated,
+            submitted,
+            revoked,
+            online,
+            filling,
+            display_name: None,
+            surname: None,
+            first_name: None,
+            avatar_filename: None,
+            created_at: 0,
+            used_at: None,
+            like_count: 0,
+        }
+    }
+
+    #[test]
+    fn maps_participant_states_to_status() {
+        assert_eq!(status(&participant(false, false, false, false, false)), Status::Waiting);
+        assert_eq!(status(&participant(true, false, false, false, false)), Status::Activated);
+        assert_eq!(status(&participant(true, false, false, true, false)), Status::Online);
+        assert_eq!(status(&participant(true, false, false, true, true)), Status::Filling);
+        assert_eq!(status(&participant(true, true, false, false, false)), Status::Submitted);
+        assert_eq!(status(&participant(false, false, true, false, false)), Status::Revoked);
+    }
+
+    #[test]
+    fn submitted_status_has_highest_priority() {
+        assert_eq!(status(&participant(true, true, true, true, true)), Status::Submitted);
+    }
 }
