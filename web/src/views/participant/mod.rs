@@ -1,5 +1,6 @@
 //! Экран участника (ёлка, лента, лидерборд).
 
+mod cta;
 mod feed;
 mod greeting_dialog;
 mod hello;
@@ -41,6 +42,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .children(hero::hero(&state))
                 .child(toolbar::toolbar(&state, &user))
                 .child(feed::greeting_feed(&state, &user))
+                .child(cta::cta_panel(&state, &user))
                 .child(legend())
                 .child(html!("div", {.class(styles::note()).text_signal(state.note.signal_cloned())}))
                 .child(html!("footer", {.text("С теплом и верой в маленькие чудеса ✨")}))

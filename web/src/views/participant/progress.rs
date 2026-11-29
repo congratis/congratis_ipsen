@@ -1,8 +1,6 @@
-//! Прогресс публикаций: кольцо с числом и кнопка Play.
+//! Прогресс публикаций: кольцо с числом.
 
-use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
-use crate::presentation::start_presentation;
 use crate::state::AppState;
 use crate::styles;
 use dominator::svg;
@@ -16,9 +14,9 @@ pub(super) fn progress(state: &AppState) -> Dom {
     };
     html!("div", {
         .class(styles::scene_overlay_prog())
-        .child_signal(counts.map(clone!(state => move |(total, submitted)| {
-            Some(progress_content(&state, total, submitted))
-        })))
+        .child_signal(counts.map(|(total, submitted)| {
+            Some(progress_content(total, submitted))
+        }))
     })
 }
 
@@ -55,7 +53,7 @@ fn ring(fraction: f64) -> Dom {
     })
 }
 
-fn progress_content(state: &AppState, total: usize, submitted: usize) -> Dom {
+fn progress_content(total: usize, submitted: usize) -> Dom {
     let safe_submitted = submitted.min(total);
     html!("div", {
         .style("display", "contents")
@@ -77,16 +75,6 @@ fn progress_content(state: &AppState, total: usize, submitted: usize) -> Dom {
                     .class(styles::ring_text_sub())
                     .text("игрушек заполнено")
                 }))
-            }))
-        }))
-        .child(html!("button", {
-            .class(styles::presentation_launch())
-            .attr("type", "button")
-            .text("▶ Play")
-            .event(clone!(state => move |event: events::Click| {
-                remember_dialog_trigger(&state, &event);
-                start_presentation(state.clone());
-                open_dialog("presentation-dialog");
             }))
         }))
     })
