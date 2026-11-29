@@ -3,9 +3,9 @@
 use crate::api::get_json;
 use crate::dialog::restore_dialog_focus;
 use crate::models::LeaderboardEntry;
-use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
+use crate::prelude::*;
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
 

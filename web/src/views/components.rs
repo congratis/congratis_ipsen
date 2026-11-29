@@ -1,9 +1,9 @@
 //! Переиспользуемые UI-компоненты.
 
 use crate::draft::persist_draft;
-use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
 use crate::state::AppState;
+use crate::prelude::*;
 
 pub(crate) fn field(
     label: &'static str,
