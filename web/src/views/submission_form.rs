@@ -5,8 +5,8 @@ use crate::data::load_greetings;
 use crate::dialog::{close_dialog, open_dialog, SUBMISSION_DIALOG_ID};
 use crate::draft::clear_draft;
 use crate::prelude::*;
-use crate::styles;
 use crate::state::AppState;
+use crate::styles;
 use crate::util::set_note;
 use crate::views::components::field;
 

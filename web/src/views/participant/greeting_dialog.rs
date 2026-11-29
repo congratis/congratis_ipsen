@@ -1,6 +1,6 @@
 //! Диалог поздравления с навигацией назад/вперёд.
 
-use crate::dialog::{restore_dialog_focus, open_dialog};
+use crate::dialog::{open_dialog, restore_dialog_focus};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -9,15 +9,23 @@ use futures_signals::signal::Signal;
 
 pub(super) fn greeting_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
-    state.selected.signal_cloned().map(clone!(state => move |selected| {
-        selected.map(|greeting| dialog(&state, &greeting))
-    }))
+    state
+        .selected
+        .signal_cloned()
+        .map(clone!(state => move |selected| {
+            selected.map(|greeting| dialog(&state, &greeting))
+        }))
 }
 
 fn dialog(state: &AppState, greeting: &Greeting) -> Dom {
     let ordered = state.greetings.get_cloned();
-    let index = ordered.iter().position(|item| item.ornament_number == greeting.ornament_number);
-    let previous = index.and_then(|i| i.checked_sub(1)).and_then(|i| ordered.get(i)).cloned();
+    let index = ordered
+        .iter()
+        .position(|item| item.ornament_number == greeting.ornament_number);
+    let previous = index
+        .and_then(|i| i.checked_sub(1))
+        .and_then(|i| ordered.get(i))
+        .cloned();
     let next = index.and_then(|i| ordered.get(i + 1)).cloned();
     let counter = index
         .map(|i| format!("Поздравление {} из {}", i + 1, ordered.len()))

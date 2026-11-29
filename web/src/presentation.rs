@@ -37,9 +37,10 @@ fn schedule_presentation_timeout(state: &AppState) {
         set_presentation_index(&current, next);
     });
     if let Some(window) = web_sys::window() {
-        if let Ok(id) = window
-            .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), SLIDE_MS)
-        {
+        if let Ok(id) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+            callback.unchecked_ref(),
+            SLIDE_MS,
+        ) {
             *state.presentation.timeout.borrow_mut() = Some(id);
         }
     }

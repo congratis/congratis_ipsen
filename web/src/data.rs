@@ -105,7 +105,11 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
         Ok(mut items) => {
-            let previous = state.admin.campaign_participants.get_cloned().unwrap_or_default();
+            let previous = state
+                .admin
+                .campaign_participants
+                .get_cloned()
+                .unwrap_or_default();
             for item in &mut items {
                 if let Some(old) = previous
                     .iter()
@@ -128,7 +132,8 @@ pub(crate) async fn refresh_admin_participants(state: AppState) {
     load_participants(state.clone()).await;
     load_campaigns(state.clone()).await;
     if let Some(campaign_id) = state
-        .admin.selected_campaign
+        .admin
+        .selected_campaign
         .lock_ref()
         .as_ref()
         .map(|campaign| campaign.id.clone())

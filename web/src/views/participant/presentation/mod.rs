@@ -4,7 +4,6 @@ mod controls;
 mod leaderboard;
 mod slide;
 
-
 use crate::prelude::*;
 use crate::presentation::{step_next, step_prev};
 use crate::state::AppState;
@@ -13,9 +12,13 @@ use futures_signals::signal::Signal;
 
 pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
-    state.presentation.active.signal().map(clone!(state => move |active| {
-        active.then(|| dialog(&state))
-    }))
+    state
+        .presentation
+        .active
+        .signal()
+        .map(clone!(state => move |active| {
+            active.then(|| dialog(&state))
+        }))
 }
 
 fn dialog(state: &AppState) -> Dom {

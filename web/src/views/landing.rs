@@ -1,8 +1,8 @@
 //! Лендинг и экран загрузки.
 
 use crate::prelude::*;
-use crate::styles;
 use crate::state::AppState;
+use crate::styles;
 
 pub(crate) fn loading_screen() -> Dom {
     html!("main", {

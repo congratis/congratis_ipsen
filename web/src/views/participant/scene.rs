@@ -2,7 +2,7 @@
 //! а состояния (`filled`, `presenting`) приходят сигналами на каждую кнопку.
 
 use super::{own_ornament, progress::progress};
-use crate::dialog::{remember_dialog_trigger, open_dialog};
+use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -45,7 +45,13 @@ fn hotspots(state: &AppState, own: Option<i16>, count: usize) -> Dom {
     })
 }
 
-fn ornament(state: &AppState, number: i16, (x, y): (f64, f64), dense: bool, own: Option<i16>) -> Dom {
+fn ornament(
+    state: &AppState,
+    number: i16,
+    (x, y): (f64, f64),
+    dense: bool,
+    own: Option<i16>,
+) -> Dom {
     let mine = own == Some(number);
     let filled = clone!(state => move || {
         state.greetings.signal_ref(move |list| list.iter().any(|g| g.ornament_number == number)).dedupe()

@@ -2,8 +2,8 @@
 
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
-use crate::presentation::SLIDE_MS;
 use crate::prelude::*;
+use crate::presentation::SLIDE_MS;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;

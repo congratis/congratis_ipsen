@@ -2,8 +2,8 @@
 
 use crate::data::{load_campaigns, load_participants};
 use crate::prelude::*;
-use crate::styles;
 use crate::state::AppState;
+use crate::styles;
 use crate::views::admin::campaigns::{campaigns_panel, create_named_campaign_panel};
 use crate::views::admin::participants::{campaign_participants_panel, participants_grid};
 

@@ -25,13 +25,19 @@ pub(crate) fn install() {
         "font:600 clamp(36px,6vw,62px)/1.05 'Playfair Display',serif;margin:13px 0",
     );
     global("h1 span", "color:var(--gold)");
-    global("label", "display:block;margin:16px 0 6px;font-size:13px;color:#e6d8b7");
+    global(
+        "label",
+        "display:block;margin:16px 0 6px;font-size:13px;color:#e6d8b7",
+    );
     global(
         "input,textarea",
         "display:block;width:100%;margin-top:8px;padding:12px 13px;border:1px solid var(--line);\
          border-radius:10px;background:#061d18;color:var(--cream);resize:vertical",
     );
-    global("input:focus,textarea:focus", "outline:1px solid var(--gold)");
+    global(
+        "input:focus,textarea:focus",
+        "outline:1px solid var(--gold)",
+    );
     global("a", "color:var(--gold)");
     global("footer", "margin-top:26px;color:#8da99a;font-size:12px");
     global(

@@ -17,7 +17,10 @@ pub(crate) fn frame_to_image(point: (f64, f64)) -> (f64, f64) {
 }
 
 pub(crate) fn ornament_positions_in_image(count: usize) -> Vec<(f64, f64)> {
-    ornament_positions(count).into_iter().map(frame_to_image).collect()
+    ornament_positions(count)
+        .into_iter()
+        .map(frame_to_image)
+        .collect()
 }
 
 pub(crate) fn ornament_positions(count: usize) -> Vec<(f64, f64)> {
@@ -81,7 +84,11 @@ mod tests {
     fn length_matches_count_up_to_35() {
         for count in 0..=35 {
             assert_eq!(ornament_positions(count).len(), count, "count={count}");
-            assert_eq!(ornament_positions_in_image(count).len(), count, "count={count}");
+            assert_eq!(
+                ornament_positions_in_image(count).len(),
+                count,
+                "count={count}"
+            );
         }
     }
 
@@ -93,7 +100,10 @@ mod tests {
     #[test]
     fn coordinates_stay_inside_bounds() {
         for count in 0..=35 {
-            for (x, y) in ornament_positions(count).into_iter().chain(ornament_positions_in_image(count)) {
+            for (x, y) in ornament_positions(count)
+                .into_iter()
+                .chain(ornament_positions_in_image(count))
+            {
                 assert!((0.0..=100.0).contains(&x), "x={x} count={count}");
                 assert!((0.0..=100.0).contains(&y), "y={y} count={count}");
             }

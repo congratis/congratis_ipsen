@@ -54,7 +54,8 @@ fn apply_presence_update(state: &AppState, value: serde_json::Value) {
         }
     }
     if state
-        .admin.selected_campaign
+        .admin
+        .selected_campaign
         .lock_ref()
         .as_ref()
         .is_some_and(|campaign| campaign.id == campaign_id)

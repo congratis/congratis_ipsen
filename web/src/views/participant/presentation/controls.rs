@@ -1,10 +1,10 @@
 //! Кнопки презентации: тап-зоны, назад/вперёд, звук, «Повторить» / «Вернуться».
 
+use crate::prelude::*;
 use crate::presentation::{
     exit_presentation, play_presentation_audio, set_music_volume, set_presentation_index,
     step_next, step_prev, toggle_music_mute, toggle_presentation_pause,
 };
-use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::components::nav_button;

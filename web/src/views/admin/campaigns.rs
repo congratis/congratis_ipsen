@@ -4,8 +4,8 @@ use crate::api::{delete_json, post_json};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::models::{CampaignAdminItem, CreateCampaignResponse, InvitationLink};
 use crate::prelude::*;
-use crate::styles;
 use crate::state::AppState;
+use crate::styles;
 use crate::util::set_note;
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
