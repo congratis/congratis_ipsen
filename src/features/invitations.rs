@@ -35,9 +35,7 @@ pub(crate) async fn admin_reissue_invitation(
         ));
     }
     let token = random_secret();
-    let changed = state
-        .store
-        .reissue_invitation(number, &digest(&token))
+    let changed = services::admin::reissue_invitation(&state.store, None, number, &digest(&token))
         .await
         .map_err(|e| {
             tracing::error!(?e, "invitation reissue failed");
@@ -72,7 +70,7 @@ pub(crate) async fn admin_revoke_invitation(
             "Некорректный номер шара",
         ));
     }
-    let changed = state.store.revoke_invitation(number).await.map_err(|e| {
+    let changed = services::admin::revoke_invitation(&state.store, None, number).await.map_err(|e| {
         tracing::error!(?e, "invitation revoke failed");
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -156,7 +154,7 @@ pub(crate) async fn admin_reissue_campaign_invitation(
         ));
     }
     let token = random_secret();
-    let changed = state.store.reissue_campaign_invitation(&campaign_id, number, &digest(&token)).await.map_err(|error| {
+    let changed = services::admin::reissue_invitation(&state.store, Some(&campaign_id), number, &digest(&token)).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, number, "campaign invitation reissue failed");
         ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось перевыпустить приглашение")
     })?;
@@ -187,7 +185,7 @@ pub(crate) async fn admin_revoke_campaign_invitation(
             "Некорректный номер шара",
         ));
     }
-    let changed = state.store.revoke_campaign_invitation(&campaign_id, number).await.map_err(|error| {
+    let changed = services::admin::revoke_invitation(&state.store, Some(&campaign_id), number).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, number, "campaign invitation revoke failed");
         ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось отозвать приглашение")
     })?;

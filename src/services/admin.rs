@@ -94,3 +94,32 @@ pub(crate) async fn campaign_summary(
         campaign_name,
     })
 }
+
+/// Reissue a legacy or campaign-scoped invitation with an already-hashed token.
+pub(crate) async fn reissue_invitation(
+    store: &Store,
+    campaign_id: Option<&str>,
+    number: i16,
+    token_hash: &str,
+) -> anyhow::Result<bool> {
+    match campaign_id {
+        Some(campaign_id) => {
+            store
+                .reissue_campaign_invitation(campaign_id, number, token_hash)
+                .await
+        }
+        None => store.reissue_invitation(number, token_hash).await,
+    }
+}
+
+/// Revoke a legacy or campaign-scoped invitation.
+pub(crate) async fn revoke_invitation(
+    store: &Store,
+    campaign_id: Option<&str>,
+    number: i16,
+) -> anyhow::Result<bool> {
+    match campaign_id {
+        Some(campaign_id) => store.revoke_campaign_invitation(campaign_id, number).await,
+        None => store.revoke_invitation(number).await,
+    }
+}
