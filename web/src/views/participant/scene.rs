@@ -75,7 +75,10 @@ fn ornament(
         .style("top", &format!("{y}%"))
         .attr("aria-label", &format!("Шар номер {number}"))
         .attr("data-testid", &format!("ornament-{number}"))
+        .attr("tabindex", "0")
         .attr("data-dense", if dense { "true" } else { "false" })
+        .attr_signal("data-filled", filled().map(|value| if value { "true" } else { "false" }))
+        .attr_signal("data-presenting", presenting().map(|value| if value { "true" } else { "false" }))
         .text(&number.to_string())
         .event(clone!(state => move |event: events::Click| {
             let greeting = state.greetings.lock_ref().iter().find(|g| g.ornament_number == number).cloned();

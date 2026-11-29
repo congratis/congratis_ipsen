@@ -25,6 +25,7 @@ fn dialog(state: &AppState) -> Dom {
     html!("dialog", {
         .class(styles::presentation_overlay())
         .attr("id", "presentation-dialog")
+        .attr("data-testid", "presentation-overlay")
         .attr("aria-labelledby", "presentation-title")
         .child(html!("section", {
             .class(styles::presentation_card())

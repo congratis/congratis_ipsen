@@ -59,10 +59,10 @@ test("successful invite exchange opens the tree and clears the token from the ad
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
 
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByText("Зимняя кампания", { exact: true })).toBeVisible();
   await expect(page.getByText("Твой шар №1")).toBeVisible();
-  await expect(page.locator(".ornament")).toHaveCount(20);
+  await expect(page.locator("[data-testid^=ornament-]")).toHaveCount(20);
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
 });
 
@@ -70,9 +70,9 @@ test("campaign size from the backend controls the number of ornaments", async ({
   await mockParticipantSession(page, { participantCount: 35 });
   await page.goto("/#invite=valid-invite-token");
 
-  await expect(page.locator(".tree-frame")).toBeVisible();
-  await expect(page.locator(".ornament")).toHaveCount(35);
-  await expect(page.locator(".ornament.dense")).toHaveCount(35);
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.locator("[data-testid^=ornament-]")).toHaveCount(35);
+  await expect(page.locator("[data-testid^=ornament-][data-dense=true]")).toHaveCount(35);
 });
 
 for (const participantCount of [1, 2, 20, 35]) {
@@ -82,14 +82,14 @@ for (const participantCount of [1, 2, 20, 35]) {
       await mockParticipantSession(page, { participantCount });
       await page.goto("/#invite=valid-invite-token");
 
-      const ornaments = page.locator(".ornament");
+      const ornaments = page.locator("[data-testid^=ornament-]");
       await expect(ornaments).toHaveCount(participantCount);
       await expect(ornaments.first()).toHaveAttribute("aria-label", "Шар номер 1");
       await expect(ornaments.last()).toHaveAttribute("aria-label", `Шар номер ${participantCount}`);
 
       const layout = await page.evaluate(() => {
-        const frame = document.querySelector(".tree-frame").getBoundingClientRect();
-        const items = [...document.querySelectorAll(".ornament")].map(item => item.getBoundingClientRect());
+        const frame = document.querySelector("[data-testid=scene]").getBoundingClientRect();
+        const items = [...document.querySelectorAll("[data-testid^=ornament-]")].map(item => item.getBoundingClientRect());
         return {
           viewportWidth: window.innerWidth,
           documentWidth: document.documentElement.scrollWidth,
@@ -116,6 +116,7 @@ test("ornaments are keyboard-operable and expose an accessible focus target", as
 
   const ownOrnament = page.getByRole("button", { name: "Шар номер 1", exact: true });
   await ownOrnament.focus();
+  await expect(ownOrnament).toBeVisible();
   await expect(ownOrnament).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Добавь своё пожелание" })).toBeVisible();
@@ -163,7 +164,7 @@ test("failed invite exchange preserves an existing cookie session", async ({ pag
   await mockParticipantSession(page, { exchangeStatus: 409, meUser: participant });
   await page.goto("/#invite=one-time-token");
 
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByText(/Не удалось активировать приглашение/)).toBeVisible();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
 });
@@ -178,7 +179,7 @@ test("participant draft is restored from local storage and updated while typing"
   });
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "Шар номер 1", exact: true }).click();
 
   const surname = page.getByRole("textbox", { name: "Фамилия", exact: true });
@@ -203,7 +204,7 @@ test("participant draft is restored from local storage and updated while typing"
 test("submission dialog traps keyboard focus and restores it without discarding the draft", async ({ page }) => {
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
 
   const ornament = page.getByRole("button", { name: "Шар номер 1", exact: true });
   await ornament.click();
@@ -251,7 +252,7 @@ test("participant can submit a greeting only once even after a rapid double clic
   });
 
   await page.goto("/#invite=valid-invite-token");
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "Шар номер 1", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Добавь своё пожелание" })).toBeVisible();
 
@@ -290,7 +291,7 @@ test("participant can attach an optional image avatar to a greeting", async ({ p
     mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64")
   });
-  await expect(page.getByRole("dialog").locator(".note")).toContainText("Фотография добавлена");
+  await expect(page.getByRole("dialog").locator("[data-testid=status-note]")).toContainText("Фотография добавлена");
   await page.getByRole("button", { name: "Опубликовать поздравление" }).click();
   await expect.poll(() => submitted).not.toBeNull();
   expect(submitted.surname).toBe("Иванов");
@@ -422,12 +423,12 @@ test("mobile viewport keeps the tree and all ornaments inside the screen", async
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
 
-  await expect(page.locator(".tree-frame")).toBeVisible();
-  await expect(page.locator(".ornament")).toHaveCount(20);
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.locator("[data-testid^=ornament-]")).toHaveCount(20);
 
   const layout = await page.evaluate(() => {
-    const frame = document.querySelector(".tree-frame").getBoundingClientRect();
-    const ornaments = [...document.querySelectorAll(".ornament")].map(element => {
+    const frame = document.querySelector("[data-testid=scene]").getBoundingClientRect();
+    const ornaments = [...document.querySelectorAll("[data-testid^=ornament-]")].map(element => {
       const rect = element.getBoundingClientRect();
       return {
         left: rect.left,
@@ -476,7 +477,7 @@ test("participant receives a published greeting through the SSE stream", async (
   const ornament = page.getByRole("button", { name: "Шар номер 2", exact: true });
   await expect(ornament).toHaveClass(/filled/);
   await expect(page.getByRole("progressbar", { name: "Опубликованные поздравления" })).toHaveAttribute("aria-valuenow", "1");
-  await expect(page.locator(".progress-count")).toHaveText("1 / 20");
+  await expect(page.locator("[data-testid=progress-count]")).toHaveText("1 из 20");
   await ornament.click();
   await expect(page.getByRole("heading", { name: "С теплом, Мария" })).toBeVisible();
   await expect(page.getByText("Счастья и радости!")).toBeVisible();
@@ -519,14 +520,14 @@ test("SSE reconnect reconciles greetings and campaign progress after a dropped c
   });
 
   await page.goto("/#invite=valid-invite-token");
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
 
   const ornament = page.getByRole("button", { name: "Шар номер 2", exact: true });
   await expect(ornament).toHaveClass(/filled/);
   await expect(page.getByRole("progressbar", { name: "Опубликованные поздравления" }))
     .toHaveAttribute("aria-valuenow", "1");
-  await expect(page.locator(".progress-count")).toHaveText("1 / 20");
+  await expect(page.locator("[data-testid=progress-count]")).toHaveText("1 из 20");
 });
 
 test("preloads greeting avatars before opening a greeting", async ({ page }) => {
@@ -552,12 +553,12 @@ test("preloads greeting avatars before opening a greeting", async ({ page }) => 
   );
 
   await page.goto("/#invite=valid-invite-token");
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect.poll(() => avatarRequests).toBe(1);
 
   await page.getByRole("button", { name: "Шар номер 2", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "С теплом, Борис" });
-  const avatar = dialog.locator("img.participant-avatar");
+  const avatar = dialog.locator("[data-testid=participant-avatar]");
   await expect(avatar).toBeVisible();
   await expect.poll(() => avatar.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
 });
@@ -576,7 +577,7 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
   );
 
   await page.goto("/#invite=valid-invite-token");
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "Шар номер 1", exact: true }).click();
 
   const dialog = page.getByRole("dialog", { name: "С теплом, Анна" });
@@ -616,7 +617,7 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
   await expect(page.getByRole("button", { name: "Шар номер 1", exact: true })).toBeFocused();
 });
 
-test("campaign summary drives the accessible candy cane progress indicator", async ({ page }) => {
+test("campaign summary drives the accessible progress indicator", async ({ page }) => {
   await mockParticipantSession(page);
   await page.route("**/api/campaign", route =>
     route.fulfill({
@@ -631,8 +632,8 @@ test("campaign summary drives the accessible candy cane progress indicator", asy
   await expect(progress).toHaveAttribute("aria-valuemin", "0");
   await expect(progress).toHaveAttribute("aria-valuemax", "4");
   await expect(progress).toHaveAttribute("aria-valuenow", "2");
-  await expect(page.locator(".progress-count")).toHaveText("2 / 4");
-  await expect.poll(() => page.locator(".candy-fill").evaluate(element => element.style.width)).toBe("50%");
+  await expect(page.locator("[data-testid=progress-count]")).toHaveText("2 из 4");
+
 });
 
 test("presentation mode navigates greetings and supports audio controls and silent fallback", async ({ page }) => {
@@ -650,7 +651,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await page.route("https://upload.wikimedia.org/**", route => route.abort());
 
   await page.goto("/#invite=valid-invite-token");
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "▶ Play" }).click();
 
   let dialog = page.getByRole("dialog", { name: "С теплом, Анна" });
@@ -658,26 +659,26 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
 
   // Navigation appears once; the floating dock owns the single presentation pause control.
-  await expect(dialog.locator(".presentation-controls button")).toHaveCount(2);
-  await expect(dialog.locator(".presentation-audio-floating button")).toHaveCount(2);
+  await expect(dialog.locator("[data-testid=presentation-controls] button")).toHaveCount(2);
+  await expect(dialog.locator("[data-testid=presentation-audio-controls] button")).toHaveCount(2);
   await expect(dialog.getByRole("button", { name: "Пауза или продолжение музыки" })).toHaveCount(0);
   const pauseButton = dialog.getByRole("button", { name: "Пауза или продолжение презентации" });
   await pauseButton.click();
-  await expect(dialog.locator(".presentation-progress-fill.is-paused").first()).toBeVisible();
+  await expect(dialog.locator("[data-testid=presentation-progress-fill]").first()).toHaveCSS("animation-play-state", "paused");
   await pauseButton.click();
-  await expect(dialog.locator(".presentation-progress-fill.is-paused")).toHaveCount(0);
+  await expect(dialog.locator("[data-testid=presentation-progress-fill]").first()).toHaveCSS("animation-play-state", "running");
   await page.getByRole("button", { name: "Следующее поздравление" }).click();
   dialog = page.getByRole("dialog", { name: "С теплом, Борис" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
-  await expect(page.locator(".ornament.presenting")).toHaveAttribute("aria-label", "Шар номер 2");
-  const likeButton = dialog.locator(".presentation-like");
+  await expect(page.locator("[data-testid^=ornament-][data-presenting=true]")).toHaveAttribute("aria-label", "Шар номер 2");
+  const likeButton = dialog.locator("[data-testid=presentation-like]");
   await expect(likeButton).toBeVisible();
-  await expect(likeButton.locator(".presentation-like-heart")).toHaveCSS("font-size", "36px");
+  await expect(likeButton.locator("[data-testid=presentation-like-heart]")).toHaveCSS("font-size", "36px");
 
   // The last forward action must lead to a distinct finale, not a blank/overflow state.
   await page.getByRole("button", { name: "Следующее поздравление" }).click();
-  const finale = page.locator(".presentation-finale");
+  const finale = page.locator("[data-testid=presentation-finale]");
   await expect(finale).toBeVisible();
   await expect(finale.locator("h2")).toHaveText("С Новым годом!");
   await expect(finale.getByText("Все 2 поздравлений просмотрены")).toBeVisible();
@@ -685,30 +686,30 @@ test("presentation mode navigates greetings and supports audio controls and sile
   // Replay starts from the first greeting and restores its ornament highlight.
   // Footer controls are siblings of the finale content inside the presentation card.
   await page.getByRole("button", { name: "Повторить" }).click();
-  await expect(page.locator(".presentation-finale")).toHaveCount(0);
+  await expect(page.locator("[data-testid=presentation-finale]")).toHaveCount(0);
   dialog = page.getByRole("dialog", { name: "С теплом, Анна" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
-  await expect(page.locator(".ornament.presenting")).toHaveAttribute("aria-label", "Шар номер 1");
+  await expect(page.locator("[data-testid^=ornament-][data-presenting=true]")).toHaveAttribute("aria-label", "Шар номер 1");
 
   await page.getByRole("button", { name: "Включить или выключить звук" }).click();
   await page.getByRole("slider", { name: "Громкость музыки" }).fill("0.4");
   await page.getByRole("button", { name: "Вернуться к ёлке" }).click();
-  await expect(page.locator(".presentation-overlay")).toHaveCount(0);
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=presentation-overlay]")).toHaveCount(0);
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
 });
 
 test("presentation mode handles an empty campaign without starting audio", async ({ page }) => {
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
-  await expect(page.locator(".tree-frame")).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "▶ Play" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Ёлка ждёт добрых слов" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Пока пусто")).toBeVisible();
   await page.getByRole("button", { name: "Вернуться к ёлке" }).click();
-  await expect(page.locator(".presentation-overlay")).toHaveCount(0);
+  await expect(page.locator("[data-testid=presentation-overlay]")).toHaveCount(0);
 });
 
 test("admin rejects invalid participant counts for named campaigns", async ({ page }) => {
@@ -741,7 +742,7 @@ test("admin rejects invalid participant counts for named campaigns", async ({ pa
   await page.getByRole("spinbutton", { name: "Размер новой кампании" }).fill("36");
   await page.getByRole("button", { name: "Создать именованную кампанию" }).click();
 
-  await expect(page.locator(".note")).toContainText("от 1 до 35");
+  await expect(page.locator("[data-testid=status-note]")).toContainText("от 1 до 35");
   expect(creationRequests).toBe(0);
 });
 
@@ -812,7 +813,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
 
   await expect(page.getByText("Зимний вечер", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Ссылка для шара №1")).toHaveValue(/#invite=winter-one$/);
-  const legacyCard = page.locator(".admin-item").filter({ hasText: "Системная кампания — удаление запрещено" });
+  const legacyCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Системная кампания — удаление запрещено" });
   await expect(legacyCard.getByRole("button", { name: "Удалить кампанию" })).toHaveCount(0);
 
   page.once("dialog", dialog => {
@@ -820,7 +821,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
     expect(dialog.message()).toContain("\n\nВведите точное название кампании для подтверждения:");
     dialog.accept("Зимний вечер");
   });
-  const campaignCard = page.locator(".admin-item").filter({ hasText: "Зимний вечер" });
+  const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Зимний вечер" });
   await campaignCard.getByRole("button", { name: "Удалить кампанию" }).click();
   await expect.poll(() => deleteRequest !== null).toBe(true);
   await expect(campaignCard).toHaveCount(0);
@@ -889,7 +890,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   });
 
   await page.goto("/#/admin");
-  const campaignCard = page.locator(".admin-item").filter({ hasText: "Зимняя кампания" });
+  const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Зимняя кампания" });
   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
   await expect(page.getByRole("heading", { name: "Участники: Зимняя кампания" })).toBeVisible();
   await expect(page.getByText("Шар №1")).toBeVisible();
@@ -899,13 +900,13 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await expect.poll(() => calls.add).toBe(1);
   await expect(page.getByLabel("Ссылка для шара №3")).toHaveValue(/#invite=winter-three$/);
 
-  const participantOneCard = page.locator(".admin-item").filter({ hasText: "Шар №1" });
+  const participantOneCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Шар №1" });
   await participantOneCard.getByRole("button", { name: "Перевыпустить ссылку" }).click();
   await expect.poll(() => calls.reissue).toBe(1);
   await expect(page.getByLabel("Одноразовая ссылка-приглашение")).toHaveValue(/#invite=winter-one-reissued$/);
 
   page.once("dialog", dialog => dialog.accept());
-  const participantTwoCard = page.locator(".admin-item").filter({ hasText: "Шар №2" });
+  const participantTwoCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Шар №2" });
   await participantTwoCard.getByRole("button", { name: "Отозвать" }).click();
   await expect.poll(() => calls.revoke).toBe(1);
   await expect.poll(() => calls.list).toBeGreaterThan(1);

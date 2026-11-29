@@ -30,6 +30,7 @@ pub(super) fn nav_controls(state: &AppState) -> Dom {
     };
     html!("div", {
         .class(styles::presentation_controls())
+        .attr("data-testid", "presentation-controls")
         .child(nav_button(styles::nav_secondary_presentation(), "← Назад", "Предыдущее поздравление", true, step(state, step_prev)))
         .child(nav_button(styles::nav_secondary_presentation(), "Вперёд →", "Следующее поздравление", false, step(state, step_next)))
     })
@@ -38,6 +39,7 @@ pub(super) fn nav_controls(state: &AppState) -> Dom {
 pub(super) fn audio_controls(state: &AppState) -> Dom {
     html!("div", {
         .class(styles::audio_dock())
+        .attr("data-testid", "presentation-audio-controls")
         .child(html!("button", {
             .class(styles::icon_control())
             .attr("type", "button")

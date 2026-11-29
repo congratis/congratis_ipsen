@@ -128,6 +128,7 @@ pub(crate) fn participants_grid(
             let like_count = participant.like_count;
             html!("div", {
                 .class(styles::admin_item())
+        .attr("data-testid", "admin-item")
                 .child(html!("strong", {.class(styles::admin_item_name()).text(&format!("Шар №{number}"))}))
                 .child(html!("small", {.class(styles::admin_item_note()).text(status)}))
                 .child(html!("small", {.class(styles::admin_item_note()).text(&display_name)}))

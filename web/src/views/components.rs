@@ -67,7 +67,7 @@ pub(crate) fn ipsen_brand() -> Dom {
 
 pub(crate) fn avatar_dom(surname: &str, first_name: &str, avatar_url: Option<String>) -> Dom {
     if let Some(url) = avatar_url {
-        html!("img", { .class(styles::avatar(false)).attr("src", &url).attr("alt", &format!("{surname} {first_name}")).attr("loading", "eager").attr("decoding", "async") })
+        html!("img", { .class(styles::avatar(false)).attr("data-testid", "participant-avatar").attr("src", &url).attr("alt", &format!("{surname} {first_name}")).attr("loading", "eager").attr("decoding", "async") })
     } else {
         let initials = format!(
             "{}{}",

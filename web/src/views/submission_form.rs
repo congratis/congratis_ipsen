@@ -76,6 +76,7 @@ pub(crate) fn show_form(state: AppState) {
             .child(field("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
             .child(html!("div", {
                 .class(styles::note())
+            .attr("data-testid", "status-note")
                 .text_signal(state.note.signal_cloned())
             }))
             .child(html!("button", {

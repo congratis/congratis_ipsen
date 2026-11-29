@@ -85,6 +85,7 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     let campaign_for_manage = campaign.clone();
     html!("article", {
         .class(styles::admin_item())
+        .attr("data-testid", "admin-item")
         .child(html!("strong", {.class(styles::admin_item_name()).text(&campaign.name)}))
         .child(html!("small", {.class(styles::admin_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
         .child(html!("small", {.class(styles::admin_item_note()).text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))

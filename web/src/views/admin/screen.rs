@@ -135,6 +135,7 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
         }))
         .child(html!("div", {
             .class(styles::note())
+            .attr("data-testid", "status-note")
             .text_signal(state.note.signal_cloned())
         }))
         .child(html!("footer", {

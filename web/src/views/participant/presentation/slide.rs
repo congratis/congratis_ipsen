@@ -57,6 +57,7 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
 
     html!("div", {
         .class(styles::presentation_content(finale))
+        .apply_if(finale, |b| b.attr("data-testid", "presentation-finale"))
         .child(html!("div", {
             .class(styles::presentation_progress())
             .attr("aria-label", "Прогресс презентации")
@@ -65,6 +66,7 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
                     .class(styles::progress_segment())
                     .child(html!("span", {
                         .class(styles::progress_fill())
+                        .attr("data-testid", "presentation-progress-fill")
                         .apply_if(segment == index, |b| b.class(styles::progress_fill_running(SLIDE_MS)))
                         .apply_if(segment < index, |b| b.style("width", "100%"))
                         .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
@@ -99,11 +101,13 @@ fn like_button(state: &AppState, greeting: &Greeting) -> Dom {
     let number = greeting.ornament_number;
     html!("button", {
         .class(styles::presentation_like(greeting.liked_by_me))
+        .attr("data-testid", "presentation-like")
         .attr("type", "button")
         .attr("aria-label", "Нравится")
         .attr("title", "Поставить или убрать лайк")
         .child(html!("span", {
             .class(styles::presentation_like_heart())
+            .attr("data-testid", "presentation-like-heart")
             .attr("aria-hidden", "true")
             .text(if greeting.liked_by_me { "♥" } else { "♡" })
         }))

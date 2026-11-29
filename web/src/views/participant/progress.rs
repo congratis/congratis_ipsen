@@ -70,6 +70,7 @@ fn progress_content(state: &AppState, total: usize, submitted: usize) -> Dom {
             .child(html!("span", {
                 .child(html!("b", {
                     .class(styles::ring_text_main())
+                    .attr("data-testid", "progress-count")
                     .text(&format!("{safe_submitted} из {total}"))
                 }))
                 .child(html!("small", {
