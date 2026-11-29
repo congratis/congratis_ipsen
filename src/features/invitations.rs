@@ -5,11 +5,11 @@ use christmas_greetings::store::AuthSession;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
-struct AddCampaignInvitations {
+pub(crate) struct AddCampaignInvitations {
     count: i16,
 }
 #[derive(Serialize)]
-struct CreatedInvitation {
+pub(crate) struct CreatedInvitation {
     ornament_number: i16,
     token: String,
 }
