@@ -115,8 +115,8 @@ test("ornaments are keyboard-operable and expose an accessible focus target", as
   await page.goto("/#invite=valid-invite-token");
 
   const ownOrnament = page.getByRole("button", { name: "Шар номер 1", exact: true });
-  await ownOrnament.focus();
   await expect(ownOrnament).toBeVisible();
+  await ownOrnament.focus();
   await expect(ownOrnament).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Добавь своё пожелание" })).toBeVisible();
@@ -475,7 +475,7 @@ test("participant receives a published greeting through the SSE stream", async (
 
   await page.goto("/#invite=valid-invite-token");
   const ornament = page.getByRole("button", { name: "Шар номер 2", exact: true });
-  await expect(ornament).toHaveClass(/filled/);
+  await expect(ornament).toHaveAttribute("data-filled", "true");
   await expect(page.getByRole("progressbar", { name: "Опубликованные поздравления" })).toHaveAttribute("aria-valuenow", "1");
   await expect(page.locator("[data-testid=progress-count]")).toHaveText("1 из 20");
   await ornament.click();
