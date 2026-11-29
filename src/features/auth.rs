@@ -1,4 +1,4 @@
-use crate::{ApiError, AppState, AuthSession};
+use crate::{ApiError, AppState};
 use argon2::{
     password_hash::{PasswordHash, PasswordVerifier},
     Argon2,
@@ -9,6 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use christmas_greetings::store::AuthSession;
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};

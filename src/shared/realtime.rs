@@ -1,4 +1,4 @@
-use super::super::PresenceUpdate;
+use crate::features::runtime::PresenceUpdate;
 use christmas_greetings::store::GreetingEvent;
 use tokio::sync::broadcast;
 
