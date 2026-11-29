@@ -736,3 +736,7 @@ pub(crate) fn adm_leaderboard_rank() -> String {
 pub(crate) fn adm_settings() -> String {
     sx("max-width:620px;padding:18px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
 }
+
+pub(crate) fn adm_more_menu() -> String {
+    sx("display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep)")
+}

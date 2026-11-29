@@ -129,7 +129,6 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
 
 
 fn leaderboard_tab(state: &AppState) -> Dom {
-    let state = state.clone();
     html!("div", {
         .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
             Some(match participants {
@@ -200,14 +199,6 @@ fn settings_tab(campaign: &CampaignAdminItem) -> Dom {
     })
 }
 
-fn tab_placeholder(message: &'static str) -> Dom {
-    html!("p", {
-        .class(styles::muted())
-        .style("padding", "20px 0")
-        .text(message)
-    })
-}
-
 fn tab_bar(active: &Mutable<String>) -> Dom {
     html!("nav", {
         .class(styles::adm_tabs())
@@ -247,72 +238,93 @@ pub(crate) fn participants_grid(
             let display_name = participant.display_name.unwrap_or_default();
             let participant_status = status(&participant);
             let like_count = participant.like_count;
-            html!("div", {
+            let can_manage_invitation = show_invitation_actions && !participant.activated && !participant.submitted && !participant.revoked;
+            let more_open = Mutable::new(false);
+            html!("article", {
                 .class(styles::adm_item())
-        .attr("data-testid", "admin-item")
+                .attr("data-testid", "admin-item")
                 .child(html!("strong", {.class(styles::adm_item_name()).text(&format!("Шар №{number}"))}))
                 .child(html!("span", {.class(styles::adm_status(participant_status.tone())).text(participant_status.label())}))
                 .child(html!("small", {.class(styles::adm_item_note()).text(&display_name)}))
-                .child_signal(futures_signals::signal::always(
-                    if show_like_count && participant.submitted {
-                        Some(html!("small", {.class(styles::adm_like_count()).text(&format!("♥ {like_count} лайков"))}))
-                    } else {
-                        None
-                    }
-                ))
-                .children(if show_invitation_actions && !participant.activated && !participant.submitted && !participant.revoked {
-                    vec![
-                        html!("button", {
-                            .class(styles::adm_item_button())
-                            .text("Перевыпустить ссылку")
-                            .event(clone!(state, invitation_base, refresh => move |_: events::Click| {
-                                let csrf = state.csrf();
-                                let current = state.clone();
-                                let refresh = refresh.clone();
-                                let path = format!("{invitation_base}/{number}/reissue");
-                                spawn_local(async move {
-                                    match post_json::<serde_json::Value>(&path, &serde_json::json!({}), Some(&csrf)).await {
-                                        Ok(data) => {
-                                            let token = data["token"].as_str().unwrap_or_default();
-                                            let origin = web_sys::window()
-                                                .map(|window| window.location().origin().unwrap_or_default())
-                                                .unwrap_or_default();
-                                            let url = format!("{origin}/#invite={token}");
-                                            current.admin.invite_url.set(url.clone());
-                                            set_note(&current, format!("Одноразовая ссылка для шара №{number}: {url}"));
-                                            refresh(current);
-                                        }
-                                        Err(error) => set_note(&current, error),
-                                    }
-                                });
-                            }))
-                        }),
-                        html!("button", {
-                            .class(styles::adm_item_button())
-                            .text("Отозвать")
-                            .event(clone!(state, invitation_base, refresh => move |_: events::Click| {
-                                let confirmed = web_sys::window()
-                                    .and_then(|window| window.confirm_with_message(
-                                        &format!("Отозвать приглашение для шара №{number}? Ссылка перестанет работать.")
-                                    ).ok())
-                                    .unwrap_or(false);
-                                if !confirmed { return; }
-                                let csrf = state.csrf();
-                                let current = state.clone();
-                                let refresh = refresh.clone();
-                                let path = format!("{invitation_base}/{number}/revoke");
-                                spawn_local(async move {
-                                    match post_empty(&path, &csrf).await {
-                                        Ok(()) => refresh(current),
-                                        Err(error) => set_note(&current, error),
-                                    }
-                                });
-                            }))
-                        }),
-                    ]
-                } else { vec![] })
+                .apply_if(show_like_count && participant.submitted, |b| {
+                    b.child(html!("small", {.class(styles::adm_like_count()).text(&format!("♥ {like_count} лайков"))}))
+                })
+                .apply_if(can_manage_invitation, |b| {
+                    b.child(html!("button", {
+                        .class(styles::adm_item_button())
+                        .attr("type", "button")
+                        .attr_signal("aria-expanded", more_open.signal().map(|open| if open { "true" } else { "false" }))
+                        .text("Ещё")
+                        .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
+                    }))
+                    .child_signal(more_open.signal().map(clone!(state, invitation_base, refresh => move |open| {
+                        open.then(|| invitation_actions(&state, number, &invitation_base, refresh.clone()))
+                    })))
+                })
             })
         })))
+    })
+}
+
+fn invitation_actions(
+    state: &AppState,
+    number: i16,
+    invitation_base: &str,
+    refresh: Rc<dyn Fn(AppState)>,
+) -> Dom {
+    let reissue_path = format!("{invitation_base}/{number}/reissue");
+    let revoke_path = format!("{invitation_base}/{number}/revoke");
+    html!("div", {
+        .class(styles::adm_more_menu())
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .text("Перевыпустить ссылку")
+            .event(clone!(state, refresh => move |_: events::Click| {
+                let csrf = state.csrf();
+                let current = state.clone();
+                let refresh = refresh.clone();
+                let path = reissue_path.clone();
+                spawn_local(async move {
+                    match post_json::<serde_json::Value>(&path, &serde_json::json!({}), Some(&csrf)).await {
+                        Ok(data) => {
+                            let token = data["token"].as_str().unwrap_or_default();
+                            let origin = web_sys::window()
+                                .map(|window| window.location().origin().unwrap_or_default())
+                                .unwrap_or_default();
+                            let url = format!("{origin}/#invite={token}");
+                            current.admin.invite_url.set(url.clone());
+                            set_note(&current, format!("Одноразовая ссылка для шара №{number}: {url}"));
+                            refresh(current);
+                        }
+                        Err(error) => set_note(&current, error),
+                    }
+                });
+            }))
+        }))
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .text("Отозвать")
+            .event(clone!(state, refresh => move |_: events::Click| {
+                let confirmed = web_sys::window()
+                    .and_then(|window| window.confirm_with_message(
+                        &format!("Отозвать приглашение для шара №{number}? Ссылка перестанет работать.")
+                    ).ok())
+                    .unwrap_or(false);
+                if !confirmed { return; }
+                let csrf = state.csrf();
+                let current = state.clone();
+                let refresh = refresh.clone();
+                let path = revoke_path.clone();
+                spawn_local(async move {
+                    match post_empty(&path, &csrf).await {
+                        Ok(()) => refresh(current),
+                        Err(error) => set_note(&current, error),
+                    }
+                });
+            }))
+        }))
     })
 }
 
