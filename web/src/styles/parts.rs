@@ -337,9 +337,9 @@ pub(crate) fn progress_fill() -> String {
 }
 
 /// Бегущий сегмент; длительность задаётся единственной константой `SLIDE_MS`.
-pub(crate) fn progress_fill_running(slide_ms: i32) -> String {
+pub(crate) fn progress_fill_running() -> String {
     sxe(
-        &format!("animation:story-progress {slide_ms}ms linear forwards"),
+        "animation:story-progress var(--slide-ms,4000ms) linear forwards",
         &[Ext::Media(
             "(prefers-reduced-motion:reduce)",
             "animation:none;width:100%!important",

@@ -3,7 +3,6 @@
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
 use crate::prelude::*;
-use crate::presentation::SLIDE_MS;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
@@ -67,7 +66,7 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
                     .child(html!("span", {
                         .class(styles::progress_fill())
                         .attr("data-testid", "presentation-progress-fill")
-                        .apply_if(segment == index, |b| b.class(styles::progress_fill_running(SLIDE_MS)))
+                        .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
                         .apply_if(segment < index, |b| b.style("width", "100%"))
                         .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
                     }))
