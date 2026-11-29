@@ -47,9 +47,15 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
         .route("/api/me", get(features::auth::me))
         .route("/api/events", get(sse_events))
         .route("/api/presence", get(presence_ws))
-        .route("/api/greetings", get(list_greetings).post(submit))
-        .route("/api/greetings/{number}/like", post(toggle_greeting_like))
-        .route("/api/leaderboard", get(leaderboard))
+        .route(
+            "/api/greetings",
+            get(features::greetings::list_greetings).post(features::greetings::submit),
+        )
+        .route(
+            "/api/greetings/{number}/like",
+            post(features::greetings::toggle_greeting_like),
+        )
+        .route("/api/leaderboard", get(features::leaderboard::leaderboard))
         .route("/api/campaign", get(features::campaigns::campaign_summary))
         .route(
             "/api/admin/campaign",
@@ -66,28 +72,31 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
         )
         .route(
             "/api/admin/campaigns/{campaign_id}/participants",
-            get(admin_campaign_participants),
+            get(features::participants::admin_campaign_participants),
         )
         .route(
             "/api/admin/campaigns/{campaign_id}/invitations",
-            post(admin_add_campaign_invitations),
+            post(features::invitations::admin_add_campaign_invitations),
         )
         .route(
             "/api/admin/campaigns/{campaign_id}/invitations/{number}/reissue",
-            post(admin_reissue_campaign_invitation),
+            post(features::invitations::admin_reissue_campaign_invitation),
         )
         .route(
             "/api/admin/campaigns/{campaign_id}/invitations/{number}/revoke",
-            post(admin_revoke_campaign_invitation),
+            post(features::invitations::admin_revoke_campaign_invitation),
         )
-        .route("/api/admin/participants", get(admin_participants))
+        .route(
+            "/api/admin/participants",
+            get(features::participants::admin_participants),
+        )
         .route(
             "/api/admin/invitations/{number}/reissue",
-            post(admin_reissue_invitation),
+            post(features::invitations::admin_reissue_invitation),
         )
         .route(
             "/api/admin/invitations/{number}/revoke",
-            post(admin_revoke_invitation),
+            post(features::invitations::admin_revoke_invitation),
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
