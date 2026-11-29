@@ -13,7 +13,7 @@ use futures_signals::signal::Signal;
 
 pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
-    state.presentation.signal().map(clone!(state => move |active| {
+    state.presentation.active.signal().map(clone!(state => move |active| {
         active.then(|| dialog(&state))
     }))
 }
@@ -27,7 +27,7 @@ fn dialog(state: &AppState) -> Dom {
             .class(styles::presentation_card())
             .child(controls::tap_zone(true, "Предыдущее поздравление", state, step_prev))
             .child(controls::tap_zone(false, "Следующее поздравление", state, step_next))
-            .child_signal(state.presentation_index.signal().map(clone!(state => move |index| {
+            .child_signal(state.presentation.index.signal().map(clone!(state => move |index| {
                 Some(slide::slide(&state, index))
             })))
             .child(controls::nav_controls(state))

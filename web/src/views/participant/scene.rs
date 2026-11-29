@@ -43,7 +43,7 @@ fn ornament(state: &AppState, number: i16, (x, y): (f64, f64), dense: bool, own:
         state.greetings.signal_ref(move |list| list.iter().any(|g| g.ornament_number == number)).dedupe()
     });
     let presenting = clone!(state => move || {
-        state.presentation_ornament.signal_cloned().map(move |selected| selected == Some(number)).dedupe()
+        state.presentation.ornament.signal_cloned().map(move |selected| selected == Some(number)).dedupe()
     });
     html!("button", {
         .class(styles::ornament(dense))

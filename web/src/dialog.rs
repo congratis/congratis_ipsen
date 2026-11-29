@@ -179,7 +179,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     }
                     _ => {}
                 }
-            } else if state.presentation.get() && event.key() == "Escape" {
+            } else if state.presentation.active.get() && event.key() == "Escape" {
                 event.prevent_default();
                 exit_presentation(state.clone());
             }

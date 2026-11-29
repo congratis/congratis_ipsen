@@ -53,10 +53,10 @@ pub(crate) fn reset_session_state(state: &AppState) {
     clear_avatar_preloads();
     disconnect_events(state);
     disconnect_presence_events(state);
-    if let Some(audio) = state.audio.get_cloned() {
+    if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
-    state.audio.set(None);
+    state.presentation.audio.set(None);
 
     if let Some(dialog) = web_sys::window()
         .and_then(|window| window.document())
@@ -80,11 +80,11 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.submitted_count.set(0);
     state.online_count.set(0);
     state.selected.set(None);
-    state.presentation.set(false);
-    state.presentation_paused.set(false);
-    state.music_playing.set(false);
-    state.presentation_index.set(0);
-    state.presentation_ornament.set(None);
+    state.presentation.active.set(false);
+    state.presentation.paused.set(false);
+    state.presentation.music_playing.set(false);
+    state.presentation.index.set(0);
+    state.presentation.ornament.set(None);
     state.invite_url.set(String::new());
     state.invite_urls.set(Vec::new());
     state.name.set(String::new());

@@ -16,6 +16,35 @@ pub(crate) struct PresenceConnection {
     pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
 }
 
+/// Презентация и фоновая музыка.
+#[derive(Clone)]
+pub(crate) struct PresentationState {
+    pub(crate) active: Mutable<bool>,
+    pub(crate) index: Mutable<usize>,
+    pub(crate) ornament: Mutable<Option<i16>>,
+    pub(crate) paused: Mutable<bool>,
+    pub(crate) timeout: Rc<RefCell<Option<i32>>>,
+    pub(crate) music_muted: Mutable<bool>,
+    pub(crate) music_playing: Mutable<bool>,
+    pub(crate) music_volume: Mutable<f64>,
+    pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
+}
+impl PresentationState {
+    pub(crate) fn new() -> Self {
+        Self {
+            active: Mutable::new(false),
+            index: Mutable::new(0),
+            ornament: Mutable::new(None),
+            paused: Mutable::new(false),
+            timeout: Rc::new(RefCell::new(None)),
+            music_muted: Mutable::new(false),
+            music_playing: Mutable::new(false),
+            music_volume: Mutable::new(0.65),
+            audio: Mutable::new(None),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) user: Mutable<Option<User>>,
@@ -33,15 +62,7 @@ pub(crate) struct AppState {
     pub(crate) campaign_count: Mutable<usize>,
     pub(crate) submitted_count: Mutable<usize>,
     pub(crate) selected: Mutable<Option<Greeting>>,
-    pub(crate) presentation: Mutable<bool>,
-    pub(crate) presentation_index: Mutable<usize>,
-    pub(crate) presentation_ornament: Mutable<Option<i16>>,
-    pub(crate) presentation_paused: Mutable<bool>,
-    pub(crate) presentation_timeout: Rc<RefCell<Option<i32>>>,
-    pub(crate) music_muted: Mutable<bool>,
-    pub(crate) music_playing: Mutable<bool>,
-    pub(crate) music_volume: Mutable<f64>,
-    pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
+    pub(crate) presentation: PresentationState,
     pub(crate) sse_connection: Rc<RefCell<Option<EventSourceConnection>>>,
     pub(crate) presence_connection: Rc<RefCell<Option<PresenceConnection>>>,
     pub(crate) online_count: Mutable<usize>,
@@ -79,15 +100,7 @@ impl AppState {
             campaign_count: Mutable::new(0),
             submitted_count: Mutable::new(0),
             selected: Mutable::new(None),
-            presentation: Mutable::new(false),
-            presentation_index: Mutable::new(0),
-            presentation_ornament: Mutable::new(None),
-            presentation_paused: Mutable::new(false),
-            presentation_timeout: Rc::new(RefCell::new(None)),
-            music_muted: Mutable::new(false),
-            music_playing: Mutable::new(false),
-            music_volume: Mutable::new(0.65),
-            audio: Mutable::new(None),
+            presentation: PresentationState::new(),
             sse_connection: Rc::new(RefCell::new(None)),
             presence_connection: Rc::new(RefCell::new(None)),
             online_count: Mutable::new(0),

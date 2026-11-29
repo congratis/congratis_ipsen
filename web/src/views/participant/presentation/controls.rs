@@ -42,14 +42,14 @@ pub(super) fn audio_controls(state: &AppState) -> Dom {
             .class(styles::icon_control())
             .attr("type", "button")
             .attr("aria-label", "Пауза или продолжение презентации")
-            .text_signal(state.presentation_paused.signal().map(|paused| if paused { "▶" } else { "Ⅱ" }))
+            .text_signal(state.presentation.paused.signal().map(|paused| if paused { "▶" } else { "Ⅱ" }))
             .event(clone!(state => move |_: events::Click| toggle_presentation_pause(state.clone())))
         }))
         .child(html!("button", {
             .class(styles::icon_control())
             .attr("type", "button")
             .attr("aria-label", "Включить или выключить звук")
-            .text_signal(state.music_muted.signal().map(|muted| if muted { "◖×" } else { "◖))" }))
+            .text_signal(state.presentation.music_muted.signal().map(|muted| if muted { "◖×" } else { "◖))" }))
             .event(clone!(state => move |_: events::Click| toggle_music_mute(state.clone())))
         }))
         .child(volume_control(state))
@@ -68,7 +68,7 @@ fn volume_control(state: &AppState) -> Dom {
             .attr("max", "1")
             .attr("step", "0.05")
             .attr("aria-label", "Громкость музыки")
-            .prop("value", &state.music_volume.get().to_string())
+            .prop("value", &state.presentation.music_volume.get().to_string())
             .event(clone!(state => move |event: events::Input| {
                 if let Some(input) = event.target().and_then(|t| t.dyn_into::<HtmlInputElement>().ok()) {
                     set_music_volume(&state, input.value_as_number());
@@ -87,7 +87,7 @@ pub(super) fn footer_controls(state: &AppState) -> Dom {
             .text("Повторить")
             .event(clone!(state => move |_: events::Click| {
                 set_presentation_index(&state, 0);
-                state.presentation_paused.set(false);
+                state.presentation.paused.set(false);
                 play_presentation_audio(state.clone());
             }))
         }))

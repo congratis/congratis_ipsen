@@ -53,7 +53,7 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
     let content = slide_content(&greetings, index);
     let finale = matches!(content, Slide::Finale);
     let (title, message, counter) = content.texts(index, count);
-    let paused = state.presentation_paused.clone();
+    let paused = state.presentation.paused.clone();
 
     html!("div", {
         .class(styles::presentation_content(finale))
