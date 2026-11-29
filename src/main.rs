@@ -36,11 +36,6 @@ use std::{
 use tokio::sync::{broadcast, Mutex};
 use tracing_subscriber::EnvFilter;
 
-const SESSION_COOKIE: &str = "congratis_session";
-const CSRF_COOKIE: &str = "congratis_csrf";
-const PARTICIPANT_TTL: i64 = 60 * 60 * 24 * 30;
-const ADMIN_TTL: i64 = 60 * 60 * 8;
-
 #[derive(Clone)]
 struct AppState {
     store: Store,
