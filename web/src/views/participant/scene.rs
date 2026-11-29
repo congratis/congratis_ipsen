@@ -7,27 +7,31 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::set_note;
-use crate::views::ornaments::ornament_positions;
+use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::submission_form::show_form;
 
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let own = own_ornament(user);
     html!("div", {
         .class(styles::tree_frame())
-        .child(html!("img", {
-            .class(styles::tree_art())
-            .attr("src", "/christmas-tree.webp")
-            .attr("alt", "Иллюстрированная новогодняя ёлка")
+        .attr("data-testid", "scene")
+        .child(html!("div", {
+            .class(styles::scene_world())
+            .child(html!("img", {
+                .class(styles::tree_art())
+                .attr("src", "/christmas-tree.webp")
+                .attr("alt", "Иллюстрированная новогодняя ёлка")
+            }))
+            .child_signal(state.campaign_count.signal().map(clone!(state => move |count| {
+                Some(hotspots(&state, own, count))
+            })))
         }))
-        .child_signal(state.campaign_count.signal().map(clone!(state => move |count| {
-            Some(hotspots(&state, own, count))
-        })))
         .child(progress(state))
     })
 }
 
 fn hotspots(state: &AppState, own: Option<i16>, count: usize) -> Dom {
-    let points = ornament_positions(count);
+    let points = ornament_positions_in_image(count);
     let dense = points.len() > 20;
     html!("div", {
         .class(styles::hotspots())
@@ -60,6 +64,8 @@ fn ornament(state: &AppState, number: i16, (x, y): (f64, f64), dense: bool, own:
         .style("left", &format!("{x}%"))
         .style("top", &format!("{y}%"))
         .attr("aria-label", &format!("Шар номер {number}"))
+        .attr("data-testid", &format!("ornament-{number}"))
+        .attr("data-dense", if dense { "true" } else { "false" })
         .text(&number.to_string())
         .event(clone!(state => move |event: events::Click| {
             let greeting = state.greetings.lock_ref().iter().find(|g| g.ornament_number == number).cloned();

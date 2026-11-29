@@ -16,7 +16,6 @@ pub(crate) fn frame_to_image(point: (f64, f64)) -> (f64, f64) {
     (50.0 + (point.0 - 50.0) * FRAME_TO_IMAGE_X, point.1)
 }
 
-#[allow(dead_code)] // используется сценой макета в B2.2
 pub(crate) fn ornament_positions_in_image(count: usize) -> Vec<(f64, f64)> {
     ornament_positions(count).into_iter().map(frame_to_image).collect()
 }

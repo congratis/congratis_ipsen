@@ -76,7 +76,16 @@ pub(crate) fn muted_in_dialog() -> String {
 }
 
 pub(crate) fn tree_frame() -> String {
-    sxe("position:relative;width:min(100%,920px);margin:12px auto 0;aspect-ratio:3/2;border-radius:20px;overflow:hidden;box-shadow:0 22px 75px #0007;border:1px solid #d8b96d44;background:#10251e", &[Ext::Media("(max-width:600px)", "border-radius:12px")])
+    sxe("position:relative;container-type:size;width:min(100%,920px);margin:12px auto 0;aspect-ratio:3/2;border-radius:20px;overflow:hidden;box-shadow:0 22px 75px #0007;border:1px solid #d8b96d44;background:#10251e", &[Ext::Media("(max-width:600px)", "border-radius:12px")])
+}
+
+/// «Мир» сцены: картинка с её пропорциями, покрывающая контейнер без JS
+/// (аналог `object-fit: cover`). Шары и камера (B6) позиционируются в процентах картинки.
+pub(crate) fn scene_world() -> String {
+    let aspect = crate::views::ornaments::IMAGE_ASPECT;
+    sx(&format!(
+        "position:absolute;left:50%;top:50%;width:max(100cqw,calc(100cqh*{aspect}));aspect-ratio:2752/1536;transform:translate(-50%,-50%)"
+    ))
 }
 
 pub(crate) fn tree_art() -> String {
@@ -89,12 +98,20 @@ pub(crate) fn hotspots() -> String {
 
 pub(crate) fn ornament(dense: bool) -> String {
     let base = "position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #fff9;box-shadow:inset -6px -7px 9px #0007,inset 4px 4px 7px #ffffff66,0 3px 8px #0009;transition:transform .18s,filter .18s;display:grid;place-items:center;color:#fff8e5;font-weight:700;padding:0";
+    // Размер от высоты сцены (cqh): clamp(5% высоты, 22px, 40px); для плотных раскладок меньше.
     let size = if dense {
-        "width:clamp(16px,2.1vw,28px);height:clamp(16px,2.1vw,28px);font-size:clamp(7px,.7vw,10px)"
+        "width:clamp(16px,3.5cqh,28px);height:clamp(16px,3.5cqh,28px);font-size:clamp(7px,1.3cqh,10px)"
     } else {
-        "width:clamp(22px,3.1vw,42px);height:clamp(22px,3.1vw,42px);font-size:clamp(8px,.9vw,12px)"
+        "width:clamp(22px,5cqh,40px);height:clamp(22px,5cqh,40px);font-size:clamp(8px,1.8cqh,12px)"
     };
-    sxe(&format!("{base};{size}"), &[Ext::Pseudo(":hover", "transform:translate(-50%,-50%) scale(1.2);filter:brightness(1.2);z-index:3")])
+    sxe(
+        &format!("{base};{size}"),
+        &[
+            Ext::Pseudo(":hover", "transform:translate(-50%,-50%) scale(1.2);filter:brightness(1.2);z-index:3"),
+            // Область нажатия не меньше 24×24px (WCAG 2.2, 2.5.8) независимо от размера шара.
+            Ext::Pseudo("::after", "content:\"\";position:absolute;left:50%;top:50%;width:max(100%,24px);height:max(100%,24px);transform:translate(-50%,-50%);border-radius:50%"),
+        ],
+    )
 }
 /// Цвет шара: свободный / с поздравлением.
 pub(crate) fn ornament_bg(filled: bool) -> &'static str {
