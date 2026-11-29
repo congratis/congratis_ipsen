@@ -755,3 +755,10 @@ pub(crate) fn adm_danger_button() -> String {
 pub(crate) fn adm_links_row() -> String {
     sx("display:block;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted);font-size:12px")
 }
+
+pub(crate) fn adm_empty_state() -> String {
+    sx("display:flex;flex-direction:column;gap:7px;width:100%;padding:22px 18px;border:1px dashed var(--line);border-radius:var(--r);background:var(--bg);color:var(--cream);text-align:center")
+}
+pub(crate) fn adm_notice() -> String {
+    sx("margin:14px 0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--gold) 10%,transparent);color:var(--gold);font-size:13px;line-height:1.5;white-space:pre-wrap")
+}

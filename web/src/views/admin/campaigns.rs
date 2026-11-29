@@ -258,11 +258,11 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
         }.map(clone!(state => move |(campaigns, query)| {
             Some(match campaigns {
                 None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
-                Some(items) if items.is_empty() => html!("p", {.class(styles::muted()).text("Кампании не найдены.")}),
+                Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Пока нет кампаний", "Создай новую кампанию, чтобы выпустить персональные приглашения."),
                 Some(items) => {
                     let filtered = filter_campaigns(&items, &query);
                     if filtered.is_empty() {
-                        html!("p", {.class(styles::muted()).text("По запросу ничего не найдено.")})
+                        crate::views::admin::feedback::empty_state("Ничего не найдено", "Измени поисковый запрос или очисти поле поиска.")
                     } else {
                         html!("div", {
                             .class(styles::adm_campaign_grid())

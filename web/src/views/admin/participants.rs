@@ -42,6 +42,7 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
         .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
             Some(match participants {
                 None => html!("p", {.class(styles::muted()).text("Загружаем участников…")}),
+                Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Участников пока нет", "После активации приглашений участники появятся здесь."),
                 Some(items) => {
                     let refresh_campaign_id = campaign_id.clone();
                     let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
@@ -113,6 +114,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
         .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
             Some(match participants {
                 None => html!("p", {.class(styles::muted()).text("Загружаем приглашения…")}),
+                Some(items) if !items.iter().any(|item| !item.activated && !item.submitted && !item.revoked) => crate::views::admin::feedback::empty_state("Нет доступных приглашений", "Все выпущенные приглашения уже активированы, использованы или отозваны."),
                 Some(items) => {
                     let refresh_campaign_id = campaign_id.clone();
                     let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
@@ -139,7 +141,7 @@ fn leaderboard_tab(state: &AppState) -> Dom {
                     items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then_with(|| a.ornament_number.cmp(&b.ornament_number)));
                     let ranked = items.into_iter().filter(|item| item.submitted && item.like_count > 0).collect::<Vec<_>>();
                     if ranked.is_empty() {
-                        html!("p", {.class(styles::muted()).text("Пока нет лайков. Рейтинг появится после первых голосов.")})
+                        crate::views::admin::feedback::empty_state("Рейтинг пока пуст", "Лайки появятся здесь после первых голосов за поздравления.")
                     } else {
                         html!("div", {
                             .class(styles::adm_leaderboard())
