@@ -95,3 +95,45 @@ fn ornament(
         }))
     })
 }
+
+/// Декоративная сцена за слайдами презентации. Камера центрируется на текущем шаре.
+pub(super) fn presentation_scene(state: &AppState) -> Dom {
+    let count = state.campaign_count.get();
+    let points = ornament_positions_in_image(count);
+    let positions = points.clone();
+    let camera = state.presentation.ornament.signal_cloned().map(move |selected| {
+        let (x, y, zoom) = selected
+            .and_then(|number| positions.get(number.saturating_sub(1) as usize).copied())
+            .map(|(x, y)| (x, y, 2.15))
+            .unwrap_or((50.0, 50.0, 1.0));
+        format!("translate(calc(50% - {x}%), calc(50% - {y}%)) scale({zoom})")
+    });
+    html!("div", {
+        .class(styles::presentation_scene())
+        .attr("aria-hidden", "true")
+        .child(html!("div", {
+            .class(styles::presentation_scene_world())
+            .style_signal("transform", camera)
+            .child(html!("img", {
+                .class(styles::tree_art())
+                .attr("src", "/christmas-tree.webp")
+                .attr("alt", "")
+            }))
+            .child(html!("div", {
+                .class(styles::hotspots())
+                .children(points.iter().enumerate().map(|(index, (x, y))| {
+                    let number = (index + 1) as i16;
+                    let filled = state.greetings.lock_ref().iter().any(|g| g.ornament_number == number);
+                    html!("span", {
+                        .class(styles::ornament(points.len() > 20))
+                        .style("left", &format!("{x}%"))
+                        .style("top", &format!("{y}%"))
+                        .style("background", styles::ornament_bg(filled))
+                        .style("pointer-events", "none")
+                        .text(&number.to_string())
+                    })
+                }))
+            }))
+        }))
+    })
+}

@@ -27,6 +27,7 @@ fn dialog(state: &AppState) -> Dom {
         .attr("id", "presentation-dialog")
         .attr("data-testid", "presentation-overlay")
         .attr("aria-labelledby", "presentation-title")
+        .child(super::scene::presentation_scene(state))
         .child(html!("section", {
             .class(styles::presentation_card())
             .child(controls::tap_zone(true, "Предыдущее поздравление", state, step_prev))

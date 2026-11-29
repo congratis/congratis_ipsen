@@ -588,3 +588,12 @@ pub(crate) fn hello() -> String {
 pub(crate) fn hello_name() -> String {
     sx("color:var(--gold);font-style:italic")
 }
+
+/// Фоновая сцена полноэкранной презентации.
+pub(crate) fn presentation_scene() -> String {
+    sx("position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.42;mask-image:linear-gradient(to bottom,#000 55%,transparent 100%)")
+}
+pub(crate) fn presentation_scene_world() -> String {
+    let aspect = crate::views::ornaments::IMAGE_ASPECT;
+    sx(&format!("position:absolute;left:50%;top:50%;width:max(100vw,calc(100vh*{aspect}));aspect-ratio:2752/1536;transform:translate(-50%,-50%);transform-origin:50% 50%;transition:transform .9s cubic-bezier(.2,.8,.2,1)"))
+}
