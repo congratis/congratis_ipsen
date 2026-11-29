@@ -94,7 +94,7 @@ pub(crate) async fn campaign_summary(
         .campaign_id
         .as_deref()
         .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
-    let summary = services::admin::campaign_summary(&state.store, campaign_id)
+    let summary = crate::services::admin::campaign_summary(&state.store, campaign_id)
         .await
         .map_err(|error| {
             tracing::error!(?error, campaign_id = %campaign_id, "campaign summary lookup failed");
@@ -159,7 +159,7 @@ pub(crate) async fn admin_list_campaigns(
     if session.role != "admin" {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
-    let campaigns = services::admin::list_campaigns(&state.store).await.map_err(|error| {
+    let campaigns = crate::services::admin::list_campaigns(&state.store).await.map_err(|error| {
         tracing::error!(?error, "campaign list failed");
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
