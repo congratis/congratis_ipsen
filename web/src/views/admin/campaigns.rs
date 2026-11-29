@@ -6,7 +6,6 @@ use crate::models::{CampaignAdminItem, CreateCampaignResponse, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
-use crate::prelude::*;
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     html!("section", {
