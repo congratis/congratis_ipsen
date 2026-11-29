@@ -26,6 +26,10 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
                 Some(hotspots(&state, own, count))
             })))
         }))
+        .apply(|b| match super::hello::hello(state, user) {
+            Some(hello) => b.child(hello),
+            None => b,
+        })
         .child(progress(state))
     })
 }

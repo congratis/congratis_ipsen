@@ -127,26 +127,6 @@ pub(crate) fn ornament_presenting() -> String {
     sxe("animation:presentation-glow 1.6s ease-in-out infinite alternate", &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none")])
 }
 
-pub(crate) fn tree_progress() -> String {
-    sxe("position:absolute;z-index:4;left:clamp(12px,5%,44px);right:clamp(12px,5%,44px);bottom:clamp(10px,2.2%,20px);pointer-events:none", &[Ext::Media("(max-width:600px)", "left:10px;right:10px;bottom:8px")])
-}
-
-pub(crate) fn progress_content() -> String {
-    sxe("display:flex;align-items:center;gap:12px", &[Ext::Media("(max-width:600px)", "gap:7px")])
-}
-
-pub(crate) fn candy_track() -> String {
-    sxe("height:19px;flex:1;min-width:0;padding:2px;border:1px solid #fff9;border-radius:999px;background:#08241dcc;box-shadow:0 3px 12px #0009,inset 0 1px 3px #0009;overflow:hidden", &[Ext::Media("(max-width:600px)", "height:15px")])
-}
-
-pub(crate) fn candy_fill() -> String {
-    sxe("height:100%;border-radius:999px;background:repeating-linear-gradient(45deg,#fff8e8 0 7px,#c93648 7px 14px);box-shadow:0 0 8px #fff5;transition:width .55s ease", &[Ext::Media("(prefers-reduced-motion:reduce)", "transition:none")])
-}
-
-pub(crate) fn progress_count() -> String {
-    sxe("flex:none;min-width:54px;padding:5px 10px;border:1px solid #fff5;border-radius:999px;background:#08241de8;color:var(--cream);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000", &[Ext::Media("(max-width:600px)", "min-width:46px;padding:4px 7px;font-size:10px")])
-}
-
 pub(crate) fn presentation_launch() -> String {
     sx("pointer-events:auto;flex:none;border:1px solid #f8e9c4aa;border-radius:999px;padding:8px 13px;background:linear-gradient(120deg,#f0d58d,var(--gold-2));color:var(--ink);font-weight:800;font-size:12px;box-shadow:0 3px 12px #0008")
 }
@@ -423,4 +403,40 @@ pub(crate) fn sheet_handle_bar() -> String {
 /// Заголовок боковой панели (компактнее глобального `h1`).
 pub(crate) fn hero_title() -> String {
     sx("font:600 clamp(32px,4.4vw,44px)/1.05 'Playfair Display',serif;margin:13px 0")
+}
+
+/// Правый верхний угол сцены: кольцо прогресса и кнопка Play (до B5).
+pub(crate) fn scene_overlay_prog() -> String {
+    sxe(
+        "position:absolute;z-index:4;right:20px;top:20px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none",
+        &[Ext::Media("(max-width:600px)", "right:12px;top:56px")],
+    )
+}
+
+/// Плашка с кольцом: «15 из 20 игрушек заполнено».
+pub(crate) fn ring_chip() -> String {
+    sxe(
+        "display:flex;align-items:center;gap:10px;background:#04100dcc;backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:40px;padding:6px 16px 6px 6px;font-size:13px;color:var(--muted);text-align:left",
+        &[Ext::Media("(max-width:600px)", "padding:4px 14px 4px 4px")],
+    )
+}
+
+pub(crate) fn ring_text_main() -> String {
+    sx("display:block;color:var(--cream);font-size:15px;font-weight:700;font-variant-numeric:tabular-nums")
+}
+
+pub(crate) fn ring_text_sub() -> String {
+    sxe("display:block;font-size:12px", &[Ext::Media("(max-width:600px)", "display:none")])
+}
+
+/// Приветствие в левом верхнем углу сцены.
+pub(crate) fn hello() -> String {
+    sxe(
+        "position:absolute;z-index:3;left:22px;top:20px;margin:0;font:600 clamp(26px,3.6cqw,42px)/1.05 'Playfair Display',serif;text-shadow:0 2px 12px #000a;pointer-events:none;text-align:left",
+        &[Ext::Media("(max-width:600px)", "left:14px;top:14px;font-size:24px")],
+    )
+}
+
+pub(crate) fn hello_name() -> String {
+    sx("color:var(--gold);font-style:italic")
 }

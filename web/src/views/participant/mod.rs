@@ -1,6 +1,7 @@
 //! Экран участника (ёлка, лента, лидерборд).
 
 mod greeting_dialog;
+mod hello;
 mod hero;
 mod presentation;
 mod progress;
