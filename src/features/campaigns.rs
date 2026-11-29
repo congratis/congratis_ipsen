@@ -43,7 +43,6 @@ pub(crate) struct CreateCampaignResponse {
     invitations: Vec<CreatedInvitation>,
 }
 
-#[derive(Serialize)]
 pub(crate) type CreatedInvitation = crate::services::admin::CreatedInvitation;
 
 fn campaign_numbers(count: i16) -> Result<Vec<i16>, ApiError> {
@@ -91,7 +90,7 @@ pub(crate) async fn admin_create_campaign(
     }
     verify_csrf(&headers, &session)?;
 
-    campaign_numbers(payload.participant_count)?;
+    let _numbers = campaign_numbers(payload.participant_count)?;
     let created = crate::services::admin::create_legacy_campaign(
         &state.store,
         payload.participant_count,
