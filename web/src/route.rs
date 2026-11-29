@@ -1,6 +1,5 @@
 //! Маршруты (hash-роутинг).
 
-use crate::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Route {

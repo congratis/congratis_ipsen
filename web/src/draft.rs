@@ -1,6 +1,5 @@
 //! Черновики поздравлений в localStorage.
 
-use crate::prelude::*;
 use crate::state::AppState;
 
 fn draft_storage_key(subject_id: &str) -> String {

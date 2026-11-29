@@ -1,6 +1,5 @@
 //! Мелкие общие хелперы.
 
-use crate::prelude::*;
 use crate::state::AppState;
 
 pub(crate) fn trace(msg: &str) {

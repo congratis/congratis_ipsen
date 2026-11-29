@@ -1,6 +1,5 @@
 //! Раскладка игрушек на ёлке.
 
-use crate::prelude::*;
 
 pub(crate) fn ornament_positions(count: usize) -> Vec<(f64, f64)> {
     const DEFAULT: [(f64, f64); 20] = [

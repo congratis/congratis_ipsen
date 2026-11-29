@@ -7,6 +7,10 @@ thread_local! {
     static AVATAR_PRELOADS: RefCell<Vec<(String, web_sys::HtmlImageElement)>> = const { RefCell::new(Vec::new()) };
 }
 
+pub(crate) fn clear_avatar_preloads() {
+    AVATAR_PRELOADS.with(|preloads| preloads.borrow_mut().clear());
+}
+
 pub(crate) fn preload_avatar_images(greetings: &[Greeting]) {
     AVATAR_PRELOADS.with(|preloads| {
         let mut preloads = preloads.borrow_mut();

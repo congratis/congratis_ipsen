@@ -2,8 +2,7 @@
 
 use crate::prelude::*;
 use crate::api::{fetch_me, post_json};
-use crate::app::watch_routes;
-use crate::avatars::AVATAR_PRELOADS;
+use crate::avatars::clear_avatar_preloads;
 use crate::data::{load_campaign, load_campaigns, load_greetings, load_participants};
 use crate::draft::restore_draft;
 use crate::presentation::clear_presentation_timeout;
@@ -37,7 +36,7 @@ pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> 
 }
 
 pub(crate) fn reset_session_state(state: &AppState) {
-    AVATAR_PRELOADS.with(|preloads| preloads.borrow_mut().clear());
+    clear_avatar_preloads();
     disconnect_events(state);
     disconnect_presence_events(state);
     if let Some(audio) = state.audio.get_cloned() {
