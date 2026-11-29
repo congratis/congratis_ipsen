@@ -49,6 +49,7 @@ pub(crate) fn install() {
     at_rule("@keyframes presentation-glow{to{box-shadow:0 0 18px #ffe7a0,0 0 30px #f2c96d}}");
     at_rule("@keyframes story-progress{from{width:0}to{width:100%}}");
     at_rule("@keyframes finale-arrive{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}");
+    at_rule("@keyframes confetti-fall{0%{translate:0 -5vh;rotate:0deg;opacity:0}10%{opacity:.9}100%{translate:24px 100vh;rotate:540deg;opacity:0}}");
     at_rule(
         "@media(prefers-reduced-motion:reduce){body::before{animation:none}\
          *,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}",

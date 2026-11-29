@@ -78,7 +78,7 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
         .child(html!("p", {.class(styles::presentation_message(finale)).text(&message)}))
         .child(html!("div", {.class(styles::presentation_counter()).text(&counter)}))
         .child_signal(like_slot(state, index))
-        .apply_if(finale, |b| b.child_signal(leaderboard(state)))
+        .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(state)))
     })
 }
 
@@ -114,6 +114,26 @@ fn like_button(state: &AppState, greeting: &Greeting) -> Dom {
         .event(clone!(state => move |_: events::Click| {
             let state = state.clone();
             spawn_local(async move { toggle_greeting_like(state, number).await; });
+        }))
+    })
+}
+
+fn confetti() -> Dom {
+    const COLORS: [&str; 5] = ["#e8c77b", "#e5546b", "#fff5dc", "#76b99a", "#c69a4c"];
+    html!("div", {
+        .class(styles::presentation_confetti())
+        .attr("aria-hidden", "true")
+        .children((0..24).map(|index| {
+            let left = (index * 37 + 11) % 100;
+            let delay = -((index * 13) % 30) as i32;
+            let color = COLORS[index % COLORS.len()];
+            html!("span", {
+                .class(styles::presentation_confetti_piece())
+                .style("left", &format!("{left}%"))
+                .style("background", color)
+                .style("animation-delay", &format!("{delay}ms"))
+                .style("transform", &format!("rotate({}deg)", (index * 29) % 180))
+            })
         }))
     })
 }

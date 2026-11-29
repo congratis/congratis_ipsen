@@ -597,3 +597,24 @@ pub(crate) fn presentation_scene_world() -> String {
     let aspect = crate::views::ornaments::IMAGE_ASPECT;
     sx(&format!("position:absolute;left:50%;top:50%;width:max(100vw,calc(100vh*{aspect}));aspect-ratio:2752/1536;transform:translate(-50%,-50%);transform-origin:50% 50%;transition:transform .9s cubic-bezier(.2,.8,.2,1)"))
 }
+
+pub(crate) fn leaderboard_podium() -> String {
+    sx("display:flex;align-items:flex-end;justify-content:center;gap:10px;width:100%;margin:20px auto 0")
+}
+pub(crate) fn leaderboard_podium_item() -> String {
+    sx("display:flex;flex:1;min-width:0;max-width:150px;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;text-align:center")
+}
+pub(crate) fn leaderboard_podium_step(rank: usize) -> String {
+    let background = match rank {
+        1 => "linear-gradient(180deg,#f5d98f,#b88a36)",
+        2 => "linear-gradient(180deg,#d7e0dc,#71877e)",
+        _ => "linear-gradient(180deg,#d9a17a,#925b43)",
+    };
+    sx(&format!("display:grid;place-items:center;width:100%;border-radius:12px 12px 4px 4px;background:{background};color:#17231c;font-size:28px;font-weight:800;box-shadow:0 8px 24px #0004"))
+}
+pub(crate) fn presentation_confetti() -> String {
+    sxe("position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1", &[Ext::Media("(prefers-reduced-motion:reduce)", "display:none")])
+}
+pub(crate) fn presentation_confetti_piece() -> String {
+    sxe("position:absolute;top:-16px;width:8px;height:14px;border-radius:2px;opacity:.85;animation:confetti-fall 3.2s linear infinite", &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none;display:none")])
+}
