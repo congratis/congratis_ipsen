@@ -30,6 +30,27 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             .child(html!("div", {
                 .class(styles::adm_detail_actions())
                 .child(html!("button", {
+                    .class(styles::adm_unavailable_button())
+                    .attr("type", "button")
+                    .attr("disabled", "")
+                    .attr("title", "Администратор пока не может открыть именованную кампанию: API дерева использует только системную кампанию.")
+                    .text("Открыть ёлку")
+                }))
+                .child(html!("button", {
+                    .class(styles::adm_unavailable_button())
+                    .attr("type", "button")
+                    .attr("disabled", "")
+                    .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
+                    .text("Скачать ссылки CSV")
+                }))
+                .child(html!("button", {
+                    .class(styles::adm_unavailable_button())
+                    .attr("type", "button")
+                    .attr("disabled", "")
+                    .attr("title", "Презентация именованной кампании от лица администратора пока не поддерживается.")
+                    .text("Запустить презентацию")
+                }))
+                .child(html!("button", {
                     .class(styles::adm_header_button())
                     .text("Обновить")
                     .event(clone!(participants_state, campaign_id => move |_: events::Click| {

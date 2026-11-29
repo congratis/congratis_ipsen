@@ -762,3 +762,7 @@ pub(crate) fn adm_empty_state() -> String {
 pub(crate) fn adm_notice() -> String {
     sx("margin:14px 0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--gold) 10%,transparent);color:var(--gold);font-size:13px;line-height:1.5;white-space:pre-wrap")
 }
+
+pub(crate) fn adm_unavailable_button() -> String {
+    sx("min-height:38px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted);font-size:12px;opacity:.58;cursor:not-allowed")
+}

@@ -182,7 +182,8 @@ fn settings_tab(campaign: &CampaignAdminItem) -> Dom {
             .child(html!("input", {
                 .class(styles::adm_list_input())
                 .attr("type", "text")
-                .attr("readonly", "")
+                .attr("disabled", "")
+                .attr("title", "Переименование кампании пока не поддерживается серверным API.")
                 .prop("value", &campaign.name)
             }))
         }))
@@ -255,6 +256,13 @@ pub(crate) fn participants_grid(
                 })
                 .apply_if(can_manage_invitation, |b| {
                     b.child(html!("button", {
+                        .class(styles::adm_unavailable_button())
+                        .attr("type", "button")
+                        .attr("disabled", "")
+                        .attr("title", "Старые одноразовые ссылки нельзя восстановить: сервер хранит только хеш токена.")
+                        .text("Копировать ссылку")
+                    }))
+                    .child(html!("button", {
                         .class(styles::adm_item_button())
                         .attr("type", "button")
                         .attr_signal("aria-expanded", more_open.signal().map(|open| if open { "true" } else { "false" }))
