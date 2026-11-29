@@ -151,6 +151,185 @@ pub(crate) async fn remove_campaign_avatar_files(
     }
 }
 
+#[derive(Clone)]
+struct PresenceRecord {
+    connections: usize,
+    last_activity: i64,
+    filling: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct PresenceUpdate {
+    kind: String,
+    campaign_id: String,
+    ornament_number: i16,
+    online: bool,
+    filling: bool,
+    online_count: usize,
+}
+
+fn presence_message(update: &PresenceUpdate) -> Result<Message, serde_json::Error> {
+    Ok(Message::Text(serde_json::to_string(update)?.into()))
+}
+
+async fn publish_presence(state: &AppState, campaign_id: &str, ornament_number: i16) {
+    let now = chrono::Utc::now().timestamp();
+    let presence = state.presence.lock().await;
+    let online_count = presence
+        .iter()
+        .filter(|((campaign, _), record)| campaign == campaign_id && record.connections > 0)
+        .count();
+    let record = presence.get(&(campaign_id.to_owned(), ornament_number));
+    let online = record.is_some_and(|item| item.connections > 0);
+    let filling =
+        record.is_some_and(|item| online && item.filling && now - item.last_activity <= 30);
+    drop(presence);
+    let _ = state.presence_events.send(PresenceUpdate {
+        kind: "presence".into(),
+        campaign_id: campaign_id.to_owned(),
+        ornament_number,
+        online,
+        filling,
+        online_count,
+    });
+}
+
+async fn presence_connection(mut socket: WebSocket, state: AppState, session: AuthSession) {
+    let is_admin = session.role == "admin";
+    let campaign_id = session
+        .campaign_id
+        .clone()
+        .unwrap_or_else(|| christmas_greetings::store::LEGACY_CAMPAIGN_ID.to_owned());
+    let ornament_number = if is_admin {
+        None
+    } else {
+        session.subject_id.parse::<i16>().ok()
+    };
+    let mut receiver = state.presence_events.subscribe();
+
+    if let Some(number) = ornament_number {
+        {
+            let mut presence = state.presence.lock().await;
+            let record = presence
+                .entry((campaign_id.clone(), number))
+                .or_insert(PresenceRecord {
+                    connections: 0,
+                    last_activity: 0,
+                    filling: false,
+                });
+            record.connections += 1;
+        }
+        publish_presence(&state, &campaign_id, number).await;
+    } else if is_admin {
+        let snapshot = state.presence.lock().await.clone();
+        for ((campaign, number), record) in snapshot {
+            let now = chrono::Utc::now().timestamp();
+            let online_count = state
+                .presence
+                .lock()
+                .await
+                .iter()
+                .filter(|((id, _), value)| id == &campaign && value.connections > 0)
+                .count();
+            let update = PresenceUpdate {
+                kind: "presence".into(),
+                campaign_id: campaign,
+                ornament_number: number,
+                online: record.connections > 0,
+                filling: record.connections > 0
+                    && record.filling
+                    && now - record.last_activity <= 30,
+                online_count,
+            };
+            if let Ok(message) = presence_message(&update) {
+                if socket.send(message).await.is_err() {
+                    return;
+                }
+            }
+        }
+    } else {
+        let _ = socket.close().await;
+        return;
+    }
+
+    let mut ping_interval = tokio::time::interval(Duration::from_secs(20));
+    let mut last_pong = Instant::now();
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Text(text))) if !is_admin => {
+                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                            if value.get("type").and_then(|v| v.as_str()) == Some("activity") {
+                                if let Some(number) = ornament_number {
+                                    if let Some(record) = state.presence.lock().await.get_mut(&(campaign_id.clone(), number)) {
+                                        record.last_activity = chrono::Utc::now().timestamp();
+                                        record.filling = true;
+                                    }
+                                    publish_presence(&state, &campaign_id, number).await;
+                                }
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Pong(_))) => last_pong = Instant::now(),
+                    Some(Ok(Message::Ping(payload))) => {
+                        if socket.send(Message::Pong(payload)).await.is_err() { break; }
+                    }
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+            event = receiver.recv() => {
+                if let Ok(update) = event {
+                    if is_admin || update.campaign_id == campaign_id {
+                        let outgoing = if is_admin {
+                            presence_message(&update)
+                        } else {
+                            Ok(Message::Text(serde_json::json!({
+                                "kind": "count",
+                                "online_count": update.online_count
+                            }).to_string().into()))
+                        };
+                        if let Ok(message) = outgoing {
+                            if socket.send(message).await.is_err() { break; }
+                        }
+                    }
+                }
+            }
+            _ = ping_interval.tick() => {
+                if last_pong.elapsed() > Duration::from_secs(45) { break; }
+                if socket.send(Message::Ping(Vec::new().into())).await.is_err() { break; }
+                if let Some(number) = ornament_number {
+                    let now = chrono::Utc::now().timestamp();
+                    let expired = {
+                        let mut presence = state.presence.lock().await;
+                        if let Some(record) = presence.get_mut(&(campaign_id.clone(), number)) {
+                            if record.filling && now - record.last_activity > 30 {
+                                record.filling = false;
+                                true
+                            } else { false }
+                        } else { false }
+                    };
+                    if expired { publish_presence(&state, &campaign_id, number).await; }
+                }
+            }
+        }
+    }
+
+    if let Some(number) = ornament_number {
+        let mut presence = state.presence.lock().await;
+        let key = (campaign_id.clone(), number);
+        if let Some(record) = presence.get_mut(&key) {
+            record.connections = record.connections.saturating_sub(1);
+            if record.connections == 0 {
+                presence.remove(&key);
+            }
+        }
+        drop(presence);
+        publish_presence(&state, &campaign_id, number).await;
+    }
+}
+
 async fn presence_ws(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
