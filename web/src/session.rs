@@ -98,6 +98,18 @@ pub(crate) async fn load_session_data(state: AppState, user: &User) {
     trace("data: SSE and presence WebSockets connected");
 }
 
+async fn exchange_invitation(token: String) -> Result<User, ApiError> {
+    let body = serde_json::json!({ "token": token });
+    post_json::<User>("/api/auth/participant/exchange", &body, None).await
+}
+
+async fn accept_invitation_session(state: AppState, user: User) {
+    reset_session_state(&state);
+    restore_draft(&state, &user.subject_id);
+    state.user.set(Some(user.clone()));
+    load_session_data(state, &user).await;
+}
+
 pub(crate) fn begin_invitation(state: AppState, token: String) {
     if state.exchanging.replace(true) {
         trace("invite: exchange skipped (already exchanging)");
@@ -106,8 +118,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
 
     spawn_local(async move {
         trace("invite: exchange started");
-        let body = serde_json::json!({ "token": token });
-        let result = post_json::<User>("/api/auth/participant/exchange", &body, None).await;
+        let result = exchange_invitation(token).await;
 
         // The invitation token is single-use and is no longer needed after the exchange attempt.
         // Always leave the invitation route so a failed exchange cannot be restarted by watch_routes.
@@ -116,13 +127,8 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         match result {
             Ok(user) => {
                 trace("exchange ok");
-                reset_session_state(&state);
-                trace("session reset");
-                restore_draft(&state, &user.subject_id);
-                state.user.set(Some(user.clone()));
-                trace("user set");
-                load_session_data(state.clone(), &user).await;
-                trace("data loaded");
+                accept_invitation_session(state.clone(), user).await;
+                trace("invitation session accepted");
             }
             Err(error) => {
                 trace(&format!("exchange error: {error}"));
