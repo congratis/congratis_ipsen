@@ -5,7 +5,7 @@ use super::engine::{sx, sxe, Ext};
 /// Базовая «пилюля» (плашка и вторичная кнопка).
 pub(crate) const PILL: &str = "border-radius:30px;padding:11px 19px;border:1px solid #d8b96d66;color:#f8e9c4;background:#0b2c24d9";
 const PRIMARY: &str = "border:0;background:linear-gradient(120deg,#f0d58d,var(--gold-2));color:var(--ink);font-weight:700";
-const PLAYFAIR: &str = "'Playfair Display',serif";
+
 const PANEL: &str = "width:min(100%,480px);margin:34px auto;padding:34px 30px;border:1px solid #d8b96d66;border-radius:20px;background:linear-gradient(145deg,#174336,#0a251f);box-shadow:0 25px 90px #0006;text-align:left";
 const DIALOG_P: &str = "color:#e5e6d8;line-height:1.65;white-space:pre-wrap";
 const MODAL: &str = "position:fixed;inset:0;display:flex;align-items:center;justify-content:center;border:0;margin:0;max-width:none;max-height:none;width:100%;height:100%;background:transparent;color:inherit";
@@ -15,9 +15,6 @@ pub(crate) fn pill() -> String {
 }
 pub(crate) fn secondary() -> String {
     sx(PILL)
-}
-pub(crate) fn secondary_with(extra: &str) -> String {
-    sx(&format!("{PILL};{extra}"))
 }
 pub(crate) fn primary() -> String {
     sx(&format!("{PILL};{PRIMARY}"))
@@ -84,21 +81,8 @@ pub(crate) fn online_count() -> String {
     sx(&format!("{PILL};padding:8px 13px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap"))
 }
 
-pub(crate) fn legend() -> String {
-    sxe("display:flex;justify-content:center;gap:24px;flex-wrap:wrap;color:#c3d5c9;font-size:12px;margin:18px auto", &[Ext::Media("(min-width:900px)", "justify-content:flex-start;gap:18px;margin:12px 0")])
-}
 
-pub(crate) fn legend_item() -> String {
-    sx("display:flex;align-items:center;gap:8px")
-}
 
-pub(crate) fn dot(filled: bool) -> String {
-    sx(if filled {
-        "width:9px;height:9px;border-radius:50%;display:inline-block;background:#c74b50"
-    } else {
-        "width:9px;height:9px;border-radius:50%;display:inline-block;background:#d6a64e"
-    })
-}
 
 pub(crate) fn note() -> String {
     sx("font-size:13px;color:#ffd0a0;min-height:18px;margin-top:12px;white-space:pre-wrap")
@@ -170,9 +154,6 @@ pub(crate) fn ornament_presenting() -> String {
     )
 }
 
-pub(crate) fn presentation_launch() -> String {
-    sx("pointer-events:auto;flex:none;border:1px solid #f8e9c4aa;border-radius:999px;padding:8px 13px;background:linear-gradient(120deg,#f0d58d,var(--gold-2));color:var(--ink);font-weight:800;font-size:12px;box-shadow:0 3px 12px #0008")
-}
 
 pub(crate) fn overlay() -> String {
     sxe(
@@ -215,9 +196,6 @@ pub(crate) fn nav_secondary_dialog() -> String {
             Ext::Media("(max-width:480px)", "padding:9px 10px;font-size:12px"),
         ],
     )
-}
-pub(crate) fn nav_secondary_presentation() -> String {
-    sx(&format!("{PILL};padding:10px 16px"))
 }
 
 pub(crate) fn greeting_counter() -> String {
@@ -445,13 +423,7 @@ pub(crate) fn leaderboard_title() -> String {
     sxe("margin:0 0 14px;text-align:center;color:var(--gold);font:600 21px 'Playfair Display',serif", &[Ext::Media("(max-width:760px)", "font-size:17px;margin-bottom:8px")])
 }
 
-pub(crate) fn leaderboard_row() -> String {
-    sx("display:flex;align-items:center;gap:12px;padding:10px 14px;margin:7px 0;border:1px solid #e8c77b45;border-radius:12px;background:#061d18a8")
-}
 
-pub(crate) fn leaderboard_rank() -> String {
-    sx("display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:#d9b96d;color:#183329;font-weight:800")
-}
 
 pub(crate) fn leaderboard_name() -> String {
     sx("flex:1;color:var(--cream);font-size:14px")
@@ -483,26 +455,11 @@ pub(crate) fn ipsen_brand_img() -> String {
     sx("display:block;width:100%;height:100%;object-fit:contain")
 }
 
-pub(crate) fn no_invitation_art() -> String {
-    sxe("width:min(100%,760px);margin:18px auto 24px;overflow:hidden;border:1px solid #d8b96d66;border-radius:18px;background:#10251e;box-shadow:0 22px 75px #0007", &[Ext::Media("(max-width:600px)", "margin:14px auto 20px;border-radius:12px")])
-}
 
-pub(crate) fn no_invitation_img() -> String {
-    sx("display:block;width:100%;height:auto;aspect-ratio:1280/853;object-fit:contain")
-}
 
 pub(crate) fn panel() -> String {
     sxe(
         PANEL,
-        &[Ext::Media("(max-width:600px)", "padding:28px 20px")],
-    )
-}
-pub(crate) fn panel_title() -> String {
-    sx("font:600 28px 'Playfair Display',serif;text-align:center;margin:10px 0 18px")
-}
-pub(crate) fn adm_create_campaign() -> String {
-    sxe(
-        &format!("{PANEL};margin:28px auto"),
         &[Ext::Media("(max-width:600px)", "padding:28px 20px")],
     )
 }
