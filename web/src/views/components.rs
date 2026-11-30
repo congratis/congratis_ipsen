@@ -104,3 +104,55 @@ pub(crate) fn nav_button(
         }))
     })
 }
+
+
+/// Атрибуты текстового поля админской формы.
+pub(crate) struct FieldAttrs {
+    pub(crate) input_type: &'static str,
+    pub(crate) max_length: Option<&'static str>,
+    pub(crate) autocomplete: Option<&'static str>,
+}
+
+/// Поле админской формы с постоянной ARIA-областью ошибки.
+pub(crate) fn admin_field(
+    label: &'static str,
+    id: &str,
+    value: &Mutable<String>,
+    error: &Mutable<Option<String>>,
+    attrs: FieldAttrs,
+) -> Dom {
+    let error_id = format!("{id}-error");
+    html!("label", {
+        .class(styles::adm_list_label())
+        .text(label)
+        .child(html!("input", {
+            .class(styles::adm_list_input())
+            .attr("id", id)
+            .attr("type", attrs.input_type)
+            .attr("aria-describedby", &error_id)
+            .attr_signal("aria-invalid", error.signal_cloned().map(|message| {
+                if message.is_some() { "true" } else { "false" }
+            }))
+            .apply_if(attrs.max_length.is_some(), |builder| {
+                builder.attr("maxlength", attrs.max_length.unwrap_or_default())
+            })
+            .apply_if(attrs.autocomplete.is_some(), |builder| {
+                builder.attr("autocomplete", attrs.autocomplete.unwrap_or_default())
+            })
+            .prop("value", &value.get_cloned())
+            .event(clone!(value, error => move |event: events::Input| {
+                if let Some(next) = crate::browser::input_value(&event) {
+                    value.set(next);
+                    error.set(None);
+                }
+            }))
+        }))
+        .child(html!("span", {
+            .class(styles::adm_notice())
+            .style("display", "block")
+            .attr("id", &error_id)
+            .attr("role", "alert")
+            .text_signal(error.signal_cloned().map(|message| message.unwrap_or_default()))
+        }))
+    })
+}

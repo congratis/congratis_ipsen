@@ -44,31 +44,17 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                     .class(styles::muted())
                     .text("Каждому участнику будет выдана личная ссылка.")
                 }))
-                .child(html!("label", {
-                    .class(styles::adm_list_label())
-                    .text("Название кампании")
-                    .child(html!("input", {
-                        .class(styles::adm_list_input())
-                        .attr("type", "text").attr("maxlength", "100")
-                        .attr("aria-label", "Название кампании")
-                        .attr("aria-describedby", "admin-campaign-name-error")
-                        .attr_signal("aria-invalid", name_error.signal_cloned().map(|error| if error.is_some() { "true" } else { "false" }))
-                        .prop("value", &state.admin.campaign_name.get_cloned())
-                        .event(clone!(state, name_error => move |event: events::Input| {
-                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                                state.admin.campaign_name.set(input.value());
-                                name_error.set(None);
-                            }
-                        }))
-                    }))
-                    .child(html!("span", {
-                        .class(styles::adm_notice())
-                        .style("display", "block")
-                        .attr("id", "admin-campaign-name-error")
-                        .attr("role", "alert")
-                        .text_signal(name_error.signal_cloned().map(|error| error.unwrap_or_default()))
-                    }))
-                }))
+                .child(crate::views::components::admin_field(
+                    "Название кампании",
+                    "admin-campaign-name",
+                    &state.admin.campaign_name,
+                    &name_error,
+                    crate::views::components::FieldAttrs {
+                        input_type: "text",
+                        max_length: Some("100"),
+                        autocomplete: Some("off"),
+                    },
+                ))
                 .child(html!("div", {
                     .class(styles::adm_list_label())
                     .child(html!("span", {.text("Количество участников")}))
@@ -277,32 +263,17 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                     .child(html!("li", {.text(&format!("{likes} лайков"))}))
                     .child(html!("li", {.text(&format!("{invitation_count} приглашений: все ссылки перестанут работать"))}))
                 }))
-                .child(html!("label", {
-                    .class(styles::adm_list_label())
-                    .text("Введите название кампании для подтверждения")
-                    .child(html!("input", {
-                        .class(styles::adm_list_input())
-                        .attr("type", "text")
-                        .attr("autocomplete", "off")
-                        .attr("aria-label", "Подтверждение названия кампании")
-                        .attr("aria-describedby", &format!("{dialog_id}-confirmation-error"))
-                        .attr_signal("aria-invalid", confirmation_error.signal_cloned().map(|error| if error.is_some() { "true" } else { "false" }))
-                        .prop("value", &confirmation.get_cloned())
-                        .event(clone!(confirmation, confirmation_error => move |event: events::Input| {
-                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                                confirmation.set(input.value());
-                                confirmation_error.set(None);
-                            }
-                        }))
-                    }))
-                    .child(html!("span", {
-                        .class(styles::adm_notice())
-                        .style("display", "block")
-                        .attr("id", &format!("{dialog_id}-confirmation-error"))
-                        .attr("role", "alert")
-                        .text_signal(confirmation_error.signal_cloned().map(|error| error.unwrap_or_default()))
-                    }))
-                }))
+                .child(crate::views::components::admin_field(
+                    "Введите название кампании для подтверждения",
+                    &format!("{dialog_id}-confirmation"),
+                    &confirmation,
+                    &confirmation_error,
+                    crate::views::components::FieldAttrs {
+                        input_type: "text",
+                        max_length: None,
+                        autocomplete: Some("off"),
+                    },
+                ))
                 .child(html!("div", {
                     .style("display", "flex")
                     .style("justify-content", "flex-end")
