@@ -167,6 +167,10 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                     }
                     current.presentation.audio.set(None);
                     current.presentation.music_playing.set(false);
+                    // Keep the first slide visible until the user explicitly resumes
+                    // after the browser's autoplay policy has rejected audio.
+                    current.presentation.paused.set(true);
+                    clear_presentation_timeout(&current);
                     set_note(&current, "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.");
                 } else {
                     current.presentation.music_playing.set(true);
