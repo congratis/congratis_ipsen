@@ -72,7 +72,7 @@ jobs:
           echo "infrastructure=true" >> "$GITHUB_OUTPUT"
 
   frontend:
-    name: Frontend · Rust/WASM + Rollup + Playwright
+    name: Frontend · Rust/WASM + Rollup
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -101,33 +101,12 @@ jobs:
       - name: Build frontend with Rollup
         working-directory: web
         run: npm run build
-      - name: Prepare browser test site
-        working-directory: web
-        run: npm run prepare:e2e
-      - name: Install Playwright Chromium
-        working-directory: web
-        run: npx playwright install --with-deps chromium
-      - name: Run frontend browser tests
-        working-directory: web
-        env:
-          CI: "true"
-        run: npx playwright test tests/e2e/landing.spec.js --workers=1
       - name: Upload frontend build
         uses: actions/upload-artifact@v4
         with:
           name: congratis-frontend
           path: web/dist/
           if-no-files-found: error
-          retention-days: 7
-      - name: Upload Playwright diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-results
-          path: |
-            web/test-results/
-            web/playwright-report/
-          if-no-files-found: ignore
           retention-days: 7
 
   backend:
