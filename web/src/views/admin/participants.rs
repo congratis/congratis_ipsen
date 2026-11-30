@@ -10,6 +10,7 @@ use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
 
+/// Перезагружает список участников и агрегаты кампании после admin-мутации.
 async fn refresh_campaign(state: AppState, campaign_id: String) {
     load_campaign_participants(state.clone(), &campaign_id).await;
     load_campaigns(state).await;
