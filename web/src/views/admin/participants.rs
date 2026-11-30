@@ -283,7 +283,7 @@ fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) 
                 "Удалить кампанию вместе с поздравлениями и фото. Действие необратимо."
             })
         }))
-        .apply_if(!protected, |b| b.child(delete_campaign_dialog(state, &campaign.id, &campaign.name)))
+        .apply_if(!protected, |b| b.child(delete_campaign_dialog(state, campaign)))
     })
 }
 
