@@ -471,6 +471,46 @@ fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[Participant]) -> Dom
     })
 }
 
+
+/// Пустое состояние до первого поздравления с действующей кнопкой напоминания.
+fn no_greetings_reminder(state: &AppState) -> Dom {
+    let state = state.clone();
+    let campaign_name = state
+        .admin
+        .selected_campaign
+        .lock_ref()
+        .as_ref()
+        .map(|campaign| campaign.name.clone())
+        .unwrap_or_else(|| "нашей ёлке".to_owned());
+    let reminder = format!(
+        "Привет! Приглашаем тебя оставить поздравление в кампании «{campaign_name}». Открой личную ссылку и добавь своё пожелание. Будем рады твоему участию!"
+    );
+    html!("section", {
+        .class(styles::adm_empty_state())
+        .child(html!("strong", {.text("Пока никто не отправил поздравление")}))
+        .child(html!("p", {.text("Отправь участникам короткое напоминание о личных приглашениях.")}))
+        .child(html!("button", {
+            .class(styles::adm_header_button())
+            .attr("type", "button")
+            .text("Копировать текст напоминания")
+            .event(clone!(state, reminder => move |_: events::Click| {
+                let current = state.clone();
+                if let Some(window) = web_sys::window() {
+                    let promise = window.navigator().clipboard().write_text(&reminder);
+                    spawn_local(async move {
+                        match JsFuture::from(promise).await {
+                            Ok(_) => set_note(&current, "Текст напоминания скопирован."),
+                            Err(_) => set_note(&current, "Не удалось скопировать текст. Проверьте разрешение браузера на буфер обмена."),
+                        }
+                    });
+                } else {
+                    set_note(&current, "Буфер обмена недоступен в этом браузере.");
+                }
+            }))
+        }))
+    })
+}
+
 /// Таблица участников: №, участник, статус, лайки, действия. Фильтры по группам
 /// включаются `show_filters`; выбранная группа хранится в `AdminState`.
 pub(crate) fn participants_table(
@@ -484,6 +524,10 @@ pub(crate) fn participants_table(
     let filter = state.admin.participant_filter.clone();
     let participants = Rc::new(participants);
     html!("section", {
+        .apply_if(
+            show_filters && participants.iter().all(|item| !item.submitted),
+            |b| b.child(no_greetings_reminder(&state)),
+        )
         .apply_if(show_filters, |b| b.child(filter_bar(&filter, &participants)))
         .child_signal(filter.signal().map(clone!(state, participants, invitation_base, refresh => move |active| {
             let active = if show_filters { active } else { ParticipantFilter::All };

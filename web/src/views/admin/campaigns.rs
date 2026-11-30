@@ -451,7 +451,20 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                         html!("p", {.class(styles::muted()).text("Загружаем кампании…")})
                     }
                 },
-                Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Пока нет кампаний", "Создай новую кампанию, чтобы выпустить персональные приглашения."),
+                Some(items) if items.is_empty() => html!("section", {
+                    .class(styles::adm_empty_state())
+                    .child(html!("strong", {.text("Пока нет кампаний")}))
+                    .child(html!("p", {.text("Создай новую кампанию, чтобы выпустить персональные приглашения.")}))
+                    .child(html!("button", {
+                        .class(styles::primary())
+                        .attr("type", "button")
+                        .text("Создать первую кампанию")
+                        .event(clone!(state => move |event: events::Click| {
+                            remember_dialog_trigger(&state, &event);
+                            open_dialog("admin-create-campaign-dialog");
+                        }))
+                    }))
+                }),
                 Some(items) => {
                     let filtered = filter_campaigns(&items, &query);
                     if filtered.is_empty() {
