@@ -34,7 +34,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
             let greetings = state.greetings.signal_cloned(),
             let top = top_tab.signal() => (greetings, *top)
         }.map(clone!(state => move |(greetings, top)| {
-            let mut items = greetings;
+            let mut items = greetings.clone();
             if top {
                 items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then_with(|| a.ornament_number.cmp(&b.ornament_number)));
             }
@@ -53,9 +53,9 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                     .style("display", "flex")
                     .style("flex-direction", "column")
                     .style("gap", "9px")
-                    .children(items.into_iter().map(clone!(state => move |greeting| {
-                        greeting_card(&state, greeting.clone(), own, top)
-                    })))
+                    .children(items.into_iter()
+                        .map(|greeting| greeting_card(&state, greeting, own, top))
+                        .collect::<Vec<_>>())
                 })
             })
         })))
@@ -125,7 +125,7 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
                     .text(&greeting.message)
                 }))
             }))
-            .event(clone!(state => move |event: events::Click| {
+             .event(clone!(state, greeting => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 state.selected.set(Some(greeting.clone()));
                 open_dialog("greeting-dialog");
