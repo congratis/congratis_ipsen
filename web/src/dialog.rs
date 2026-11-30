@@ -1,7 +1,7 @@
 //! Диалоги: фокус-ловушка, возврат фокуса, клавиатура.
 
 use crate::prelude::*;
-use crate::presentation::exit_presentation;
+use crate::presentation::{exit_presentation, key_action, KeyAction, Layer};
 use crate::state::AppState;
 
 pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
@@ -172,49 +172,82 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
     Some(())
 }
 
+fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: KeyAction) {
+    match action {
+        KeyAction::CloseGreeting => {
+            event.prevent_default();
+            state.selected.set(None);
+            restore_dialog_focus(state);
+        }
+        KeyAction::CloseSubmission => {
+            event.prevent_default();
+            close_dialog(state, SUBMISSION_DIALOG_ID);
+        }
+        KeyAction::TrapFocus(dialog_id) => {
+            trap_dialog_focus(event, dialog_id);
+        }
+        KeyAction::ExitPresentation => {
+            event.prevent_default();
+            exit_presentation(state.clone());
+        }
+        KeyAction::Prev => {
+            event.prevent_default();
+            crate::presentation::step_prev(state);
+        }
+        KeyAction::Next => {
+            event.prevent_default();
+            crate::presentation::step_next(state);
+        }
+        KeyAction::TogglePause => {
+            event.prevent_default();
+            crate::presentation::toggle_presentation_pause(state.clone());
+        }
+        KeyAction::ToggleMute => {
+            event.prevent_default();
+            crate::presentation::toggle_music_mute(state.clone());
+        }
+        KeyAction::ToggleFullscreen => {
+            event.prevent_default();
+            crate::presentation::toggle_presentation_fullscreen();
+        }
+    }
+}
+
 pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
     let Some(document) = crate::browser::win().and_then(|window| window.document()) else {
         return;
     };
     let callback =
         Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
-            if state.selected.get_cloned().is_some() {
-                match event.key().as_str() {
-                    "Escape" => {
-                        event.prevent_default();
-                        state.selected.set(None);
-                        restore_dialog_focus(&state);
-                    }
-                    "Tab" => {
-                        trap_dialog_focus(&event, "greeting-dialog");
-                    }
-                    _ => {}
-                }
+            let key = event.key();
+            let modal_layer = if state.selected.get_cloned().is_some() {
+                Some(Layer::Greeting)
             } else if crate::browser::win()
                 .and_then(|window| window.document())
-                .and_then(|document| document.get_element_by_id("submission-dialog"))
+                .and_then(|document| document.get_element_by_id(SUBMISSION_DIALOG_ID))
                 .is_some()
             {
-                match event.key().as_str() {
-                    "Escape" => {
-                        event.prevent_default();
-                        close_dialog(&state, SUBMISSION_DIALOG_ID);
-                    }
-                    "Tab" => {
-                        trap_dialog_focus(&event, "submission-dialog");
-                    }
-                    _ => {}
+                Some(Layer::Submission)
+            } else {
+                None
+            };
+
+            if let Some(layer) = modal_layer {
+                if let Some(action) = key_action(layer, &key) {
+                    apply_key_action(&state, &event, action);
                 }
-            } else if let Some(dialog_id) = crate::browser::win()
+                return;
+            }
+
+            if let Some(dialog_id) = crate::browser::win()
                 .and_then(|window| window.document())
                 .and_then(|document| document.query_selector("dialog[open]").ok().flatten())
                 .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
                 .map(|dialog| dialog.id())
                 .filter(|dialog_id| dialog_id != "presentation-dialog")
             {
-                // Общая клавиатурная поддержка админ-диалогов. Диалог ссылок
-                // сам блокирует Escape, пока организатор не подтвердит сохранение.
-                match event.key().as_str() {
+                // Диалог ссылок сам блокирует Escape, пока организатор не подтвердит сохранение.
+                match key.as_str() {
                     "Escape" if !event.default_prevented() => {
                         event.prevent_default();
                         close_dialog(&state, &dialog_id);
@@ -224,7 +257,10 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     }
                     _ => {}
                 }
-            } else if state.presentation.active.get() {
+                return;
+            }
+
+            if state.presentation.active.get() {
                 // Не перехватываем клавиши, пока пользователь управляет полем громкости.
                 let editing = event
                     .target()
@@ -233,43 +269,8 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                         matches!(target.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
                             || target.get_attribute("contenteditable").as_deref() == Some("true")
                     });
-                match event.key().as_str() {
-                    "Escape" => {
-                        event.prevent_default();
-                        exit_presentation(state.clone());
-                    }
-                    _ if editing => {}
-                    "ArrowLeft" => {
-                        event.prevent_default();
-                        crate::presentation::step_prev(&state);
-                    }
-                    "ArrowRight" => {
-                        event.prevent_default();
-                        crate::presentation::step_next(&state);
-                    }
-                    " " | "Spacebar" => {
-                        event.prevent_default();
-                        crate::presentation::toggle_presentation_pause(state.clone());
-                    }
-                    "m" | "M" => {
-                        event.prevent_default();
-                        crate::presentation::toggle_music_mute(state.clone());
-                    }
-                    "f" | "F" => {
-                        event.prevent_default();
-                        if let Some(document) =
-                            crate::browser::win().and_then(|window| window.document())
-                        {
-                            if document.fullscreen_element().is_some() {
-                                document.exit_fullscreen();
-                            } else if let Some(dialog) =
-                                document.get_element_by_id("presentation-dialog")
-                            {
-                                let _ = dialog.request_fullscreen();
-                            }
-                        }
-                    }
-                    _ => {}
+                if let Some(action) = key_action(Layer::Presentation { editing }, &key) {
+                    apply_key_action(&state, &event, action);
                 }
             }
         });
