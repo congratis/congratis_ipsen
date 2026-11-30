@@ -24,17 +24,14 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
             crate::views::components::ModalCfg {
                 id: "admin-create-campaign-dialog".to_owned(),
                 title_id: "admin-create-campaign-title".to_owned(),
+                close_label: Some("Закрыть создание кампании"),
+                on_close: Some(Box::new(clone!(state => move || {
+                    close_dialog(&state, "admin-create-campaign-dialog");
+                }))),
                 block_escape: false,
             },
             || html!("section", {
                 .class(styles::adm_dialog_box())
-                .child(html!("button", {
-                    .class(styles::close())
-                    .attr("type", "button")
-                    .attr("aria-label", "Закрыть создание кампании")
-                    .text("×")
-                    .event(clone!(state => move |_: events::Click| { close_dialog(&state, "admin-create-campaign-dialog"); }))
-                }))
                 .child(html!("div", {.class(styles::kicker_center()).text("НОВАЯ КАМПАНИЯ")}))
                 .child(html!("h2", {
                     .class(styles::adm_create_title())
@@ -225,17 +222,14 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
             crate::views::components::ModalCfg {
                 id: dialog_id.clone(),
                 title_id: title_id.clone(),
+                close_label: Some("Закрыть удаление кампании"),
+                on_close: Some(Box::new(clone!(state, dialog_id => move || {
+                    close_dialog(&state, &dialog_id);
+                }))),
                 block_escape: false,
             },
             || html!("section", {
                 .class(styles::adm_dialog_box())
-                .child(html!("button", {
-                    .class(styles::close())
-                    .attr("type", "button")
-                    .attr("aria-label", "Закрыть удаление кампании")
-                    .text("×")
-                    .event(clone!(state, dialog_id => move |_: events::Click| close_dialog(&state, &dialog_id)))
-                }))
                 .child(html!("div", {.class(styles::kicker_center()).text("ОПАСНАЯ ЗОНА")}))
                 .child(html!("h2", {
                     .class(styles::adm_create_title())
