@@ -2,7 +2,7 @@
 
 use crate::api::{post_empty, post_json};
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::dialog::open_dialog;
+use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::models::{CampaignAdminItem, CreatedInvitation, InvitationLink, Participant};
 use crate::prelude::*;
 use crate::state::{AppState, ParticipantFilter};
@@ -50,12 +50,18 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                     })))
                     .child(tab_bar(&active_tab))
                     .child_signal(active_tab.signal_cloned().map(clone!(state, campaign_id, campaign_for_tabs => move |tab| {
-                        Some(match tab.as_str() {
-                            "participants" => participants_tab(&state, &campaign_id),
-                            "invitations" => invitations_tab(&state, &campaign_id),
-                            "leaderboard" => leaderboard_tab(&state),
-                            _ => settings_tab(&state, &campaign_for_tabs),
-                        })
+                        Some(html!("div", {
+                            .attr("id", "campaign-tabpanel")
+                            .attr("role", "tabpanel")
+                            .attr("tabindex", "0")
+                            .attr("aria-labelledby", &format!("campaign-tab-{tab}"))
+                            .child(match tab.as_str() {
+                                "participants" => participants_tab(&state, &campaign_id),
+                                "invitations" => invitations_tab(&state, &campaign_id),
+                                "leaderboard" => leaderboard_tab(&state),
+                                _ => settings_tab(&state, &campaign_for_tabs),
+                            })
+                        }))
                     })))
                 })
             })
@@ -134,7 +140,8 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
         .child(html!("button", {
             .class(styles::primary())
             .text("Добавить приглашения")
-            .event(clone!(state, campaign_id => move |_: events::Click| {
+            .event(clone!(state, campaign_id => move |event: events::Click| {
+                remember_dialog_trigger(&state, &event);
                 let count = match state.admin.campaign_invite_count.get_cloned().parse::<i16>() {
                     Ok(value) if (1..=35).contains(&value) => value,
                     _ => { set_note(&state, "Количество новых приглашений должно быть от 1 до 35"); return; }
@@ -446,6 +453,7 @@ fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) 
 fn tab_bar(active: &Mutable<String>) -> Dom {
     html!("nav", {
         .class(styles::adm_tabs())
+        .attr("role", "tablist")
         .attr("aria-label", "Разделы кампании")
         .child(tab_button("Участники", "participants", active))
         .child(tab_button("Приглашения", "invitations", active))
@@ -459,6 +467,8 @@ fn tab_button(label: &'static str, id: &'static str, active: &Mutable<String>) -
         .class(styles::adm_tab())
         .attr("type", "button")
         .attr("role", "tab")
+        .attr("id", &format!("campaign-tab-{id}"))
+        .attr("aria-controls", "campaign-tabpanel")
         .attr_signal("aria-selected", active.signal_cloned().map(move |selected| if selected == id { "true" } else { "false" }))
         .style_signal("color", active.signal_cloned().map(move |selected| if selected == id { "var(--cream)" } else { "var(--muted)" }))
         .style_signal("border-bottom-color", active.signal_cloned().map(move |selected| if selected == id { "var(--gold)" } else { "transparent" }))
@@ -746,7 +756,8 @@ fn invitation_actions(
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Перевыпустить ссылку")
-            .event(clone!(state, refresh => move |_: events::Click| {
+            .event(clone!(state, refresh => move |event: events::Click| {
+                remember_dialog_trigger(&state, &event);
                 let csrf = state.csrf();
                 let current = state.clone();
                 let refresh = refresh.clone();
