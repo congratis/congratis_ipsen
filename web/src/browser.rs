@@ -13,19 +13,30 @@ pub(crate) fn win() -> Option<Window> {
 }
 
 /// Преобразует boolean-сигнал в строковое значение HTML-атрибута.
-pub(crate) fn bool_attr<S>(signal: S) -> impl Signal<Item = &'static str>
+pub(crate) fn aria_bool<S>(signal: S) -> impl Signal<Item = &'static str>
 where
     S: Signal<Item = bool> + 'static,
 {
     signal.map(|value| if value { "true" } else { "false" })
 }
 
-/// Извлекает значение из события input.
+/// Извлекает значение из события input или textarea.
 pub(crate) fn input_value(event: &Input) -> Option<String> {
-    event
-        .target()
-        .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
-        .map(|input| input.value())
+    let target = event.target()?;
+    target
+        .dyn_ref::<HtmlInputElement>()
+        .map(HtmlInputElement::value)
+        .or_else(|| target.dyn_ref::<HtmlTextAreaElement>().map(HtmlTextAreaElement::value))
+}
+
+/// Привязывает текстовый signal к input/textarea без повторения event-target boilerplate.
+pub(crate) fn bind(value: &Mutable<String>) -> impl FnMut(Input) + 'static {
+    let value = value.clone();
+    move |event| {
+        if let Some(next) = input_value(&event) {
+            value.set(next);
+        }
+    }
 }
 
 /// Возвращает origin текущей страницы или пустую строку вне браузера.

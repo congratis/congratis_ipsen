@@ -1,7 +1,7 @@
 //! Админка: участники кампании.
 
 use crate::api::{post_empty, post_json};
-use crate::browser::{bool_attr, confirm, input_value, invite_url};
+use crate::browser::{aria_bool, bind, confirm, input_value, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::models::{CampaignAdminItem, CreatedInvitation, InvitationLink, Participant};
@@ -131,11 +131,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 .attr("type", "number").attr("min", &congratis_domain::MIN_CAMPAIGN_PARTICIPANTS.to_string()).attr("max", &congratis_domain::MAX_CAMPAIGN_PARTICIPANTS.to_string()).attr("step", "1")
                 .attr("aria-label", "Количество новых приглашений")
                 .prop("value", &state.admin.campaign_invite_count.get_cloned())
-                .event(clone!(state => move |event: events::Input| {
-                    if let Some(value) = input_value(&event) {
-                        state.admin.campaign_invite_count.set(value);
-                    }
-                }))
+                .event(bind(&state.admin.campaign_invite_count))
             }))
         }))
         .child(html!("button", {
@@ -743,7 +739,7 @@ fn actions_cell(
             .child(html!("button", {
                 .class(styles::adm_item_button())
                 .attr("type", "button")
-                .attr_signal("aria-expanded", bool_attr(more_open.signal()))
+                .attr_signal("aria-expanded", aria_bool(more_open.signal()))
                 .text("Ещё")
                 .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
             }))

@@ -5,6 +5,27 @@ use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
 use crate::state::AppState;
 use crate::styles;
+use futures_signals::signal::Signal;
+
+
+/// Отображает удалённый список в трёх состояниях: загрузка, пустой список и данные.
+pub(crate) fn remote_list<T: 'static>(
+    source: impl Signal<Item = Option<Vec<T>>> + 'static,
+    loading: &'static str,
+    empty: impl Fn() -> Dom + 'static,
+    ready: impl Fn(Vec<T>) -> Dom + 'static,
+) -> impl Signal<Item = Option<Dom>> {
+    source.map(move |data| {
+        Some(match data {
+            None => html!("p", {
+                .class(styles::muted())
+                .text(loading)
+            }),
+            Some(items) if items.is_empty() => empty(),
+            Some(items) => ready(items),
+        })
+    })
+}
 
 pub(crate) fn field(
     label: &'static str,
