@@ -134,6 +134,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 .event(clone!(state => move |event: events::Input| {
                     if let Some(value) = input_value(&event) {
                         state.admin.campaign_invite_count.set(value);
+                    }
                 }))
             }))
         }))
