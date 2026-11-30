@@ -1095,3 +1095,21 @@ pub(crate) fn cta_primary() -> String {
 pub(crate) fn cta_secondary() -> String {
     sx("flex:1 1 160px;min-height:46px;padding:11px 16px;border:1px solid #f8e9c4aa;border-radius:999px;background:transparent;color:var(--cream);font-weight:700")
 }
+
+
+// Гостевой лендинг: карточка входа и её типографика.
+pub(crate) fn guest_invitation_panel() -> String {
+    sx("width:min(100%,520px);margin:0 auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:#071e19d9")
+}
+pub(crate) fn guest_invitation_title() -> String {
+    sx("margin:0 0 8px;font:600 24px 'Playfair Display',serif;color:var(--gold)")
+}
+pub(crate) fn guest_invitation_description() -> String {
+    sx("margin:0 0 16px;color:#c3d5c9;font-size:14px;line-height:1.5")
+}
+pub(crate) fn guest_invitation_label() -> String {
+    sx("display:block;text-align:left;margin:0 0 12px")
+}
+pub(crate) fn guest_online_dot() -> String {
+    sx("display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:#77d69a;box-shadow:0 0 8px #77d69a")
+}
