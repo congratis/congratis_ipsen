@@ -354,7 +354,6 @@ fn leaderboard_tab(state: &AppState) -> Dom {
         .map(|campaign| campaign.id)
         .unwrap_or_default();
     let empty_state = state.clone();
-    let ready_state = state.clone();
 
     html!("div", {
         .child_signal(remote_list(
