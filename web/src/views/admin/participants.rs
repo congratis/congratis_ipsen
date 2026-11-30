@@ -216,11 +216,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
 }
 
 /// Отдельный список приглашений: статус, дата выдачи и действия по каждому шару.
-fn invitations_list(
-    state: &AppState,
-    mut items: Vec<Participant>,
-    campaign_id: String,
-) -> Dom {
+fn invitations_list(state: &AppState, mut items: Vec<Participant>, campaign_id: String) -> Dom {
     items.sort_by_key(|item| item.ornament_number);
     let total = items.len();
     html!("section", {
@@ -243,11 +239,7 @@ fn invitations_list(
     })
 }
 
-fn invitation_row(
-    state: &AppState,
-    participant: &Participant,
-    campaign_id: &str,
-) -> Dom {
+fn invitation_row(state: &AppState, participant: &Participant, campaign_id: &str) -> Dom {
     let number = participant.ornament_number;
     let revoked = participant.revoked;
     let opened = participant.activated || participant.submitted;
@@ -610,11 +602,7 @@ fn table_head() -> Dom {
     })
 }
 
-fn participant_row(
-    state: &AppState,
-    participant: &Participant,
-    campaign_id: &str,
-) -> Dom {
+fn participant_row(state: &AppState, participant: &Participant, campaign_id: &str) -> Dom {
     let number = participant.ornament_number;
     let participant_status = status(participant);
     let name = participant
@@ -698,11 +686,7 @@ fn actions_cell(
     }
 }
 
-fn waiting_actions(
-    state: &AppState,
-    number: i16,
-    campaign_id: &str,
-) -> Dom {
+fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
     let more_open = Mutable::new(false);
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
@@ -731,11 +715,7 @@ fn waiting_actions(
     })
 }
 
-fn invitation_actions(
-    state: &AppState,
-    number: i16,
-    campaign_id: &str,
-) -> Dom {
+fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
     let campaign_id = campaign_id.to_owned();
     html!("div", {
         .class(styles::adm_more_menu())
