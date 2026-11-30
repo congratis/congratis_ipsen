@@ -34,8 +34,31 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     let Some(window) = crate::browser::win() else {
         return;
     };
+    // Wait for the closing dialog to be removed and for a newly opened
+    // successor dialog to acquire the top layer before restoring focus.
     let callback = Closure::once_into_js(move || {
-        let _ = element.focus();
+        let Some(window) = crate::browser::win() else {
+            return;
+        };
+        let callback = Closure::once_into_js(move || {
+            let Some(document) = crate::browser::win().and_then(|window| window.document()) else {
+                return;
+            };
+            if document.query_selector("dialog[open]").ok().flatten().is_some() {
+                return;
+            }
+            if document.contains(Some(element.as_ref())) {
+                let _ = element.focus();
+            } else if let Some(fallback) = document
+                .query_selector("main[tabindex='-1']")
+                .ok()
+                .flatten()
+                .and_then(|node| node.dyn_into::<HtmlElement>().ok())
+            {
+                let _ = fallback.focus();
+            }
+        });
+        let _ = window.request_animation_frame(callback.unchecked_ref());
     });
     let _ = window.request_animation_frame(callback.unchecked_ref());
 }
@@ -70,7 +93,22 @@ fn focus_first_dialog_control(dialog_id: String) {
     if !dialog.open() {
         let _ = dialog.show_modal();
     }
-    if let Ok(Some(control)) = dialog.query_selector(&dialog_focusable_selector()) {
+    // Respect explicit autofocus; otherwise put focus in the primary form
+    // field before the close button, then fall back to the first control.
+    let control = dialog
+        .query_selector("[autofocus]")
+        .ok()
+        .flatten()
+        .or_else(|| {
+            dialog
+                .query_selector(
+                    "input:not([disabled]):not([type='hidden']),select:not([disabled]),textarea:not([disabled])",
+                )
+                .ok()
+                .flatten()
+        })
+        .or_else(|| dialog.query_selector(&dialog_focusable_selector()).ok().flatten());
+    if let Some(control) = control {
         if let Ok(control) = control.dyn_into::<web_sys::HtmlElement>() {
             let _ = control.focus();
         } else {
@@ -219,6 +257,10 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
     };
     let callback =
         Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+            // A dialog-local handler may already have consumed Escape (or another key).
+            if event.default_prevented() {
+                return;
+            }
             let key = event.key();
             let modal_layer = if state.selected.get_cloned().is_some() {
                 Some(Layer::Greeting)
