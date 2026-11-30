@@ -196,12 +196,12 @@ A4 → A5 → B1 → B2 → B3 → B4 → B5 → B6 → B7 → B8 → C. Пос�
 ### 4. Асинхронные действия и SSE lifecycle
 
 - [x] Вынести общий `run(state, task)` и подключить к созданию/удалению кампании, добавлению приглашений, перевыпуску и отзыву ссылок; `ApiError` и успешные сообщения проходят через единый обработчик.
-- [ ] Заменить повторяющиеся `Rc<dyn Fn(AppState)>` для обновления обычными async-функциями (`reload_campaign`, `load_campaign_participants` и т. п.).
+- [x] Заменить повторяющиеся `Rc<dyn Fn(AppState)>` refresh callbacks обычной async-функцией `refresh_campaign(state, campaign_id)`.
 - [x] Упростить `connect_events`: вынести `parse_greeting`, общий `listen` и RAII-структуру `Subscription`, которая снимает обработчики и закрывает `EventSource` в `Drop`.
 - [x] Свести одинаковую логику обработчиков `resync` и `open` к одной функции `reconcile`.
 - [x] Сохранить проверенный `callback_state`: обработчики получают копию `AppState` с отдельным пустым `sse_connection`, поэтому не удерживают подписку, которая владеет самими обработчиками.
 - [x] Удалить отдельный `disconnect_events`: `take()` в сбросе сессии освобождает подписку через `Drop`.
-- [ ] Разделить сброс сессии на `reset()` у соответствующих срезов состояния; завершить группировку полей в `AuthState`, `TreeState`, `UiState`. Разделить `begin_invitation` на обмен токена и принятие сессии.
+- [x] Разделить сброс сессии на `reset_for_session()` у `AdminState`, `SubmissionState`, `PresentationState` и `RealtimeState`; разделить `begin_invitation` на `exchange_invitation` и `accept_invitation_session`. Полную группировку базовых полей `AppState` в `AuthState`/`TreeState`/`UiState` не вводить без отдельного обоснования — текущая декомпозиция срезов закрывает дублирование reset.
 - [x] Ограничить вывод `trace()` режимом `debug_assertions`.
 
 ### 5. Стили, визуальная регрессия и гигиена
@@ -266,8 +266,8 @@ R1, R2 и R3 завершены. Следующий шаг — R4. Accessibility
 
 - [x] Типизированные endpoint-функции админки подключены к реальным действиям: создание/удаление кампании, добавление приглашений, перевыпуск и отзыв приглашения. URL, JSON payload и разбор токена больше не формируются в соответствующих views.
 - [x] Общий `run`, типизированные admin endpoints, SSE `Subscription`/lifecycle, общий `reconcile`, освобождение через `Drop` и debug-only trace выполнены.
-- [ ] Остались: убрать `Rc<dyn Fn(AppState)>` refresh callbacks, разделить reset по state-срезам и разделить обмен приглашения/принятие сессии.
-- [ ] CI: последний известный run `46429085257` был отменён; на актуальном HEAD успешный Frontend job пока не подтверждён. Не считать компиляцию/Clippy проверенными.
+- [x] Async refresh callbacks заменены на `refresh_campaign`; reset делегирован state-срезам; обмен приглашения и принятие сессии разделены.
+- [ ] CI: запускать/проверять Frontend Rust/WASM + Rollup на актуальном HEAD; не считать компиляцию/Clippy подтверждёнными до успешного Frontend job.
 
 
 ### R3 — завершено (30.11.2026)
