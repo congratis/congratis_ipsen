@@ -34,6 +34,7 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     let Some(window) = crate::browser::win() else {
         return;
     };
+    let current = state.clone();
     // Wait for the closing dialog to be removed and for a newly opened
     // successor dialog to acquire the top layer before restoring focus.
     let callback = Closure::once_into_js(move || {
@@ -57,6 +58,7 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
             {
                 let _ = fallback.focus();
             }
+            current.dialog_return_focus.set(None);
         });
         let _ = window.request_animation_frame(callback.unchecked_ref());
     });
