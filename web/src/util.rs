@@ -25,7 +25,6 @@ pub(crate) fn report<T>(
         .ok()
 }
 
-
 /// Запускает async-команду и централизованно отображает её результат.
 pub(crate) fn run<Fut>(state: &AppState, task: impl FnOnce(AppState) -> Fut + 'static)
 where
