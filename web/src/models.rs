@@ -95,10 +95,10 @@ pub(crate) struct CampaignStats {
 impl From<&[Participant]> for CampaignStats {
     fn from(participants: &[Participant]) -> Self {
         participants.iter().fold(Self::default(), |mut stats, participant| {
-            stats.greetings += usize::from(participant.submitted);
-            stats.photos += usize::from(participant.avatar_filename.is_some());
+            stats.greetings += participant.submitted as usize;
+            stats.photos += participant.avatar_filename.is_some() as usize;
             stats.likes += participant.like_count;
-            stats.activated += usize::from(participant.activated);
+            stats.activated += participant.activated as usize;
             stats
         })
     }
