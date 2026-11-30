@@ -112,7 +112,7 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
             on_close: None,
             block_escape: true,
         },
-        || {
+        |_close_button| {
             html!("section", {
                 .class(styles::adm_dialog_box())
                 .style("width", "min(100%,640px)")
