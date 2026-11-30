@@ -30,6 +30,16 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             }))
             .child(html!("div", {
                 .class(styles::adm_detail_actions())
+                .child(html!("button", {
+                    .class(styles::adm_header_button())
+                    .attr("type", "button")
+                    .attr("aria-label", "Назад к кампаниям")
+                    .text("‹ Кампании")
+                    .event(clone!(participants_state => move |_: events::Click| {
+                        participants_state.admin.selected_campaign.set(None);
+                        participants_state.admin.campaign_participants.set(None);
+                    }))
+                }))
                 .child(open_tree_button(system))
                 .child(html!("button", {
                     .class(styles::adm_unavailable_button())
@@ -57,14 +67,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                         });
                     }))
                 }))
-                .child(html!("button", {
-                    .class(styles::adm_header_button())
-                    .text("К списку кампаний")
-                    .event(clone!(participants_state => move |_: events::Click| {
-                        participants_state.admin.selected_campaign.set(None);
-                        participants_state.admin.campaign_participants.set(None);
-                    }))
-                }))
+
             }))
         }))
         .child(html!("div", {

@@ -388,6 +388,7 @@ pub(crate) fn participants_table(
                         .attr("aria-label", "Участники кампании")
                         .child(table_head())
                         .child(html!("tbody", {
+                            .class(styles::adm_tbody())
                             .apply_if(rows.is_empty(), |b| b.child(html!("tr", {
                                 .child(html!("td", {
                                     .class(styles::adm_td())
@@ -415,6 +416,7 @@ pub(crate) fn participants_table(
 
 fn table_head() -> Dom {
     html!("thead", {
+        .class(styles::adm_thead())
         .child(html!("tr", {
             .children([
                 html!("th", {.class(styles::adm_th()).attr("scope", "col").text("№")}),
@@ -452,10 +454,12 @@ fn participant_row(
         "—".to_owned()
     };
     html!("tr", {
+        .class(styles::adm_mobile_row())
         .attr("data-testid", "admin-item")
         .child(html!("td", {.class(styles::adm_td()).class(styles::adm_td_num()).text(&number.to_string())}))
         .child(html!("td", {
             .class(styles::adm_td())
+            .class(styles::adm_td_participant())
             .child(html!("div", {
                 .class(styles::adm_name_cell())
                 .apply_if(named, |b| b.child(avatar_dom(&surname, &first_name, avatar)))
@@ -467,14 +471,16 @@ fn participant_row(
         }))
         .child(html!("td", {
             .class(styles::adm_td())
+            .class(styles::adm_td_status())
             .child(html!("span", {
                 .class(styles::adm_status(participant_status.tone()))
                 .text(participant_status.label())
             }))
         }))
-        .child(html!("td", {.class(styles::adm_td()).class(styles::adm_td_num()).text(&likes)}))
+        .child(html!("td", {.class(styles::adm_td()).class(styles::adm_td_num()).class(styles::adm_td_likes()).text(&likes)}))
         .child(html!("td", {
             .class(styles::adm_td())
+            .class(styles::adm_td_actions())
             .child(actions_cell(state, participant_status, number, invitation_base, refresh))
         }))
     })
