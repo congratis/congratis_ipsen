@@ -12,6 +12,62 @@ const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
 /// Длительность одного слайда: и таймер, и CSS-анимация сегмента берут отсюда.
 pub(crate) const SLIDE_MS: i32 = 4000;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layer {
+    Greeting,
+    Submission,
+    Presentation { editing: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyAction {
+    CloseGreeting,
+    CloseSubmission,
+    TrapFocus(&'static str),
+    ExitPresentation,
+    Prev,
+    Next,
+    TogglePause,
+    ToggleMute,
+    ToggleFullscreen,
+}
+
+/// Чистое сопоставление активного слоя и клавиши с действием.
+pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
+    use KeyAction::*;
+    use Layer::*;
+
+    match (layer, key) {
+        (Greeting, "Escape") => Some(CloseGreeting),
+        (Greeting, "Tab") => Some(TrapFocus("greeting-dialog")),
+        (Submission, "Escape") => Some(CloseSubmission),
+        (Submission, "Tab") => Some(TrapFocus("submission-dialog")),
+        (Presentation { .. }, "Escape") => Some(ExitPresentation),
+        (Presentation { editing: true }, _) => None,
+        (Presentation { .. }, "ArrowLeft") => Some(Prev),
+        (Presentation { .. }, "ArrowRight") => Some(Next),
+        (Presentation { .. }, " " | "Spacebar") => Some(TogglePause),
+        (Presentation { .. }, "m" | "M") => Some(ToggleMute),
+        (Presentation { .. }, "f" | "F") => Some(ToggleFullscreen),
+        _ => None,
+    }
+}
+
+/// Возвращает индекс следующего слайда в диапазоне 0..=total.
+pub(crate) fn step(index: usize, total: usize, delta: isize) -> usize {
+    index.saturating_add_signed(delta).min(total)
+}
+
+pub(crate) fn toggle_presentation_fullscreen() {
+    if let Some(document) = crate::browser::win().and_then(|window| window.document()) {
+        if document.fullscreen_element().is_some() {
+            document.exit_fullscreen();
+        } else if let Some(dialog) = document.get_element_by_id("presentation-dialog") {
+            let _ = dialog.request_fullscreen();
+        }
+    }
+}
+
 pub(crate) fn clear_presentation_timeout(state: &AppState) {
     if let Some(id) = state.presentation.timeout.borrow_mut().take() {
         if let Some(window) = web_sys::window() {
@@ -33,7 +89,11 @@ fn schedule_presentation_timeout(state: &AppState) {
         if !current.presentation.active.get() || current.presentation.paused.get() {
             return;
         }
-        let next = current.presentation.index.get().saturating_add(1);
+        let next = step(
+            current.presentation.index.get(),
+            current.greetings.lock_ref().len(),
+            1,
+        );
         set_presentation_index(&current, next);
     });
     if let Some(window) = web_sys::window() {
@@ -59,16 +119,19 @@ pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
 
 pub(crate) fn step_prev(state: &AppState) {
     let current = state.presentation.index.get();
-    if current > 0 {
-        set_presentation_index(state, current - 1);
+    let total = state.greetings.lock_ref().len();
+    let next = step(current, total, -1);
+    if next != current {
+        set_presentation_index(state, next);
     }
 }
 
 pub(crate) fn step_next(state: &AppState) {
     let current = state.presentation.index.get();
     let total = state.greetings.lock_ref().len();
-    if current < total {
-        set_presentation_index(state, current + 1);
+    let next = step(current, total, 1);
+    if next != current {
+        set_presentation_index(state, next);
     }
 }
 
@@ -181,4 +244,60 @@ pub(crate) fn exit_presentation(state: AppState) {
     state.presentation.paused.set(false);
     state.presentation.ornament.set(None);
     restore_dialog_focus(&state);
+}
+
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::{key_action, step, KeyAction, Layer};
+
+    #[test]
+    fn step_clamps_empty_and_boundary_indices() {
+        assert_eq!(step(0, 0, -1), 0);
+        assert_eq!(step(0, 3, -1), 0);
+        assert_eq!(step(2, 3, 1), 3);
+        assert_eq!(step(3, 3, 1), 3);
+        assert_eq!(step(2, 3, -1), 1);
+        assert_eq!(step(5, 3, -1), 3);
+    }
+
+    #[test]
+    fn key_action_maps_greeting_and_submission_dialogs() {
+        assert_eq!(
+            key_action(Layer::Greeting, "Escape"),
+            Some(KeyAction::CloseGreeting)
+        );
+        assert_eq!(
+            key_action(Layer::Greeting, "Tab"),
+            Some(KeyAction::TrapFocus("greeting-dialog"))
+        );
+        assert_eq!(
+            key_action(Layer::Submission, "Escape"),
+            Some(KeyAction::CloseSubmission)
+        );
+        assert_eq!(
+            key_action(Layer::Submission, "Tab"),
+            Some(KeyAction::TrapFocus("submission-dialog"))
+        );
+    }
+
+    #[test]
+    fn key_action_maps_presentation_controls_and_respects_editing() {
+        let layer = Layer::Presentation { editing: false };
+        assert_eq!(key_action(layer, "Escape"), Some(KeyAction::ExitPresentation));
+        assert_eq!(key_action(layer, "ArrowLeft"), Some(KeyAction::Prev));
+        assert_eq!(key_action(layer, "ArrowRight"), Some(KeyAction::Next));
+        assert_eq!(key_action(layer, " "), Some(KeyAction::TogglePause));
+        assert_eq!(key_action(layer, "Spacebar"), Some(KeyAction::TogglePause));
+        assert_eq!(key_action(layer, "m"), Some(KeyAction::ToggleMute));
+        assert_eq!(key_action(layer, "F"), Some(KeyAction::ToggleFullscreen));
+        assert_eq!(
+            key_action(Layer::Presentation { editing: true }, "ArrowRight"),
+            None
+        );
+        assert_eq!(
+            key_action(Layer::Presentation { editing: true }, "Escape"),
+            Some(KeyAction::ExitPresentation)
+        );
+    }
 }
