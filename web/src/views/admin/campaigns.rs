@@ -8,7 +8,7 @@ use crate::models::{CampaignAdminItem, CampaignStats, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use crate::util::{run, set_note};
+use crate::util::run;
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     let name_error = Mutable::new(None::<String>);
