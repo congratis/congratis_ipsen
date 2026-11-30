@@ -8,7 +8,7 @@ use crate::models::{CampaignAdminItem, CampaignStats, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use crate::util::set_note;
+use crate::util::{run, set_note};
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     let name_error = Mutable::new(None::<String>);
@@ -166,24 +166,20 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                             };
                             state.admin.campaign_creating.set(true);
                             let csrf = state.csrf();
-                            let current = state.clone();
-                            spawn_local(async move {
-                                match admin_api::create_campaign(&name, count, &csrf).await {
-                                    Ok(created) => {
-                                        let links = created.invitations.into_iter().map(|invitation| InvitationLink {
-                                            ornament_number: invitation.ornament_number,
-                                            url: invite_url(&invitation.token),
-                                        }).collect();
-                                        current.admin.invite_urls.set(links);
-                                        open_dialog("admin-links-dialog");
-                                        current.admin.campaign_name.set(String::new());
-                                        set_note(&current, format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name));
-                                        load_campaigns(current.clone()).await;
-                                        close_dialog(&current, "admin-create-campaign-dialog");
-                                    }
-                                    Err(error) => set_note(&current, error),
-                                }
+                            run(&state, move |current| async move {
+                                let result = admin_api::create_campaign(&name, count, &csrf).await;
                                 current.admin.campaign_creating.set(false);
+                                let created = result?;
+                                let links = created.invitations.into_iter().map(|invitation| InvitationLink {
+                                    ornament_number: invitation.ornament_number,
+                                    url: invite_url(&invitation.token),
+                                }).collect();
+                                current.admin.invite_urls.set(links);
+                                open_dialog("admin-links-dialog");
+                                current.admin.campaign_name.set(String::new());
+                                load_campaigns(current.clone()).await;
+                                close_dialog(&current, "admin-create-campaign-dialog");
+                                Ok(Some(format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name)))
                             });
                         }))
                     }))
@@ -290,23 +286,18 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                             }
                             confirmation_error.set(None);
                             let csrf = state.csrf();
-                            let current = state.clone();
                             let deleted_id = campaign_id.clone();
                             let deleted_name = campaign_name.clone();
                             let dialog_id = dialog_id.clone();
-                            spawn_local(async move {
-                                match admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await {
-                                    Ok(()) => {
-                                        if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
-                                            current.admin.selected_campaign.set(None);
-                                            current.admin.campaign_participants.set(None);
-                                        }
-                                        close_dialog(&current, &dialog_id);
-                                        set_note(&current, format!("Кампания «{deleted_name}» удалена."));
-                                        load_campaigns(current.clone()).await;
-                                    }
-                                    Err(error) => set_note(&current, error),
+                            run(&state, move |current| async move {
+                                admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await?;
+                                if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
+                                    current.admin.selected_campaign.set(None);
+                                    current.admin.campaign_participants.set(None);
                                 }
+                                close_dialog(&current, &dialog_id);
+                                load_campaigns(current.clone()).await;
+                                Ok(Some(format!("Кампания «{deleted_name}» удалена.")))
                             });
                         }))
                     }))
