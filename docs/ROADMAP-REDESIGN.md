@@ -236,7 +236,7 @@ A4 → A5 → B1 → B2 → B3 → B4 → B5 → B6 → B7 → B8 → C. Пос�
 - [x] Проверка CI на HEAD `f53e338` (run `46416634404`): Frontend Rust/WASM compile, Clippy, rustfmt, Node dependencies и Rollup — success. Backend, Docker, Infrastructure и Security jobs пропущены по согласованному режиму.
 - [ ] Полная ручная проверка клавиатуры/фокуса/ARIA и браузерная визуальная сверка остаются в финальном этапе; Playwright пока не запускался.
 
-R1 и R2 завершены. Следующий шаг — R3. Accessibility и визуальную сверку с макетами выполнить в самом конце после R5.
+R1, R2 и R3 завершены. Следующий шаг — R4. Accessibility и визуальную сверку с макетами выполнить в самом конце после R5.
 
 
 ### R1 — завершено (30.11.2026)
@@ -260,3 +260,16 @@ R1 и R2 завершены. Следующий шаг — R3. Accessibility и 
 - [x] `key_action` и `step`: чистое сопоставление клавиш и ограниченный переход слайда; презентационные клавиши обрабатываются через модуль презентации.
 - [x] Unit-тесты на merge priority, upsert, carry-over, key mappings и границы step добавлены и выполняются в frontend CI.
 - [x] CI run `46421344356` на commit `e5d04bf`: Compile, unit tests, Clippy, rustfmt и Rollup — success. Backend, Infrastructure, Security и Docker jobs пропущены по согласованному режиму.
+
+
+### R3 — завершено (30.11.2026)
+
+- [x] Общие `remote_list` и `remote_list_with_loading`: единая обработка loading/empty/ready; использованы в списках участников, приглашений, рейтинге и KPI кампании.
+- [x] Ошибки загрузки в списках сохранены: retry, скрытие подробностей и stale-data notice продолжают работать.
+- [x] `input_value` поддерживает input и textarea; `bind(&Mutable<String>)` применён к полю количества приглашений.
+- [x] `aria_bool` централизует boolean ARIA-атрибуты.
+- [x] `choice_group` покрывает Pill/Underline/Chip: вкладки ленты, вкладки админки и фильтры; динамические счётчики фильтров сохранены.
+- [x] `actions_cell` переведён на исчерпывающий `match` по `Status`; из `participants_table` удалён булевый `show_filters`.
+- [x] CI run `46425180979` на commit `f33b717`: Compile, 26 unit tests, Clippy, rustfmt и Rollup — success. Backend, Infrastructure, Security и Docker jobs пропущены по согласованному режиму.
+
+**Осознанно не вводил `table_shell`:** в текущем UI участники отображаются таблицей, а приглашения — карточками (`invitations_list`), поэтому общей табличной оболочки между ними сейчас нет. Создавать её искусственно означало бы усложнить код без повторного использования.
