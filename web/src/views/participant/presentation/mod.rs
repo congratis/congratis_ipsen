@@ -37,6 +37,7 @@ fn dialog(state: &AppState) -> Dom {
         .class(styles::presentation_overlay())
         .attr("id", "presentation-dialog")
         .attr("data-testid", "presentation-overlay")
+        .attr("aria-modal", "true")
         .attr("aria-labelledby", "presentation-title")
         .event(clone!(reveal => move |_: events::MouseMove| reveal()))
         .event(clone!(reveal => move |_: events::TouchStart| reveal()))
@@ -53,7 +54,9 @@ fn dialog(state: &AppState) -> Dom {
             .child_signal(controls::footer_controls(state))
         }))
         .child(html!("div", {
+            .attr("id", "presentation-controls-overlay")
             .style_signal("opacity", controls_visible.signal().map(|visible| if visible { "1" } else { "0" }))
+            .style_signal("visibility", controls_visible.signal().map(|visible| if visible { "visible" } else { "hidden" }))
             .style_signal("pointer-events", controls_visible.signal().map(|visible| if visible { "auto" } else { "none" }))
             .style("transition", "opacity .25s ease")
             .child(controls::exit_control(state))
@@ -72,7 +75,20 @@ fn schedule_controls_hide(visible: Mutable<bool>, timeout: Rc<RefCell<Option<i32
             window.clear_timeout_with_handle(id);
         }
     }
-    let callback = Closure::once_into_js(move || visible.set(false));
+    let callback = Closure::once_into_js(move || {
+        let focused_inside = web_sys::window()
+            .and_then(|window| window.document())
+            .is_some_and(|document| {
+                let active = document.active_element();
+                let overlay = document.get_element_by_id("presentation-controls-overlay");
+                active
+                    .zip(overlay)
+                    .is_some_and(|(active, overlay)| overlay.contains(Some(active.as_ref())))
+            });
+        if !focused_inside {
+            visible.set(false);
+        }
+    });
     if let Some(window) = web_sys::window() {
         if let Ok(id) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
             callback.unchecked_ref(),
