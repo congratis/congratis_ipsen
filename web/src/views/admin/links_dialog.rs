@@ -111,7 +111,7 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
             block_escape: true,
         },
         || {
-            html!("section", {    
+            html!("section", {
                 .class(styles::adm_dialog_box())
                 .style("width", "min(100%,640px)")
                 .child(html!("div", {.class(styles::kicker_center()).text("INVITATIONS READY")}))
@@ -197,7 +197,6 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
                         close_dialog(&state, "admin-links-dialog");
                     }))
                 }))
-    
             })
         },
     )
