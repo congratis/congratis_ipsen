@@ -18,36 +18,6 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
             .child(sidebar(state.clone()))
             .child(html!("section", {
                 .class(styles::adm_main())
-                .child(html!("div", {
-                    .style("display", "flex")
-                    .style("align-items", "flex-start")
-                    .style("justify-content", "space-between")
-                    .style("gap", "16px")
-                    .style("flex-wrap", "wrap")
-                    .child(html!("div", {
-                        .child(html!("div", {.class(styles::eyebrow()).text("CONGRATIS · CONTROL ROOM")}))
-                        .child(html!("h1", {
-                            .style("font-size", "clamp(28px,3vw,36px)")
-                            .text("Панель ")
-                            .child(html!("span", {.text("администратора")}))
-                        }))
-                        .child(html!("p", {
-                            .class(styles::lead())
-                            .text("Управление приглашениями и статусом участников кампании.")
-                        }))
-                    }))
-                    .child(html!("button", {
-                        .class(styles::secondary())
-                        .text("Обновить")
-                        .event(clone!(state => move |_: events::Click| {
-                            let current = state.clone();
-                            spawn_local(async move {
-                                load_participants(current.clone()).await;
-                                load_campaigns(current).await;
-                            });
-                        }))
-                    }))
-                }))
                 .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state => move |selected| {
                     Some(if selected.is_some() {
                         campaign_participants_panel(state.clone())
@@ -93,9 +63,46 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
     })
 }
 
+/// Заголовок системной кампании (без выбранной): тот же ритм, что у `campaign_detail`.
+fn system_header(state: &AppState) -> Dom {
+    html!("div", {
+        .class(styles::adm_detail_header())
+        .style("margin-bottom", "18px")
+        .child(html!("div", {
+            .child(html!("div", {.class(styles::eyebrow()).text("CAMPAIGN OVERVIEW")}))
+            .child(html!("h1", {
+                .style("font-size", "clamp(26px,3vw,34px)")
+                .style("margin", "8px 0 4px")
+                .text("Системная кампания")
+            }))
+            .child(html!("p", {
+                .style("margin", "0")
+                .style("color", "var(--muted)")
+                .text("Участники системной кампании. Удалить её нельзя.")
+            }))
+        }))
+        .child(html!("div", {
+            .class(styles::adm_detail_actions())
+            .child(html!("button", {
+                .class(styles::adm_header_button())
+                .attr("type", "button")
+                .text("Обновить")
+                .event(clone!(state => move |_: events::Click| {
+                    let current = state.clone();
+                    spawn_local(async move {
+                        load_participants(current.clone()).await;
+                        load_campaigns(current).await;
+                    });
+                }))
+            }))
+        }))
+    })
+}
+
 fn system_participants_panel(state: &AppState) -> Dom {
     let state = state.clone();
     html!("div", {
+        .child(system_header(&state))
         .child_signal(state.admin.participants.signal_cloned().map(clone!(state => move |participants| {
             Some(match participants {
                 None => html!("section", {

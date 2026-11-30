@@ -324,7 +324,7 @@ test("admin can reissue an invitation and select the resulting URL for copying",
   );
 
   await page.goto("/#/admin");
-  await expect(page.getByRole("heading", { name: /Панель администратора/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
   await page.getByRole("button", { name: "Перевыпустить ссылку" }).click();
 
   const invite = page.getByLabel("Одноразовая ссылка-приглашение");
@@ -362,7 +362,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
   });
 
   await page.goto("/#/admin");
-  await expect(page.getByRole("heading", { name: /Панель администратора/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
   await expect(page.getByText("Ссылка не открыта")).toBeVisible();
 
   page.once("dialog", async dialog => {
