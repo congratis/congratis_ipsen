@@ -90,6 +90,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
             }
         }
         Err(error) => {
+            state.admin.campaigns.set(None);
             state.admin.campaigns_loading.set(false);
             state.admin.campaigns_error.set(Some(error.clone()));
             set_note(&state, format!("Не удалось загрузить кампании: {error}"));
@@ -121,6 +122,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             state.admin.participants_error.set(None);
         }
         Err(error) => {
+            state.admin.campaign_participants.set(None);
             state.admin.participants_loading.set(false);
             state.admin.participants_error.set(Some(error.clone()));
             set_note(&state, format!("Не удалось загрузить участников кампании: {error}"));
