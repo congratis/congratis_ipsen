@@ -183,7 +183,6 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
                 },
             );
             state.admin.campaign_participants.set(Some(items));
-
         }
         Err(error) => {
             state.admin.participants_error.set(Some(error.to_string()));
