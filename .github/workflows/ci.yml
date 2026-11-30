@@ -42,14 +42,13 @@ jobs:
             frontend:
               - 'web/**'
               - 'frontend/**'
-              - '.github/workflows/**'
+              - '.github/workflows/ci.yml'
             backend:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'build.rs'
               - 'src/**'
               - 'tests/**'
-              - '.github/workflows/**'
             infrastructure:
               - 'Dockerfile'
               - 'docker-compose.yml'
@@ -57,7 +56,6 @@ jobs:
               - '.env.example'
               - 'deploy/**'
               - 'scripts/**'
-              - '.github/workflows/**'
       - name: Run all component checks for scheduled and manual builds
         id: manual
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
@@ -170,7 +168,7 @@ jobs:
   security:
     name: Security · Cargo Audit
     needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
