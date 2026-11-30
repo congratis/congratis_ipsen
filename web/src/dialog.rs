@@ -45,7 +45,12 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
             let Some(document) = crate::browser::win().and_then(|window| window.document()) else {
                 return;
             };
-            if document.query_selector("dialog[open]").ok().flatten().is_some() {
+            if document
+                .query_selector("dialog[open]")
+                .ok()
+                .flatten()
+                .is_some()
+            {
                 return;
             }
             let restored = if document.contains(Some(element.as_ref())) {
