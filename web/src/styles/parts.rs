@@ -1,5 +1,4 @@
 //! Именованные стили компонентов (бывшие классы `style.css`).
-#![allow(dead_code)]
 
 use super::engine::{sx, sxe, Ext};
 
