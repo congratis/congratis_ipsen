@@ -44,7 +44,7 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
         .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
             Some(match participants {
                 None => {
-                    if let Some(error) = state.admin.participants_error.get_cloned() {
+                    if let Some(error) = participants_error.get_cloned() {
                         html!("section", {
                             .class(styles::adm_empty_state())
                             .attr("role", "alert")
@@ -176,8 +176,9 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
 }
 
 fn leaderboard_tab(state: &AppState) -> Dom {
+    let participants_error = state.admin.participants_error.clone();
     html!("div", {
-        .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
+        .child_signal(state.admin.campaign_participants.signal_cloned().map(move |participants| {
             Some(match participants {
                 None => {
                     if let Some(error) = state.admin.participants_error.get_cloned() {
