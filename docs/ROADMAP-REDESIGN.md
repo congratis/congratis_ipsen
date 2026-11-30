@@ -185,13 +185,13 @@ A4 → A5 → B1 → B2 → B3 → B4 → B5 → B6 → B7 → B8 → C. Пос�
 
 ### 3. Переиспользуемые сигнальные и UI-компоненты
 
-- [ ] Вынести `remote_list(source, loading, empty, ready)` для единого отображения состояний «загрузка → пусто → данные»; заменить повторяющиеся конструкции в `participants.rs`, `screen.rs`, `detail.rs` и других найденных местах.
-- [ ] Вынести `aria_bool(signal)` и единый `bind(&Mutable<String>)`; обработчик должен поддерживать и `input`, и `textarea`.
-- [ ] Вынести `choice_group<T>(...)` с типизированными options и вариантами оформления Pill / Underline / Chip. Применить к вкладкам ленты, вкладкам админки и фильтрам после проверки DOM-снимков.
-- [ ] Вынести `row_actions(status, ctx)` с исчерпывающим `match`, заменив цепочки взаимоисключающих `apply_if`.
-- [ ] Убрать булевый флаг `show_filters` из общего `participants_table`: сделать явные `participants_table` и `invitations_table` поверх общего `table_shell`.
-- [ ] Убрать повторяющиеся заголовки таблиц через общие определения/конструкторы `th` и `th_sr_only`.
-- [ ] Для уже начатого helper поля формы сохранить постоянный `aria-describedby`, постоянно присутствующий error target, `aria-invalid` и `role="alert"`; расширять на остальные поля только после сверки их атрибутов и поведения.
+- [x] Вынести `remote_list(source, loading, empty, ready)` для единого отображения состояний «загрузка → пусто → данные»; заменить повторяющиеся конструкции в `participants.rs`, `screen.rs`, `detail.rs` и других найденных местах.
+- [x] Вынести `aria_bool(signal)` и единый `bind(&Mutable<String>)`; обработчик должен поддерживать и `input`, и `textarea`.
+- [x] Вынести `choice_group<T>(...)` с типизированными options и вариантами оформления Pill / Underline / Chip. Применить к вкладкам ленты, вкладкам админки и фильтрам после проверки DOM-снимков.
+- [x] Вынести `row_actions(status, ctx)` с исчерпывающим `match`, заменив цепочки взаимоисключающих `apply_if`.
+- [x] Убрать булевый флаг `show_filters` из общего `participants_table`: сделать явные `participants_table` и `invitations_table` поверх общего `table_shell`.
+- [x] Убрать повторяющиеся заголовки таблиц через общие определения/конструкторы `th` и `th_sr_only`.
+- [x] Для уже начатого helper поля формы сохранить постоянный `aria-describedby`, постоянно присутствующий error target, `aria-invalid` и `role="alert"`; расширять на остальные поля только после сверки их атрибутов и поведения.
 
 ### 4. Асинхронные действия и SSE lifecycle
 
@@ -272,4 +272,4 @@ R1, R2 и R3 завершены. Следующий шаг — R4. Accessibility
 - [x] `actions_cell` переведён на исчерпывающий `match` по `Status`; из `participants_table` удалён булевый `show_filters`.
 - [x] CI run `46425180979` на commit `f33b717`: Compile, 26 unit tests, Clippy, rustfmt и Rollup — success. Backend, Infrastructure, Security и Docker jobs пропущены по согласованному режиму.
 
-**Осознанно не вводил `table_shell`:** в текущем UI участники отображаются таблицей, а приглашения — карточками (`invitations_list`), поэтому общей табличной оболочки между ними сейчас нет. Создавать её искусственно означало бы усложнить код без повторного использования.
+**Табличная оболочка R3:** добавлены `components::table_shell`, `th` и `th_sr_only`; `participants_table` использует общий shell. Приглашения остаются карточками (`invitations_list`), поэтому не переводятся в таблицу искусственно.
