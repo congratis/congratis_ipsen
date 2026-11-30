@@ -79,7 +79,7 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
         }))
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
         .apply_if(author.is_some(), |b| b.child(greeting_author(author.unwrap())))
-        .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").text(&title)}))
+        .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text(&title)}))
         .child(html!("q", {
             .class(styles::presentation_message(finale))
             .apply_if(author.is_some(), |b| b.class(styles::presentation_quote()))
