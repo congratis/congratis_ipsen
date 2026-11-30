@@ -6,7 +6,7 @@ use crate::state::AppState;
 
 pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
     if let Some(target) = event
-        .target()
+        .current_target()
         .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
     {
         state.dialog_return_focus.set(Some(target));
@@ -128,7 +128,16 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
             .query_selector_all(&dialog_focusable_selector())
             .ok()?,
     );
-    let (first, last) = (items.first()?, items.last()?);
+    let outside = !dialog.contains(Some(active.as_ref()));
+
+    // Пустой диалог тоже не должен отдавать Tab-фокус за пределы модального окна.
+    let (Some(first), Some(last)) = (items.first(), items.last()) else {
+        if outside {
+            event.prevent_default();
+            let _ = dialog.focus();
+        }
+        return Some(());
+    };
 
     // Shift+Tab уходит с первого на последний, Tab — с последнего на первый.
     let (edge, opposite) = if event.shift_key() {
@@ -137,7 +146,6 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
         (last, first)
     };
 
-    let outside = !dialog.contains(Some(active.as_ref()));
     let must_wrap = outside || same(&active, dialog.as_ref()) || same(&active, edge);
 
     if must_wrap {
