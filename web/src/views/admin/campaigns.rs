@@ -1,10 +1,10 @@
 //! Админка: кампании.
 
-use crate::api::{delete_json, post_json};
+use crate::api::admin as admin_api;
 use crate::browser::invite_url;
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger};
-use crate::models::{CampaignAdminItem, CampaignStats, CreateCampaignResponse, InvitationLink};
+use crate::models::{CampaignAdminItem, CampaignStats, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -168,8 +168,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                             let csrf = state.csrf();
                             let current = state.clone();
                             spawn_local(async move {
-                                let body = serde_json::json!({ "name": name, "participant_count": count });
-                                match post_json::<CreateCampaignResponse>("/api/admin/campaigns", &body, Some(&csrf)).await {
+                                match admin_api::create_campaign(&name, count, &csrf).await {
                                     Ok(created) => {
                                         let links = created.invitations.into_iter().map(|invitation| InvitationLink {
                                             ornament_number: invitation.ornament_number,
@@ -292,13 +291,11 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                             confirmation_error.set(None);
                             let csrf = state.csrf();
                             let current = state.clone();
-                            let path = format!("/api/admin/campaigns/{campaign_id}");
                             let deleted_id = campaign_id.clone();
                             let deleted_name = campaign_name.clone();
                             let dialog_id = dialog_id.clone();
                             spawn_local(async move {
-                                let body = serde_json::json!({ "confirm_name": deleted_name });
-                                match delete_json(&path, &body, &csrf).await {
+                                match admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await {
                                     Ok(()) => {
                                         if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
                                             current.admin.selected_campaign.set(None);
