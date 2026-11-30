@@ -58,7 +58,7 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
                 .child(html!("img", {
                     .class(styles::guest_scene_art())
                     .attr("src", "/christmas-tree.webp")
-                    .attr("alt", "Новогодняя ёлка")
+                    .attr("alt", "Новогодняя ёлка, доступная по персональному приглашению")
                 }))
                 .child_signal(state.campaign_count.signal().map(|count| Some(guest_ornaments(count))))
             }))
