@@ -1,6 +1,6 @@
 # Production deployment — Ubuntu 26.04 LTS
 
-This runbook updates the existing Congratis installation on Ubuntu 26.04 (Resolute), using the current Docker Compose stack. It assumes DNS and the public TLS certificate are already configured. It does **not** change DNS, request/renew certificates, reset application data, or remove Docker images.
+This runbook deploys the fresh production release on Ubuntu 26.04 (Resolute) with `deploy/scripts/deploy-fresh-production.sh`. It assumes DNS and the public TLS certificate are already configured. The script deploys `main` and intentionally clears application records from `ornaments`, `auth_sessions`, and `campaigns`; it preserves the RethinkDB database, tables, indexes, named volume, and host avatar directory.
 
 Target:
 - Hostname: `congratis.online`
@@ -13,21 +13,11 @@ Target:
 - Persistent avatar files: `/opt/congratis/data/avatars`
 - Persistent database volume: Compose volume `rethinkdb_data` (actual Docker name is prefixed by the Compose project name)
 
-## 0. Important: preserve production data
+## 0. Important: understand the fresh reset
 
-Do not run these commands during an in-place deployment:
+This is a **fresh application deployment**, not a data-preserving app upgrade. The script performs two explicit confirmations and deletes all records from `congratis.ornaments`, `congratis.auth_sessions`, and `congratis.campaigns`. Existing greetings, invitation tokens, campaign definitions, and sessions are therefore intentionally discarded. On startup the app recreates its protected default system campaign. The RethinkDB database, tables, indexes, and named volume remain; `/opt/congratis/data/avatars` is not cleared.
 
-- `docker compose down --volumes` / `docker compose down -v`
-- `docker volume prune`
-- `docker system prune --volumes`
-- `docker rm -v` against the RethinkDB container
-- `scripts/reset-production-db.sh`
-
-The RethinkDB named volume contains the production database. The app's avatar directory is a host bind mount. Both must survive the deployment.
-
-The existing script `deploy/scripts/deploy-fresh-production.sh` is intentionally destructive: it switches to `main` and clears application rows in the legacy tables. **Do not use it** for this data-preserving update.
-
-Compose can remove/recreate containers and networks without deleting images or named volumes. We will keep the RethinkDB volume and avatar directory, remove the old project containers, and rebuild only the app and Nginx images. No global Docker prune is needed.
+The script does not create backups and does not remove Docker volumes. Back up the database volume and avatar directory first (step 2). Remove retired containers and only the obsolete non-database volumes you have positively identified (step 5). Never remove the RethinkDB volume. Keep existing images; no global Docker prune is needed.
 
 ## 1. Verify the host and current containers
 
@@ -103,18 +93,19 @@ docker image tag congratis-nginx:1.30.8 "congratis-nginx:rollback:${STAMP}"
 
 These rollback tags must be created **before** rebuilding either image. Keep the same `STAMP` value for the deployment session.
 
-## 3. Update the checkout
+## 3. Prepare the release branch
 
-The branch for this redesign is `fix/new_frontend`. Deploy it only after the corresponding PR checks are green and the release owner has approved deploying that branch.
+The script itself runs `git fetch origin`, switches to `main`, and fast-forwards from `origin/main`. Therefore merge the approved `fix/new_frontend` PR into `main` only after all required checks are green. Do not run the script while the changes exist only on the feature branch.
+
+Before running it, verify the checkout is clean and the remote is correct:
 
 ```bash
 git status --short
-git fetch origin
-git switch fix/new_frontend
-git pull --ff-only origin fix/new_frontend
+git remote -v
+git branch --show-current
 ```
 
-If the working tree is not clean, stop and preserve local changes before switching branches.
+The script refuses to continue if the working tree is dirty or `origin` is not exactly `git@github.com:congratis/congratis_ipsen.git`.
 
 ## 4. Configure production environment
 
@@ -188,33 +179,20 @@ If unrelated legacy containers remain, inspect them individually and remove only
 
 Docker images such as `nginx`, `rust`, `rethinkdb`, and the existing Congratis images are not removed by `docker compose down`. Do not run `docker image prune` or `docker system prune`.
 
-## 6. Start the new stack
+## 6. Run the fresh production deployment script
 
-Validate Compose, then start RethinkDB first. With the recorded project name, Compose should reuse the existing `rethinkdb_data` volume:
+Run from `/opt/congratis`, with the same Compose project name and existing RethinkDB volume verified in step 1:
 
 ```bash
-docker compose config --quiet
-docker compose up -d rethinkdb
-
-for attempt in $(seq 1 60); do
-  DB_ID=$(docker compose ps -q rethinkdb)
-  if [ -n "$DB_ID" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$DB_ID" 2>/dev/null || true)" = healthy ]; then
-    break
-  fi
-  if [ "$attempt" -eq 60 ]; then
-    docker compose ps
-    docker compose logs --tail=150 rethinkdb
-    echo "RethinkDB did not become healthy; stop and investigate." >&2
-    exit 1
-  fi
-  sleep 5
-done
-
-docker compose build app nginx
-docker compose up -d app nginx
+cd /opt/congratis
+bash deploy/scripts/deploy-fresh-production.sh
 ```
 
-Do not run the `rethinkdb-reset` tool or any fresh-install/reset script. The app should connect to the existing database.
+The script validates `.env` and the existing GlobalSign certificate files, fetches and deploys `main`, validates Compose, starts the stack, waits for RethinkDB health, checks Nginx configuration, then invokes `scripts/reset-production-db.sh`. The reset helper asks for a second confirmation: type `CLEAR congratis` only after confirming that the application records listed in step 0 may be discarded.
+
+The script's final checks call `https://congratis.online/api/health` and `https://www.congratis.online/api/health`. If any step fails, stop and inspect the logs; do not repeatedly rerun the reset without checking what already changed.
+
+The script uses `docker compose up --remove-orphans`, which removes orphan containers from the active Compose project but does not remove named volumes or images. It does not perform a global container or volume cleanup.
 
 ## 7. Verify production
 
@@ -250,4 +228,4 @@ If Nginx configuration is the problem, restore its saved image tag with `docker 
 
 ---
 
-**Data-retention rule:** the database volume and `/opt/congratis/data/avatars` are production state. Remove old containers if necessary, but do not delete these data locations or prune Docker volumes as part of deployment.
+**Data-retention rule:** the RethinkDB volume and `/opt/congratis/data/avatars` survive the fresh reset and must be retained. Application rows in `ornaments`, `auth_sessions`, and `campaigns` do not survive. Remove obsolete containers and explicitly identified non-database volumes only; never prune the RethinkDB volume.
