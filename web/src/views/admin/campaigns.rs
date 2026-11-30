@@ -281,7 +281,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                     }
                 }
             })
-        }))
+        })))
     })
 }
 
