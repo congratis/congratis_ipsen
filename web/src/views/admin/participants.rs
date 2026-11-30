@@ -6,7 +6,7 @@ use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::models::{CampaignAdminItem, CreatedInvitation, InvitationLink, Participant};
 use crate::prelude::*;
-use crate::state::{AppState, ParticipantFilter};
+use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::set_note;
 use crate::views::admin::campaigns::delete_campaign_dialog;
@@ -14,7 +14,7 @@ use crate::views::admin::detail::campaign_detail;
 use crate::views::components::avatar_dom;
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
-    let active_tab = Mutable::new("participants".to_owned());
+    let active_tab = Mutable::new(AdminTab::Participants);
     html!("section", {
         .class(styles::adm_invite_list())
         .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
@@ -55,12 +55,12 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             .attr("id", "campaign-tabpanel")
                             .attr("role", "tabpanel")
                             .attr("tabindex", "0")
-                            .attr("aria-labelledby", &format!("campaign-tab-{tab}"))
-                            .child(match tab.as_str() {
-                                "participants" => participants_tab(&state, &campaign_id),
-                                "invitations" => invitations_tab(&state, &campaign_id),
-                                "leaderboard" => leaderboard_tab(&state),
-                                _ => settings_tab(&state, &campaign_for_tabs),
+                            .attr("aria-labelledby", &format!("campaign-tab-{}", tab.id()))
+                             .child(match tab {
+                                AdminTab::Participants => participants_tab(&state, &campaign_id),
+                                AdminTab::Invitations => invitations_tab(&state, &campaign_id),
+                                AdminTab::Leaderboard => leaderboard_tab(&state),
+                                AdminTab::Settings => settings_tab(&state, &campaign_for_tabs),
                             })
                         }))
                     })))
@@ -125,10 +125,10 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
         .class(styles::adm_invitation_tools())
         .child(html!("label", {
             .class(styles::adm_list_label())
-            .text("Количество новых приглашений (1–35)")
+            .text(&format!("Количество новых приглашений ({}–{})", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS))
             .child(html!("input", {
                 .class(styles::adm_list_input())
-                .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
+                .attr("type", "number").attr("min", &congratis_domain::MIN_CAMPAIGN_PARTICIPANTS.to_string()).attr("max", &congratis_domain::MAX_CAMPAIGN_PARTICIPANTS.to_string()).attr("step", "1")
                 .attr("aria-label", "Количество новых приглашений")
                 .prop("value", &state.admin.campaign_invite_count.get_cloned())
                 .event(clone!(state => move |event: events::Input| {
@@ -144,8 +144,8 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
             .event(clone!(state, campaign_id => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 let count = match state.admin.campaign_invite_count.get_cloned().parse::<i16>() {
-                    Ok(value) if (1..=35).contains(&value) => value,
-                    _ => { set_note(&state, "Количество новых приглашений должно быть от 1 до 35"); return; }
+                    Ok(value) if (congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).contains(&value) => value,
+                    _ => { set_note(&state, format!("Количество новых приглашений должно быть от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)); return; }
                 };
                 let csrf = state.csrf();
                 let current = state.clone();
@@ -387,7 +387,7 @@ fn leaderboard_tab(state: &AppState) -> Dom {
 }
 
 fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
-    let protected = campaign.id == "legacy-default";
+    let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID
     html!("div", {
         .child(html!("section", {
             .class(styles::adm_settings())
@@ -450,50 +450,48 @@ fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) 
     })
 }
 
-fn tab_bar(active: &Mutable<String>) -> Dom {
+fn tab_bar(active: &Mutable<AdminTab>) -> Dom {
     html!("nav", {
         .class(styles::adm_tabs())
         .attr("role", "tablist")
         .attr("aria-label", "Разделы кампании")
-        .child(tab_button("Участники", "participants", active))
-        .child(tab_button("Приглашения", "invitations", active))
-        .child(tab_button("Лидерборд", "leaderboard", active))
-        .child(tab_button("Настройки", "settings", active))
+        .children(AdminTab::ALL.iter().copied().map(|tab| tab_button(tab, active)))
     })
 }
 
-fn tab_button(label: &'static str, id: &'static str, active: &Mutable<String>) -> Dom {
+fn tab_button(tab: AdminTab, active: &Mutable<AdminTab>) -> Dom {
+    let id = tab.id();
+    let label = match tab {
+        AdminTab::Participants => "Участники",
+        AdminTab::Invitations => "Приглашения",
+        AdminTab::Leaderboard => "Лидерборд",
+        AdminTab::Settings => "Настройки",
+    };
     html!("button", {
         .class(styles::adm_tab())
         .attr("type", "button")
         .attr("role", "tab")
         .attr("id", &format!("campaign-tab-{id}"))
         .attr("aria-controls", "campaign-tabpanel")
-        .attr_signal("aria-selected", active.signal_cloned().map(move |selected| if selected == id { "true" } else { "false" }))
-        .attr_signal("tabindex", active.signal_cloned().map(move |selected| if selected == id { "0" } else { "-1" }))
-        .style_signal("color", active.signal_cloned().map(move |selected| if selected == id { "var(--cream)" } else { "var(--muted)" }))
-        .style_signal("border-bottom-color", active.signal_cloned().map(move |selected| if selected == id { "var(--gold)" } else { "transparent" }))
+        .attr_signal("aria-selected", active.signal().map(move |selected| if *selected == tab { "true" } else { "false" }))
+        .attr_signal("tabindex", active.signal().map(move |selected| if *selected == tab { "0" } else { "-1" }))
+        .style_signal("color", active.signal().map(move |selected| if *selected == tab { "var(--cream)" } else { "var(--muted)" }))
+        .style_signal("border-bottom-color", active.signal().map(move |selected| if *selected == tab { "var(--gold)" } else { "transparent" }))
         .text(label)
-        .event(clone!(active => move |_: events::Click| active.set(id.to_owned())))
+        .event(clone!(active => move |_: events::Click| active.set(tab)))
         .event(clone!(active => move |event: events::KeyDown| {
-            let next = match (id, event.key().as_str()) {
-                ("participants", "ArrowRight") => "invitations",
-                ("invitations", "ArrowRight") => "leaderboard",
-                ("leaderboard", "ArrowRight") => "settings",
-                ("settings", "ArrowRight") => "participants",
-                ("participants", "ArrowLeft") => "settings",
-                ("settings", "ArrowLeft") => "leaderboard",
-                ("leaderboard", "ArrowLeft") => "invitations",
-                ("invitations", "ArrowLeft") => "participants",
-                (_, "Home") => "participants",
-                (_, "End") => "settings",
+            let next = match event.key().as_str() {
+                "ArrowRight" => tab.next(),
+                "ArrowLeft" => tab.previous(),
+                "Home" => AdminTab::Participants,
+                "End" => AdminTab::Settings,
                 _ => return,
             };
             event.prevent_default();
-            active.set(next.to_owned());
+            active.set(next);
             if let Some(element) = web_sys::window()
                 .and_then(|window| window.document())
-                .and_then(|document| document.get_element_by_id(&format!("campaign-tab-{next}")))
+                .and_then(|document| document.get_element_by_id(&format!("campaign-tab-{}", next.id())))
                 .and_then(|element| element.dyn_into::<HtmlElement>().ok())
             {
                 let _ = element.focus();

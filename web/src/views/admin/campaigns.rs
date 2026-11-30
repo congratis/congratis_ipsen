@@ -86,14 +86,14 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                             .class(styles::adm_item_button())
                             .attr("type", "button")
                             .attr("aria-label", "Увеличить количество участников")
-                            .prop_signal("disabled", state.admin.campaign_size.signal_cloned().map(|value| value.parse::<i16>().unwrap_or(20) >= 35))
+                            .prop_signal("disabled", state.admin.campaign_size.signal_cloned().map(|value| value.parse::<i16>().unwrap_or(20) >= congratis_domain::MAX_CAMPAIGN_PARTICIPANTS))
                             .text("+")
                             .event(clone!(state => move |_: events::Click| {
                                 let current = state.admin.campaign_size.get_cloned().parse::<i16>().unwrap_or(20);
-                                state.admin.campaign_size.set(current.saturating_add(1).min(35).to_string());
+                                state.admin.campaign_size.set(current.saturating_add(1).min(congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).to_string());
                             }))
                         }))
-                        .child(html!("span", {.class(styles::muted()).text("от 1 до 35")}))
+                        .child(html!("span", {.class(styles::muted()).text(&format!("от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS))}))
                     }))
                     .child_signal(size_error.signal_cloned().map(|error| error.map(|message| html!("span", {
                         .class(styles::adm_notice())
@@ -111,7 +111,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                         }))
                     }))
                     .child_signal(state.admin.campaign_size.signal_cloned().map(|value| {
-                        let count = value.parse::<usize>().unwrap_or(20).clamp(1, 35);
+                        let count = value.parse::<usize>().unwrap_or(20).clamp(congratis_domain::MIN_CAMPAIGN_PARTICIPANTS as usize, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize);
                         Some(html!("div", {
                             .style("display", "flex")
                             .style("flex-wrap", "wrap")
@@ -158,9 +158,9 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                                 return;
                             }
                             let count = match state.admin.campaign_size.get_cloned().parse::<i16>() {
-                                Ok(count) if (1..=35).contains(&count) => count,
+                                Ok(count) if (congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).contains(&count) => count,
                                 _ => {
-                                    size_error.set(Some("Укажите число от 1 до 35".into()));
+                                    size_error.set(Some(format!("Укажите число от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)));
                                     return;
                                 }
                             };
@@ -319,7 +319,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
 }
 
 fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
-    let protected = campaign.id == "legacy-default";
+    let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     let campaign_id = campaign.id.clone();
     let campaign_for_manage = campaign.clone();
     let progress = campaign

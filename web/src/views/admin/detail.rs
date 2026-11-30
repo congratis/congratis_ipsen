@@ -10,7 +10,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
     let campaign_id = campaign.id.clone();
     let title = campaign.name.clone();
     let participants_state = state.clone();
-    let system = campaign.id == "legacy-default";
+    let system = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     html!("section", {
         .class(styles::adm_detail())
         .child(html!("div", {
