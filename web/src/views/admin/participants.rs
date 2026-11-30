@@ -471,7 +471,6 @@ fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[Participant]) -> Dom
     })
 }
 
-
 /// Пустое состояние до первого поздравления с действующей кнопкой напоминания.
 fn no_greetings_reminder(state: &AppState) -> Dom {
     let state = state.clone();
