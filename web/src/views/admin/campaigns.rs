@@ -4,7 +4,7 @@ use crate::api::admin as admin_api;
 use crate::browser::invite_url;
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{
-    close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger, restore_dialog_focus,
+    close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger,
 };
 use crate::models::{CampaignAdminItem, CampaignStats, InvitationLink};
 use crate::prelude::*;
