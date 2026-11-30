@@ -109,6 +109,8 @@ pub(crate) fn nav_button(
 pub(crate) struct ModalCfg {
     pub(crate) id: String,
     pub(crate) title_id: String,
+    pub(crate) close_label: Option<&'static str>,
+    pub(crate) on_close: Option<Box<dyn Fn()>>,
     pub(crate) block_escape: bool,
 }
 
@@ -125,6 +127,23 @@ pub(crate) fn modal(cfg: ModalCfg, body: impl FnOnce() -> Dom) -> Dom {
                     event.prevent_default();
                 }
             })
+        })
+        .apply_if(cfg.close_label.is_some(), |builder| {
+            let label = cfg.close_label.unwrap_or_default();
+            let on_close = cfg.on_close;
+            builder.child(html!("button", {
+                .class(styles::close())
+                .attr("type", "button")
+                .attr("aria-label", label)
+                .text("×")
+                .apply_if(on_close.is_some(), |button| {
+                    button.event(move |_: events::Click| {
+                        if let Some(handler) = &on_close {
+                            handler();
+                        }
+                    })
+                })
+            }))
         })
         .child(body())
     })
