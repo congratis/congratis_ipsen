@@ -279,13 +279,20 @@ pub(crate) fn presentation_quote() -> String {
 pub(crate) fn presentation_title(finale: bool) -> String {
     let base = "font:600 clamp(19px,2.4cqw,30px)/1.2 'Playfair Display',serif;color:var(--gold);margin:0 0 10px";
     if finale {
-        sx(
+        sxe(
             "font:600 clamp(38px,6vw,62px)/1.12 'Playfair Display',serif;color:var(--gold);margin:18px 0;text-shadow:0 3px 28px #e8bd6555",
+            &[Ext::Media(
+                "(max-width:760px)",
+                "font-size:clamp(30px,8vw,40px);margin:12px 0",
+            )],
         )
     } else {
         sxe(
             base,
-            &[Ext::Media("(max-width:760px)", "font-size:18px;margin-bottom:8px")],
+            &[Ext::Media(
+                "(max-width:760px)",
+                "font-size:18px;margin-bottom:8px",
+            )],
         )
     }
 }
@@ -298,14 +305,20 @@ pub(crate) fn presentation_message(finale: bool) -> String {
     };
     sxe(
         &format!("{base};{width}"),
-        &[Ext::Media("(max-width:760px)", "max-height:18dvh;width:100%;font-size:17px;line-height:1.5;margin:12px auto")],
+        &[Ext::Media(
+            "(max-width:760px)",
+            "max-height:18dvh;width:100%;font-size:17px;line-height:1.5;margin:12px auto",
+        )],
     )
 }
 
 pub(crate) fn presentation_counter() -> String {
     sxe(
         "color:#c3d5c9;font-size:13px;font-variant-numeric:tabular-nums;margin:14px 0",
-        &[Ext::Media("(max-width:760px)", "font-size:12px;margin:8px 0")],
+        &[Ext::Media(
+            "(max-width:760px)",
+            "font-size:12px;margin:8px 0",
+        )],
     )
 }
 
@@ -379,7 +392,7 @@ pub(crate) fn presentation_progress() -> String {
         "display:flex;gap:5px;width:100%;margin:0 0 24px",
         &[Ext::Media(
             "(max-width:760px)",
-            "position:fixed;z-index:46;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;width:auto;gap:3px;margin:0",
+            "position:fixed;z-index:46;top:max(12px,env(safe-area-inset-top));left:12px;right:64px;width:auto;gap:3px;margin:0",
         )],
     )
 }
@@ -387,7 +400,7 @@ pub(crate) fn presentation_progress() -> String {
 pub(crate) fn progress_segment() -> String {
     sxe(
         "height:4px;flex:1;min-width:0;overflow:hidden;border-radius:99px;background:#ffffff38",
-        &[Ext::Media("(max-width:600px)", "height:3px")],
+        &[Ext::Media("(max-width:760px)", "height:3px")],
     )
 }
 
@@ -407,7 +420,7 @@ pub(crate) fn progress_fill_running() -> String {
 }
 pub(crate) fn presentation_like(liked: bool) -> String {
     let base = "display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:12px auto 0;min-width:76px;padding:10px 18px;border:1px solid #e8c77b88;border-radius:999px;background:#09251edb;color:var(--cream);font-size:18px;font-weight:700;box-shadow:0 5px 18px #0004";
-    let media = [Ext::Media("(max-width:600px)", "margin-top:8px")];
+    let media = [Ext::Media("(max-width:760px)", "margin-top:8px")];
     if liked {
         sxe(
             &format!("{base};color:#ff7885;border-color:#ff7885;background:#4b1723"),
@@ -423,11 +436,14 @@ pub(crate) fn presentation_like_heart() -> String {
 }
 
 pub(crate) fn leaderboard() -> String {
-    sx("width:min(100%,500px);margin:24px auto 4px;text-align:left")
+    sxe(
+        "width:min(100%,500px);margin:24px auto 4px;text-align:left",
+        &[Ext::Media("(max-width:760px)", "margin:12px auto 4px")],
+    )
 }
 
 pub(crate) fn leaderboard_title() -> String {
-    sxe("margin:0 0 14px;text-align:center;color:var(--gold);font:600 21px 'Playfair Display',serif", &[Ext::Media("(max-width:600px)", "font-size:19px")])
+    sxe("margin:0 0 14px;text-align:center;color:var(--gold);font:600 21px 'Playfair Display',serif", &[Ext::Media("(max-width:760px)", "font-size:17px;margin-bottom:8px")])
 }
 
 pub(crate) fn leaderboard_row() -> String {
@@ -657,10 +673,16 @@ pub(crate) fn presentation_scene_world() -> String {
 }
 
 pub(crate) fn leaderboard_podium() -> String {
-    sx("display:flex;align-items:flex-end;justify-content:center;gap:10px;width:100%;margin:20px auto 0")
+    sxe(
+        "display:flex;align-items:flex-end;justify-content:center;gap:10px;width:100%;margin:20px auto 0",
+        &[Ext::Media("(max-width:760px)", "gap:6px;margin:10px auto 0")],
+    )
 }
 pub(crate) fn leaderboard_podium_item() -> String {
-    sx("display:flex;flex:1;min-width:0;max-width:150px;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;text-align:center")
+    sxe(
+        "display:flex;flex:1;min-width:0;max-width:150px;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;text-align:center",
+        &[Ext::Media("(max-width:760px)", "gap:4px")],
+    )
 }
 pub(crate) fn leaderboard_podium_step(rank: usize) -> String {
     let background = match rank {
@@ -668,7 +690,13 @@ pub(crate) fn leaderboard_podium_step(rank: usize) -> String {
         2 => "linear-gradient(180deg,#d7e0dc,#71877e)",
         _ => "linear-gradient(180deg,#d9a17a,#925b43)",
     };
-    sx(&format!("display:grid;place-items:center;width:100%;border-radius:12px 12px 4px 4px;background:{background};color:#17231c;font-size:28px;font-weight:800;box-shadow:0 8px 24px #0004"))
+    sxe(
+        &format!("display:grid;place-items:center;width:100%;border-radius:12px 12px 4px 4px;background:{background};color:#17231c;font-size:28px;font-weight:800;box-shadow:0 8px 24px #0004"),
+        &[Ext::Media(
+            "(max-width:760px)",
+            "height:clamp(56px,10vh,92px)!important;font-size:20px",
+        )],
+    )
 }
 pub(crate) fn presentation_confetti() -> String {
     sxe(
