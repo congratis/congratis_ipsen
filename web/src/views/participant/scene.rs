@@ -151,6 +151,7 @@ fn scene_legend() -> Dom {
         .style("backdrop-filter", "blur(8px)")
         .style("color", "var(--cream)")
         .style("font-size", "11px")
+        .attr("role", "group")
         .attr("aria-label", "Обозначения на ёлке")
         .child(item("вы", "Ваш шар", "display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 3px;border:1px solid #fff2b0;border-radius:50%;color:#fff2b0;font-size:9px;font-weight:700"))
         .child(item("+", "Свободный", "display:inline-grid;place-items:center;width:16px;height:16px;border:2px dashed #f5d98f;border-radius:50%;color:#f5d98f;font-size:12px;line-height:1"))
