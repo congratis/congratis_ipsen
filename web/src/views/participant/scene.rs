@@ -31,6 +31,7 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
             None => b,
         })
         .child(progress(state))
+        .child(scene_legend())
     })
 }
 
@@ -63,6 +64,16 @@ fn ornament(
         .class(styles::ornament(dense))
         .class_signal(styles::ornament_presenting(), presenting())
         .style_signal("background", filled().map(styles::ornament_bg))
+        .style_signal("border", filled().map(|is_filled| {
+            if is_filled { "1px solid #fff0bd" } else { "2px dashed #f5d98f" }
+        }))
+        .style_signal("box-shadow", filled().map(|is_filled| {
+            if is_filled {
+                "0 0 18px #f5d98f99,inset -6px -7px 9px #0005,inset 4px 4px 7px #ffffff66"
+            } else {
+                "0 0 8px #e8c77b33"
+            }
+        }))
         .style_signal("outline", presenting().map(move |p| {
             if p { Some("3px solid #fff4a8") } else if mine { Some("2px solid #fff2b0") } else { None }
         }))
@@ -73,13 +84,23 @@ fn ornament(
         .style_signal("z-index", presenting().map(|p| p.then_some("5")))
         .style("left", &format!("{x}%"))
         .style("top", &format!("{y}%"))
-        .attr("aria-label", &format!("Шар номер {number}"))
+        .attr_signal("aria-label", filled().map(move |is_filled| {
+            if mine {
+                format!("Ваш шар номер {number}")
+            } else if is_filled {
+                format!("Шар номер {number} с опубликованным поздравлением")
+            } else {
+                format!("Свободный шар номер {number}")
+            }
+        }))
         .attr("data-testid", &format!("ornament-{number}"))
         .attr("tabindex", "0")
         .attr("data-dense", if dense { "true" } else { "false" })
         .attr_signal("data-filled", filled().map(|value| if value { "true" } else { "false" }))
         .attr_signal("data-presenting", presenting().map(|value| if value { "true" } else { "false" }))
-        .text(&number.to_string())
+        .text_signal(filled().map(move |is_filled| {
+            if mine { "вы" } else if is_filled { "" } else { "+" }.to_owned()
+        }))
         .event(clone!(state => move |event: events::Click| {
             let greeting = state.greetings.lock_ref().iter().find(|g| g.ornament_number == number).cloned();
             if let Some(greeting) = greeting {
@@ -93,6 +114,48 @@ fn ornament(
                 set_note(&state, "Этот шар пока свободен");
             }
         }))
+    })
+}
+
+
+/// Короткая легенда поверх сцены: состояние шаров и подсказка о взаимодействии.
+fn scene_legend() -> Dom {
+    let item = |marker: &'static str, label: &'static str, marker_style: &'static str| {
+        html!("span", {
+            .style("display", "inline-flex")
+            .style("align-items", "center")
+            .style("gap", "6px")
+            .child(html!("span", {
+                .style(marker_style)
+                .text(marker)
+            }))
+            .text(label)
+        })
+    };
+    html!("div", {
+        .style("position", "absolute")
+        .style("left", "50%")
+        .style("bottom", "14px")
+        .style("transform", "translateX(-50%)")
+        .style("z-index", "4")
+        .style("display", "flex")
+        .style("align-items", "center")
+        .style("justify-content", "center")
+        .style("flex-wrap", "wrap")
+        .style("gap", "8px 14px")
+        .style("width", "max-content")
+        .style("max-width", "calc(100% - 20px)")
+        .style("padding", "8px 12px")
+        .style("border", "1px solid #ffffff30")
+        .style("border-radius", "999px")
+        .style("background", "#071e19d9")
+        .style("backdrop-filter", "blur(8px)")
+        .style("color", "var(--cream)")
+        .style("font-size", "11px")
+        .attr("aria-label", "Обозначения на ёлке")
+        .child(item("вы", "Ваш шар", "display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 3px;border:1px solid #fff2b0;border-radius:50%;color:#fff2b0;font-size:9px;font-weight:700"))
+        .child(item("+", "Свободный", "display:inline-grid;place-items:center;width:16px;height:16px;border:2px dashed #f5d98f;border-radius:50%;color:#f5d98f;font-size:12px;line-height:1"))
+        .child(item("✦", "Нажмите на огонёк", "display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#e8bd65;color:#493414;font-size:10px"))
     })
 }
 

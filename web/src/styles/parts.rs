@@ -155,9 +155,9 @@ pub(crate) fn ornament(dense: bool) -> String {
 /// Цвет шара: свободный / с поздравлением.
 pub(crate) fn ornament_bg(filled: bool) -> &'static str {
     if filled {
-        "radial-gradient(circle at 30% 25%,#ffb4a7,#c53c43 48%,#711c2c)"
+        "radial-gradient(circle at 30% 25%,#fff2c2,#e8bd65 48%,#a87328)"
     } else {
-        "radial-gradient(circle at 30% 25%,#ffe4a5,#c18a35 45%,#754514)"
+        "linear-gradient(145deg,#102b22ee,#07130fee)"
     }
 }
 /// Пульсация шара, который сейчас показывает презентация.

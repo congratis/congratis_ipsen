@@ -43,7 +43,6 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .child(toolbar::toolbar(&state, &user))
                 .child(feed::greeting_feed(&state, &user))
                 .child(cta::cta_panel(&state, &user))
-                .child(legend())
                 .child(html!("div", {.class(styles::note()).text_signal(state.note.signal_cloned())}))
                 .child(html!("footer", {.text("С теплом и верой в маленькие чудеса ✨")}))
             }))
@@ -65,17 +64,3 @@ fn sheet_handle(open: &Mutable<bool>) -> Dom {
     })
 }
 
-fn legend() -> Dom {
-    let item = |filled: bool, label: &'static str| {
-        html!("span", {
-            .class(styles::legend_item())
-            .child(html!("i", {.class(styles::dot(filled))}))
-            .text(label)
-        })
-    };
-    html!("div", {
-        .class(styles::legend())
-        .child(item(false, "Свободный шар"))
-        .child(item(true, "Опубликованное поздравление"))
-    })
-}
