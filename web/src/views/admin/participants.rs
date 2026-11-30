@@ -25,7 +25,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                     .child_signal(map_ref! {
                         let participants = state.admin.campaign_participants.signal_cloned(),
                         let error = state.admin.participants_error.signal_cloned(),
-                        let hidden = state.admin.participants_error_hidden.signal_cloned() => ((*participants).clone(), (*error).clone(), hidden)
+                        let hidden = state.admin.participants_error_hidden.signal_cloned() => (participants, error, hidden)
         }.map(clone!(state, campaign_id => move |(participants, error, hidden)| {
                         if participants.is_some() {
                             error.map(|error| {
@@ -70,11 +70,12 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
         .child_signal(map_ref! {
             let participants = state.admin.campaign_participants.signal_cloned(),
             let error = state.admin.participants_error.signal_cloned(),
-            let hidden = state.admin.participants_error_hidden.signal_cloned() => ((*participants).clone(), (*error).clone(), hidden)
+            let hidden = state.admin.participants_error_hidden.signal_cloned() => (participants, error, hidden)
         }.map(clone!(state, campaign_id => move |(participants, error, hidden)| {
             Some(match participants {
                 None => {
-                    if let Some(error) = error {
+                    if let Some(error) = error.as_ref() {
+                        let error = error.clone();
                         let retry_state = state.clone();
                         let retry_id = campaign_id.clone();
                         let hide_state = state.clone();
@@ -165,11 +166,12 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
         .child_signal(map_ref! {
             let participants = state.admin.campaign_participants.signal_cloned(),
             let error = state.admin.participants_error.signal_cloned(),
-            let hidden = state.admin.participants_error_hidden.signal_cloned() => ((*participants).clone(), (*error).clone(), hidden)
+            let hidden = state.admin.participants_error_hidden.signal_cloned() => (participants, error, hidden)
         }.map(clone!(state, campaign_id => move |(participants, error, hidden)| {
             Some(match participants {
                 None => {
-                    if let Some(error) = error {
+                    if let Some(error) = error.as_ref() {
+                        let error = error.clone();
                         let retry_state = state.clone();
                         let retry_id = campaign_id.clone();
                         let hide_state = state.clone();
@@ -322,11 +324,12 @@ fn leaderboard_tab(state: &AppState) -> Dom {
         .child_signal(map_ref! {
             let participants = state.admin.campaign_participants.signal_cloned(),
             let error = state.admin.participants_error.signal_cloned(),
-            let hidden = state.admin.participants_error_hidden.signal_cloned() => ((*participants).clone(), (*error).clone(), hidden)
+            let hidden = state.admin.participants_error_hidden.signal_cloned() => (participants, error, hidden)
         }.map(clone!(state => move |(participants, error, hidden)| {
             Some(match participants {
                 None => {
-                    if let Some(error) = error {
+                    if let Some(error) = error.as_ref() {
+                        let error = error.clone();
                         let retry_state = state.clone();
                         let retry_id = state.admin.selected_campaign.get_cloned().map(|campaign| campaign.id).unwrap_or_default();
                         let hide_state = state.clone();

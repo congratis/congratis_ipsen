@@ -416,10 +416,11 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
         .child_signal(map_ref! {
             let campaigns = state.admin.campaigns.signal_cloned(),
             let error = state.admin.campaigns_error.signal_cloned(),
-            let hidden = state.admin.campaigns_error_hidden.signal_cloned() => ((*campaigns).clone(), (*error).clone(), hidden)
+            let hidden = state.admin.campaigns_error_hidden.signal_cloned() => (campaigns, error, hidden)
         }.map(clone!(state => move |(campaigns, error, hidden)| {
             if campaigns.is_some() {
-                error.map(|error| {
+                error.as_ref().map(|error| {
+                    let error = error.clone();
                     let retry_state = state.clone();
                     let hide_state = state.clone();
                     crate::views::admin::feedback::stale_data_notice(
@@ -453,11 +454,12 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
             let campaigns = state.admin.campaigns.signal_cloned(),
             let query = search.signal_cloned(),
             let error = state.admin.campaigns_error.signal_cloned(),
-            let hidden = state.admin.campaigns_error_hidden.signal_cloned() => ((*campaigns).clone(), (*query).clone(), (*error).clone(), hidden)
+            let hidden = state.admin.campaigns_error_hidden.signal_cloned() => (campaigns, query, error, hidden)
         }.map(clone!(state => move |(campaigns, query, error, hidden)| {
             Some(match campaigns {
                 None => {
-                    if let Some(error) = error {
+                    if let Some(error) = error.as_ref() {
+                        let error = error.clone();
                         let retry_state = state.clone();
                         let hide_state = state.clone();
                         crate::views::admin::feedback::load_error(
