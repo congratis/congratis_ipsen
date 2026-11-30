@@ -19,13 +19,11 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             .child(html!("div", {
                 .child(html!("div", {.class(styles::eyebrow()).text("CAMPAIGN OVERVIEW")}))
                 .child(html!("h1", {
-                    .style("font-size", "clamp(26px,3vw,34px)")
-                    .style("margin", "8px 0 4px")
+                    .class(styles::adm_detail_title())
                     .text(&title)
                 }))
                 .child(html!("p", {
-                    .style("margin", "0")
-                    .style("color", "var(--muted)")
+                    .class(styles::adm_detail_subtitle())
                     .text(&format!("{} · {} шаров", if system { "Системная кампания" } else { "Кампания" }, campaign.participant_count))
                 }))
             }))
@@ -101,8 +99,7 @@ fn kpi(label: &'static str, value: &str) -> Dom {
     html!("article", {
         .class(styles::adm_kpi())
         .child(html!("span", {
-            .style("color", "var(--muted)")
-            .style("font-size", "12px")
+            .class(styles::adm_kpi_label())
             .text(label)
         }))
         .child(html!("strong", {
