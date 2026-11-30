@@ -236,8 +236,8 @@ pub(crate) fn presentation_overlay() -> String {
     ])
 }
 pub(crate) fn presentation_card() -> String {
-    sxe("position:relative;width:min(100%,760px);max-height:92vh;overflow-y:auto;padding:clamp(24px,5vw,52px);padding-top:clamp(24px,4vw,44px);padding-bottom:96px;border:1px solid #e8c77b88;border-radius:26px;background:linear-gradient(145deg,#174336f5,#071e19f8);box-shadow:0 28px 100px #000b;text-align:center;touch-action:pan-y",
-        &[Ext::Media("(max-width:600px)", "max-height:calc(100dvh - 20px);padding:24px 14px 100px;overflow-y:auto;border-radius:18px")])
+    sxe("position:relative;width:min(56vw,760px);max-height:92vh;margin-left:auto;margin-right:clamp(16px,4vw,64px);overflow-y:auto;padding:clamp(24px,5vw,52px);padding-top:clamp(24px,4vw,44px);padding-bottom:96px;border:1px solid #e8c77b88;border-radius:26px;background:linear-gradient(145deg,#174336f5,#071e19f8);box-shadow:0 28px 100px #000b;text-align:center;touch-action:pan-y",
+        &[Ext::Media("(max-width:600px)", "width:min(100%,760px);max-height:calc(100dvh - 20px);margin:0 auto;padding:24px 14px 100px;overflow-y:auto;border-radius:18px")])
 }
 pub(crate) fn presentation_content(finale: bool) -> String {
     if !finale {
@@ -591,7 +591,7 @@ pub(crate) fn hello_name() -> String {
 
 /// Фоновая сцена полноэкранной презентации.
 pub(crate) fn presentation_scene() -> String {
-    sx("position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.42;mask-image:linear-gradient(to bottom,#000 55%,transparent 100%)")
+    sx("position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.78;mask-image:linear-gradient(to bottom,#000 65%,transparent 100%)")
 }
 pub(crate) fn presentation_scene_world() -> String {
     let aspect = crate::views::ornaments::IMAGE_ASPECT;
