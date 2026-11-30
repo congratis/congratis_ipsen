@@ -158,7 +158,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                         html!("p", {.class(styles::muted()).text("Загружаем приглашения…")})
                     }
                 },
-                Some(items) if !items.iter().any(|item| !item.activated && !item.submitted && !item.revoked) => crate::views::admin::feedback::empty_state("Нет доступных приглашений", "Все выпущенные приглашения уже активированы, использованы или отозваны."),
+                Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Приглашений пока нет", "Добавьте приглашения, чтобы выдать участникам личные ссылки."),
                 Some(items) => {
                     let refresh_campaign_id = campaign_id.clone();
                     let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
@@ -168,11 +168,123 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                             load_campaigns(current).await;
                         });
                     });
-                    participants_table(state.clone(), items, format!("/api/admin/campaigns/{campaign_id}/invitations"), refresh, false)
+                    invitations_list(
+                        &state,
+                        items,
+                        format!("/api/admin/campaigns/{campaign_id}/invitations"),
+                        refresh,
+                    )
                 },
             })
         })))
     })
+}
+
+
+/// Отдельный список приглашений: статус, дата выдачи и действия по каждому шару.
+fn invitations_list(
+    state: &AppState,
+    mut items: Vec<Participant>,
+    invitation_base: String,
+    refresh: Rc<dyn Fn(AppState)>,
+) -> Dom {
+    items.sort_by_key(|item| item.ornament_number);
+    let total = items.len();
+    html!("section", {
+        .child(html!("p", {
+            .class(styles::muted())
+            .text("Ссылка показывается один раз. После выдачи её можно только перевыпустить.")
+        }))
+        .child(html!("div", {
+            .style("display", "flex")
+            .style("flex-direction", "column")
+            .style("gap", "8px")
+            .children(items.iter().map(|item| {
+                invitation_row(state, item, &invitation_base, refresh.clone())
+            }))
+        }))
+        .child(html!("p", {
+            .class(styles::adm_table_foot())
+            .text(&format!("Приглашений: {total}"))
+        }))
+    })
+}
+
+fn invitation_row(
+    state: &AppState,
+    participant: &Participant,
+    invitation_base: &str,
+    refresh: Rc<dyn Fn(AppState)>,
+) -> Dom {
+    let number = participant.ornament_number;
+    let revoked = participant.revoked;
+    let opened = participant.activated || participant.submitted;
+    let (label, tone, action_status) = if revoked {
+        ("Отозвана", "revoked", Status::Revoked)
+    } else if opened {
+        ("Открыта", "submitted", Status::Waiting)
+    } else {
+        ("Выдана", "waiting", Status::Waiting)
+    };
+    let issued = invitation_issued_date(participant.created_at);
+    html!("article", {
+        .style("display", "flex")
+        .style("align-items", "center")
+        .style("justify-content", "space-between")
+        .style("gap", "12px")
+        .style("padding", "12px")
+        .style("border", "1px solid var(--line)")
+        .style("border-radius", "12px")
+        .style("background", "#071e19a8")
+        .child(html!("div", {
+            .style("display", "flex")
+            .style("flex-direction", "column")
+            .style("gap", "5px")
+            .child(html!("div", {
+                .style("display", "flex")
+                .style("align-items", "center")
+                .style("gap", "9px")
+                .child(html!("strong", {.text(&format!("Шар №{number}"))}))
+                .child(html!("span", {
+                    .class(styles::adm_status(tone))
+                    .text(label)
+                }))
+            }))
+            .child(html!("small", {
+                .class(styles::muted())
+                .text(&issued)
+            }))
+        }))
+        .child(actions_cell(
+            state,
+            action_status,
+            number,
+            invitation_base,
+            refresh,
+        ))
+    })
+}
+
+/// Дата выдачи в коротком локализованном формате «выдана 24 ноя».
+fn invitation_issued_date(timestamp: i64) -> String {
+    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(
+        timestamp.saturating_mul(1000) as f64,
+    ));
+    let month = match date.get_month() {
+        0 => "янв",
+        1 => "фев",
+        2 => "мар",
+        3 => "апр",
+        4 => "мая",
+        5 => "июн",
+        6 => "июл",
+        7 => "авг",
+        8 => "сен",
+        9 => "окт",
+        10 => "ноя",
+        _ => "дек",
+    };
+    format!("выдана {} {month}", date.get_date())
 }
 
 fn leaderboard_tab(state: &AppState) -> Dom {
