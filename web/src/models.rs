@@ -105,7 +105,6 @@ impl From<&[Participant]> for CampaignStats {
     }
 }
 
-
 #[cfg(test)]
 mod campaign_stats_tests {
     use super::{CampaignStats, Participant};
