@@ -100,7 +100,7 @@ pub(crate) fn connect_events(state: AppState) {
                 .user
                 .lock_ref()
                 .as_ref()
-                .is_some_and(|user| user.role == "admin")
+                .is_some_and(|user| user.role.is_admin())
             {
                 refresh_admin_participants(state).await;
             }
@@ -122,7 +122,7 @@ pub(crate) fn connect_events(state: AppState) {
                 .user
                 .lock_ref()
                 .as_ref()
-                .is_some_and(|user| user.role == "admin")
+                .is_some_and(|user| user.role.is_admin())
             {
                 refresh_admin_participants(state).await;
             }

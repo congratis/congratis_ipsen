@@ -387,7 +387,7 @@ fn leaderboard_tab(state: &AppState) -> Dom {
 }
 
 fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
-    let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID
+    let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     html!("div", {
         .child(html!("section", {
             .class(styles::adm_settings())
@@ -473,10 +473,10 @@ fn tab_button(tab: AdminTab, active: &Mutable<AdminTab>) -> Dom {
         .attr("role", "tab")
         .attr("id", &format!("campaign-tab-{id}"))
         .attr("aria-controls", "campaign-tabpanel")
-        .attr_signal("aria-selected", active.signal().map(move |selected| if *selected == tab { "true" } else { "false" }))
-        .attr_signal("tabindex", active.signal().map(move |selected| if *selected == tab { "0" } else { "-1" }))
-        .style_signal("color", active.signal().map(move |selected| if *selected == tab { "var(--cream)" } else { "var(--muted)" }))
-        .style_signal("border-bottom-color", active.signal().map(move |selected| if *selected == tab { "var(--gold)" } else { "transparent" }))
+        .attr_signal("aria-selected", active.signal().map(move |selected| if selected == tab { "true" } else { "false" }))
+        .attr_signal("tabindex", active.signal().map(move |selected| if selected == tab { "0" } else { "-1" }))
+        .style_signal("color", active.signal().map(move |selected| if selected == tab { "var(--cream)" } else { "var(--muted)" }))
+        .style_signal("border-bottom-color", active.signal().map(move |selected| if selected == tab { "var(--gold)" } else { "transparent" }))
         .text(label)
         .event(clone!(active => move |_: events::Click| active.set(tab)))
         .event(clone!(active => move |event: events::KeyDown| {

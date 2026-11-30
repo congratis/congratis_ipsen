@@ -23,7 +23,7 @@ pub(crate) fn own_ornament(user: &User) -> Option<i16> {
 }
 
 pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
-    let is_mine = user.role == "participant";
+    let is_mine = user.role.is_participant();
     // Шторка на мобильном: локальное состояние экрана, не поле `AppState`.
     let sheet_open = Mutable::new(false);
     html!("main", {

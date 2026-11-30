@@ -121,7 +121,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             state.admin.participants_error_hidden.set(false);
         }
         Err(error) => {
-            state.admin.participants_error.set(Some(error.clone()));
+            state.admin.participants_error.set(Some(error.to_string()));
             state.admin.participants_error_hidden.set(false);
             set_note(
                 &state,
