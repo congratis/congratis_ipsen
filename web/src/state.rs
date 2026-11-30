@@ -3,13 +3,6 @@
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
 
-type EventSourceHandler = (&'static str, Closure<dyn FnMut(web_sys::Event)>);
-
-pub(crate) struct EventSourceConnection {
-    pub(crate) source: EventSource,
-    pub(crate) handlers: Vec<EventSourceHandler>,
-}
-
 pub(crate) struct PresenceConnection {
     pub(crate) socket: WebSocket,
     pub(crate) _message_handler: Closure<dyn FnMut(MessageEvent)>,
@@ -146,7 +139,7 @@ impl AdminState {
 /// Соединения реального времени (SSE, presence) и счётчик онлайна.
 #[derive(Clone)]
 pub(crate) struct RealtimeState {
-    pub(crate) sse_connection: Rc<RefCell<Option<EventSourceConnection>>>,
+    pub(crate) sse_connection: Rc<RefCell<Option<crate::realtime::sse::Subscription>>>,
     pub(crate) presence_connection: Rc<RefCell<Option<PresenceConnection>>>,
     pub(crate) online_count: Mutable<usize>,
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
