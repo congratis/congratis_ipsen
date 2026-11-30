@@ -126,7 +126,7 @@ fn scene_legend() -> Dom {
             .style("align-items", "center")
             .style("gap", "6px")
             .child(html!("span", {
-                .style(marker_style)
+                .attr("style", marker_style)
                 .text(marker)
             }))
             .text(label)
