@@ -48,15 +48,23 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
             if document.query_selector("dialog[open]").ok().flatten().is_some() {
                 return;
             }
-            if document.contains(Some(element.as_ref())) {
+            let restored = if document.contains(Some(element.as_ref())) {
                 let _ = element.focus();
-            } else if let Some(fallback) = document
-                .query_selector("main[tabindex='-1']")
-                .ok()
-                .flatten()
-                .and_then(|node| node.dyn_into::<HtmlElement>().ok())
-            {
-                let _ = fallback.focus();
+                document
+                    .active_element()
+                    .is_some_and(|active| active.is_same_node(Some(element.as_ref())))
+            } else {
+                false
+            };
+            if !restored {
+                if let Some(fallback) = document
+                    .query_selector("main[tabindex='-1']")
+                    .ok()
+                    .flatten()
+                    .and_then(|node| node.dyn_into::<HtmlElement>().ok())
+                {
+                    let _ = fallback.focus();
+                }
             }
             current.dialog_return_focus.set(None);
         });
