@@ -55,8 +55,9 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                             }
                         }))
                     }))
-                    .child_signal(name_error.signal_cloned().map(|error| error.map(|message| html!("p", {
+                    .child_signal(name_error.signal_cloned().map(|error| error.map(|message| html!("span", {
                         .class(styles::adm_notice())
+                        .style("display", "block")
                         .attr("id", "admin-campaign-name-error")
                         .attr("role", "alert")
                         .text(&message)
@@ -79,8 +80,9 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                             }
                         }))
                     }))
-                    .child_signal(size_error.signal_cloned().map(|error| error.map(|message| html!("p", {
+                    .child_signal(size_error.signal_cloned().map(|error| error.map(|message| html!("span", {
                         .class(styles::adm_notice())
+                        .style("display", "block")
                         .attr("id", "admin-campaign-size-error")
                         .attr("role", "alert")
                         .text(&message)
@@ -201,12 +203,13 @@ pub(crate) fn delete_campaign_dialog(
                             }
                         }))
                     }))
-                    .child_signal(confirmation_error.signal_cloned().map(clone!(dialog_id => move |error| error.map(|message| html!("p", {
+                    .child_signal(confirmation_error.signal_cloned().map(clone!(dialog_id => move |error| error.map(|message| html!("span", {
                         .class(styles::adm_notice())
+                        .style("display", "block")
                         .attr("id", &format!("{dialog_id}-confirmation-error"))
                         .attr("role", "alert")
                         .text(&message)
-                    }))))
+                    })))))
                 }))
                 .child(html!("button", {
                     .class(styles::adm_danger_button())
