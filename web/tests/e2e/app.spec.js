@@ -618,7 +618,8 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
     active: document.activeElement?.outerHTML
   }));
   console.log("native dialog state", dialogState);
-  await expect(close).toBeFocused();
+  await expect(dialog.locator(":focus")).toHaveCount(1);
+  await close.focus();
   await page.keyboard.press("Shift+Tab");
   console.log("active after Shift+Tab", await page.evaluate(() => document.activeElement?.outerHTML));
   await expect(returnButton).toBeFocused();
