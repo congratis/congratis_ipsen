@@ -211,9 +211,21 @@ pub(crate) fn delete_campaign_dialog(
 
 fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     let protected = campaign.id == "legacy-default";
+    let campaign_id = campaign.id.clone();
     let campaign_for_manage = campaign.clone();
+    let progress = if campaign.participant_count == 0 {
+        0
+    } else {
+        (campaign.submitted_count.saturating_mul(100) / campaign.participant_count).min(100)
+    };
     html!("article", {
         .class(styles::adm_item())
+        .class_signal(
+            styles::adm_item_selected(),
+            state.admin.selected_campaign.signal_ref(move |selected| {
+                selected.as_ref().is_some_and(|item| item.id == campaign_id)
+            }),
+        )
         .attr("data-testid", "admin-item")
         .child(html!("div", {
             .style("display", "flex")
@@ -224,6 +236,19 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))
         }))
         .child(html!("small", {.class(styles::adm_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
+        .child(html!("div", {
+            .class(styles::adm_progress_track())
+            .attr("role", "progressbar")
+            .attr("aria-label", "Заполнение кампании")
+            .attr("aria-valuemin", "0")
+            .attr("aria-valuemax", "100")
+            .attr("aria-valuenow", &progress.to_string())
+            .child(html!("span", {
+                .class(styles::adm_progress_fill())
+                .style("width", &format!("{progress}%"))
+            }))
+        }))
+        .child(html!("small", {.class(styles::adm_item_note()).text(&format!("Заполнено {progress}%"))}))
         .child(html!("small", {.class(styles::adm_item_note()).text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
         .child(html!("button", {
             .class(styles::adm_item_button())
@@ -261,7 +286,27 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
             let query = search.signal_cloned() => (campaigns.clone(), query.clone())
         }.map(clone!(state => move |(campaigns, query)| {
             Some(match campaigns {
-                None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
+                None => {
+                    if let Some(error) = state.admin.campaigns_error.get_cloned() {
+                        html!("section", {
+                            .class(styles::adm_empty_state())
+                            .attr("role", "alert")
+                            .child(html!("strong", {.text("Не удалось загрузить кампании")}))
+                            .child(html!("p", {.text(&error)}))
+                            .child(html!("button", {
+                                .class(styles::adm_header_button())
+                                .attr("type", "button")
+                                .text("Повторить")
+                                .event(clone!(state => move |_: events::Click| {
+                                    let current = state.clone();
+                                    spawn_local(async move { load_campaigns(current).await; });
+                                }))
+                            }))
+                        })
+                    } else {
+                        html!("p", {.class(styles::muted()).text("Загружаем кампании…")})
+                    }
+                },
                 Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Пока нет кампаний", "Создай новую кампанию, чтобы выпустить персональные приглашения."),
                 Some(items) => {
                     let filtered = filter_campaigns(&items, &query);

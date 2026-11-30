@@ -15,7 +15,13 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
         .child(admin_header(&state))
         .child(html!("div", {
             .class(styles::adm_workspace())
-            .child(sidebar(state.clone()))
+            .child(html!("div", {
+                .class_signal(
+                    styles::adm_mobile_sidebar_hidden(),
+                    state.admin.selected_campaign.signal_ref(|selected| selected.is_some()),
+                )
+                .child(sidebar(state.clone()))
+            }))
             .child(html!("section", {
                 .class(styles::adm_main())
                 // dedupe: обновления онлайна меняют `selected_campaign`, но панель (и её вкладка) пересобираться не должна.

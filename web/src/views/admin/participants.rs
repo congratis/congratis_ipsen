@@ -43,7 +43,28 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
     html!("div", {
         .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
             Some(match participants {
-                None => html!("p", {.class(styles::muted()).text("Загружаем участников…")}),
+                None => {
+                    if let Some(error) = state.admin.participants_error.get_cloned() {
+                        html!("section", {
+                            .class(styles::adm_empty_state())
+                            .attr("role", "alert")
+                            .child(html!("strong", {.text("Не удалось загрузить участников")}))
+                            .child(html!("p", {.text(&error)}))
+                            .child(html!("button", {
+                                .class(styles::adm_header_button())
+                                .attr("type", "button")
+                                .text("Повторить")
+                                .event(clone!(state, campaign_id => move |_: events::Click| {
+                                    let current = state.clone();
+                                    let id = campaign_id.clone();
+                                    spawn_local(async move { load_campaign_participants(current, &id).await; });
+                                }))
+                            }))
+                        })
+                    } else {
+                        html!("p", {.class(styles::muted()).text("Загружаем участников…")})
+                    }
+                },
                 Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Участников пока нет", "После активации приглашений участники появятся здесь."),
                 Some(items) => {
                     let refresh_campaign_id = campaign_id.clone();
@@ -115,7 +136,28 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
         }))
         .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
             Some(match participants {
-                None => html!("p", {.class(styles::muted()).text("Загружаем приглашения…")}),
+                None => {
+                    if let Some(error) = state.admin.participants_error.get_cloned() {
+                        html!("section", {
+                            .class(styles::adm_empty_state())
+                            .attr("role", "alert")
+                            .child(html!("strong", {.text("Не удалось загрузить приглашения")}))
+                            .child(html!("p", {.text(&error)}))
+                            .child(html!("button", {
+                                .class(styles::adm_header_button())
+                                .attr("type", "button")
+                                .text("Повторить")
+                                .event(clone!(state, campaign_id => move |_: events::Click| {
+                                    let current = state.clone();
+                                    let id = campaign_id.clone();
+                                    spawn_local(async move { load_campaign_participants(current, &id).await; });
+                                }))
+                            }))
+                        })
+                    } else {
+                        html!("p", {.class(styles::muted()).text("Загружаем приглашения…")})
+                    }
+                },
                 Some(items) if !items.iter().any(|item| !item.activated && !item.submitted && !item.revoked) => crate::views::admin::feedback::empty_state("Нет доступных приглашений", "Все выпущенные приглашения уже активированы, использованы или отозваны."),
                 Some(items) => {
                     let refresh_campaign_id = campaign_id.clone();
@@ -137,7 +179,18 @@ fn leaderboard_tab(state: &AppState) -> Dom {
     html!("div", {
         .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
             Some(match participants {
-                None => html!("p", {.class(styles::muted()).text("Загружаем рейтинг…")}),
+                None => {
+                    if let Some(error) = state.admin.participants_error.get_cloned() {
+                        html!("section", {
+                            .class(styles::adm_empty_state())
+                            .attr("role", "alert")
+                            .child(html!("strong", {.text("Не удалось загрузить рейтинг")}))
+                            .child(html!("p", {.text(&error)}))
+                        })
+                    } else {
+                        html!("p", {.class(styles::muted()).text("Загружаем рейтинг…")})
+                    }
+                },
                 Some(mut items) => {
                     items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then_with(|| a.ornament_number.cmp(&b.ornament_number)));
                     let ranked = items.into_iter().filter(|item| item.submitted && item.like_count > 0).collect::<Vec<_>>();

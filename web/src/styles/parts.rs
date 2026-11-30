@@ -683,6 +683,18 @@ pub(crate) fn adm_campaign_list() -> String {
 pub(crate) fn adm_campaign_grid() -> String {
     sx("display:flex;flex-direction:column;gap:10px;margin-top:12px;text-align:left")
 }
+pub(crate) fn adm_mobile_sidebar_hidden() -> String {
+    sxe("display:block", &[Ext::Media("(max-width:900px)", "display:none")])
+}
+pub(crate) fn adm_item_selected() -> String {
+    sx("border-color:var(--gold);box-shadow:0 0 0 1px color-mix(in srgb,var(--gold) 35%,transparent)")
+}
+pub(crate) fn adm_progress_track() -> String {
+    sx("width:100%;height:5px;margin:8px 0 2px;overflow:hidden;border-radius:999px;background:var(--bg-deep)")
+}
+pub(crate) fn adm_progress_fill() -> String {
+    sx("display:block;height:100%;border-radius:inherit;background:var(--gold);transition:width .25s ease")
+}
 pub(crate) fn adm_system_badge() -> String {
     sx("flex:none;padding:3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--bg-deep);color:var(--muted);font-size:10px;font-weight:700;white-space:nowrap")
 }
