@@ -1083,3 +1083,15 @@ pub(crate) fn feed_like_icon() -> String {
 pub(crate) fn feed_like_count() -> String {
     sx("font-size:11px")
 }
+
+
+// Нижняя CTA-панель участника и её основные действия.
+pub(crate) fn cta_panel() -> String {
+    sx("display:flex;gap:10px;width:100%;position:sticky;bottom:-24px;z-index:5;margin:22px 0 0;padding:20px 14px calc(14px + env(safe-area-inset-bottom));border:1px solid var(--line);border-radius:18px;background:linear-gradient(180deg,#071e1900 0%,#071e19f5 22%,#071e19f5 100%);backdrop-filter:blur(8px);box-shadow:0 -10px 24px #071e1988;flex-wrap:wrap")
+}
+pub(crate) fn cta_primary() -> String {
+    sx("flex:1 1 160px;min-height:46px;padding:11px 16px;border:1px solid var(--gold);border-radius:999px;background:linear-gradient(120deg,#f0d58d,var(--gold-2));color:var(--ink);font-weight:700")
+}
+pub(crate) fn cta_secondary() -> String {
+    sx("flex:1 1 160px;min-height:46px;padding:11px 16px;border:1px solid #f8e9c4aa;border-radius:999px;background:transparent;color:var(--cream);font-weight:700")
+}
