@@ -9,7 +9,29 @@ test.beforeEach(async ({ page }) => {
     console.error("[pageerror]", error);
     throw error;
   });
+  page.route("**/api/admin/campaigns", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([{
+      id: "legacy-default",
+      name: "Системная кампания",
+      participant_count: 20,
+      submitted_count: 0,
+      online_count: 0
+    }])
+  }));
   page.route("**/api/admin/campaigns/*/participants", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  page.route("**/api/events", route => route.fulfill({
+    status: 200,
+    contentType: "text/event-stream",
+    body: "retry: 60000\\n: connected\\n\\n"
+  }));
   page.on("response", response => {
     if (response.url().includes("/api/")) {
       console.log("[api]", response.status(), response.url());
@@ -315,14 +337,14 @@ test("admin can reissue an invitation and select the resulting URL for copying",
     created_at: 0,
     used_at: null
   }];
-  await page.route("**/api/admin/participants", route =>
+  await page.route("**/api/admin/campaigns/legacy-default/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participants) })
   );
-  await page.route("**/api/admin/invitations/1/reissue", route =>
+  await page.route("**/api/admin/campaigns/legacy-default/invitations/1/reissue", route =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ ornament_number: 1, token: "fresh-token" })
+      body: JSON.stringify({ token: "fresh-token" })
     })
   );
 
@@ -358,7 +380,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
       }])
     })
   );
-  await page.route("**/api/admin/invitations/1/revoke", async route => {
+  await page.route("**/api/admin/campaigns/legacy-default/invitations/1/revoke", async route => {
     expect(route.request().method()).toBe("POST");
     revoked = true;
     await route.fulfill({ status: 204 });
@@ -483,7 +505,7 @@ test("participant receives a published greeting through the SSE stream", async (
   await expect(page.locator("[data-testid=progress-count]")).toHaveText("1 из 20");
   await ornament.click();
   await expect(page.getByRole("heading", { name: "С теплом, Мария" })).toBeVisible();
-  await expect(page.getByText("Счастья и радости!")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "С теплом, Мария" }).getByText("Счастья и радости!")).toBeVisible();
 });
 
 test("SSE reconnect reconciles greetings and campaign progress after a dropped connection", async ({ page }) => {
