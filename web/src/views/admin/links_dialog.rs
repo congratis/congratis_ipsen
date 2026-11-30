@@ -156,17 +156,26 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
                         .text(message)
                     }))
                 }))
-                .child_signal(expanded.signal().map(clone!(links, copied, notice, expanded => move |all| {
+                .child_signal(expanded.signal().map(clone!(links, copied, notice => move |all| {
                     let shown = if all { links.len() } else { PREVIEW.min(links.len()) };
                     Some(html!("div", {
+                        .attr("id", "invitation-links-list")
                         .children(links.iter().take(shown).map(|link| link_row(&copied, &notice, link)))
-                        .apply_if(!all, |b| b.child(html!("button", {
-                            .class(styles::adm_item_button())
-                            .attr("type", "button")
-                            .text(&format!("Показать ещё {} ссылок", links.len() - shown))
-                            .event(clone!(expanded => move |_: events::Click| expanded.set(true)))
-                        })))
                     }))
+                })))
+                .apply_if(total > PREVIEW, |b| b.child(html!("button", {
+                    .class(styles::adm_item_button())
+                    .attr("type", "button")
+                    .attr("aria-controls", "invitation-links-list")
+                    .attr_signal("aria-expanded", crate::browser::aria_bool(expanded.signal()))
+                    .text_signal(expanded.signal().map(clone!(links => move |all| {
+                        if all {
+                            "Скрыть дополнительные ссылки".to_owned()
+                        } else {
+                            format!("Показать ещё {} ссылок", links.len() - PREVIEW)
+                        }
+                    })))
+                    .event(clone!(expanded => move |_: events::Click| expanded.set(!expanded.get())))
                 })))
                 .child(html!("label", {
                     .style("display", "flex")
