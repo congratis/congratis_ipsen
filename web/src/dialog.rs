@@ -314,11 +314,16 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
 
             if state.presentation.active.get() {
                 // Не перехватываем клавиши, пока пользователь управляет полем громкости.
+                // Preserve native keyboard activation for focused controls; presentation
+                // shortcuts apply only while focus is on non-interactive content.
                 let editing = event
                     .target()
                     .and_then(|target| target.dyn_into::<Element>().ok())
                     .is_some_and(|target| {
-                        matches!(target.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
+                        matches!(
+                            target.tag_name().as_str(),
+                            "INPUT" | "TEXTAREA" | "SELECT" | "BUTTON" | "A" | "SUMMARY"
+                        ) || target.get_attribute("role").as_deref() == Some("button")
                             || target.get_attribute("contenteditable").as_deref() == Some("true")
                     });
                 if let Some(action) = key_action(Layer::Presentation { editing }, &key) {
