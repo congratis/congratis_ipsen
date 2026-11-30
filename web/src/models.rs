@@ -81,3 +81,25 @@ pub(crate) struct InvitationLink {
     pub(crate) ornament_number: i16,
     pub(crate) url: String,
 }
+
+
+/// Однопроходная сводка по участникам кампании.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CampaignStats {
+    pub(crate) greetings: usize,
+    pub(crate) photos: usize,
+    pub(crate) likes: usize,
+    pub(crate) activated: usize,
+}
+
+impl From<&[Participant]> for CampaignStats {
+    fn from(participants: &[Participant]) -> Self {
+        participants.iter().fold(Self::default(), |mut stats, participant| {
+            stats.greetings += usize::from(participant.submitted);
+            stats.photos += usize::from(participant.avatar_filename.is_some());
+            stats.likes += participant.like_count;
+            stats.activated += usize::from(participant.activated);
+            stats
+        })
+    }
+}

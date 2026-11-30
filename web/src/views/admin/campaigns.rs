@@ -3,7 +3,8 @@
 use crate::api::{delete_json, post_json};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger};
-use crate::models::{CampaignAdminItem, CreateCampaignResponse, InvitationLink};
+use crate::models::{CampaignAdminItem, CampaignStats, CreateCampaignResponse, InvitationLink};
+use crate::browser::invite_url;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -183,10 +184,9 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                                 let body = serde_json::json!({ "name": name, "participant_count": count });
                                 match post_json::<CreateCampaignResponse>("/api/admin/campaigns", &body, Some(&csrf)).await {
                                     Ok(created) => {
-                                        let origin = web_sys::window().map(|window| window.location().origin().unwrap_or_default()).unwrap_or_default();
                                         let links = created.invitations.into_iter().map(|invitation| InvitationLink {
                                             ornament_number: invitation.ornament_number,
-                                            url: format!("{origin}/#invite={}", invitation.token),
+                                            url: invite_url(&invitation.token),
                                         }).collect();
                                         current.admin.invite_urls.set(links);
                                         open_dialog("admin-links-dialog");
@@ -213,23 +213,10 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
     let campaign_name = campaign.name.clone();
     let invitation_count = campaign.participant_count;
     let participants = state.admin.campaign_participants.get_cloned();
-    let greeting_count = participants
-        .as_ref()
-        .map(|items| items.iter().filter(|item| item.submitted).count())
-        .unwrap_or(campaign.submitted_count);
-    let photo_count = participants
-        .as_ref()
-        .map(|items| {
-            items
-                .iter()
-                .filter(|item| item.avatar_filename.is_some())
-                .count()
-        })
-        .unwrap_or(0);
-    let likes = participants
-        .as_ref()
-        .map(|items| items.iter().map(|item| item.like_count).sum::<usize>())
-        .unwrap_or(0);
+    let stats = participants.as_deref().map(CampaignStats::from).unwrap_or_default();
+    let greeting_count = if participants.is_some() { stats.greetings } else { campaign.submitted_count };
+    let photo_count = stats.photos;
+    let likes = stats.likes;
     let dialog_id = format!("delete-campaign-{campaign_id}");
     let title_id = format!("{dialog_id}-title");
     let confirmation = Mutable::new(String::new());

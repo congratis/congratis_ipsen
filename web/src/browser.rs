@@ -1,9 +1,42 @@
 //! Мелкие браузерные операции: буфер обмена и скачивание текстового файла.
 
 use crate::prelude::*;
+use dominator::events::Input;
+use futures_signals::signal::{Signal, SignalExt};
 use js_sys::{Array, Function, Promise, Reflect};
 use wasm_bindgen::JsValue;
-use web_sys::{Blob, Url};
+use web_sys::{Blob, Url, Window};
+
+/// Возвращает окно браузера, если код выполняется в DOM-контексте.
+pub(crate) fn win() -> Option<Window> { web_sys::window() }
+
+/// Преобразует boolean-сигнал в строковое значение HTML-атрибута.
+pub(crate) fn bool_attr<S>(signal: S) -> impl Signal<Item = &'static str>
+where S: Signal<Item = bool> + 'static {
+    signal.map(|value| if value { "true" } else { "false" })
+}
+
+/// Извлекает значение из события input.
+pub(crate) fn input_value(event: &Input) -> Option<String> {
+    event.target()
+        .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
+        .map(|input| input.value())
+}
+
+/// Возвращает origin текущей страницы или пустую строку вне браузера.
+pub(crate) fn window_origin() -> String {
+    win().map(|window| window.location().origin().unwrap_or_default()).unwrap_or_default()
+}
+
+/// Собирает персональную ссылку-приглашение.
+pub(crate) fn invite_url(token: &str) -> String {
+    format!("{}/#invite={token}", window_origin())
+}
+
+/// Показывает нативное подтверждение браузера.
+pub(crate) fn confirm(message: &str) -> bool {
+    win().and_then(|window| window.confirm_with_message(message).ok()).unwrap_or(false)
+}
 
 /// Копирует текст через `navigator.clipboard.writeText`. `false`, если API недоступен
 /// (небезопасный контекст, запрет браузера). Через `Reflect`, чтобы не зависеть от

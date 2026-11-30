@@ -1,7 +1,7 @@
 //! Заголовок выбранной кампании и сводные показатели.
 
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::models::CampaignAdminItem;
+use crate::models::{CampaignAdminItem, CampaignStats};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -76,8 +76,8 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
                 Some(match participants {
                     Some(items) => {
-                        let activated = items.iter().filter(|item| item.activated).count();
-                        kpi("Открыли ссылку", &activated.to_string())
+                        let stats = CampaignStats::from(items.as_slice());
+                        kpi("Открыли ссылку", &stats.activated.to_string())
                     }
                     None => kpi("Открыли ссылку", "—"),
                 })
@@ -86,8 +86,8 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
                 Some(match participants {
                     Some(items) => {
-                        let likes = items.iter().map(|item| item.like_count).sum::<usize>();
-                        kpi("Всего лайков", &likes.to_string())
+                        let stats = CampaignStats::from(items.as_slice());
+                        kpi("Всего лайков", &stats.likes.to_string())
                     }
                     None => kpi("Всего лайков", "—"),
                 })
