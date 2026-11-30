@@ -180,7 +180,6 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
     })
 }
 
-
 /// Отдельный список приглашений: статус, дата выдачи и действия по каждому шару.
 fn invitations_list(
     state: &AppState,
