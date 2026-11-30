@@ -44,6 +44,11 @@ pub(crate) fn install() {
         "button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible",
         "outline:2px solid var(--gold);outline-offset:3px",
     );
+    // Also cover native selects, summaries, contenteditable and custom tabindex targets.
+    global(
+        ":focus-visible",
+        "outline:2px solid var(--gold);outline-offset:3px",
+    );
 
     at_rule("@keyframes snow{to{background-position:0 220px}}");
     at_rule("@keyframes presentation-glow{to{box-shadow:0 0 18px #ffe7a0,0 0 30px #f2c96d}}");
