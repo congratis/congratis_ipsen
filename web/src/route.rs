@@ -7,6 +7,15 @@ pub(crate) enum Route {
     Invitation(String),
 }
 
+/// Извлекает значение invite из URL, не навязывая формату токена правила поля ввода.
+fn invitation_token(input: &str) -> Option<&str> {
+    input
+        .trim()
+        .split(['#', '?', '&', '/'])
+        .find_map(|part| part.strip_prefix("invite="))
+        .filter(|token| !token.is_empty())
+}
+
 /// Извлекает приглашение из токена, URL-параметра или полной ссылки.
 pub(crate) fn parse_invitation_input(input: &str) -> Option<String> {
     let input = input.trim();
@@ -14,9 +23,7 @@ pub(crate) fn parse_invitation_input(input: &str) -> Option<String> {
         return None;
     }
 
-    let candidate = input
-        .split(['#', '?', '&', '/'])
-        .find_map(|part| part.strip_prefix("invite="))
+    let candidate = invitation_token(input)
         .or_else(|| (!input.contains(['#', '?', '&', '/'])).then_some(input))?;
 
     let token = candidate.trim();
@@ -26,8 +33,8 @@ pub(crate) fn parse_invitation_input(input: &str) -> Option<String> {
 
 impl Route {
     pub(crate) fn from_url(url: &str) -> Self {
-        if let Some(token) = parse_invitation_input(url) {
-            return Self::Invitation(token);
+        if let Some(token) = invitation_token(url) {
+            return Self::Invitation(token.to_owned());
         }
 
         let fragment = url
