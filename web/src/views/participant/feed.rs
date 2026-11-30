@@ -38,7 +38,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
             if top {
                 items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then_with(|| a.ornament_number.cmp(&b.ornament_number)));
             }
-            if items.is_empty() {
+            Some(if items.is_empty() {
                 html!("p", {
                     .style("margin", "0")
                     .style("padding", "18px")
@@ -57,7 +57,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                         greeting_card(&state, greeting.clone(), own, top)
                     })))
                 })
-            }
+            })
         })))
     })
 }
