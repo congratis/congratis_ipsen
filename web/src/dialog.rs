@@ -55,12 +55,14 @@ fn focus_first_dialog_control(dialog_id: String) {
     if !dialog.open() {
         let _ = dialog.show_modal();
     }
-    if let Ok(Some(control)) = dialog.query_selector(
-        "button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"
-    ) {
+    if let Ok(Some(control)) = dialog.query_selector(&dialog_focusable_selector()) {
         if let Ok(control) = control.dyn_into::<web_sys::HtmlElement>() {
             let _ = control.focus();
+        } else {
+            let _ = dialog.focus();
         }
+    } else {
+        let _ = dialog.focus();
     }
 }
 /// Открывает модально и фокусирует первый контрол диалога после обновления DOM.
