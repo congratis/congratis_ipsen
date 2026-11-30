@@ -1069,3 +1069,15 @@ pub(crate) fn guest_invitation_label() -> String {
 pub(crate) fn guest_online_dot() -> String {
     sx("display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:#77d69a;box-shadow:0 0 8px #77d69a")
 }
+
+
+// Админка: заголовки деталей кампании и подписи KPI.
+pub(crate) fn adm_detail_title() -> String {
+    sx("font-size:clamp(26px,3vw,34px);margin:8px 0 4px")
+}
+pub(crate) fn adm_detail_subtitle() -> String {
+    sx("margin:0;color:var(--muted)")
+}
+pub(crate) fn adm_kpi_label() -> String {
+    sx("color:var(--muted);font-size:12px")
+}
