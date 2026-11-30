@@ -57,7 +57,7 @@ fn sheet_handle(open: &Mutable<bool>) -> Dom {
         .class(styles::sheet_handle())
         .attr("type", "button")
         .attr("data-testid", "sheet-handle")
-        .attr_signal("aria-expanded", crate::browser::bool_attr(open.signal()))
+        .attr_signal("aria-expanded", crate::browser::aria_bool(open.signal()))
         .attr_signal("aria-label", open.signal().map(|o| if o { "Свернуть панель" } else { "Развернуть панель" }))
         .child(html!("span", {.class(styles::sheet_handle_bar())}))
         .event(clone!(open => move |_: events::Click| open.set(!open.get())))
