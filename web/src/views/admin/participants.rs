@@ -713,34 +713,33 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                 more_open.set(!more_open.get());
             }))
         }))
-        .child_signal(more_open.signal().map(clone!(state, campaign_id, more_open, trigger_id, menu_id => move |open| {
-            open.then(|| html!("div", {
-                .style("flex-basis", "100%")
-                .attr("id", &menu_id)
-                .attr("role", "group")
-                .attr("aria-label", &format!("Действия для шара №{number}"))
-                .event(clone!(more_open, trigger_id => move |event: events::KeyDown| {
-                    if event.key() == "Escape" {
-                        event.prevent_default();
-                        more_open.set(false);
-                        let id = trigger_id.clone();
-                        if let Some(window) = web_sys::window() {
-                            let callback = Closure::once_into_js(move || {
-                                if let Some(element) = web_sys::window()
-                                    .and_then(|window| window.document())
-                                    .and_then(|document| document.get_element_by_id(&id))
-                                    .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-                                {
-                                    let _ = element.focus();
-                                }
-                            });
-                            let _ = window.request_animation_frame(callback.unchecked_ref());
-                        }
+        .child(html!("div", {
+            .style_signal("display", more_open.signal().map(|open| if open { "flex" } else { "none" }))
+            .style("flex-basis", "100%")
+            .attr("id", &menu_id)
+            .attr("role", "group")
+            .attr("aria-label", &format!("Действия для шара №{number}"))
+            .event(clone!(more_open, trigger_id => move |event: events::KeyDown| {
+                if event.key() == "Escape" {
+                    event.prevent_default();
+                    more_open.set(false);
+                    let id = trigger_id.clone();
+                    if let Some(window) = web_sys::window() {
+                        let callback = Closure::once_into_js(move || {
+                            if let Some(element) = web_sys::window()
+                                .and_then(|window| window.document())
+                                .and_then(|document| document.get_element_by_id(&id))
+                                .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+                            {
+                                let _ = element.focus();
+                            }
+                        });
+                        let _ = window.request_animation_frame(callback.unchecked_ref());
                     }
-                }))
-                .child(invitation_actions(&state, number, &campaign_id))
+                }
             }))
-        })))
+            .child(invitation_actions(&state, number, &campaign_id))
+        }))
     })
 }
 
