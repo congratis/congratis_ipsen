@@ -56,6 +56,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
 }
 
 test("successful invite exchange opens the tree and clears the token from the address", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
 
@@ -64,6 +65,7 @@ test("successful invite exchange opens the tree and clears the token from the ad
   await expect(page.getByText("Твой шар №1")).toBeVisible();
   await expect(page.locator("[data-testid^=ornament-]")).toHaveCount(20);
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+  await page.screenshot({ path: test.info().outputPath("participant-desktop.png"), fullPage: true });
 });
 
 test("campaign size from the backend controls the number of ornaments", async ({ page }) => {
@@ -451,8 +453,8 @@ test("mobile viewport keeps the tree and all ornaments inside the screen", async
     expect(ornament.left).toBeGreaterThanOrEqual(layout.frameLeft - 1);
     expect(ornament.right).toBeLessThanOrEqual(layout.frameRight + 1);
   }
+  await page.screenshot({ path: test.info().outputPath("participant-mobile.png"), fullPage: true });
 });
-
 test("participant receives a published greeting through the SSE stream", async ({ page }) => {
   await mockParticipantSession(page);
   let campaignReads = 0;
@@ -582,6 +584,7 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
 
   const dialog = page.getByRole("dialog", { name: "С теплом, Анна" });
   await expect(dialog).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("greeting-dialog.png"), fullPage: true });
   const close = dialog.getByRole("button", { name: "Закрыть поздравление" });
   const returnButton = dialog.getByRole("button", { name: "Вернуться к ёлке" });
   const dialogState = await dialog.evaluate(element => ({
@@ -637,6 +640,7 @@ test("campaign summary drives the accessible progress indicator", async ({ page 
 });
 
 test("presentation mode navigates greetings and supports audio controls and silent fallback", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await mockParticipantSession(page);
   await page.route("**/api/greetings", route =>
     route.fulfill({
@@ -657,6 +661,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
   let dialog = page.getByRole("dialog", { name: "С теплом, Анна" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("presentation-desktop.png"), fullPage: true });
 
   // Navigation appears once; the floating dock owns the single presentation pause control.
   await expect(dialog.locator("[data-testid=presentation-controls] button")).toHaveCount(2);
@@ -813,6 +818,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
 
   await expect(page.getByText("Зимний вечер", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Ссылка для шара №1")).toHaveValue(/#invite=winter-one$/);
+  await page.screenshot({ path: test.info().outputPath("admin-links-dialog.png"), fullPage: true });
   const legacyCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Системная кампания — удаление запрещено" });
   await expect(legacyCard.getByRole("button", { name: "Удалить кампанию" })).toHaveCount(0);
 
@@ -889,11 +895,13 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
     return route.fulfill({ status: 204 });
   });
 
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/admin");
   const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Зимняя кампания" });
   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
   await expect(page.getByRole("heading", { name: "Участники: Зимняя кампания" })).toBeVisible();
   await expect(page.getByText("Шар №1")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("admin-campaign-desktop.png"), fullPage: true });
 
   await page.getByRole("spinbutton", { name: "Количество новых приглашений" }).fill("2");
   await page.getByRole("button", { name: "Добавить приглашения" }).click();
