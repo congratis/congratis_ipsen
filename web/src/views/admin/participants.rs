@@ -11,7 +11,7 @@ use crate::styles;
 use crate::util::set_note;
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
-use crate::views::components::avatar_dom;
+use crate::views::components::{avatar_dom, remote_list};
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     let active_tab = Mutable::new(AdminTab::Participants);
@@ -70,57 +70,99 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     })
 }
 
+fn participant_list_source(
+    state: &AppState,
+) -> impl futures_signals::signal::Signal<Item = Option<Vec<Participant>>> + 'static {
+    map_ref! {
+        let participants = state.admin.campaign_participants.signal_cloned(),
+        let error = state.admin.participants_error.signal_cloned(),
+        let hidden = state.admin.participants_error_hidden.signal() => {
+            let _ = *hidden;
+            if participants.is_none() && error.is_some() {
+                Some(Vec::new())
+            } else {
+                participants.clone()
+            }
+        }
+    }
+}
+
+fn participant_list_empty_state(
+    state: AppState,
+    campaign_id: String,
+    error_title: &'static str,
+    empty_title: &'static str,
+    empty_description: &'static str,
+) -> Dom {
+    if let Some(error) = state.admin.participants_error.get_cloned() {
+        let hidden = state.admin.participants_error_hidden.get();
+        let retry_state = state.clone();
+        let retry_id = campaign_id;
+        let hide_state = state.clone();
+        crate::views::admin::feedback::load_error(
+            error_title,
+            error,
+            hidden,
+            move || {
+                let current = retry_state.clone();
+                let id = retry_id.clone();
+                spawn_local(async move { load_campaign_participants(current, &id).await; });
+            },
+            move || hide_state.admin.participants_error_hidden.set(true),
+        )
+    } else {
+        crate::views::admin::feedback::empty_state(empty_title, empty_description)
+    }
+}
+
 fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
+    let empty_state = state.clone();
+    let empty_campaign_id = campaign_id.clone();
+    let ready_state = state.clone();
+    let ready_campaign_id = campaign_id.clone();
+
     html!("div", {
-        .child_signal(map_ref! {
-            let participants = state.admin.campaign_participants.signal_cloned(),
-            let error = state.admin.participants_error.signal_cloned(),
-            let hidden = state.admin.participants_error_hidden.signal() => (participants.clone(), error.clone(), *hidden)
-        }.map(clone!(state, campaign_id => move |(participants, error, hidden)| {
-            Some(match participants {
-                None => {
-                    if let Some(error) = error.as_ref() {
-                        let error = error.clone();
-                        let retry_state = state.clone();
-                        let retry_id = campaign_id.clone();
-                        let hide_state = state.clone();
-                        crate::views::admin::feedback::load_error(
-                            "Не удалось загрузить участников",
-                            error,
-                            hidden,
-                            move || {
-                                let current = retry_state.clone();
-                                let id = retry_id.clone();
-                                spawn_local(async move { load_campaign_participants(current, &id).await; });
-                            },
-                            move || hide_state.admin.participants_error_hidden.set(true),
-                        )
-                    } else {
-                        html!("p", {.class(styles::muted()).text("Загружаем участников…")})
-                    }
-                },
-                Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Участников пока нет", "После активации приглашений участники появятся здесь."),
-                Some(items) => {
-                    let refresh_campaign_id = campaign_id.clone();
-                    let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
-                        let campaign_id = refresh_campaign_id.clone();
-                        spawn_local(async move {
-                            load_campaign_participants(current.clone(), &campaign_id).await;
-                            load_campaigns(current).await;
-                        });
+        .child_signal(remote_list(
+            participant_list_source(&state),
+            "Загружаем участников…",
+            move || participant_list_empty_state(
+                empty_state.clone(),
+                empty_campaign_id.clone(),
+                "Не удалось загрузить участников",
+                "Участников пока нет",
+                "После активации приглашений участники появятся здесь.",
+            ),
+            move |items| {
+                let refresh_campaign_id = ready_campaign_id.clone();
+                let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
+                    let campaign_id = refresh_campaign_id.clone();
+                    spawn_local(async move {
+                        load_campaign_participants(current.clone(), &campaign_id).await;
+                        load_campaigns(current).await;
                     });
-                    participants_table(state.clone(), items, format!("/api/admin/campaigns/{campaign_id}/invitations"), refresh, true)
-                },
-            })
-        })))
+                });
+                participants_table(
+                    ready_state.clone(),
+                    items,
+                    format!("/api/admin/campaigns/{ready_campaign_id}/invitations"),
+                    refresh,
+                    true,
+                )
+            },
+        ))
     })
 }
 
 fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
+    let list_source = participant_list_source(&state);
+    let empty_state = state.clone();
+    let empty_campaign_id = campaign_id.clone();
+    let ready_state = state.clone();
+    let ready_campaign_id = campaign_id.clone();
     html!("section", {
         .class(styles::adm_invitation_tools())
         .child(html!("label", {
@@ -166,52 +208,33 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 });
             }))
         }))
-        .child_signal(map_ref! {
-            let participants = state.admin.campaign_participants.signal_cloned(),
-            let error = state.admin.participants_error.signal_cloned(),
-            let hidden = state.admin.participants_error_hidden.signal() => (participants.clone(), error.clone(), *hidden)
-        }.map(clone!(state, campaign_id => move |(participants, error, hidden)| {
-            Some(match participants {
-                None => {
-                    if let Some(error) = error.as_ref() {
-                        let error = error.clone();
-                        let retry_state = state.clone();
-                        let retry_id = campaign_id.clone();
-                        let hide_state = state.clone();
-                        crate::views::admin::feedback::load_error(
-                            "Не удалось загрузить приглашения",
-                            error,
-                            hidden,
-                            move || {
-                                let current = retry_state.clone();
-                                let id = retry_id.clone();
-                                spawn_local(async move { load_campaign_participants(current, &id).await; });
-                            },
-                            move || hide_state.admin.participants_error_hidden.set(true),
-                        )
-                    } else {
-                        html!("p", {.class(styles::muted()).text("Загружаем приглашения…")})
-                    }
-                },
-                Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Приглашений пока нет", "Добавьте приглашения, чтобы выдать участникам личные ссылки."),
-                Some(items) => {
-                    let refresh_campaign_id = campaign_id.clone();
-                    let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
-                        let campaign_id = refresh_campaign_id.clone();
-                        spawn_local(async move {
-                            load_campaign_participants(current.clone(), &campaign_id).await;
-                            load_campaigns(current).await;
-                        });
+        .child_signal(remote_list(
+            list_source,
+            "Загружаем приглашения…",
+            move || participant_list_empty_state(
+                empty_state.clone(),
+                empty_campaign_id.clone(),
+                "Не удалось загрузить приглашения",
+                "Приглашений пока нет",
+                "Добавьте приглашения, чтобы выдать участникам личные ссылки.",
+            ),
+            move |items| {
+                let refresh_campaign_id = ready_campaign_id.clone();
+                let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
+                    let campaign_id = refresh_campaign_id.clone();
+                    spawn_local(async move {
+                        load_campaign_participants(current.clone(), &campaign_id).await;
+                        load_campaigns(current).await;
                     });
-                    invitations_list(
-                        &state,
-                        items,
-                        format!("/api/admin/campaigns/{campaign_id}/invitations"),
-                        refresh,
-                    )
-                },
-            })
-        })))
+                });
+                invitations_list(
+                    &ready_state,
+                    items,
+                    format!("/api/admin/campaigns/{ready_campaign_id}/invitations"),
+                    refresh,
+                )
+            },
+        ))
     })
 }
 
@@ -323,62 +346,77 @@ fn invitation_issued_date(timestamp: i64) -> String {
 
 fn leaderboard_tab(state: &AppState) -> Dom {
     let state = state.clone();
+    let list_source = participant_list_source(&state);
+    let campaign_id = state
+        .admin
+        .selected_campaign
+        .get_cloned()
+        .map(|campaign| campaign.id)
+        .unwrap_or_default();
+    let empty_state = state.clone();
+    let ready_state = state.clone();
+
     html!("div", {
-        .child_signal(map_ref! {
-            let participants = state.admin.campaign_participants.signal_cloned(),
-            let error = state.admin.participants_error.signal_cloned(),
-            let hidden = state.admin.participants_error_hidden.signal() => (participants.clone(), error.clone(), *hidden)
-        }.map(clone!(state => move |(participants, error, hidden)| {
-            Some(match participants {
-                None => {
-                    if let Some(error) = error.as_ref() {
-                        let error = error.clone();
-                        let retry_state = state.clone();
-                        let retry_id = state.admin.selected_campaign.get_cloned().map(|campaign| campaign.id).unwrap_or_default();
-                        let hide_state = state.clone();
-                        crate::views::admin::feedback::load_error(
-                            "Не удалось загрузить рейтинг",
-                            error,
-                            hidden,
-                            move || {
-                                let current = retry_state.clone();
-                                let id = retry_id.clone();
-                                spawn_local(async move { load_campaign_participants(current, &id).await; });
-                            },
-                            move || hide_state.admin.participants_error_hidden.set(true),
-                        )
-                    } else {
-                        html!("p", {.class(styles::muted()).text("Загружаем рейтинг…")})
-                    }
-                },
-                Some(mut items) => {
-                    items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then_with(|| a.ornament_number.cmp(&b.ornament_number)));
-                    let ranked = items.into_iter().filter(|item| item.submitted && item.like_count > 0).collect::<Vec<_>>();
-                    if ranked.is_empty() {
-                        crate::views::admin::feedback::empty_state("Рейтинг пока пуст", "Лайки появятся здесь после первых голосов за поздравления.")
-                    } else {
-                        html!("div", {
-                            .class(styles::adm_leaderboard())
-                            .children(ranked.into_iter().enumerate().map(|(index, participant)| {
-                                let name = participant.display_name.unwrap_or_else(|| format!("Шар №{}", participant.ornament_number));
-                                let avatar = participant.avatar_filename.map(|filename| format!("/avatars/{filename}"));
-                                html!("article", {
-                                    .class(styles::adm_leaderboard_row())
-                                    .child(html!("span", {.class(styles::adm_leaderboard_rank()).text(&(index + 1).to_string())}))
-                                    .child(crate::views::components::avatar_dom(
-                                        participant.surname.as_deref().unwrap_or(""),
-                                        participant.first_name.as_deref().unwrap_or(""),
-                                        avatar,
-                                    ))
-                                    .child(html!("strong", {.style("flex", "1").text(&name)}))
-                                    .child(html!("b", {.class(styles::adm_like_count()).text(&format!("♥ {}", participant.like_count))}))
-                                })
-                            }))
-                        })
-                    }
+        .child_signal(remote_list(
+            list_source,
+            "Загружаем рейтинг…",
+            move || participant_list_empty_state(
+                empty_state.clone(),
+                campaign_id.clone(),
+                "Не удалось загрузить рейтинг",
+                "Рейтинг пока пуст",
+                "Лайки появятся здесь после первых голосов за поздравления.",
+            ),
+            move |mut items| {
+                items.sort_by(|a, b| {
+                    b.like_count
+                        .cmp(&a.like_count)
+                        .then_with(|| a.ornament_number.cmp(&b.ornament_number))
+                });
+                let ranked = items
+                    .into_iter()
+                    .filter(|item| item.submitted && item.like_count > 0)
+                    .collect::<Vec<_>>();
+                if ranked.is_empty() {
+                    crate::views::admin::feedback::empty_state(
+                        "Рейтинг пока пуст",
+                        "Лайки появятся здесь после первых голосов за поздравления.",
+                    )
+                } else {
+                    html!("div", {
+                        .class(styles::adm_leaderboard())
+                        .children(ranked.into_iter().enumerate().map(|(index, participant)| {
+                            let name = participant.display_name.unwrap_or_else(|| {
+                                format!("Шар №{}", participant.ornament_number)
+                            });
+                            let avatar = participant
+                                .avatar_filename
+                                .map(|filename| format!("/avatars/{filename}"));
+                            html!("article", {
+                                .class(styles::adm_leaderboard_row())
+                                .child(html!("span", {
+                                    .class(styles::adm_leaderboard_rank())
+                                    .text(&(index + 1).to_string())
+                                }))
+                                .child(avatar_dom(
+                                    participant.surname.as_deref().unwrap_or(""),
+                                    participant.first_name.as_deref().unwrap_or(""),
+                                    avatar,
+                                ))
+                                .child(html!("strong", {
+                                    .style("flex", "1")
+                                    .text(&name)
+                                }))
+                                .child(html!("b", {
+                                    .class(styles::adm_like_count())
+                                    .text(&format!("♥ {}", participant.like_count))
+                                }))
+                            })
+                        }))
+                    })
                 }
-            })
-        })))
+            },
+        ))
     })
 }
 
