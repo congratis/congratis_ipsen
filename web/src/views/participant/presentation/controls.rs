@@ -109,7 +109,6 @@ pub(super) fn exit_control(state: &AppState) -> Dom {
         .class(styles::presentation_exit_control())
         .attr("type", "button")
         .attr("data-testid", "presentation-exit")
-        .attr("autofocus", "")
         .attr("aria-label", "Закрыть презентацию и вернуться к ёлке")
         .attr("title", "Вернуться к ёлке")
         .attr("aria-keyshortcuts", "Escape")
