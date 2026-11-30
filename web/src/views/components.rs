@@ -105,6 +105,32 @@ pub(crate) fn nav_button(
     })
 }
 
+
+/// Параметры общего контейнера модального окна админки.
+pub(crate) struct ModalCfg {
+    pub(crate) id: String,
+    pub(crate) title_id: String,
+    pub(crate) block_escape: bool,
+}
+
+/// Общая оболочка диалога. Содержимое и его DOM остаются ответственностью вызывающего view.
+pub(crate) fn modal(cfg: ModalCfg, body: impl FnOnce() -> Dom) -> Dom {
+    html!("dialog", {
+        .class(styles::overlay())
+        .attr("id", &cfg.id)
+        .attr("aria-modal", "true")
+        .attr("aria-labelledby", &cfg.title_id)
+        .apply_if(cfg.block_escape, |builder| {
+            builder.event(|event: events::KeyDown| {
+                if event.key() == "Escape" {
+                    event.prevent_default();
+                }
+            })
+        })
+        .child(body())
+    })
+}
+
 /// Атрибуты текстового поля админской формы.
 pub(crate) struct FieldAttrs {
     pub(crate) input_type: &'static str,
