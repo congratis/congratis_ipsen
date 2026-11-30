@@ -179,10 +179,7 @@ pub(crate) fn overlay() -> String {
     sxe(
         &format!("{MODAL};z-index:10;padding:18px"),
         &[
-            Ext::Pseudo(
-                ":not([open])",
-                "display:none",
-            ),
+            Ext::Pseudo(":not([open])", "display:none"),
             Ext::Pseudo(
                 "::backdrop",
                 "background:#020b09c9;backdrop-filter:blur(8px)",
