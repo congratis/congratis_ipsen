@@ -416,7 +416,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
         .child_signal(map_ref! {
             let campaigns = state.admin.campaigns.signal_cloned(),
             let error = state.admin.campaigns_error.signal_cloned(),
-            let hidden = state.admin.campaigns_error_hidden.signal_cloned() => (campaigns, error, hidden)
+            let hidden = state.admin.campaigns_error_hidden.signal() => (campaigns.clone(), error.clone(), *hidden)
         }.map(clone!(state => move |(campaigns, error, hidden)| {
             if campaigns.is_some() {
                 error.as_ref().map(|error| {
@@ -426,7 +426,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                     crate::views::admin::feedback::stale_data_notice(
                         "Не удалось обновить кампании",
                         error,
-                        *hidden,
+                        hidden,
                         move || {
                             let current = retry_state.clone();
                             spawn_local(async move { load_campaigns(current).await; });
@@ -454,7 +454,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
             let campaigns = state.admin.campaigns.signal_cloned(),
             let query = search.signal_cloned(),
             let error = state.admin.campaigns_error.signal_cloned(),
-            let hidden = state.admin.campaigns_error_hidden.signal_cloned() => (campaigns, query, error, hidden)
+            let hidden = state.admin.campaigns_error_hidden.signal() => (campaigns.clone(), query.clone(), error.clone(), *hidden)
         }.map(clone!(state => move |(campaigns, query, error, hidden)| {
             Some(match campaigns {
                 None => {
@@ -465,7 +465,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                         crate::views::admin::feedback::load_error(
                             "Не удалось загрузить кампании",
                             error,
-                            *hidden,
+                            hidden,
                             move || {
                             let current = retry_state.clone();
                             spawn_local(async move { load_campaigns(current).await; });
