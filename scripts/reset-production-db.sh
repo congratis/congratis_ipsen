@@ -18,6 +18,7 @@ echo
 echo "This will permanently delete every record from:"
 echo "  $DB_NAME.ornaments"
 echo "  $DB_NAME.auth_sessions"
+echo "  $DB_NAME.campaigns"
 echo "Tables, indexes, database and Docker volume will be preserved."
 read -r -p "Type CLEAR $DB_NAME to continue: " CONFIRM
 if [[ "$CONFIRM" != "CLEAR $DB_NAME" ]]; then
