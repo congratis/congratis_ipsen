@@ -63,4 +63,3 @@ fn sheet_handle(open: &Mutable<bool>) -> Dom {
         .event(clone!(open => move |_: events::Click| open.set(!open.get())))
     })
 }
-

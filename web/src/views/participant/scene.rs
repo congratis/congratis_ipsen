@@ -117,7 +117,6 @@ fn ornament(
     })
 }
 
-
 /// Короткая легенда поверх сцены: состояние шаров и подсказка о взаимодействии.
 fn scene_legend() -> Dom {
     let item = |marker: &'static str, label: &'static str, marker_style: &'static str| {
