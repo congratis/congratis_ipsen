@@ -780,23 +780,19 @@ fn invitation_actions(
             .event(clone!(state, refresh, campaign_id => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 let csrf = state.csrf();
-                let current = state.clone();
                 let refresh = refresh.clone();
                 let campaign_id = campaign_id.clone();
-                spawn_local(async move {
-                    match admin_api::reissue(&campaign_id, number, &csrf).await {
-                        Ok(data) => {
-                            let url = invite_url(&data.token);
-                            current.admin.invite_url.set(String::new());
-                            current.admin.invite_urls.set(vec![InvitationLink {
-                                ornament_number: number,
-                                url,
-                            }]);
-                            open_dialog("admin-links-dialog");
-                            refresh(current);
-                        }
-                        Err(error) => set_note(&current, error),
-                    }
+                run(&state, move |current| async move {
+                    let data = admin_api::reissue(&campaign_id, number, &csrf).await?;
+                    let url = invite_url(&data.token);
+                    current.admin.invite_url.set(String::new());
+                    current.admin.invite_urls.set(vec![InvitationLink {
+                        ornament_number: number,
+                        url,
+                    }]);
+                    open_dialog("admin-links-dialog");
+                    refresh(current);
+                    Ok(None)
                 });
             }))
         }))
@@ -808,14 +804,12 @@ fn invitation_actions(
                 let confirmed = confirm(&format!("Отозвать приглашение для шара №{number}? Ссылка перестанет работать."));
                 if !confirmed { return; }
                 let csrf = state.csrf();
-                let current = state.clone();
                 let refresh = refresh.clone();
                 let campaign_id = campaign_id.clone();
-                spawn_local(async move {
-                    match admin_api::revoke(&campaign_id, number, &csrf).await {
-                        Ok(()) => refresh(current),
-                        Err(error) => set_note(&current, error),
-                    }
+                run(&state, move |current| async move {
+                    admin_api::revoke(&campaign_id, number, &csrf).await?;
+                    refresh(current);
+                    Ok(None)
                 });
             }))
         }))
