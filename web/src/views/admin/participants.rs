@@ -563,8 +563,12 @@ fn invitation_actions(
                                 .map(|window| window.location().origin().unwrap_or_default())
                                 .unwrap_or_default();
                             let url = format!("{origin}/#invite={token}");
-                            current.admin.invite_url.set(url.clone());
-                            set_note(&current, format!("Одноразовая ссылка для шара №{number}: {url}"));
+                            current.admin.invite_url.set(String::new());
+                            current.admin.invite_urls.set(vec![InvitationLink {
+                                ornament_number: number,
+                                url,
+                            }]);
+                            open_dialog("admin-links-dialog");
                             refresh(current);
                         }
                         Err(error) => set_note(&current, error),
