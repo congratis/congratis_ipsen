@@ -107,6 +107,14 @@ mod tests {
     }
 
     #[test]
+    fn route_accepts_opaque_invitation_tokens_from_urls() {
+        assert_eq!(
+            Route::from_url("/#invite=valid-invite-token"),
+            Route::Invitation("valid-invite-token".to_owned())
+        );
+    }
+
+    #[test]
     fn route_recognizes_invitation_and_admin_urls() {
         assert_eq!(
             Route::from_url(&format!("/#/invite={TOKEN}")),
