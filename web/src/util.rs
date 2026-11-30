@@ -6,7 +6,9 @@ use std::future::Future;
 use wasm_bindgen_futures::spawn_local;
 
 pub(crate) fn trace(msg: &str) {
-    web_sys::console::log_1(&format!("[congratis] {msg}").into());
+    if cfg!(debug_assertions) {
+        web_sys::console::log_1(&format!("[congratis] {msg}").into());
+    }
 }
 
 pub(crate) fn set_note(state: &AppState, value: impl ToString) {
