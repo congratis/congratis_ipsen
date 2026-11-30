@@ -11,6 +11,7 @@ use crate::views::admin::sidebar::sidebar;
 
 pub(crate) fn admin_screen(state: AppState) -> Dom {
     html!("main", {
+        .attr("tabindex", "-1")
         .class(styles::shell(false))
         .child(admin_header(&state))
         .child(html!("div", {
