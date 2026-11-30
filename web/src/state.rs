@@ -80,7 +80,6 @@ pub(crate) enum ParticipantFilter {
 /// Вход и управление кампаниями в админке.
 #[derive(Clone)]
 pub(crate) struct AdminState {
-    pub(crate) participants: Mutable<Option<Vec<Participant>>>,
     pub(crate) campaigns: Mutable<Option<Vec<CampaignAdminItem>>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
     pub(crate) campaign_participants: Mutable<Option<Vec<Participant>>>,
@@ -98,7 +97,6 @@ pub(crate) struct AdminState {
 impl AdminState {
     pub(crate) fn new() -> Self {
         Self {
-            participants: Mutable::new(None),
             campaigns: Mutable::new(None),
             selected_campaign: Mutable::new(None),
             campaign_participants: Mutable::new(None),

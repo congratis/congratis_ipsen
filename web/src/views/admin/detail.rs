@@ -10,6 +10,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
     let campaign_id = campaign.id.clone();
     let title = campaign.name.clone();
     let participants_state = state.clone();
+    let system = campaign.id == "legacy-default";
     html!("section", {
         .class(styles::adm_detail())
         .child(html!("div", {
@@ -24,18 +25,12 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                 .child(html!("p", {
                     .style("margin", "0")
                     .style("color", "var(--muted)")
-                    .text(&format!("Кампания · {} шаров", campaign.participant_count))
+                    .text(&format!("{} · {} шаров", if system { "Системная кампания" } else { "Кампания" }, campaign.participant_count))
                 }))
             }))
             .child(html!("div", {
                 .class(styles::adm_detail_actions())
-                .child(html!("button", {
-                    .class(styles::adm_unavailable_button())
-                    .attr("type", "button")
-                    .attr("disabled", "")
-                    .attr("title", "Администратор пока не может открыть именованную кампанию: API дерева использует только системную кампанию.")
-                    .text("Открыть ёлку")
-                }))
+                .child(open_tree_button(system))
                 .child(html!("button", {
                     .class(styles::adm_unavailable_button())
                     .attr("type", "button")
@@ -101,4 +96,24 @@ fn kpi(label: &'static str, value: &str) -> Dom {
             .text(value)
         }))
     })
+}
+
+/// Системную ёлку администратор открывает обычным маршрутом `/`; именованные — пока нет (API дерева).
+fn open_tree_button(system: bool) -> Dom {
+    if system {
+        html!("button", {
+            .class(styles::adm_header_button())
+            .attr("type", "button")
+            .text("Открыть ёлку")
+            .event(|_: events::Click| routing::go_to_url("/"))
+        })
+    } else {
+        html!("button", {
+            .class(styles::adm_unavailable_button())
+            .attr("type", "button")
+            .attr("disabled", "")
+            .attr("title", "Администратор пока не может открыть именованную кампанию: API дерева использует только системную кампанию.")
+            .text("Открыть ёлку")
+        })
+    }
 }

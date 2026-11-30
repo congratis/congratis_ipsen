@@ -44,15 +44,6 @@ fn apply_presence_update(state: &AppState, value: serde_json::Value) {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    if campaign_id == "legacy-default" {
-        if let Some(mut items) = state.admin.participants.get_cloned() {
-            if let Some(item) = items.iter_mut().find(|item| item.ornament_number == number) {
-                item.online = online;
-                item.filling = filling;
-            }
-            state.admin.participants.set(Some(items));
-        }
-    }
     if state
         .admin
         .selected_campaign

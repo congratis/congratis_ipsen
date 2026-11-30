@@ -62,7 +62,6 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                         match post_json::<User>("/api/auth/admin/login", &body, None).await {
                             Ok(user) => {
                                 set_note(&current, "");
-                                current.admin.participants.set(None);
                                 load_session_data(current.clone(), &user).await;
                                 current.admin.admin_password.set(String::new());
                                 current.user.set(Some(user));

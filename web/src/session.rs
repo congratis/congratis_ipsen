@@ -2,7 +2,7 @@
 
 use crate::api::{fetch_me, post_empty, post_json};
 use crate::avatars::clear_avatar_preloads;
-use crate::data::{load_campaign, load_campaigns, load_greetings, load_participants};
+use crate::data::{load_campaign, load_campaigns, load_greetings};
 use crate::draft::restore_draft;
 use crate::prelude::*;
 use crate::presentation::clear_presentation_timeout;
@@ -69,7 +69,6 @@ pub(crate) fn reset_session_state(state: &AppState) {
     clear_presentation_timeout(state);
     state.greetings.set(Vec::new());
     state.leaderboard.set(Vec::new());
-    state.admin.participants.set(None);
     state.admin.campaigns.set(None);
     state.admin.selected_campaign.set(None);
     state.admin.campaign_participants.set(None);
@@ -106,9 +105,8 @@ pub(crate) async fn load_session_data(state: AppState, user: &User) {
     load_greetings(state.clone()).await;
     trace("data: greetings loaded");
     if user.role == "admin" {
-        load_participants(state.clone()).await;
         load_campaigns(state.clone()).await;
-        trace("data: participants and campaigns loaded");
+        trace("data: campaigns loaded");
     }
     connect_events(state.clone());
     connect_presence_events(state);

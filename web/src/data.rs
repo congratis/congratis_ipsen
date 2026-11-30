@@ -60,25 +60,6 @@ pub(crate) async fn load_greetings(state: AppState) {
         ),
     }
 }
-pub(crate) async fn load_participants(state: AppState) {
-    match get_json::<Vec<Participant>>("/api/admin/participants").await {
-        Ok(mut items) => {
-            let previous = state.admin.participants.get_cloned().unwrap_or_default();
-            for item in &mut items {
-                if let Some(old) = previous
-                    .iter()
-                    .find(|old| old.ornament_number == item.ornament_number)
-                {
-                    item.online = old.online;
-                    item.filling = old.filling;
-                }
-            }
-            state.admin.participants.set(Some(items));
-        }
-        Err(error) => set_note(&state, format!("Не удалось загрузить участников: {error}")),
-    }
-}
-
 pub(crate) async fn load_campaigns(state: AppState) {
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(mut items) => {
@@ -93,7 +74,16 @@ pub(crate) async fn load_campaigns(state: AppState) {
                     state.admin.selected_campaign.set(Some(updated.clone()));
                 }
             }
+            let first_load = state.admin.campaigns.lock_ref().is_none();
+            let first = items.first().cloned();
             state.admin.campaigns.set(Some(items));
+            // Как в макете: при первой загрузке сразу открыта первая кампания (системная — такая же).
+            if first_load && state.admin.selected_campaign.lock_ref().is_none() {
+                if let Some(first) = first {
+                    state.admin.selected_campaign.set(Some(first.clone()));
+                    load_campaign_participants(state.clone(), &first.id).await;
+                }
+            }
         }
         Err(error) => {
             state.admin.campaigns.set(Some(Vec::new()));
@@ -129,7 +119,6 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
 }
 
 pub(crate) async fn refresh_admin_participants(state: AppState) {
-    load_participants(state.clone()).await;
     load_campaigns(state.clone()).await;
     if let Some(campaign_id) = state
         .admin
