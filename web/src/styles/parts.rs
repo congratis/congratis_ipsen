@@ -249,11 +249,24 @@ pub(crate) fn presentation_content(finale: bool) -> String {
         Ext::Media("(prefers-reduced-motion:reduce)", "animation:none"),
     ])
 }
+pub(crate) fn presentation_author() -> String {
+    sxe("display:flex;justify-content:center;align-items:center;margin:0 auto 12px", &[Ext::Media("(max-width:600px)", "margin-bottom:8px")])
+}
+pub(crate) fn presentation_avatar() -> String {
+    sxe("display:block;width:clamp(60px,7cqw,92px);height:clamp(60px,7cqw,92px);object-fit:cover;border-radius:50%;border:2px solid #e8c77b99;box-shadow:0 8px 28px #0008", &[Ext::Media("(max-width:600px)", "width:48px;height:48px")])
+}
+pub(crate) fn presentation_avatar_fallback() -> String {
+    sxe("display:grid;place-items:center;width:clamp(60px,7cqw,92px);height:clamp(60px,7cqw,92px);border-radius:50%;border:1px solid #e8c77b88;background:linear-gradient(145deg,#315b49,#102b22);color:var(--gold);font:600 clamp(22px,2.8cqw,34px) 'Playfair Display',serif;box-shadow:0 8px 28px #0008", &[Ext::Media("(max-width:600px)", "width:48px;height:48px;font-size:18px")])
+}
+pub(crate) fn presentation_quote() -> String {
+    sx("font:500 clamp(22px,3.2cqw,40px)/1.3 'Playfair Display',serif;quotes:'«' '»';margin-top:14px")
+}
+
 pub(crate) fn presentation_title(finale: bool) -> String {
-    let base = "font:600 clamp(30px,5vw,48px)/1.12 'Playfair Display',serif;color:var(--gold);margin:18px 0";
+    let base = "font:600 clamp(19px,2.4cqw,30px)/1.2 'Playfair Display',serif;color:var(--gold);margin:0 0 10px";
     if finale {
         sx(&format!(
-            "{base};font-size:clamp(38px,6vw,62px);text-shadow:0 3px 28px #e8bd6555"
+            "font:600 clamp(38px,6vw,62px)/1.12 'Playfair Display',serif;color:var(--gold);margin:18px 0;text-shadow:0 3px 28px #e8bd6555"
         ))
     } else {
         sx(base)

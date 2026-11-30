@@ -28,7 +28,7 @@ impl Slide<'_> {
     fn texts(&self, index: usize, count: usize) -> (String, String, String) {
         match self {
             Slide::Greeting(g) => (
-                format!("С теплом, {}", g.display_name),
+                g.display_name.clone(),
                 g.message.clone(),
                 format!("Поздравление {} из {}", index + 1, count),
             ),
@@ -74,11 +74,43 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
             }))
         }))
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
+        .apply_if(matches!(content, Slide::Greeting(_)), |b| {
+            if let Slide::Greeting(greeting) = content {
+                b.child(greeting_author(greeting))
+            } else {
+                b
+            }
+        })
         .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").text(&title)}))
-        .child(html!("p", {.class(styles::presentation_message(finale)).text(&message)}))
+        .child(html!("p", {
+            .class(styles::presentation_message(finale))
+            .apply_if(matches!(content, Slide::Greeting(_)), |b| b.class(styles::presentation_quote()))
+            .text(&message)
+        }))
         .child(html!("div", {.class(styles::presentation_counter()).text(&counter)}))
         .child_signal(like_slot(state, index))
         .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(state)))
+    })
+}
+
+/// Автор поздравления: фотография, если она есть, и спокойный текстовый fallback.
+fn greeting_author(greeting: &Greeting) -> Dom {
+    html!("div", {
+        .class(styles::presentation_author())
+        .child(if let Some(url) = greeting.avatar_url.as_deref() {
+            html!("img", {
+                .class(styles::presentation_avatar())
+                .attr("src", url)
+                .attr("alt", "")
+                .attr("aria-hidden", "true")
+            })
+        } else {
+            html!("div", {
+                .class(styles::presentation_avatar_fallback())
+                .attr("aria-hidden", "true")
+                .text(greeting.display_name.chars().next().unwrap_or('✦').to_uppercase().to_string())
+            })
+        })
     })
 }
 
