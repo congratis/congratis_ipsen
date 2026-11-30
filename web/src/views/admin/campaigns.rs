@@ -262,23 +262,27 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
         .child_signal(map_ref! {
             let campaigns = state.admin.campaigns.signal_cloned(),
             let query = search.signal_cloned() => (campaigns, query)
-        }.map(clone!(state => move |(campaigns, query)| {
-            Some(match campaigns {
-                None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
-                Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Пока нет кампаний", "Создай новую кампанию, чтобы выпустить персональные приглашения."),
-                Some(items) => {
-                    let filtered = filter_campaigns(&items, &query);
-                    if filtered.is_empty() {
-                        crate::views::admin::feedback::empty_state("Ничего не найдено", "Измени поисковый запрос или очисти поле поиска.")
-                    } else {
-                        html!("div", {
-                            .class(styles::adm_campaign_grid())
-                            .children(filtered.into_iter().map(clone!(state => move |campaign| campaign_card(state.clone(), campaign))))
-                        })
+        }.map({
+            let render_state = state.clone();
+            move |(campaigns, query)| {
+                let state = render_state.clone();
+                Some(match campaigns {
+                    None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
+                    Some(items) if items.is_empty() => crate::views::admin::feedback::empty_state("Пока нет кампаний", "Создай новую кампанию, чтобы выпустить персональные приглашения."),
+                    Some(items) => {
+                        let filtered = filter_campaigns(&items, &query);
+                        if filtered.is_empty() {
+                            crate::views::admin::feedback::empty_state("Ничего не найдено", "Измени поисковый запрос или очисти поле поиска.")
+                        } else {
+                            html!("div", {
+                                .class(styles::adm_campaign_grid())
+                                .children(filtered.into_iter().map(move |campaign| campaign_card(state.clone(), campaign)))
+                            })
+                        }
                     }
-                }
-            })
-        })))
+                })
+            }
+        }))
     })
 }
 
