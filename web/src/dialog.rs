@@ -180,6 +180,25 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     }
                     _ => {}
                 }
+            } else if let Some(dialog_id) = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.query_selector("dialog[open]").ok().flatten())
+                .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
+                .map(|dialog| dialog.id())
+                .filter(|dialog_id| dialog_id != "presentation-dialog")
+            {
+                // Общая клавиатурная поддержка админ-диалогов. Диалог ссылок
+                // сам блокирует Escape, пока организатор не подтвердит сохранение.
+                match event.key().as_str() {
+                    "Escape" if !event.default_prevented() => {
+                        event.prevent_default();
+                        close_dialog(&state, &dialog_id);
+                    }
+                    "Tab" => {
+                        trap_dialog_focus(&event, &dialog_id);
+                    }
+                    _ => {}
+                }
             } else if state.presentation.active.get() {
                 // Не перехватываем клавиши, пока пользователь управляет полем громкости.
                 let editing = event
