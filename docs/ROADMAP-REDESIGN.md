@@ -169,7 +169,7 @@ A4 → A5 → B1 → B2 → B3 → B4 → B5 → B6 → B7 → B8 → C. Пос�
 - [x] Ввести `ApiError`: `Network`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `TooLarge`, `RateLimited`, `Server`, `BadResponse`, `Message(String)`. Перенести человекочитаемые тексты из `response_error()` в `Display`.
 - [x] Ввести общий способ представления ошибок операции (`report` или эквивалент), чтобы убрать повторяющиеся `match Result` и унифицировать уведомления.
 - [x] Постепенно заменить `Result<_, String>` на `Result<_, ApiError>` в API/data-слое.
-- [ ] (R4) Вынести формирование API-запросов в типизированные endpoint-функции: например, `api::admin::reissue(campaign, n, csrf)`, `api::admin::add_invitations(...)`. Не собирать URL, JSON и извлечение `data["token"]` во views.
+- [x] (R4) Вынести формирование API-запросов в типизированные endpoint-функции: например, `api::admin::reissue(campaign, n, csrf)`, `api::admin::add_invitations(...)`. Не собирать URL, JSON и извлечение `data["token"]` во views.
 - [x] Добавить тип `Role` (предпочтительно в `api-types`) и метод `is_admin()`; убрать строковые сравнения роли по приложению.
 - [x] Вынести `LEGACY_CAMPAIGN_ID` и `MAX_PARTICIPANTS` в общие константы/доменный модуль; устранить повторения строкового ID и лимита 35.
 - [x] Использовать исчерпывающий `AdminTab` вместо строковых значений вкладок и fallback `_ => Settings`.
@@ -260,6 +260,13 @@ R1, R2 и R3 завершены. Следующий шаг — R4. Accessibility
 - [x] `key_action` и `step`: чистое сопоставление клавиш и ограниченный переход слайда; презентационные клавиши обрабатываются через модуль презентации.
 - [x] Unit-тесты на merge priority, upsert, carry-over, key mappings и границы step добавлены и выполняются в frontend CI.
 - [x] CI run `46421344356` на commit `e5d04bf`: Compile, unit tests, Clippy, rustfmt и Rollup — success. Backend, Infrastructure, Security и Docker jobs пропущены по согласованному режиму.
+
+
+### R4 — в работе (30.11.2026)
+
+- [x] Типизированные endpoint-функции админки подключены к реальным действиям: создание/удаление кампании, добавление приглашений, перевыпуск и отзыв приглашения. URL, JSON payload и разбор токена больше не формируются в соответствующих views.
+- [ ] Общий async `run(state, task)`, SSE Subscription/lifecycle и reset state остаются следующими подпунктами R4.
+- [ ] CI для новых коммитов ещё не предоставил check runs; не считать компиляцию/Clippy подтверждёнными до появления Frontend job.
 
 
 ### R3 — завершено (30.11.2026)
