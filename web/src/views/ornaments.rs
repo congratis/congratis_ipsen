@@ -94,7 +94,10 @@ mod tests {
 
     #[test]
     fn count_above_35_is_capped() {
-        assert_eq!(ornament_positions(50).len(), congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize);
+        assert_eq!(
+            ornament_positions(50).len(),
+            congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize
+        );
     }
 
     #[test]
