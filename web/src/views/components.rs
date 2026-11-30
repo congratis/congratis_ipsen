@@ -115,7 +115,23 @@ pub(crate) struct ModalCfg {
 }
 
 /// Общая оболочка диалога. Содержимое и его DOM остаются ответственностью вызывающего view.
-pub(crate) fn modal(cfg: ModalCfg, body: impl FnOnce() -> Dom) -> Dom {
+pub(crate) fn modal(cfg: ModalCfg, body: impl FnOnce(Option<Dom>) -> Dom) -> Dom {
+    let on_close = cfg.on_close;
+    let close_button = cfg.close_label.map(|label| {
+        html!("button", {
+            .class(styles::close())
+            .attr("type", "button")
+            .attr("aria-label", label)
+            .text("×")
+            .apply_if(on_close.is_some(), |button| {
+                button.event(move |_: events::Click| {
+                    if let Some(handler) = &on_close {
+                        handler();
+                    }
+                })
+            })
+        })
+    });
     html!("dialog", {
         .class(styles::overlay())
         .attr("id", &cfg.id)
@@ -128,24 +144,7 @@ pub(crate) fn modal(cfg: ModalCfg, body: impl FnOnce() -> Dom) -> Dom {
                 }
             })
         })
-        .apply_if(cfg.close_label.is_some(), |builder| {
-            let label = cfg.close_label.unwrap_or_default();
-            let on_close = cfg.on_close;
-            builder.child(html!("button", {
-                .class(styles::close())
-                .attr("type", "button")
-                .attr("aria-label", label)
-                .text("×")
-                .apply_if(on_close.is_some(), |button| {
-                    button.event(move |_: events::Click| {
-                        if let Some(handler) = &on_close {
-                            handler();
-                        }
-                    })
-                })
-            }))
-        })
-        .child(body())
+        .child(body(close_button))
     })
 }
 
