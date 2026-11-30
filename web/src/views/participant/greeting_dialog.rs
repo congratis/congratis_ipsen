@@ -55,7 +55,6 @@ fn dialog(state: &AppState, greeting: &Greeting) -> Dom {
                 .class(styles::close())
                 .attr("type", "button")
                 .attr("aria-label", "Закрыть поздравление")
-                .attr("autofocus", "")
                 .text("×")
                 .event(close.clone())
             }))
