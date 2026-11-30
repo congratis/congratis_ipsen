@@ -351,6 +351,7 @@ test("admin can reissue an invitation and select the resulting URL for copying",
 
   await page.goto("/#/admin");
   await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
+  await page.getByRole("tab", { name: "Приглашения" }).click();
   await page.getByRole("button", { name: "Перевыпустить ссылку" }).click();
 
   const invite = page.getByLabel("Одноразовая ссылка-приглашение");
@@ -389,7 +390,8 @@ test("admin can revoke an unused invitation and the participant list reflects th
 
   await page.goto("/#/admin");
   await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
-  await expect(page.getByText("Ссылка не открыта")).toBeVisible();
+  await page.getByRole("tab", { name: "Приглашения" }).click();
+  await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
 
   page.once("dialog", async dialog => {
     expect(dialog.type()).toBe("confirm");
@@ -430,7 +432,8 @@ test("admin can cancel invitation revocation without changing its status", async
   });
 
   await page.goto("/#/admin");
-  await expect(page.getByText("Ссылка не открыта")).toBeVisible();
+  await page.getByRole("tab", { name: "Приглашения" }).click();
+  await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
   page.once("dialog", async dialog => {
     expect(dialog.type()).toBe("confirm");
     await dialog.dismiss();
@@ -606,7 +609,7 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.locator("[data-testid=ornament-1]").click();
 
-  const dialog = page.getByRole("dialog", { name: "С теплом, Анна" });
+  const dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("greeting-dialog.png"), fullPage: true });
   const close = dialog.getByRole("button", { name: "Закрыть поздравление" });
@@ -629,12 +632,12 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
   await expect(dialog.getByText("Счастья и здоровья!")).toBeVisible();
 
   await dialog.getByRole("button", { name: "Следующее поздравление" }).click();
-  await expect(page.getByRole("dialog", { name: "С теплом, Борис" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Борис" })).toBeVisible();
   await expect(page.getByText("Поздравление 2 из 2")).toBeVisible();
-  await expect(page.getByText("Пусть сбудутся мечты!")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Борис" }).getByText("Пусть сбудутся мечты!")).toBeVisible();
 
   await page.getByRole("dialog").getByRole("button", { name: "Предыдущее поздравление" }).click();
-  await expect(page.getByRole("dialog", { name: "С теплом, Анна" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Анна" })).toBeVisible();
   await expect(page.locator("#greeting-dialog")).toHaveJSProperty("open", true);
   await expect(page.locator("#greeting-dialog").locator(":focus")).toHaveCount(1);
 
@@ -683,7 +686,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "▶ Презентация" }).click();
 
-  let dialog = page.getByRole("dialog", { name: "С теплом, Анна" });
+  let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("presentation-desktop.png"), fullPage: true });
@@ -698,7 +701,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await pauseButton.click();
   await expect(dialog.locator("[data-testid=presentation-progress-fill]").first()).toHaveCSS("animation-play-state", "running");
   await page.getByRole("button", { name: "Следующее поздравление" }).click();
-  dialog = page.getByRole("dialog", { name: "С теплом, Борис" });
+  dialog = page.getByRole("dialog", { name: "Борис" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
   await expect(page.locator("[data-testid^=ornament-][data-presenting=true]")).toHaveAttribute("aria-label", "Шар номер 2 с опубликованным поздравлением");
@@ -717,7 +720,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
   // Footer controls are siblings of the finale content inside the presentation card.
   await page.getByRole("button", { name: "Повторить" }).click();
   await expect(page.locator("[data-testid=presentation-finale]")).toHaveCount(0);
-  dialog = page.getByRole("dialog", { name: "С теплом, Анна" });
+  dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
   await expect(page.locator("[data-testid^=ornament-][data-presenting=true]")).toHaveAttribute("aria-label", "Ваш шар номер 1");
@@ -933,13 +936,14 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await expect.poll(() => calls.add).toBe(1);
   await expect(page.getByLabel("Ссылка для шара №3")).toHaveValue(/#invite=winter-three$/);
 
-  const participantOneCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Шар №1" });
+  await page.getByRole("tab", { name: "Приглашения" }).click();
+  const participantOneCard = page.locator("article").filter({ hasText: "Шар №1" });
   await participantOneCard.getByRole("button", { name: "Перевыпустить ссылку" }).click();
   await expect.poll(() => calls.reissue).toBe(1);
   await expect(page.getByLabel("Одноразовая ссылка-приглашение")).toHaveValue(/#invite=winter-one-reissued$/);
 
   page.once("dialog", dialog => dialog.accept());
-  const participantTwoCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Шар №2" });
+  const participantTwoCard = page.locator("article").filter({ hasText: "Шар №2" });
   await participantTwoCard.getByRole("button", { name: "Отозвать" }).click();
   await expect.poll(() => calls.revoke).toBe(1);
   await expect.poll(() => calls.list).toBeGreaterThan(1);
