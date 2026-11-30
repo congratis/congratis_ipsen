@@ -26,7 +26,11 @@ pub(crate) fn input_value(event: &Input) -> Option<String> {
     target
         .dyn_ref::<HtmlInputElement>()
         .map(HtmlInputElement::value)
-        .or_else(|| target.dyn_ref::<HtmlTextAreaElement>().map(HtmlTextAreaElement::value))
+        .or_else(|| {
+            target
+                .dyn_ref::<HtmlTextAreaElement>()
+                .map(HtmlTextAreaElement::value)
+        })
 }
 
 /// Привязывает текстовый signal к input/textarea без повторения event-target boilerplate.

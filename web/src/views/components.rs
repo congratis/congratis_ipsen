@@ -7,7 +7,6 @@ use crate::state::AppState;
 use crate::styles;
 use futures_signals::signal::Signal;
 
-
 /// Отображает удалённый список в трёх состояниях: загрузка, пустой список и данные.
 pub(crate) fn remote_list<T: 'static>(
     source: impl Signal<Item = Option<Vec<T>>> + 'static,

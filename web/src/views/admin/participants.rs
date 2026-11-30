@@ -40,7 +40,9 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                                     move || {
                                 let current = retry_state.clone();
                                 let id = retry_id.clone();
-                                spawn_local(async move { load_campaign_participants(current, &id).await; });
+                                spawn_local(async move {
+                    load_campaign_participants(current, &id).await;
+                });
                             },
                                     move || hide_state.admin.participants_error_hidden.set(true),
                                 )
