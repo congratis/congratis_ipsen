@@ -22,6 +22,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
         .child(html!("dialog", {
             .class(styles::overlay())
             .attr("id", "admin-create-campaign-dialog")
+            .attr("aria-modal", "true")
             .attr("aria-labelledby", "admin-create-campaign-title")
             .child(html!("section", {
                 .class(styles::adm_dialog_box())
@@ -243,6 +244,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
         .child(html!("dialog", {
             .class(styles::overlay())
             .attr("id", &dialog_id)
+            .attr("aria-modal", "true")
             .attr("aria-labelledby", &title_id)
             .event(clone!(state, dialog_id => move |event: events::KeyDown| {
                 if event.key() == "Escape" {
