@@ -5,6 +5,7 @@ use crate::data::{load_campaign, load_greetings, refresh_admin_participants, ups
 use crate::models::{greeting_from_event, RealtimeGreeting};
 use crate::prelude::*;
 use crate::state::AppState;
+use wasm_bindgen::JsValue;
 
 /// RAII-подписка: при освобождении снимает обработчики и закрывает EventSource.
 pub(crate) struct Subscription {
