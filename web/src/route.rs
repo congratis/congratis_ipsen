@@ -92,14 +92,19 @@ mod tests {
         assert_eq!(parse_invitation_input("  "), None);
         assert_eq!(parse_invitation_input("invite=short"), None);
         assert_eq!(
-            parse_invitation_input("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg"),
+            parse_invitation_input(
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg"
+            ),
             None
         );
     }
 
     #[test]
     fn route_recognizes_invitation_and_admin_urls() {
-        assert_eq!(Route::from_url(&format!("/#/invite={TOKEN}")), Route::Invitation(TOKEN.to_owned()));
+        assert_eq!(
+            Route::from_url(&format!("/#/invite={TOKEN}")),
+            Route::Invitation(TOKEN.to_owned())
+        );
         assert_eq!(Route::from_url("/#/admin"), Route::Admin);
         assert_eq!(Route::from_url("/"), Route::Landing);
     }

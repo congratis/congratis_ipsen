@@ -101,13 +101,17 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
     let count = state.campaign_count.get();
     let points = ornament_positions_in_image(count);
     let positions = points.clone();
-    let camera = state.presentation.ornament.signal_cloned().map(move |selected| {
-        let (x, y, zoom) = selected
-            .and_then(|number| positions.get(number.saturating_sub(1) as usize).copied())
-            .map(|(x, y)| (x, y, 2.15))
-            .unwrap_or((50.0, 50.0, 1.0));
-        format!("translate(calc(50% - {x}%), calc(50% - {y}%)) scale({zoom})")
-    });
+    let camera = state
+        .presentation
+        .ornament
+        .signal_cloned()
+        .map(move |selected| {
+            let (x, y, zoom) = selected
+                .and_then(|number| positions.get(number.saturating_sub(1) as usize).copied())
+                .map(|(x, y)| (x, y, 2.15))
+                .unwrap_or((50.0, 50.0, 1.0));
+            format!("translate(calc(50% - {x}%), calc(50% - {y}%)) scale({zoom})")
+        });
     html!("div", {
         .class(styles::presentation_scene())
         .attr("aria-hidden", "true")

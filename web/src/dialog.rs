@@ -74,7 +74,8 @@ pub(crate) fn open_dialog(dialog_id: &'static str) {
         let Some(window) = web_sys::window() else {
             return;
         };
-        let callback = Closure::once_into_js(move || focus_first_dialog_control(dialog_id.to_owned()));
+        let callback =
+            Closure::once_into_js(move || focus_first_dialog_control(dialog_id.to_owned()));
         let _ = window.request_animation_frame(callback.unchecked_ref());
     });
     let _ = window.request_animation_frame(callback.unchecked_ref());
@@ -212,10 +213,14 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     }
                     "f" | "F" => {
                         event.prevent_default();
-                        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+                        if let Some(document) =
+                            web_sys::window().and_then(|window| window.document())
+                        {
                             if document.fullscreen_element().is_some() {
-                                let _ = document.exit_fullscreen();
-                            } else if let Some(dialog) = document.get_element_by_id("presentation-dialog") {
+                                document.exit_fullscreen();
+                            } else if let Some(dialog) =
+                                document.get_element_by_id("presentation-dialog")
+                            {
                                 let _ = dialog.request_fullscreen();
                             }
                         }

@@ -31,10 +31,7 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
             .style("background", "linear-gradient(120deg,#f0d58d,var(--gold-2))")
             .style("color", "var(--ink)")
             .style("font-weight", "700")
-            .text_signal(state.greetings.signal_ref({
-                let own = own.unwrap_or_default();
-                move |items| if items.iter().any(|g| g.ornament_number == own) { "Моё поздравление" } else { "Моё поздравление" }
-            }))
+            .text("Моё поздравление")
             .event(clone!(state => move |event: events::Click| {
                 if let Some(number) = own {
                     if let Some(greeting) = state.greetings.lock_ref().iter().find(|item| item.ornament_number == number).cloned() {

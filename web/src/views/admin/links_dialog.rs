@@ -211,8 +211,14 @@ mod tests {
 
     fn sample() -> Vec<InvitationLink> {
         vec![
-            InvitationLink { ornament_number: 1, url: "https://x.test/#invite=aa".into() },
-            InvitationLink { ornament_number: 2, url: "https://x.test/#invite=bb".into() },
+            InvitationLink {
+                ornament_number: 1,
+                url: "https://x.test/#invite=aa".into(),
+            },
+            InvitationLink {
+                ornament_number: 2,
+                url: "https://x.test/#invite=bb".into(),
+            },
         ]
     }
 

@@ -609,7 +609,13 @@ pub(crate) fn leaderboard_podium_step(rank: usize) -> String {
     sx(&format!("display:grid;place-items:center;width:100%;border-radius:12px 12px 4px 4px;background:{background};color:#17231c;font-size:28px;font-weight:800;box-shadow:0 8px 24px #0004"))
 }
 pub(crate) fn presentation_confetti() -> String {
-    sxe("position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1", &[Ext::Media("(prefers-reduced-motion:reduce)", "display:none")])
+    sxe(
+        "position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1",
+        &[Ext::Media(
+            "(prefers-reduced-motion:reduce)",
+            "display:none",
+        )],
+    )
 }
 pub(crate) fn presentation_confetti_piece() -> String {
     sxe("position:absolute;top:-16px;width:8px;height:14px;border-radius:2px;opacity:.85;animation:confetti-fall 3.2s linear infinite", &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none;display:none")])
@@ -685,7 +691,10 @@ pub(crate) fn adm_detail() -> String {
     sx("display:flex;flex-direction:column;gap:18px;width:100%;margin:0 0 22px")
 }
 pub(crate) fn adm_detail_header() -> String {
-    sxe("display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap", &[Ext::Media("(max-width:600px)", "flex-direction:column")])
+    sxe(
+        "display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap",
+        &[Ext::Media("(max-width:600px)", "flex-direction:column")],
+    )
 }
 pub(crate) fn adm_detail_actions() -> String {
     sx("display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap")
@@ -702,9 +711,18 @@ pub(crate) fn adm_kpi_value() -> String {
 
 pub(crate) fn adm_status(tone: &'static str) -> String {
     let (color, background) = match tone {
-        "submitted" => ("var(--gold)", "color-mix(in srgb,var(--gold) 14%,transparent)"),
-        "filling" => ("var(--gold-2)", "color-mix(in srgb,var(--gold-2) 16%,transparent)"),
-        "revoked" => ("var(--ruby)", "color-mix(in srgb,var(--ruby) 14%,transparent)"),
+        "submitted" => (
+            "var(--gold)",
+            "color-mix(in srgb,var(--gold) 14%,transparent)",
+        ),
+        "filling" => (
+            "var(--gold-2)",
+            "color-mix(in srgb,var(--gold-2) 16%,transparent)",
+        ),
+        "revoked" => (
+            "var(--ruby)",
+            "color-mix(in srgb,var(--ruby) 14%,transparent)",
+        ),
         _ => ("var(--muted)", "var(--bg-deep)"),
     };
     sx(&format!("display:inline-flex;width:max-content;max-width:100%;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:{background};color:{color};font-size:11px;font-weight:600"))

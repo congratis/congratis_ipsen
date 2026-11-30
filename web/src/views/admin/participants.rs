@@ -9,8 +9,8 @@ use crate::styles;
 use crate::util::set_note;
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
-use crate::views::components::avatar_dom;
 use crate::dialog::open_dialog;
+use crate::views::components::avatar_dom;
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     let active_tab = Mutable::new("participants".to_owned());
@@ -132,7 +132,6 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
         })))
     })
 }
-
 
 fn leaderboard_tab(state: &AppState) -> Dom {
     html!("div", {
@@ -281,7 +280,10 @@ pub(crate) fn filter_matches(filter: ParticipantFilter, participant: &Participan
 }
 
 fn count_matching(items: &[Participant], filter: ParticipantFilter) -> usize {
-    items.iter().filter(|item| filter_matches(filter, item)).count()
+    items
+        .iter()
+        .filter(|item| filter_matches(filter, item))
+        .count()
 }
 
 fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[Participant]) -> Dom {
@@ -590,7 +592,13 @@ mod status_tests {
     use super::{status, Status};
     use crate::models::Participant;
 
-    fn participant(activated: bool, submitted: bool, revoked: bool, online: bool, filling: bool) -> Participant {
+    fn participant(
+        activated: bool,
+        submitted: bool,
+        revoked: bool,
+        online: bool,
+        filling: bool,
+    ) -> Participant {
         Participant {
             ornament_number: 1,
             activated,
@@ -610,17 +618,38 @@ mod status_tests {
 
     #[test]
     fn maps_participant_states_to_status() {
-        assert_eq!(status(&participant(false, false, false, false, false)), Status::Waiting);
-        assert_eq!(status(&participant(true, false, false, false, false)), Status::Activated);
-        assert_eq!(status(&participant(true, false, false, true, false)), Status::Online);
-        assert_eq!(status(&participant(true, false, false, true, true)), Status::Filling);
-        assert_eq!(status(&participant(true, true, false, false, false)), Status::Submitted);
-        assert_eq!(status(&participant(false, false, true, false, false)), Status::Revoked);
+        assert_eq!(
+            status(&participant(false, false, false, false, false)),
+            Status::Waiting
+        );
+        assert_eq!(
+            status(&participant(true, false, false, false, false)),
+            Status::Activated
+        );
+        assert_eq!(
+            status(&participant(true, false, false, true, false)),
+            Status::Online
+        );
+        assert_eq!(
+            status(&participant(true, false, false, true, true)),
+            Status::Filling
+        );
+        assert_eq!(
+            status(&participant(true, true, false, false, false)),
+            Status::Submitted
+        );
+        assert_eq!(
+            status(&participant(false, false, true, false, false)),
+            Status::Revoked
+        );
     }
 
     #[test]
     fn submitted_status_has_highest_priority() {
-        assert_eq!(status(&participant(true, true, true, true, true)), Status::Submitted);
+        assert_eq!(
+            status(&participant(true, true, true, true, true)),
+            Status::Submitted
+        );
     }
 
     #[test]
@@ -632,7 +661,9 @@ mod status_tests {
         let filling = participant(true, false, false, true, true);
         let done = participant(true, true, false, false, false);
         let revoked = participant(false, false, true, false, false);
-        assert!([&waiting, &opened, &filling, &done, &revoked].iter().all(|p| filter_matches(F::All, p)));
+        assert!([&waiting, &opened, &filling, &done, &revoked]
+            .iter()
+            .all(|p| filter_matches(F::All, p)));
         assert!(filter_matches(F::Waiting, &waiting) && filter_matches(F::Waiting, &opened));
         assert!(!filter_matches(F::Waiting, &filling) && !filter_matches(F::Waiting, &done));
         assert!(filter_matches(F::Filling, &filling) && !filter_matches(F::Filling, &opened));

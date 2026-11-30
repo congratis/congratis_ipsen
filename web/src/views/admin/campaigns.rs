@@ -6,8 +6,8 @@ use crate::models::{CampaignAdminItem, CreateCampaignResponse, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use crate::util::set_note;
 use crate::dialog::{close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger};
+use crate::util::set_note;
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     html!("div", {
@@ -109,8 +109,11 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     })
 }
 
-
-pub(crate) fn delete_campaign_dialog(state: &AppState, campaign_id: &str, campaign_name: &str) -> Dom {
+pub(crate) fn delete_campaign_dialog(
+    state: &AppState,
+    campaign_id: &str,
+    campaign_name: &str,
+) -> Dom {
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
     let campaign_name = campaign_name.to_owned();
@@ -255,7 +258,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
         }))
         .child_signal(map_ref! {
             let campaigns = state.admin.campaigns.signal_cloned(),
-            let query = search.signal_cloned() => (campaigns, query)
+            let query = search.signal_cloned() => (campaigns.clone(), query.clone())
         }.map(clone!(state => move |(campaigns, query)| {
             Some(match campaigns {
                 None => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),

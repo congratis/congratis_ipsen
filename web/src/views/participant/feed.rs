@@ -4,8 +4,8 @@ use crate::data::toggle_greeting_like;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
 use crate::state::AppState;
-use crate::views::components::avatar_dom;
 use super::own_ornament;
+use crate::views::components::avatar_dom;
 
 /// Вкладки «Лента» и «Топ ♥». Список рейтинга сортируется на клиенте.
 pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
@@ -32,9 +32,9 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
         }))
         .child_signal(map_ref! {
             let greetings = state.greetings.signal_cloned(),
-            let top = top_tab.signal() => (greetings, *top)
+            let top = top_tab.signal() => (greetings.clone(), *top)
         }.map(clone!(state => move |(greetings, top)| {
-            let mut items = greetings.clone();
+            let mut items = greetings;
             if top {
                 items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then_with(|| a.ornament_number.cmp(&b.ornament_number)));
             }
