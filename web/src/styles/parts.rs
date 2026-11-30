@@ -81,9 +81,6 @@ pub(crate) fn online_count() -> String {
     sx(&format!("{PILL};padding:8px 13px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap"))
 }
 
-
-
-
 pub(crate) fn note() -> String {
     sx("font-size:13px;color:#ffd0a0;min-height:18px;margin-top:12px;white-space:pre-wrap")
 }
@@ -153,7 +150,6 @@ pub(crate) fn ornament_presenting() -> String {
         )],
     )
 }
-
 
 pub(crate) fn overlay() -> String {
     sxe(
@@ -423,8 +419,6 @@ pub(crate) fn leaderboard_title() -> String {
     sxe("margin:0 0 14px;text-align:center;color:var(--gold);font:600 21px 'Playfair Display',serif", &[Ext::Media("(max-width:760px)", "font-size:17px;margin-bottom:8px")])
 }
 
-
-
 pub(crate) fn leaderboard_name() -> String {
     sx("flex:1;color:var(--cream);font-size:14px")
 }
@@ -454,8 +448,6 @@ pub(crate) fn ipsen_brand() -> String {
 pub(crate) fn ipsen_brand_img() -> String {
     sx("display:block;width:100%;height:100%;object-fit:contain")
 }
-
-
 
 pub(crate) fn panel() -> String {
     sxe(
@@ -998,7 +990,6 @@ pub(crate) fn adm_sr_only() -> String {
     sx("position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap")
 }
 
-
 // Лента поздравлений: повторяемые наборы inline-стилей собраны в именованные части.
 pub(crate) fn feed_section() -> String {
     sx("width:100%;margin:20px 0 8px")
@@ -1040,7 +1031,6 @@ pub(crate) fn feed_like_count() -> String {
     sx("font-size:11px")
 }
 
-
 // Нижняя CTA-панель участника и её основные действия.
 pub(crate) fn cta_panel() -> String {
     sx("display:flex;gap:10px;width:100%;position:sticky;bottom:-24px;z-index:5;margin:22px 0 0;padding:20px 14px calc(14px + env(safe-area-inset-bottom));border:1px solid var(--line);border-radius:18px;background:linear-gradient(180deg,#071e1900 0%,#071e19f5 22%,#071e19f5 100%);backdrop-filter:blur(8px);box-shadow:0 -10px 24px #071e1988;flex-wrap:wrap")
@@ -1051,7 +1041,6 @@ pub(crate) fn cta_primary() -> String {
 pub(crate) fn cta_secondary() -> String {
     sx("flex:1 1 160px;min-height:46px;padding:11px 16px;border:1px solid #f8e9c4aa;border-radius:999px;background:transparent;color:var(--cream);font-weight:700")
 }
-
 
 // Гостевой лендинг: карточка входа и её типографика.
 pub(crate) fn guest_invitation_panel() -> String {
@@ -1069,7 +1058,6 @@ pub(crate) fn guest_invitation_label() -> String {
 pub(crate) fn guest_online_dot() -> String {
     sx("display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:#77d69a;box-shadow:0 0 8px #77d69a")
 }
-
 
 // Админка: заголовки деталей кампании и подписи KPI.
 pub(crate) fn adm_detail_title() -> String {
