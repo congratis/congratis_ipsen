@@ -81,11 +81,9 @@ pub(crate) enum ParticipantFilter {
 #[derive(Clone)]
 pub(crate) struct AdminState {
     pub(crate) campaigns: Mutable<Option<Vec<CampaignAdminItem>>>,
-    pub(crate) campaigns_loading: Mutable<bool>,
     pub(crate) campaigns_error: Mutable<Option<String>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
     pub(crate) campaign_participants: Mutable<Option<Vec<Participant>>>,
-    pub(crate) participants_loading: Mutable<bool>,
     pub(crate) participants_error: Mutable<Option<String>>,
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
@@ -102,11 +100,9 @@ impl AdminState {
     pub(crate) fn new() -> Self {
         Self {
             campaigns: Mutable::new(None),
-            campaigns_loading: Mutable::new(false),
             campaigns_error: Mutable::new(None),
             selected_campaign: Mutable::new(None),
             campaign_participants: Mutable::new(None),
-            participants_loading: Mutable::new(false),
             participants_error: Mutable::new(None),
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),

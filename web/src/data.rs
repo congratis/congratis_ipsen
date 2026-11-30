@@ -61,7 +61,6 @@ pub(crate) async fn load_greetings(state: AppState) {
     }
 }
 pub(crate) async fn load_campaigns(state: AppState) {
-    state.admin.campaigns_loading.set(true);
     state.admin.campaigns_error.set(None);
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(mut items) => {
@@ -79,7 +78,6 @@ pub(crate) async fn load_campaigns(state: AppState) {
             let first_load = state.admin.campaigns.lock_ref().is_none();
             let first = items.first().cloned();
             state.admin.campaigns.set(Some(items));
-            state.admin.campaigns_loading.set(false);
             state.admin.campaigns_error.set(None);
             // Как в макете: при первой загрузке сразу открыта первая кампания (системная — такая же).
             if first_load && state.admin.selected_campaign.lock_ref().is_none() {
@@ -91,14 +89,12 @@ pub(crate) async fn load_campaigns(state: AppState) {
         }
         Err(error) => {
             state.admin.campaigns.set(None);
-            state.admin.campaigns_loading.set(false);
             state.admin.campaigns_error.set(Some(error.clone()));
             set_note(&state, format!("Не удалось загрузить кампании: {error}"));
         }
     }
 }
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    state.admin.participants_loading.set(true);
     state.admin.participants_error.set(None);
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
@@ -118,7 +114,6 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
                 }
             }
             state.admin.campaign_participants.set(Some(items));
-            state.admin.participants_loading.set(false);
             state.admin.participants_error.set(None);
         }
         Err(error) => {
