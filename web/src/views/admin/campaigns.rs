@@ -425,7 +425,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                     crate::views::admin::feedback::stale_data_notice(
                         "Не удалось обновить кампании",
                         error,
-                        hidden,
+                        *hidden,
                         move || spawn_local(async move { load_campaigns(retry_state).await; }),
                         move || hide_state.admin.campaigns_error_hidden.set(true),
                     )
@@ -460,7 +460,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                         crate::views::admin::feedback::load_error(
                             "Не удалось загрузить кампании",
                             error,
-                            hidden,
+                            *hidden,
                             move || spawn_local(async move { load_campaigns(retry_state).await; }),
                             move || hide_state.admin.campaigns_error_hidden.set(true),
                         )

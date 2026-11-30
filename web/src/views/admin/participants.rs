@@ -35,7 +35,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                                 crate::views::admin::feedback::stale_data_notice(
                                     "Не удалось обновить участников",
                                     error,
-                                    hidden,
+                                    *hidden,
                                     move || spawn_local(async move { load_campaign_participants(retry_state, &retry_id).await; }),
                                     move || hide_state.admin.participants_error_hidden.set(true),
                                 )
@@ -77,7 +77,7 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
                         crate::views::admin::feedback::load_error(
                             "Не удалось загрузить участников",
                             error,
-                            hidden,
+                            *hidden,
                             move || spawn_local(async move { load_campaign_participants(retry_state, &retry_id).await; }),
                             move || hide_state.admin.participants_error_hidden.set(true),
                         )
@@ -168,7 +168,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                         crate::views::admin::feedback::load_error(
                             "Не удалось загрузить приглашения",
                             error,
-                            hidden,
+                            *hidden,
                             move || spawn_local(async move { load_campaign_participants(retry_state, &retry_id).await; }),
                             move || hide_state.admin.participants_error_hidden.set(true),
                         )
@@ -321,7 +321,7 @@ fn leaderboard_tab(state: &AppState) -> Dom {
                         crate::views::admin::feedback::load_error(
                             "Не удалось загрузить рейтинг",
                             error,
-                            hidden,
+                            *hidden,
                             move || spawn_local(async move { load_campaign_participants(retry_state, &retry_id).await; }),
                             move || hide_state.admin.participants_error_hidden.set(true),
                         )
