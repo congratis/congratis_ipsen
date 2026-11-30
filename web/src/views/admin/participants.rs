@@ -667,6 +667,25 @@ fn actions_cell(
         Status::Revoked => html!("div", {
             .class(styles::adm_row_actions())
         .event(clone!(more_open, trigger_id => move |event: events::KeyDown| {
+            if event.key() == "Escape" {
+                event.prevent_default();
+                more_open.set(false);
+                let id = trigger_id.clone();
+                if let Some(window) = web_sys::window() {
+                    let callback = Closure::once_into_js(move || {
+                        if let Some(element) = web_sys::window()
+                            .and_then(|window| window.document())
+                            .and_then(|document| document.get_element_by_id(&id))
+                            .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+                        {
+                            let _ = element.focus();
+                        }
+                    });
+                    let _ = window.request_animation_frame(callback.unchecked_ref());
+                }
+            }
+        }))
+        .event(clone!(more_open, trigger_id => move |event: events::KeyDown| {
                 if event.key() == "Escape" {
                     event.prevent_default();
                     more_open.set(false);
