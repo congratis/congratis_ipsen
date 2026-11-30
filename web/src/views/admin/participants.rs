@@ -524,10 +524,7 @@ pub(crate) fn participants_table(
     let filter = state.admin.participant_filter.clone();
     let participants = Rc::new(participants);
     html!("section", {
-        .apply_if(
-            show_filters && participants.iter().all(|item| !item.submitted),
-            |b| b.child(no_greetings_reminder(&state)),
-        )
+        .apply_if(show_filters && participants.iter().all(|item| !item.submitted), |b| b.child(no_greetings_reminder(&state)))
         .apply_if(show_filters, |b| b.child(filter_bar(&filter, &participants)))
         .child_signal(filter.signal().map(clone!(state, participants, invitation_base, refresh => move |active| {
             let active = if show_filters { active } else { ParticipantFilter::All };
