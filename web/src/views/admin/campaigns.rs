@@ -214,7 +214,14 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     html!("article", {
         .class(styles::adm_item())
         .attr("data-testid", "admin-item")
-        .child(html!("div", {\n            .style("display", "flex")\n            .style("align-items", "center")\n            .style("justify-content", "space-between")\n            .style("gap", "8px")\n            .child(html!("strong", {.class(styles::adm_item_name()).text(&campaign.name)}))\n            .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))\n        }))
+        .child(html!("div", {
+            .style("display", "flex")
+            .style("align-items", "center")
+            .style("justify-content", "space-between")
+            .style("gap", "8px")
+            .child(html!("strong", {.class(styles::adm_item_name()).text(&campaign.name)}))
+            .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))
+        }))
         .child(html!("small", {.class(styles::adm_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
         .child(html!("small", {.class(styles::adm_item_note()).text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
         .child(html!("button", {
