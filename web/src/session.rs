@@ -23,7 +23,7 @@ pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> 
         return Ok(());
     }
 
-    if user.role == "participant" {
+    if user.role.is_participant() {
         restore_draft(state, &user.subject_id);
     }
     load_session_data(state.clone(), &user).await;
@@ -104,7 +104,7 @@ pub(crate) async fn load_session_data(state: AppState, user: &User) {
     trace("data: campaign loaded");
     load_greetings(state.clone()).await;
     trace("data: greetings loaded");
-    if user.role == "admin" {
+    if user.role.is_admin() {
         load_campaigns(state.clone()).await;
         trace("data: campaigns loaded");
     }

@@ -7,10 +7,27 @@
 pub mod auth {
     use serde::{Deserialize, Serialize};
 
+    #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "snake_case")]
+    pub enum Role {
+        Participant,
+        Admin,
+    }
+
+    impl Role {
+        pub const fn is_admin(self) -> bool {
+            matches!(self, Self::Admin)
+        }
+
+        pub const fn is_participant(self) -> bool {
+            matches!(self, Self::Participant)
+        }
+    }
+
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct User {
         pub subject_id: String,
-        pub role: String,
+        pub role: Role,
         pub csrf_token: String,
     }
 
@@ -28,7 +45,7 @@ pub mod auth {
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct MeResponse {
         pub subject_id: String,
-        pub role: String,
+        pub role: Role,
         pub csrf_token: String,
     }
 }

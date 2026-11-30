@@ -28,10 +28,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "congratis-domain"
+version = "0.1.0"
+
+[[package]]
 name = "congratis-web"
 version = "0.1.0"
 dependencies = [
  "congratis-api-types",
+ "congratis-domain",
  "console_error_panic_hook",
  "dominator",
  "futures-signals",

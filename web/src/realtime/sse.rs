@@ -44,10 +44,10 @@ pub(crate) fn connect_events(state: AppState) {
                             .user
                             .lock_ref()
                             .as_ref()
-                            .is_some_and(|user| user.role == "admin");
+                            .is_some_and(|user| user.role.is_admin());
                         // The admin's public tree is the legacy campaign; named campaign
                         // greetings update only their own admin status lists.
-                        if !is_admin || event.campaign_id == "legacy-default" {
+                        if !is_admin || event.campaign_id == congratis_domain::LEGACY_CAMPAIGN_ID {
                             let greeting = Greeting {
                                 ornament_number: event.ornament_number,
                                 display_name: event.display_name,
