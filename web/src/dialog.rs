@@ -99,7 +99,7 @@ pub(crate) fn open_dialog(dialog_id: &'static str) {
 }
 
 fn dialog_focusable_selector() -> String {
-    const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true'])";
+    const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true']):not([inert])";
 
     [
         "button:not([disabled])",
