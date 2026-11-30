@@ -63,6 +63,8 @@ fn dialog(state: &AppState, greeting: &Greeting) -> Dom {
             .child(html!("h2", {
                 .class(styles::dialog_title())
                 .attr("id", "greeting-title")
+                .attr("tabindex", "-1")
+                .attr("autofocus", "")
                 .text(&format!("С теплом, {}", greeting.display_name))
             }))
             .child(html!("p", {.class(styles::greeting_message()).text(&greeting.message)}))
