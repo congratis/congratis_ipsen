@@ -54,7 +54,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                     .style("flex-direction", "column")
                     .style("gap", "9px")
                     .children(items.into_iter().map(clone!(state => move |greeting| {
-                        greeting_card(&state, greeting, own, top)
+                        greeting_card(&state, greeting.clone(), own, top)
                     })))
                 })
             }
@@ -135,7 +135,7 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
             .attr("type", "button")
             .attr("aria-label", &format!("{}Нравится: {} лайков", if greeting.liked_by_me { "Убрать отметку. " } else { "Нравится. " }, greeting.like_count))
             .attr("title", if is_own { "Своё поздравление нельзя лайкнуть" } else if !can_like { "Лайки доступны участникам" } else { "Нравится" })
-            .attr_if(!can_like, "disabled", "")
+            .apply_if(!can_like, |builder| builder.attr("disabled", ""))
             .style("display", "flex")
             .style("flex-direction", "column")
             .style("align-items", "center")
