@@ -5,6 +5,7 @@ use crate::data::toggle_greeting_like;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
 use crate::state::AppState;
+use crate::styles;
 use crate::views::components::{avatar_dom, choice_group, ChoiceLook};
 
 const FEED_TABS: [(bool, &str); 2] = [(false, "Лента"), (true, "Топ ♥")];
@@ -15,14 +16,10 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     let own = own_ornament(user);
     let top_tab = Mutable::new(false);
     html!("section", {
-        .style("width", "100%")
-        .style("margin", "20px 0 8px")
+        .class(styles::feed_section())
         .attr("aria-label", "Поздравления команды")
         .child(html!("div", {
-            .style("display", "flex")
-            .style("align-items", "center")
-            .style("gap", "8px")
-            .style("margin-bottom", "14px")
+            .class(styles::feed_tabs())
             .child(choice_group(
                 "Разделы поздравлений",
                 &FEED_TABS,
@@ -30,9 +27,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                 ChoiceLook::Pill,
             ))
             .child(html!("span", {
-                .style("margin-left", "auto")
-                .style("font-size", "12px")
-                .style("color", "var(--muted)")
+                .class(styles::feed_count())
                 .text_signal(state.greetings.signal_ref(|items| items.len()).map(|count| format!("{count} поздравлений")))
             }))
         }))
@@ -46,19 +41,12 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
             }
             Some(if items.is_empty() {
                 html!("p", {
-                    .style("margin", "0")
-                    .style("padding", "18px")
-                    .style("border", "1px solid var(--line)")
-                    .style("border-radius", "14px")
-                    .style("color", "var(--muted)")
-                    .style("text-align", "center")
+                    .class(styles::feed_empty())
                     .text(if top { "Пока нет поздравлений для рейтинга." } else { "Пока нет опубликованных поздравлений. Первое пожелание может появиться здесь." })
                 })
             } else {
                 html!("div", {
-                    .style("display", "flex")
-                    .style("flex-direction", "column")
-                    .style("gap", "9px")
+                    .class(styles::feed_items())
                     .children(items.into_iter()
                         .map(|greeting| greeting_card(&state, greeting, own, top))
                         .collect::<Vec<_>>())
@@ -73,45 +61,20 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
     let can_like = own.is_some() && !is_own;
     let label = format!("Открыть поздравление от {}", greeting.display_name);
     html!("article", {
-        .style("display", "flex")
-        .style("align-items", "center")
-        .style("gap", "10px")
-        .style("padding", "10px")
-        .style("border", "1px solid var(--line)")
-        .style("border-radius", "14px")
-        .style("background", "#071e19a8")
+        .class(styles::feed_card())
         .child(html!("button", {
             .attr("type", "button")
             .attr("aria-label", &label)
-            .style("display", "flex")
-            .style("align-items", "flex-start")
-            .style("gap", "10px")
-            .style("flex", "1")
-            .style("min-width", "0")
-            .style("padding", "0")
-            .style("text-align", "left")
-            .style("border", "0")
-            .style("background", "transparent")
-            .style("color", "var(--cream)")
+            .class(styles::feed_open_button())
             .child(avatar_dom(&greeting.surname, &greeting.first_name, greeting.avatar_url.clone()))
             .child(html!("span", {
-                .style("display", "flex")
-                .style("flex-direction", "column")
-                .style("gap", "5px")
-                .style("min-width", "0")
+                .class(styles::feed_text())
                 .child(html!("b", {
-                    .style("font-size", "13px")
-                    .style("color", "var(--gold)")
+                    .class(styles::feed_name())
                     .text(&greeting.display_name)
                 }))
                 .child(html!("span", {
-                    .style("font-size", "13px")
-                    .style("line-height", "1.45")
-                    .style("color", "#d9e3da")
-                    .style("display", "-webkit-box")
-                    .style("-webkit-box-orient", "vertical")
-                    .style("-webkit-line-clamp", "3")
-                    .style("overflow", "hidden")
+                    .class(styles::feed_message())
                     .text(&greeting.message)
                 }))
             }))
@@ -126,29 +89,20 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
             .attr("aria-label", &format!("{}Нравится: {} лайков", if greeting.liked_by_me { "Убрать отметку. " } else { "Нравится. " }, greeting.like_count))
             .attr("title", if is_own { "Своё поздравление нельзя лайкнуть" } else if !can_like { "Лайки доступны участникам" } else { "Нравится" })
             .apply_if(!can_like, |builder| builder.attr("disabled", ""))
-            .style("display", "flex")
-            .style("flex-direction", "column")
-            .style("align-items", "center")
-            .style("justify-content", "center")
-            .style("gap", "2px")
-            .style("min-width", "48px")
-            .style("padding", "6px 4px")
-            .style("border", "0")
-            .style("border-radius", "10px")
-            .style("background", "transparent")
+            .class(styles::feed_like_button())
             .style_signal("color", state.greetings.signal_ref({
                 let number = greeting.ornament_number;
                 move |items| if items.iter().find(|item| item.ornament_number == number).is_some_and(|item| item.liked_by_me) { "var(--gold)" } else { "var(--muted)" }
             }))
             .child(html!("span", {
-                .style("font-size", "20px")
+                .class(styles::feed_like_icon())
                 .text_signal(state.greetings.signal_ref({
                     let number = greeting.ornament_number;
                     move |items| if items.iter().find(|item| item.ornament_number == number).is_some_and(|item| item.liked_by_me) { "♥" } else { "♡" }
                 }))
             }))
             .child(html!("small", {
-                .style("font-size", "11px")
+                .class(styles::feed_like_count())
                 .text_signal(state.greetings.signal_ref({
                     let number = greeting.ornament_number;
                     move |items| items.iter().find(|item| item.ornament_number == number).map(|item| item.like_count.to_string()).unwrap_or_else(|| "0".to_owned())
