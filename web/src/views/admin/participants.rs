@@ -285,13 +285,7 @@ fn invitation_row(
                 .text(&issued)
             }))
         }))
-        .child(actions_cell(
-            state,
-            action_status,
-            number,
-            campaign_id,
-            refresh,
-        ))
+        .child(actions_cell(state, action_status, number, campaign_id))
     })
 }
 
