@@ -166,13 +166,13 @@ A4 → A5 → B1 → B2 → B3 → B4 → B5 → B6 → B7 → B8 → C. Пос�
 
 ### 1. Типизированный API и доменные значения
 
-- [ ] Ввести `ApiError`: `Network`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `TooLarge`, `RateLimited`, `Server`, `BadResponse`, `Message(String)`. Перенести человекочитаемые тексты из `response_error()` в `Display`.
-- [ ] Ввести общий способ представления ошибок операции (`report` или эквивалент), чтобы убрать повторяющиеся `match Result` и унифицировать уведомления.
-- [ ] Постепенно заменить `Result<_, String>` на `Result<_, ApiError>` в API/data-слое.
-- [ ] Вынести формирование API-запросов в типизированные endpoint-функции: например, `api::admin::reissue(campaign, n, csrf)`, `api::admin::add_invitations(...)`. Не собирать URL, JSON и извлечение `data["token"]` во views.
-- [ ] Добавить тип `Role` (предпочтительно в `api-types`) и метод `is_admin()`; убрать строковые сравнения роли по приложению.
-- [ ] Вынести `LEGACY_CAMPAIGN_ID` и `MAX_PARTICIPANTS` в общие константы/доменный модуль; устранить повторения строкового ID и лимита 35.
-- [ ] Использовать исчерпывающий `AdminTab` вместо строковых значений вкладок и fallback `_ => Settings`.
+- [x] Ввести `ApiError`: `Network`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `TooLarge`, `RateLimited`, `Server`, `BadResponse`, `Message(String)`. Перенести человекочитаемые тексты из `response_error()` в `Display`.
+- [x] Ввести общий способ представления ошибок операции (`report` или эквивалент), чтобы убрать повторяющиеся `match Result` и унифицировать уведомления.
+- [x] Постепенно заменить `Result<_, String>` на `Result<_, ApiError>` в API/data-слое.
+- [ ] (R4) Вынести формирование API-запросов в типизированные endpoint-функции: например, `api::admin::reissue(campaign, n, csrf)`, `api::admin::add_invitations(...)`. Не собирать URL, JSON и извлечение `data["token"]` во views.
+- [x] Добавить тип `Role` (предпочтительно в `api-types`) и метод `is_admin()`; убрать строковые сравнения роли по приложению.
+- [x] Вынести `LEGACY_CAMPAIGN_ID` и `MAX_PARTICIPANTS` в общие константы/доменный модуль; устранить повторения строкового ID и лимита 35.
+- [x] Использовать исчерпывающий `AdminTab` вместо строковых значений вкладок и fallback `_ => Settings`.
 
 ### 2. Чистые редьюсеры и функции переходов
 
@@ -237,3 +237,15 @@ A4 → A5 → B1 → B2 → B3 → B4 → B5 → B6 → B7 → B8 → C. Пос�
 - [ ] Полная ручная проверка клавиатуры/фокуса/ARIA и браузерная визуальная сверка остаются в финальном этапе; Playwright пока не запускался.
 
 Следующий шаг после этого блока — R1 из дополнительного code review. Accessibility и визуальную сверку с макетами выполнить в самом конце после R1–R5.
+
+
+### R1 — завершено (30.11.2026)
+
+- [x] Типизированные ошибки `ApiError` с `Display` и отображением серверных сообщений.
+- [x] Общий `report(state, context, result)`; API/data/session слой переведён на `ApiError`.
+- [x] `Role` в `api-types`, проверки доступа заменены на `is_admin()` / `is_participant()`.
+- [x] Фронтенд использует общие `LEGACY_CAMPAIGN_ID`, `MIN_CAMPAIGN_PARTICIPANTS`, `MAX_CAMPAIGN_PARTICIPANTS` из `congratis-domain`.
+- [x] Вкладки админки переведены на исчерпывающий `AdminTab` с типизированной клавиатурной навигацией.
+- [x] CI run `46419051544` на commit `4efe123`: Compile, Clippy, rustfmt и Rollup — success. Backend, Infrastructure, Security и Docker jobs пропущены по согласованному режиму.
+
+Типизированные endpoint-функции (`api::admin::reissue`, `add_invitations` и другие) перенесены в R4, чтобы R1 оставался ограничен типами ошибок, ролями, константами и вкладками.
