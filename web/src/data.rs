@@ -100,6 +100,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
     state.admin.campaigns_error_hidden.set(false);
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(items) => {
+            let first_load = state.admin.campaigns.lock_ref().is_none();
             let previous = state.admin.campaigns.get_cloned().unwrap_or_default();
             let items = carry_over(
                 items,
@@ -111,8 +112,6 @@ pub(crate) async fn load_campaigns(state: AppState) {
             );
             if let Some(selected) = state.admin.selected_campaign.get_cloned() {
                 if let Some(updated) = items.iter().find(|item| item.id == selected.id) {
-                    // SSE reconnects reconcile the campaign list. Avoid emitting an identical
-                    // selection: that would rebuild the entire admin workspace on every open.
                     let changed = selected.name != updated.name
                         || selected.participant_count != updated.participant_count
                         || selected.submitted_count != updated.submitted_count
@@ -122,9 +121,22 @@ pub(crate) async fn load_campaigns(state: AppState) {
                     }
                 }
             }
-            let first_load = state.admin.campaigns.lock_ref().is_none();
+            // SSE reconnects reconcile this endpoint frequently. Do not rebuild the
+            // campaign sidebar when the server returned an identical snapshot: besides
+            // wasting DOM work, replacing cards can invalidate focus and active menus.
+            let campaigns_changed = first_load
+                || previous.len() != items.len()
+                || previous.iter().zip(&items).any(|(old, new)| {
+                    old.id != new.id
+                        || old.name != new.name
+                        || old.participant_count != new.participant_count
+                        || old.submitted_count != new.submitted_count
+                        || old.online_count != new.online_count
+                });
             let first = items.first().cloned();
-            state.admin.campaigns.set(Some(items));
+            if campaigns_changed {
+                state.admin.campaigns.set(Some(items));
+            }
             state.admin.campaigns_error.set(None);
             state.admin.campaigns_error_hidden.set(false);
             // Как в макете: при первой загрузке сразу открыта первая кампания (системная — такая же).
