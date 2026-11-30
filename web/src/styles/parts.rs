@@ -178,10 +178,16 @@ pub(crate) fn presentation_launch() -> String {
 pub(crate) fn overlay() -> String {
     sxe(
         &format!("{MODAL};z-index:10;padding:18px"),
-        &[Ext::Pseudo(
-            "::backdrop",
-            "background:#020b09c9;backdrop-filter:blur(8px)",
-        )],
+        &[
+            Ext::Pseudo(
+                ":not([open])",
+                "display:none",
+            ),
+            Ext::Pseudo(
+                "::backdrop",
+                "background:#020b09c9;backdrop-filter:blur(8px)",
+            ),
+        ],
     )
 }
 pub(crate) fn dialog_box() -> String {
@@ -227,6 +233,7 @@ pub(crate) fn greeting_counter() -> String {
 
 pub(crate) fn presentation_overlay() -> String {
     sxe(&format!("{MODAL};z-index:30;padding:20px"), &[
+        Ext::Pseudo(":not([open])", "display:none"),
         Ext::Pseudo("::backdrop", "background:radial-gradient(ellipse at 50% 20%,#205644f5,#061a16f7 72%);backdrop-filter:blur(12px)"),
         Ext::Media("(max-width:600px)", "padding:10px"),
     ])
