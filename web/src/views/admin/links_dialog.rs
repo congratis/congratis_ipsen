@@ -107,6 +107,7 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
     html!("dialog", {
         .class(styles::overlay())
         .attr("id", "admin-links-dialog")
+        .attr("aria-modal", "true")
         .attr("aria-labelledby", "admin-links-title")
         // Закрыть без подтверждения «ссылки сохранены» нельзя: позже их не показать.
         .event(|event: events::KeyDown| {
