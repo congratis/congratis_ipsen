@@ -292,3 +292,6 @@ R1, R2 и R3 завершены. Следующий шаг — R4. Accessibility
 - [ ] Оценить перевод таймера презентации на RAII и внедрить только если lifecycle станет проще без лишней зависимости.
 
 Последний CI на HEAD после этих патчей ещё не получен; R4 не отмечать подтверждённым до успешного актуального Frontend job. Playwright и полный браузерный прогон остаются отложенными до финального этапа.
+- [x] Разобрана группа из 13 `dead_code` ошибок: CI уже запускает Clippy для `wasm32-unknown-unknown`, поэтому причина не в native/WASM target mismatch.
+- [x] Проверены все 51 Rust-файл `web/src/` на call sites, включая точные имена helpers; 12 функций не имели callers, а `PLAYFAIR` использовался только в этом orphaned-наборе.
+- [x] Удалены только подтверждённо неиспользуемые helpers (`secondary_with`, `legend`, `legend_item`, `dot`, `presentation_launch`, `nav_secondary_presentation`, `leaderboard_row`, `leaderboard_rank`, `no_invitation_art`, `no_invitation_img`, `panel_title`, `adm_create_campaign`) и затем `PLAYFAIR`; широкие lint-suppression не добавлялись.
