@@ -9,6 +9,7 @@ use crate::state::AppState;
 use crate::styles;
 use futures_signals::signal::Signal;
 
+/// Сохраняет навигацию касанием по краям слайда на узких экранах.
 pub(super) fn tap_zone(
     prev: bool,
     aria: &'static str,
