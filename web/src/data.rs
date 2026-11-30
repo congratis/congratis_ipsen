@@ -10,7 +10,6 @@ use crate::state::AppState;
 use crate::util::set_note;
 use std::collections::{BTreeMap, HashMap};
 
-
 /// Объединяет серверный снимок и SSE-события, пришедшие во время запроса.
 /// При совпадении ornament_number серверный снимок имеет приоритет.
 pub(crate) fn merge_greetings(fetched: Vec<Greeting>, live: Vec<Greeting>) -> Vec<Greeting> {
@@ -102,9 +101,14 @@ pub(crate) async fn load_campaigns(state: AppState) {
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(items) => {
             let previous = state.admin.campaigns.get_cloned().unwrap_or_default();
-            let items = carry_over(items, &previous, |item| item.id.clone(), |item, old| {
-                item.online_count = old.online_count;
-            });
+            let items = carry_over(
+                items,
+                &previous,
+                |item| item.id.clone(),
+                |item, old| {
+                    item.online_count = old.online_count;
+                },
+            );
             if let Some(selected) = state.admin.selected_campaign.get_cloned() {
                 if let Some(updated) = items.iter().find(|item| item.id == selected.id) {
                     state.admin.selected_campaign.set(Some(updated.clone()));
@@ -190,7 +194,6 @@ pub(crate) async fn load_campaign(state: AppState) {
     }
 }
 
-
 #[cfg(test)]
 mod reducer_tests {
     use super::{carry_over, merge_greetings, upsert};
@@ -217,7 +220,10 @@ mod reducer_tests {
         );
 
         assert_eq!(
-            merged.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            merged
+                .iter()
+                .map(|item| item.ornament_number)
+                .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
         assert_eq!(merged[1].message, "snapshot");
@@ -229,7 +235,10 @@ mod reducer_tests {
         let updated = upsert(all, greeting(2, "new"));
 
         assert_eq!(
-            updated.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            updated
+                .iter()
+                .map(|item| item.ornament_number)
+                .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
         assert_eq!(updated[1].message, "new");
@@ -244,17 +253,34 @@ mod reducer_tests {
     #[test]
     fn carry_over_copies_only_matching_realtime_fields() {
         let old = vec![
-            Presence { id: 1, online: true },
-            Presence { id: 2, online: true },
+            Presence {
+                id: 1,
+                online: true,
+            },
+            Presence {
+                id: 2,
+                online: true,
+            },
         ];
         let fresh = vec![
-            Presence { id: 2, online: false },
-            Presence { id: 3, online: false },
+            Presence {
+                id: 2,
+                online: false,
+            },
+            Presence {
+                id: 3,
+                online: false,
+            },
         ];
 
-        let merged = carry_over(fresh, &old, |item| item.id, |item, previous| {
-            item.online = previous.online;
-        });
+        let merged = carry_over(
+            fresh,
+            &old,
+            |item| item.id,
+            |item, previous| {
+                item.online = previous.online;
+            },
+        );
 
         assert!(merged[0].online);
         assert!(!merged[1].online);
