@@ -104,18 +104,13 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
     let copied = Mutable::new(None::<String>);
     let notice = Mutable::new(None::<&'static str>);
     let links = Rc::new(links);
-    html!("dialog", {
-        .class(styles::overlay())
-        .attr("id", "admin-links-dialog")
-        .attr("aria-modal", "true")
-        .attr("aria-labelledby", "admin-links-title")
-        // Закрыть без подтверждения «ссылки сохранены» нельзя: позже их не показать.
-        .event(|event: events::KeyDown| {
-            if event.key() == "Escape" {
-                event.prevent_default();
-            }
-        })
-        .child(html!("section", {
+    crate::views::components::modal(
+        crate::views::components::ModalCfg {
+            id: "admin-links-dialog".to_owned(),
+            title_id: "admin-links-title".to_owned(),
+            block_escape: true,
+        },
+        || html!("section", {
             .class(styles::adm_dialog_box())
             .style("width", "min(100%,640px)")
             .child(html!("div", {.class(styles::kicker_center()).text("INVITATIONS READY")}))
@@ -202,7 +197,6 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
                 }))
             }))
         }))
-    })
 }
 
 #[cfg(test)]
