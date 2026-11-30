@@ -119,7 +119,10 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
         Err(error) => {
             state.admin.campaign_participants.set(None);
             state.admin.participants_error.set(Some(error.clone()));
-            set_note(&state, format!("Не удалось загрузить участников кампании: {error}"));
+            set_note(
+                &state,
+                format!("Не удалось загрузить участников кампании: {error}"),
+            );
         }
     }
 }

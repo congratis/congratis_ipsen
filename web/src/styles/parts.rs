@@ -684,7 +684,10 @@ pub(crate) fn adm_campaign_grid() -> String {
     sx("display:flex;flex-direction:column;gap:10px;margin-top:12px;text-align:left")
 }
 pub(crate) fn adm_mobile_sidebar_hidden() -> String {
-    sxe("display:block", &[Ext::Media("(max-width:900px)", "display:none")])
+    sxe(
+        "display:block",
+        &[Ext::Media("(max-width:900px)", "display:none")],
+    )
 }
 pub(crate) fn adm_item_selected() -> String {
     sx("border-color:var(--gold);box-shadow:0 0 0 1px color-mix(in srgb,var(--gold) 35%,transparent)")
@@ -716,7 +719,13 @@ pub(crate) fn adm_detail_actions() -> String {
     sx("display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap")
 }
 pub(crate) fn adm_kpis() -> String {
-    sxe("display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%", &[Ext::Media("(max-width:600px)", "grid-template-columns:repeat(2,minmax(0,1fr));gap:8px")])
+    sxe(
+        "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%",
+        &[Ext::Media(
+            "(max-width:600px)",
+            "grid-template-columns:repeat(2,minmax(0,1fr));gap:8px",
+        )],
+    )
 }
 pub(crate) fn adm_kpi() -> String {
     sx("display:flex;min-width:0;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
@@ -820,31 +829,76 @@ pub(crate) fn adm_chip_active() -> String {
     sx("background:var(--gold);border-color:var(--gold);color:var(--ink)")
 }
 pub(crate) fn adm_table_wrap() -> String {
-    sxe("overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)", &[Ext::Media("(max-width:600px)", "overflow:visible;border:0;background:transparent")])
+    sxe(
+        "overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)",
+        &[Ext::Media(
+            "(max-width:600px)",
+            "overflow:visible;border:0;background:transparent",
+        )],
+    )
 }
 pub(crate) fn adm_table() -> String {
-    sxe("width:100%;min-width:560px;border-collapse:collapse;font-size:13px;text-align:left", &[Ext::Media("(max-width:600px)", "display:block;min-width:0;border-collapse:separate;border-spacing:0")])
+    sxe(
+        "width:100%;min-width:560px;border-collapse:collapse;font-size:13px;text-align:left",
+        &[Ext::Media(
+            "(max-width:600px)",
+            "display:block;min-width:0;border-collapse:separate;border-spacing:0",
+        )],
+    )
 }
 pub(crate) fn adm_thead() -> String {
-    sxe("display:table-header-group", &[Ext::Media("(max-width:600px)", "display:none")])
+    sxe(
+        "display:table-header-group",
+        &[Ext::Media("(max-width:600px)", "display:none")],
+    )
 }
 pub(crate) fn adm_tbody() -> String {
-    sxe("display:table-row-group", &[Ext::Media("(max-width:600px)", "display:grid;gap:10px")])
+    sxe(
+        "display:table-row-group",
+        &[Ext::Media("(max-width:600px)", "display:grid;gap:10px")],
+    )
 }
 pub(crate) fn adm_mobile_row() -> String {
-    sxe("display:table-row", &[Ext::Media("(max-width:600px)", "display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)")])
+    sxe(
+        "display:table-row",
+        &[Ext::Media("(max-width:600px)", "display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)")],
+    )
 }
 pub(crate) fn adm_td_participant() -> String {
-    sxe("", &[Ext::Media("(max-width:600px)", "grid-column:1;grid-row:1;padding:0;border:0")])
+    sxe(
+        "",
+        &[Ext::Media(
+            "(max-width:600px)",
+            "grid-column:1;grid-row:1;padding:0;border:0",
+        )],
+    )
 }
 pub(crate) fn adm_td_status() -> String {
-    sxe("", &[Ext::Media("(max-width:600px)", "grid-column:1;grid-row:2;padding:0;border:0")])
+    sxe(
+        "",
+        &[Ext::Media(
+            "(max-width:600px)",
+            "grid-column:1;grid-row:2;padding:0;border:0",
+        )],
+    )
 }
 pub(crate) fn adm_td_likes() -> String {
-    sxe("", &[Ext::Media("(max-width:600px)", "grid-column:2;grid-row:2;padding:0;border:0;text-align:right")])
+    sxe(
+        "",
+        &[Ext::Media(
+            "(max-width:600px)",
+            "grid-column:2;grid-row:2;padding:0;border:0;text-align:right",
+        )],
+    )
 }
 pub(crate) fn adm_td_actions() -> String {
-    sxe("", &[Ext::Media("(max-width:600px)", "grid-column:1 / -1;grid-row:3;padding:0;border:0")])
+    sxe(
+        "",
+        &[Ext::Media(
+            "(max-width:600px)",
+            "grid-column:1 / -1;grid-row:3;padding:0;border:0",
+        )],
+    )
 }
 pub(crate) fn adm_th() -> String {
     sx("padding:11px 14px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;text-align:left;white-space:nowrap")
@@ -853,7 +907,10 @@ pub(crate) fn adm_td() -> String {
     sx("padding:10px 14px;border-bottom:1px solid #d8b96d22;vertical-align:middle")
 }
 pub(crate) fn adm_td_num() -> String {
-    sxe("color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap", &[Ext::Media("(max-width:600px)", "display:none")])
+    sxe(
+        "color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap",
+        &[Ext::Media("(max-width:600px)", "display:none")],
+    )
 }
 pub(crate) fn adm_name_cell() -> String {
     sx("display:flex;align-items:center;gap:10px;min-width:0")
