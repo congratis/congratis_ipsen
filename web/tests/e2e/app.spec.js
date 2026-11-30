@@ -860,6 +860,9 @@ test("admin can create and delete a named campaign with exact-name confirmation"
   await expect(page.getByText("Зимний вечер", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Ссылка для шара №1")).toHaveValue(/#invite=winter-one$/);
   await page.screenshot({ path: test.info().outputPath("admin-links-dialog.png"), fullPage: true });
+  const createdLinksDialog = page.getByRole("dialog", { name: "Ссылки готовы" });
+  await createdLinksDialog.getByRole("checkbox", { name: "Я сохранил все ссылки приглашения" }).check();
+  await createdLinksDialog.getByRole("button", { name: "Готово" }).click();
   const legacyCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Системная кампания — удаление запрещено" });
   await expect(legacyCard.getByRole("button", { name: "Удалить кампанию" })).toHaveCount(0);
 
