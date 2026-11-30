@@ -105,7 +105,6 @@ pub(crate) fn nav_button(
     })
 }
 
-
 /// Атрибуты текстового поля админской формы.
 pub(crate) struct FieldAttrs {
     pub(crate) input_type: &'static str,
