@@ -7,6 +7,21 @@ use crate::presentation::{
 };
 use crate::state::AppState;
 use crate::styles;
+use futures_signals::signal::Signal;
+
+pub(super) fn tap_zone(
+    prev: bool,
+    aria: &'static str,
+    state: &AppState,
+    step: fn(&AppState),
+) -> Dom {
+    html!("button", {
+        .class(styles::tap_zone(prev))
+        .attr("type", "button")
+        .attr("aria-label", aria)
+        .event(clone!(state => move |_: events::Click| step(&state)))
+    })
+}
 
 pub(super) fn nav_controls(state: &AppState) -> Dom {
     html!("div", {
