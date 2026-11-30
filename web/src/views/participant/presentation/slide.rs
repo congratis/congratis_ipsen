@@ -93,6 +93,14 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
 
 /// Автор поздравления: фотография, если она есть, и спокойный текстовый fallback.
 fn greeting_author(greeting: &Greeting) -> Dom {
+    let initial = greeting
+        .display_name
+        .chars()
+        .next()
+        .unwrap_or('✦')
+        .to_uppercase()
+        .to_string();
+
     html!("div", {
         .class(styles::presentation_author())
         .child(if let Some(url) = greeting.avatar_url.as_deref() {
@@ -106,7 +114,7 @@ fn greeting_author(greeting: &Greeting) -> Dom {
             html!("div", {
                 .class(styles::presentation_avatar_fallback())
                 .attr("aria-hidden", "true")
-                .text(greeting.display_name.chars().next().unwrap_or('✦').to_uppercase().to_string())
+                .text(&initial)
             })
         })
     })
