@@ -22,6 +22,28 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                 let campaign_for_tabs = campaign.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
+                    .child_signal(map_ref! {
+                        let participants = state.admin.campaign_participants.signal_cloned(),
+                        let error = state.admin.participants_error.signal_cloned(),
+                        let hidden = state.admin.participants_error_hidden.signal()
+                    } => (participants.clone(), error.clone(), hidden).map(clone!(state, campaign_id => move |(participants, error, hidden)| {
+                        if participants.is_some() {
+                            error.map(|error| {
+                                let retry_state = state.clone();
+                                let retry_id = campaign_id.clone();
+                                let hide_state = state.clone();
+                                crate::views::admin::feedback::stale_data_notice(
+                                    "Не удалось обновить участников",
+                                    error,
+                                    hidden,
+                                    move || spawn_local(async move { load_campaign_participants(retry_state, &retry_id).await; }),
+                                    move || hide_state.admin.participants_error_hidden.set(true),
+                                )
+                            })
+                        } else {
+                            None
+                        }
+                    })))
                     .child(tab_bar(&active_tab))
                     .child_signal(active_tab.signal_cloned().map(clone!(state, campaign_id, campaign_for_tabs => move |tab| {
                         Some(match tab.as_str() {
@@ -41,26 +63,24 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
     html!("div", {
-        .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
+        .child_signal(map_ref! {
+            let participants = state.admin.campaign_participants.signal_cloned(),
+            let error = state.admin.participants_error.signal_cloned(),
+            let hidden = state.admin.participants_error_hidden.signal()
+        } => (participants.clone(), error.clone(), hidden).map(clone!(state, campaign_id => move |(participants, error, hidden)| {
             Some(match participants {
                 None => {
-                    if let Some(error) = state.admin.participants_error.get_cloned() {
-                        html!("section", {
-                            .class(styles::adm_empty_state())
-                            .attr("role", "alert")
-                            .child(html!("strong", {.text("Не удалось загрузить участников")}))
-                            .child(html!("p", {.text(&error)}))
-                            .child(html!("button", {
-                                .class(styles::adm_header_button())
-                                .attr("type", "button")
-                                .text("Повторить")
-                                .event(clone!(state, campaign_id => move |_: events::Click| {
-                                    let current = state.clone();
-                                    let id = campaign_id.clone();
-                                    spawn_local(async move { load_campaign_participants(current, &id).await; });
-                                }))
-                            }))
-                        })
+                    if let Some(error) = error {
+                        let retry_state = state.clone();
+                        let retry_id = campaign_id.clone();
+                        let hide_state = state.clone();
+                        crate::views::admin::feedback::load_error(
+                            "Не удалось загрузить участников",
+                            error,
+                            hidden,
+                            move || spawn_local(async move { load_campaign_participants(retry_state, &retry_id).await; }),
+                            move || hide_state.admin.participants_error_hidden.set(true),
+                        )
                     } else {
                         html!("p", {.class(styles::muted()).text("Загружаем участников…")})
                     }
@@ -134,26 +154,24 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 });
             }))
         }))
-        .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(state, campaign_id => move |participants| {
+        .child_signal(map_ref! {
+            let participants = state.admin.campaign_participants.signal_cloned(),
+            let error = state.admin.participants_error.signal_cloned(),
+            let hidden = state.admin.participants_error_hidden.signal()
+        } => (participants.clone(), error.clone(), hidden).map(clone!(state, campaign_id => move |(participants, error, hidden)| {
             Some(match participants {
                 None => {
-                    if let Some(error) = state.admin.participants_error.get_cloned() {
-                        html!("section", {
-                            .class(styles::adm_empty_state())
-                            .attr("role", "alert")
-                            .child(html!("strong", {.text("Не удалось загрузить приглашения")}))
-                            .child(html!("p", {.text(&error)}))
-                            .child(html!("button", {
-                                .class(styles::adm_header_button())
-                                .attr("type", "button")
-                                .text("Повторить")
-                                .event(clone!(state, campaign_id => move |_: events::Click| {
-                                    let current = state.clone();
-                                    let id = campaign_id.clone();
-                                    spawn_local(async move { load_campaign_participants(current, &id).await; });
-                                }))
-                            }))
-                        })
+                    if let Some(error) = error {
+                        let retry_state = state.clone();
+                        let retry_id = campaign_id.clone();
+                        let hide_state = state.clone();
+                        crate::views::admin::feedback::load_error(
+                            "Не удалось загрузить приглашения",
+                            error,
+                            hidden,
+                            move || spawn_local(async move { load_campaign_participants(retry_state, &retry_id).await; }),
+                            move || hide_state.admin.participants_error_hidden.set(true),
+                        )
                     } else {
                         html!("p", {.class(styles::muted()).text("Загружаем приглашения…")})
                     }
@@ -287,18 +305,26 @@ fn invitation_issued_date(timestamp: i64) -> String {
 }
 
 fn leaderboard_tab(state: &AppState) -> Dom {
-    let participants_error = state.admin.participants_error.clone();
+    let state = state.clone();
     html!("div", {
-        .child_signal(state.admin.campaign_participants.signal_cloned().map(move |participants| {
+        .child_signal(map_ref! {
+            let participants = state.admin.campaign_participants.signal_cloned(),
+            let error = state.admin.participants_error.signal_cloned(),
+            let hidden = state.admin.participants_error_hidden.signal()
+        } => (participants.clone(), error.clone(), hidden).map(clone!(state => move |(participants, error, hidden)| {
             Some(match participants {
                 None => {
-                    if let Some(error) = participants_error.get_cloned() {
-                        html!("section", {
-                            .class(styles::adm_empty_state())
-                            .attr("role", "alert")
-                            .child(html!("strong", {.text("Не удалось загрузить рейтинг")}))
-                            .child(html!("p", {.text(&error)}))
-                        })
+                    if let Some(error) = error {
+                        let retry_state = state.clone();
+                        let retry_id = state.admin.selected_campaign.get_cloned().map(|campaign| campaign.id).unwrap_or_default();
+                        let hide_state = state.clone();
+                        crate::views::admin::feedback::load_error(
+                            "Не удалось загрузить рейтинг",
+                            error,
+                            hidden,
+                            move || spawn_local(async move { load_campaign_participants(retry_state, &retry_id).await; }),
+                            move || hide_state.admin.participants_error_hidden.set(true),
+                        )
                     } else {
                         html!("p", {.class(styles::muted()).text("Загружаем рейтинг…")})
                     }
@@ -330,7 +356,7 @@ fn leaderboard_tab(state: &AppState) -> Dom {
                     }
                 }
             })
-        }))
+        })))
     })
 }
 

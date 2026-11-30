@@ -62,6 +62,7 @@ pub(crate) async fn load_greetings(state: AppState) {
 }
 pub(crate) async fn load_campaigns(state: AppState) {
     state.admin.campaigns_error.set(None);
+    state.admin.campaigns_error_hidden.set(false);
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(mut items) => {
             let previous = state.admin.campaigns.get_cloned().unwrap_or_default();
@@ -79,6 +80,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
             let first = items.first().cloned();
             state.admin.campaigns.set(Some(items));
             state.admin.campaigns_error.set(None);
+            state.admin.campaigns_error_hidden.set(false);
             // Как в макете: при первой загрузке сразу открыта первая кампания (системная — такая же).
             if first_load && state.admin.selected_campaign.lock_ref().is_none() {
                 if let Some(first) = first {
@@ -88,14 +90,15 @@ pub(crate) async fn load_campaigns(state: AppState) {
             }
         }
         Err(error) => {
-            state.admin.campaigns.set(None);
             state.admin.campaigns_error.set(Some(error.clone()));
-            set_note(&state, format!("Не удалось загрузить кампании: {error}"));
+            state.admin.campaigns_error_hidden.set(false);
+            set_note(&state, format!("Не удалось обновить кампании: {error}. Показаны последние загруженные данные; они могут быть устаревшими."));
         }
     }
 }
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
     state.admin.participants_error.set(None);
+    state.admin.participants_error_hidden.set(false);
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
         Ok(mut items) => {
@@ -115,13 +118,14 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             }
             state.admin.campaign_participants.set(Some(items));
             state.admin.participants_error.set(None);
+            state.admin.participants_error_hidden.set(false);
         }
         Err(error) => {
-            state.admin.campaign_participants.set(None);
             state.admin.participants_error.set(Some(error.clone()));
+            state.admin.participants_error_hidden.set(false);
             set_note(
                 &state,
-                format!("Не удалось загрузить участников кампании: {error}"),
+                format!("Не удалось обновить участников кампании: {error}. Показаны последние загруженные данные; они могут быть устаревшими."),
             );
         }
     }

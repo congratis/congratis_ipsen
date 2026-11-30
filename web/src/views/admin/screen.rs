@@ -57,11 +57,25 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                         }))
                     }
                 }))
-                .child(html!("div", {
-                    .class(styles::adm_notice())
-                    .attr("data-testid", "status-note")
-                    .text_signal(state.note.signal_cloned())
-                }))
+                .child_signal(state.note.signal_cloned().map(clone!(state => move |note| {
+                    (!note.is_empty()).then(|| html!("div", {
+                        .class(styles::adm_notice())
+                        .attr("data-testid", "status-note")
+                        .attr("role", "status")
+                        .style("display", "flex")
+                        .style("align-items", "center")
+                        .style("justify-content", "space-between")
+                        .style("gap", "10px")
+                        .child(html!("span", {.text(&note)}))
+                        .child(html!("button", {
+                            .class(styles::adm_item_button())
+                            .attr("type", "button")
+                            .attr("aria-label", "Скрыть уведомление")
+                            .text("Скрыть")
+                            .event(clone!(state => move |_: events::Click| state.note.set(String::new())))
+                        }))
+                    }))
+                })))
             }))
         }))
     })
