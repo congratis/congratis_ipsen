@@ -30,8 +30,11 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                 }))),
                 block_escape: false,
             },
-            || html!("section", {
+            |close_button| html!("section", {
                 .class(styles::adm_dialog_box())
+                .apply_if(close_button.is_some(), |section| {
+                    section.child(close_button.unwrap())
+                })
                 .child(html!("div", {.class(styles::kicker_center()).text("НОВАЯ КАМПАНИЯ")}))
                 .child(html!("h2", {
                     .class(styles::adm_create_title())
