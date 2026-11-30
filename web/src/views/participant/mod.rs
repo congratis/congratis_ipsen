@@ -38,6 +38,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .child(scene::tree_frame(&state, &user))
             }))
             .child(html!("aside", {
+                .attr("id", "participant-sidebar")
                 .class(styles::participant_sidebar())
                 .child(sheet_handle(&sheet_open))
                 .children(hero::hero(&state))
@@ -58,6 +59,7 @@ fn sheet_handle(open: &Mutable<bool>) -> Dom {
         .class(styles::sheet_handle())
         .attr("type", "button")
         .attr("data-testid", "sheet-handle")
+        .attr("aria-controls", "participant-sidebar")
         .attr_signal("aria-expanded", crate::browser::aria_bool(open.signal()))
         .attr_signal("aria-label", open.signal().map(|o| if o { "Свернуть панель" } else { "Развернуть панель" }))
         .child(html!("span", {.class(styles::sheet_handle_bar())}))
