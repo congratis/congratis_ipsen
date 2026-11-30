@@ -1041,3 +1041,45 @@ pub(crate) fn adm_table_foot() -> String {
 pub(crate) fn adm_sr_only() -> String {
     sx("position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap")
 }
+
+
+// Лента поздравлений: повторяемые наборы inline-стилей собраны в именованные части.
+pub(crate) fn feed_section() -> String {
+    sx("width:100%;margin:20px 0 8px")
+}
+pub(crate) fn feed_tabs() -> String {
+    sx("display:flex;align-items:center;gap:8px;margin-bottom:14px")
+}
+pub(crate) fn feed_count() -> String {
+    sx("margin-left:auto;font-size:12px;color:var(--muted)")
+}
+pub(crate) fn feed_empty() -> String {
+    sx("margin:0;padding:18px;border:1px solid var(--line);border-radius:14px;color:var(--muted);text-align:center")
+}
+pub(crate) fn feed_items() -> String {
+    sx("display:flex;flex-direction:column;gap:9px")
+}
+pub(crate) fn feed_card() -> String {
+    sx("display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:14px;background:#071e19a8")
+}
+pub(crate) fn feed_open_button() -> String {
+    sx("display:flex;align-items:flex-start;gap:10px;flex:1;min-width:0;padding:0;text-align:left;border:0;background:transparent;color:var(--cream)")
+}
+pub(crate) fn feed_text() -> String {
+    sx("display:flex;flex-direction:column;gap:5px;min-width:0")
+}
+pub(crate) fn feed_name() -> String {
+    sx("font-size:13px;color:var(--gold)")
+}
+pub(crate) fn feed_message() -> String {
+    sx("font-size:13px;line-height:1.45;color:#d9e3da;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden")
+}
+pub(crate) fn feed_like_button() -> String {
+    sx("display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:48px;padding:6px 4px;border:0;border-radius:10px;background:transparent")
+}
+pub(crate) fn feed_like_icon() -> String {
+    sx("font-size:20px")
+}
+pub(crate) fn feed_like_count() -> String {
+    sx("font-size:11px")
+}
