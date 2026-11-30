@@ -105,7 +105,6 @@ pub(crate) fn nav_button(
     })
 }
 
-
 /// Параметры общего контейнера модального окна админки.
 pub(crate) struct ModalCfg {
     pub(crate) id: String,
