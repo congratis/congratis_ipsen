@@ -7,7 +7,7 @@ use crate::draft::restore_draft;
 use crate::prelude::*;
 use crate::presentation::clear_presentation_timeout;
 use crate::realtime::presence::{connect_presence_events, disconnect_presence_events};
-use crate::realtime::sse::{connect_events, disconnect_events};
+use crate::realtime::sse::connect_events;
 use crate::state::AppState;
 use crate::util::{set_note, trace};
 
@@ -54,7 +54,7 @@ pub(crate) fn logout(state: AppState) {
 
 pub(crate) fn reset_session_state(state: &AppState) {
     clear_avatar_preloads();
-    disconnect_events(state);
+    state.realtime.sse_connection.borrow_mut().take();
     disconnect_presence_events(state);
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
