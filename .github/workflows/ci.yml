@@ -33,29 +33,36 @@ jobs:
       infrastructure: ${{ steps.manual.outputs.infrastructure || steps.filter.outputs.infrastructure }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
       - name: Detect changed paths
         id: filter
         if: github.event_name == 'pull_request' || github.event_name == 'push'
-        uses: dorny/paths-filter@v3
-        with:
-          filters: |
-            frontend:
-              - 'web/**'
-              - 'frontend/**'
-              - '.github/workflows/ci.yml'
-            backend:
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'build.rs'
-              - 'src/**'
-              - 'tests/**'
-            infrastructure:
-              - 'Dockerfile'
-              - 'docker-compose.yml'
-              - '.dockerignore'
-              - '.env.example'
-              - 'deploy/**'
-              - 'scripts/**'
+        shell: bash
+        run: |
+          set -euo pipefail
+          frontend=false
+          backend=false
+          infrastructure=false
+
+          while IFS= read -r path; do
+            case "$path" in
+              web/*|frontend/*|.github/workflows/ci.yml)
+                frontend=true
+                ;;
+              Cargo.toml|Cargo.lock|build.rs|src/*|tests/*)
+                backend=true
+                ;;
+              Dockerfile|docker-compose.yml|.dockerignore|.env.example|deploy/*|scripts/*)
+                infrastructure=true
+                ;;
+            esac
+          done < <(git diff --name-only HEAD^ HEAD)
+
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "infrastructure=$infrastructure" >> "$GITHUB_OUTPUT"
       - name: Run all component checks for scheduled and manual builds
         id: manual
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
