@@ -236,7 +236,7 @@ A4 → A5 → B1 → B2 → B3 → B4 → B5 → B6 → B7 → B8 → C. Пос�
 - [x] Проверка CI на HEAD `f53e338` (run `46416634404`): Frontend Rust/WASM compile, Clippy, rustfmt, Node dependencies и Rollup — success. Backend, Docker, Infrastructure и Security jobs пропущены по согласованному режиму.
 - [ ] Полная ручная проверка клавиатуры/фокуса/ARIA и браузерная визуальная сверка остаются в финальном этапе; Playwright пока не запускался.
 
-R1, R2 и R3 завершены. Следующий шаг — R4. Accessibility и визуальную сверку с макетами выполнить в самом конце после R5.
+R1–R4 завершены по коду; актуальный Frontend CI для R4 подтверждён. R5 механически завершён, но ожидает DOM/computed-style snapshots и визуальную проверку. Accessibility, клавиатурную/фокусную проверку и сверку с макетами выполнить в самом конце; Playwright запускать только тогда.
 
 
 ### R1 — завершено (30.11.2026)
@@ -262,12 +262,13 @@ R1, R2 и R3 завершены. Следующий шаг — R4. Accessibility
 - [x] CI run `46421344356` на commit `e5d04bf`: Compile, unit tests, Clippy, rustfmt и Rollup — success. Backend, Infrastructure, Security и Docker jobs пропущены по согласованному режиму.
 
 
-### R4 — в работе (30.11.2026)
+### R4 — завершено (30.11.2026)
 
 - [x] Типизированные endpoint-функции админки подключены к реальным действиям: создание/удаление кампании, добавление приглашений, перевыпуск и отзыв приглашения. URL, JSON payload и разбор токена больше не формируются в соответствующих views.
 - [x] Общий `run`, типизированные admin endpoints, SSE `Subscription`/lifecycle, общий `reconcile`, освобождение через `Drop` и debug-only trace выполнены.
 - [x] Async refresh callbacks заменены на `refresh_campaign`; reset делегирован state-срезам; обмен приглашения и принятие сессии разделены.
-- [ ] CI: запускать/проверять Frontend Rust/WASM + Rollup на актуальном HEAD; не считать компиляцию/Clippy подтверждёнными до успешного Frontend job.
+- [x] Frontend CI run `46432893766` на HEAD `78b2e435`: WASM compile, frontend unit tests, Clippy, rustfmt и Rollup — success. Backend, Security, Infrastructure и Production jobs пропущены по frontend-only режиму; это не полный CI.
+- [ ] Проверка SSE reconnect/cleanup и ручные сценарии админки остаются в финальном браузерном этапе.
 
 
 ### R3 — завершено (30.11.2026)
@@ -282,16 +283,17 @@ R1, R2 и R3 завершены. Следующий шаг — R4. Accessibility
 
 **Табличная оболочка R3:** добавлены `components::table_shell`, `th` и `th_sr_only`; `participants_table` использует общий shell. Приглашения остаются карточками (`invitations_list`), поэтому не переводятся в таблицу искусственно.
 
-### R5 — в работе (30.11.2026)
+### R5 — механический рефакторинг завершён; визуальная проверка ожидает финального этапа (30.11.2026)
 
-- [x] Повторяющиеся наборы inline-стилей ленты (feed.rs) перенесены в именованные части styles/parts.rs; декларации сохранены без изменения значений.
-- [x] Стили CTA-панели и обеих кнопок (cta.rs) перенесены в styles/parts.rs без изменения CSS-деклараций.
-- [x] Повторяющиеся стили карточки приглашения и индикатора online на гостевом лендинге (landing.rs) перенесены в styles/parts.rs.
-- [ ] Подготовить и сравнить DOM/computed-style snapshots ключевых экранов до/после; переносы пока механические, визуальная эквивалентность ещё не подтверждена браузером.
-- [ ] Удалить широкие allow(unused_imports) и allow(dead_code), устранив реальные предупреждения.
-- [ ] Оценить перевод таймера презентации на RAII и внедрить только если lifecycle станет проще без лишней зависимости.
+- [x] Повторяющиеся наборы inline-стилей ленты (`feed.rs`) перенесены в именованные части `styles/parts.rs`; CSS-декларации сохранены.
+- [x] Стили CTA-панели и обеих кнопок (`cta.rs`) перенесены в `styles/parts.rs` без изменения значений.
+- [x] Стили карточки приглашения и индикатора online на гостевом лендинге (`landing.rs`) перенесены в `styles/parts.rs`.
+- [x] Повторяющиеся стили заголовка, подзаголовка и KPI в `admin/detail.rs` вынесены в `adm_detail_title`, `adm_detail_subtitle`, `adm_kpi_label`.
+- [x] Удалены широкие `#![allow(unused_imports)]` из `prelude.rs` и `#![allow(dead_code)]` из `styles/parts.rs`; реальные предупреждения устранены.
+- [x] Проверен target Clippy: CI использует `wasm32-unknown-unknown`, поэтому 13 `dead_code` ошибок не были native/WASM mismatch. Поиск call sites выполнен по 51 Rust-файлу; удалены только 12 неподключённых helpers и `PLAYFAIR`, который использовался только ими.
+- [x] Оценён таймер презентации: `gloo-timers` не является прямой зависимостью web-крейта; вводить новую зависимость и менять одноразовый timer lifecycle в рамках стилевого рефакторинга нецелесообразно. Текущую реализацию оставить без изменений до отдельного обоснованного изменения lifecycle.
+- [ ] DOM и computed-style snapshots ключевых экранов до/после; до этого не переносить новые наборы стилей и не заявлять визуальную эквивалентность.
+- [ ] Финальная браузерная сверка снимков. Playwright не запускать до финального этапа.
+- [ ] После браузерной сверки обновить критерии R5 и закрыть этап только при отсутствии непреднамеренных визуальных изменений.
 
-Последний CI на HEAD после этих патчей ещё не получен; R4 не отмечать подтверждённым до успешного актуального Frontend job. Playwright и полный браузерный прогон остаются отложенными до финального этапа.
-- [x] Разобрана группа из 13 `dead_code` ошибок: CI уже запускает Clippy для `wasm32-unknown-unknown`, поэтому причина не в native/WASM target mismatch.
-- [x] Проверены все 51 Rust-файл `web/src/` на call sites, включая точные имена helpers; 12 функций не имели callers, а `PLAYFAIR` использовался только в этом orphaned-наборе.
-- [x] Удалены только подтверждённо неиспользуемые helpers (`secondary_with`, `legend`, `legend_item`, `dot`, `presentation_launch`, `nav_secondary_presentation`, `leaderboard_row`, `leaderboard_rank`, `no_invitation_art`, `no_invitation_img`, `panel_title`, `adm_create_campaign`) и затем `PLAYFAIR`; широкие lint-suppression не добавлялись.
+В текущем дереве нет отдельного screenshot/snapshot-скрипта: есть поведенческие спецификации `web/tests/e2e/app.spec.js` и `landing.spec.js`. Не добавлять и не запускать новые Playwright-сценарии до финального этапа; там же подготовить снимки и проверить недостающие админские состояния.
