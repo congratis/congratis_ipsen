@@ -103,6 +103,27 @@ jobs:
       - name: Build frontend with Rollup
         working-directory: web
         run: npm run build
+      - name: Prepare browser test site
+        working-directory: web
+        run: npm run prepare:e2e
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright E2E and capture visual review screens
+        working-directory: web
+        env:
+          CI: "true"
+        run: npx playwright test --workers=1
+      - name: Upload Playwright screenshots, traces and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-visual-review
+          path: |
+            web/test-results/
+            web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload frontend build
         uses: actions/upload-artifact@v4
         with:
