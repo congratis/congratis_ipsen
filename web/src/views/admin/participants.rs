@@ -776,13 +776,14 @@ fn invitation_actions(
     campaign_id: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
+    let campaign_id = campaign_id.to_owned();
     html!("div", {
         .class(styles::adm_more_menu())
         .child(html!("button", {
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Перевыпустить ссылку")
-            .event(clone!(state, refresh => move |event: events::Click| {
+            .event(clone!(state, refresh, campaign_id => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 let csrf = state.csrf();
                 let current = state.clone();
@@ -809,7 +810,7 @@ fn invitation_actions(
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Отозвать")
-            .event(clone!(state, refresh => move |_: events::Click| {
+            .event(clone!(state, refresh, campaign_id => move |_: events::Click| {
                 let confirmed = confirm(&format!("Отозвать приглашение для шара №{number}? Ссылка перестанет работать."));
                 if !confirmed { return; }
                 let csrf = state.csrf();
