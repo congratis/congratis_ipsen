@@ -49,6 +49,13 @@ fn dialog(state: &AppState) -> Dom {
             .child(controls::tap_zone(true, "Предыдущее поздравление", state, step_prev))
             .child(controls::tap_zone(false, "Следующее поздравление", state, step_next))
             .child_signal(state.presentation.index.signal().map(clone!(state => move |index| {
+                let heading_was_focused = web_sys::window()
+                    .and_then(|window| window.document())
+                    .and_then(|document| document.active_element())
+                    .is_some_and(|active| active.id() == "presentation-title");
+                if heading_was_focused {
+                    focus_presentation_heading();
+                }
                 Some(slide::slide(&state, index))
             })))
             .child_signal(controls::footer_controls(state))
@@ -67,6 +74,27 @@ fn dialog(state: &AppState) -> Dom {
             }))
         }))
     })
+}
+
+fn focus_presentation_heading() {
+    if let Some(window) = web_sys::window() {
+        let callback = Closure::once_into_js(move || {
+            let Some(window) = web_sys::window() else {
+                return;
+            };
+            let callback = Closure::once_into_js(move || {
+                if let Some(element) = web_sys::window()
+                    .and_then(|window| window.document())
+                    .and_then(|document| document.get_element_by_id("presentation-title"))
+                    .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+                {
+                    let _ = element.focus();
+                }
+            });
+            let _ = window.request_animation_frame(callback.unchecked_ref());
+        });
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
 }
 
 fn schedule_controls_hide(visible: Mutable<bool>, timeout: Rc<RefCell<Option<i32>>>) {
