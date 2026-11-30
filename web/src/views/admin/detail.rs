@@ -1,6 +1,7 @@
 //! Заголовок выбранной кампании и сводные показатели.
 
 use crate::data::{load_campaign_participants, load_campaigns};
+use crate::dialog::restore_dialog_focus;
 use crate::models::{CampaignAdminItem, CampaignStats};
 use crate::prelude::*;
 use crate::state::AppState;
@@ -20,6 +21,8 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                 .child(html!("div", {.class(styles::eyebrow()).text("CAMPAIGN OVERVIEW")}))
                 .child(html!("h1", {
                     .class(styles::adm_detail_title())
+                    .attr("id", "campaign-detail-title")
+                    .attr("tabindex", "-1")
                     .text(&title)
                 }))
                 .child(html!("p", {
@@ -37,6 +40,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .event(clone!(participants_state => move |_: events::Click| {
                         participants_state.admin.selected_campaign.set(None);
                         participants_state.admin.campaign_participants.set(None);
+                        restore_dialog_focus(&participants_state);
                     }))
                 }))
                 .child(open_tree_button(system))
