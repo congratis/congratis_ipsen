@@ -17,7 +17,7 @@ use crate::views::components::ipsen_brand;
 
 /// Номер собственного шара участника (`None` для администратора).
 pub(crate) fn own_ornament(user: &User) -> Option<i16> {
-    (user.role == "participant")
+    (user.role.is_participant())
         .then(|| user.subject_id.parse::<i16>().ok())
         .flatten()
 }

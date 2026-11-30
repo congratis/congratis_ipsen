@@ -6,7 +6,7 @@ use crate::state::AppState;
 use crate::styles;
 
 pub(super) fn toolbar(state: &AppState, user: &User) -> Dom {
-    let is_mine = user.role == "participant";
+    let is_mine = user.role.is_participant();
     let pill_label = if is_mine {
         format!("Твой шар №{}", user.subject_id)
     } else {
