@@ -26,7 +26,6 @@ pub(crate) fn remote_list<T: 'static>(
     })
 }
 
-
 /// Варианты оформления общей группы выбора.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChoiceLook {
