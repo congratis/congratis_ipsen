@@ -5,11 +5,26 @@ use crate::presentation::exit_presentation;
 use crate::state::AppState;
 
 pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
-    if let Some(target) = event
-        .current_target()
-        .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        state.dialog_return_focus.set(Some(target));
+    let Some(mut element) = event
+        .target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+    else {
+        return;
+    };
+
+    // Dominator's Click wrapper exposes target, not current_target. Walk up from
+    // nested text/icon elements to the actual button that owns the handler.
+    loop {
+        if element.tag_name() == "BUTTON" {
+            if let Ok(button) = element.dyn_into::<HtmlElement>() {
+                state.dialog_return_focus.set(Some(button));
+            }
+            return;
+        }
+        let Some(parent) = element.parent_element() else {
+            return;
+        };
+        element = parent;
     }
 }
 pub(crate) fn restore_dialog_focus(state: &AppState) {
