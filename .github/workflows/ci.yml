@@ -88,6 +88,8 @@ jobs:
             web -> web/target
       - name: Compile Dominator frontend
         run: cargo check --manifest-path web/Cargo.toml --locked --target wasm32-unknown-unknown
+      - name: Run frontend unit tests
+        run: cargo test --manifest-path web/Cargo.toml --locked --lib
       - name: Lint Dominator frontend
         run: cargo clippy --manifest-path web/Cargo.toml --locked --target wasm32-unknown-unknown -- -D warnings
       - name: Check WASM formatting
