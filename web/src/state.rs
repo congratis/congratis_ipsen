@@ -77,37 +77,12 @@ pub(crate) enum AdminTab {
 }
 
 impl AdminTab {
-    pub(crate) const ALL: [Self; 4] = [
-        Self::Participants,
-        Self::Invitations,
-        Self::Leaderboard,
-        Self::Settings,
-    ];
-
-    pub(crate) const fn id(self) -> &'static str {
+    pub(crate) const fn index(self) -> usize {
         match self {
-            Self::Participants => "participants",
-            Self::Invitations => "invitations",
-            Self::Leaderboard => "leaderboard",
-            Self::Settings => "settings",
-        }
-    }
-
-    pub(crate) const fn next(self) -> Self {
-        match self {
-            Self::Participants => Self::Invitations,
-            Self::Invitations => Self::Leaderboard,
-            Self::Leaderboard => Self::Settings,
-            Self::Settings => Self::Participants,
-        }
-    }
-
-    pub(crate) const fn previous(self) -> Self {
-        match self {
-            Self::Participants => Self::Settings,
-            Self::Invitations => Self::Participants,
-            Self::Leaderboard => Self::Invitations,
-            Self::Settings => Self::Leaderboard,
+            Self::Participants => 0,
+            Self::Invitations => 1,
+            Self::Leaderboard => 2,
+            Self::Settings => 3,
         }
     }
 }

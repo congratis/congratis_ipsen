@@ -5,7 +5,9 @@ use crate::data::toggle_greeting_like;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
 use crate::state::AppState;
-use crate::views::components::avatar_dom;
+use crate::views::components::{avatar_dom, choice_group, ChoiceLook};
+
+const FEED_TABS: [(bool, &str); 2] = [(false, "Лента"), (true, "Топ ♥")];
 
 /// Вкладки «Лента» и «Топ ♥». Список рейтинга сортируется на клиенте.
 pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
@@ -21,8 +23,12 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
             .style("align-items", "center")
             .style("gap", "8px")
             .style("margin-bottom", "14px")
-            .child(tab_button("Лента", false, &top_tab))
-            .child(tab_button("Топ ♥", true, &top_tab))
+            .child(choice_group(
+                "Разделы поздравлений",
+                &FEED_TABS,
+                &top_tab,
+                ChoiceLook::Pill,
+            ))
             .child(html!("span", {
                 .style("margin-left", "auto")
                 .style("font-size", "12px")
@@ -59,22 +65,6 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                 })
             })
         })))
-    })
-}
-
-fn tab_button(label: &'static str, selected: bool, top_tab: &Mutable<bool>) -> Dom {
-    html!("button", {
-        .attr("type", "button")
-        .attr("role", "tab")
-        .attr_signal("aria-selected", top_tab.signal().map(move |top| if top == selected { "true" } else { "false" }))
-        .style("border", "1px solid var(--line)")
-        .style("border-radius", "999px")
-        .style("padding", "9px 15px")
-        .style("font", "600 13px 'DM Sans',sans-serif")
-        .style_signal("background", top_tab.signal().map(move |top| if top == selected { "var(--gold)" } else { "transparent" }))
-        .style_signal("color", top_tab.signal().map(move |top| if top == selected { "#17231c" } else { "var(--cream)" }))
-        .text(label)
-        .event(clone!(top_tab => move |_: events::Click| top_tab.set(selected)))
     })
 }
 

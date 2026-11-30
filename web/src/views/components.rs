@@ -26,6 +26,138 @@ pub(crate) fn remote_list<T: 'static>(
     })
 }
 
+
+/// Варианты оформления общей группы выбора.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChoiceLook {
+    Pill,
+    Underline,
+    Chip,
+}
+
+impl ChoiceLook {
+    fn is_tab(self) -> bool {
+        matches!(self, Self::Underline)
+    }
+
+    fn group_class(self) -> String {
+        match self {
+            Self::Pill => styles::choice_group_pill(),
+            Self::Underline => styles::adm_tabs(),
+            Self::Chip => styles::adm_filters(),
+        }
+    }
+
+    fn button_class(self) -> String {
+        match self {
+            Self::Pill => styles::choice_pill(),
+            Self::Underline => styles::adm_tab(),
+            Self::Chip => styles::adm_chip(),
+        }
+    }
+
+    fn active_class(self) -> String {
+        match self {
+            Self::Pill => styles::choice_pill_active(),
+            Self::Underline => styles::adm_tab_active(),
+            Self::Chip => styles::adm_chip_active(),
+        }
+    }
+}
+
+/// Стабильный id кнопки группы выбора; используется и для возврата фокуса.
+pub(crate) fn choice_option_id(label: &str, index: usize) -> String {
+    format!("choice-{}-{index}", label.replace(' ', "-"))
+}
+
+/// Типизированная группа выбора с единым состоянием и ARIA-семантикой.
+pub(crate) fn choice_group<T: Copy + PartialEq + 'static>(
+    label: &'static str,
+    options: &'static [(T, &'static str)],
+    selected: &Mutable<T>,
+    look: ChoiceLook,
+) -> Dom {
+    choice_group_with_label(label, options, selected, look, |_, text| text.to_owned())
+}
+
+/// Вариант группы выбора с динамической подписью (например, счётчиками фильтров).
+pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
+    label: &'static str,
+    options: &'static [(T, &'static str)],
+    selected: &Mutable<T>,
+    look: ChoiceLook,
+    display: impl Fn(T, &'static str) -> String,
+) -> Dom {
+    let group_class = look.group_class();
+    let button_class = look.button_class();
+    let active_class = look.active_class();
+
+    html!("div", {
+        .class(group_class)
+        .attr("role", if look.is_tab() { "tablist" } else { "group" })
+        .attr("aria-label", label)
+        .children(options.iter().enumerate().map(|(index, (value, text))| {
+            let value = *value;
+            let button_id = choice_option_id(label, index);
+            let button_class = button_class.clone();
+            let active_class = active_class.clone();
+            let display_text = display(value, text);
+
+            html!("button", {
+                .class(button_class)
+                .class_signal(active_class, selected.signal().map(move |current| current == value))
+                .attr("type", "button")
+                .attr("id", &button_id)
+                .apply_if(look.is_tab(), |builder| {
+                    builder
+                        .attr("role", "tab")
+                        .attr("aria-controls", "campaign-tabpanel")
+                        .attr_signal("aria-selected", selected.signal().map(move |current| {
+                            if current == value { "true" } else { "false" }
+                        }))
+                        .attr_signal("tabindex", selected.signal().map(move |current| {
+                            if current == value { "0" } else { "-1" }
+                        }))
+                })
+                .apply_if(!look.is_tab(), |builder| {
+                    builder.attr_signal("aria-pressed", selected.signal().map(move |current| {
+                        if current == value { "true" } else { "false" }
+                    }))
+                })
+                .text(&display_text)
+                .event(clone!(selected => move |_: events::Click| selected.set(value)))
+                .event(clone!(selected => move |event: events::KeyDown| {
+                    if !look.is_tab() || options.is_empty() {
+                        return;
+                    }
+                    let current = selected.get();
+                    let current_index = options
+                        .iter()
+                        .position(|(candidate, _)| *candidate == current)
+                        .unwrap_or(index);
+                    let next_index = match event.key().as_str() {
+                        "ArrowRight" => (current_index + 1) % options.len(),
+                        "ArrowLeft" => (current_index + options.len() - 1) % options.len(),
+                        "Home" => 0,
+                        "End" => options.len() - 1,
+                        _ => return,
+                    };
+                    event.prevent_default();
+                    selected.set(options[next_index].0);
+                    let next_id = choice_option_id(label, next_index);
+                    if let Some(element) = web_sys::window()
+                        .and_then(|window| window.document())
+                        .and_then(|document| document.get_element_by_id(&next_id))
+                        .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+                    {
+                        let _ = element.focus();
+                    }
+                }))
+            })
+        }))
+    })
+}
+
 pub(crate) fn field(
     label: &'static str,
     placeholder: &'static str,

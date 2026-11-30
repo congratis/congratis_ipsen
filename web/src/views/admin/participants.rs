@@ -11,7 +11,9 @@ use crate::styles;
 use crate::util::set_note;
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
-use crate::views::components::{avatar_dom, remote_list};
+use crate::views::components::{
+    avatar_dom, choice_group, choice_group_with_label, choice_option_id, remote_list, ChoiceLook,
+};
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     let active_tab = Mutable::new(AdminTab::Participants);
@@ -57,7 +59,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             .attr("id", "campaign-tabpanel")
                             .attr("role", "tabpanel")
                             .attr("tabindex", "0")
-                            .attr("aria-labelledby", &format!("campaign-tab-{}", tab.id()))
+                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", tab.index()))
                              .child(match tab {
                                 AdminTab::Participants => participants_tab(&state, &campaign_id),
                                 AdminTab::Invitations => invitations_tab(&state, &campaign_id),
@@ -152,7 +154,6 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
                     items,
                     format!("/api/admin/campaigns/{ready_campaign_id}/invitations"),
                     refresh,
-                    true,
                 )
             },
         ))
@@ -487,54 +488,20 @@ fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) 
     })
 }
 
-fn tab_bar(active: &Mutable<AdminTab>) -> Dom {
-    html!("nav", {
-        .class(styles::adm_tabs())
-        .attr("role", "tablist")
-        .attr("aria-label", "Разделы кампании")
-        .children(AdminTab::ALL.iter().copied().map(|tab| tab_button(tab, active)))
-    })
-}
+const ADMIN_TAB_OPTIONS: [(AdminTab, &str); 4] = [
+    (AdminTab::Participants, "Участники"),
+    (AdminTab::Invitations, "Приглашения"),
+    (AdminTab::Leaderboard, "Лидерборд"),
+    (AdminTab::Settings, "Настройки"),
+];
 
-fn tab_button(tab: AdminTab, active: &Mutable<AdminTab>) -> Dom {
-    let id = tab.id();
-    let label = match tab {
-        AdminTab::Participants => "Участники",
-        AdminTab::Invitations => "Приглашения",
-        AdminTab::Leaderboard => "Лидерборд",
-        AdminTab::Settings => "Настройки",
-    };
-    html!("button", {
-        .class(styles::adm_tab())
-        .attr("type", "button")
-        .attr("role", "tab")
-        .attr("id", &format!("campaign-tab-{id}"))
-        .attr("aria-controls", "campaign-tabpanel")
-        .attr_signal("aria-selected", active.signal().map(move |selected| if selected == tab { "true" } else { "false" }))
-        .attr_signal("tabindex", active.signal().map(move |selected| if selected == tab { "0" } else { "-1" }))
-        .style_signal("color", active.signal().map(move |selected| if selected == tab { "var(--cream)" } else { "var(--muted)" }))
-        .style_signal("border-bottom-color", active.signal().map(move |selected| if selected == tab { "var(--gold)" } else { "transparent" }))
-        .text(label)
-        .event(clone!(active => move |_: events::Click| active.set(tab)))
-        .event(clone!(active => move |event: events::KeyDown| {
-            let next = match event.key().as_str() {
-                "ArrowRight" => tab.next(),
-                "ArrowLeft" => tab.previous(),
-                "Home" => AdminTab::Participants,
-                "End" => AdminTab::Settings,
-                _ => return,
-            };
-            event.prevent_default();
-            active.set(next);
-            if let Some(element) = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| document.get_element_by_id(&format!("campaign-tab-{}", next.id())))
-                .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-            {
-                let _ = element.focus();
-            }
-        }))
-    })
+fn tab_bar(active: &Mutable<AdminTab>) -> Dom {
+    choice_group(
+        "Разделы кампании",
+        &ADMIN_TAB_OPTIONS,
+        active,
+        ChoiceLook::Underline,
+    )
 }
 
 const FILTERS: [(ParticipantFilter, &str); 5] = [
@@ -567,23 +534,13 @@ fn count_matching(items: &[Participant], filter: ParticipantFilter) -> usize {
 }
 
 fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[Participant]) -> Dom {
-    html!("div", {
-        .class(styles::adm_filters())
-        .attr("role", "group")
-        .attr("aria-label", "Фильтр участников")
-        .children(FILTERS.iter().map(|(value, label)| {
-            let value = *value;
-            let count = count_matching(items, value);
-            html!("button", {
-                .class(styles::adm_chip())
-                .class_signal(styles::adm_chip_active(), filter.signal().map(move |active| active == value))
-                .attr("type", "button")
-                .attr_signal("aria-pressed", filter.signal().map(move |active| if active == value { "true" } else { "false" }))
-                .text(&format!("{label} {count}"))
-                .event(clone!(filter => move |_: events::Click| filter.set(value)))
-            })
-        }))
-    })
+    choice_group_with_label(
+        "Фильтр участников",
+        &FILTERS,
+        filter,
+        ChoiceLook::Chip,
+        |value, label| format!("{label} {}", count_matching(items, value)),
+    )
 }
 
 /// Пустое состояние до первого поздравления с действующей кнопкой напоминания.
@@ -632,16 +589,14 @@ pub(crate) fn participants_table(
     participants: Vec<Participant>,
     invitation_base: String,
     refresh: Rc<dyn Fn(AppState)>,
-    show_filters: bool,
 ) -> Dom {
     let total = participants.len();
     let filter = state.admin.participant_filter.clone();
     let participants = Rc::new(participants);
     html!("section", {
-        .apply_if(show_filters && participants.iter().all(|item| !item.submitted), |b| b.child(no_greetings_reminder(&state)))
-        .apply_if(show_filters, |b| b.child(filter_bar(&filter, &participants)))
+        .apply_if(participants.iter().all(|item| !item.submitted), |b| b.child(no_greetings_reminder(&state)))
+        .child(filter_bar(&filter, &participants))
         .child_signal(filter.signal().map(clone!(state, participants, invitation_base, refresh => move |active| {
-            let active = if show_filters { active } else { ParticipantFilter::All };
             let rows = participants
                 .iter()
                 .filter(|item| filter_matches(active, item))
@@ -762,43 +717,58 @@ fn actions_cell(
     invitation_base: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
-    let more_open = Mutable::new(false);
-    let manageable = participant_status == Status::Waiting;
-    let revoked = participant_status == Status::Revoked;
-    let state = state.clone();
-    let invitation_base = invitation_base.to_owned();
-    html!("div", {
-        .class(styles::adm_row_actions())
-        .apply_if(manageable, |b| b
-            .child(html!("button", {
-                .class(styles::adm_unavailable_button())
-                .attr("type", "button")
-                .attr("disabled", "")
-                .attr("title", "Старые одноразовые ссылки нельзя восстановить: сервер хранит только хеш токена.")
-                .text("Копировать ссылку")
-            }))
-            .child(html!("button", {
-                .class(styles::adm_item_button())
-                .attr("type", "button")
-                .attr_signal("aria-expanded", aria_bool(more_open.signal()))
-                .text("Ещё")
-                .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
-            }))
-            .child_signal(more_open.signal().map(clone!(state, invitation_base, refresh => move |open| {
-                open.then(|| html!("div", {
-                    .style("flex-basis", "100%")
-                    .child(invitation_actions(&state, number, &invitation_base, refresh.clone()))
-                }))
-            })))
-        )
-        .apply_if(revoked, |b| b.child(html!("button", {
+    let action = match participant_status {
+        Status::Waiting => waiting_actions(state, number, invitation_base, refresh),
+        Status::Revoked => html!("button", {
             .class(styles::adm_unavailable_button())
             .attr("type", "button")
             .attr("disabled", "")
             .attr("title", "Отозванное приглашение пока нельзя вернуть: сервер не поддерживает восстановление.")
             .text("Вернуть")
+        }),
+        Status::Submitted | Status::Filling | Status::Online | Status::Activated => {
+            html!("span", {
+                .class(styles::muted())
+                .text("—")
+            })
+        }
+    };
+    html!("div", {
+        .class(styles::adm_row_actions())
+        .child(action)
+    })
+}
+
+fn waiting_actions(
+    state: &AppState,
+    number: i16,
+    invitation_base: &str,
+    refresh: Rc<dyn Fn(AppState)>,
+) -> Dom {
+    let more_open = Mutable::new(false);
+    let state = state.clone();
+    let invitation_base = invitation_base.to_owned();
+    html!("div", {
+        .child(html!("button", {
+            .class(styles::adm_unavailable_button())
+            .attr("type", "button")
+            .attr("disabled", "")
+            .attr("title", "Старые одноразовые ссылки нельзя восстановить: сервер хранит только хеш токена.")
+            .text("Копировать ссылку")
+        }))
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .attr_signal("aria-expanded", aria_bool(more_open.signal()))
+            .text("Ещё")
+            .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
+        }))
+        .child_signal(more_open.signal().map(clone!(state, invitation_base, refresh => move |open| {
+            open.then(|| html!("div", {
+                .style("flex-basis", "100%")
+                .child(invitation_actions(&state, number, &invitation_base, refresh.clone()))
+            }))
         })))
-        .apply_if(!manageable && !revoked, |b| b.child(html!("span", {.class(styles::muted()).text("—")})))
     })
 }
 
