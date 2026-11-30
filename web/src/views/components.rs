@@ -14,12 +14,27 @@ pub(crate) fn remote_list<T: 'static>(
     empty: impl Fn() -> Dom + 'static,
     ready: impl Fn(Vec<T>) -> Dom + 'static,
 ) -> impl Signal<Item = Option<Dom>> {
+    remote_list_with_loading(
+        source,
+        move || html!("p", {
+            .class(styles::muted())
+            .text(loading)
+        }),
+        empty,
+        ready,
+    )
+}
+
+/// Вариант remote_list с пользовательским DOM для состояния загрузки.
+pub(crate) fn remote_list_with_loading<T: 'static>(
+    source: impl Signal<Item = Option<Vec<T>>> + 'static,
+    loading: impl Fn() -> Dom + 'static,
+    empty: impl Fn() -> Dom + 'static,
+    ready: impl Fn(Vec<T>) -> Dom + 'static,
+) -> impl Signal<Item = Option<Dom>> {
     source.map(move |data| {
         Some(match data {
-            None => html!("p", {
-                .class(styles::muted())
-                .text(loading)
-            }),
+            None => loading(),
             Some(items) if items.is_empty() => empty(),
             Some(items) => ready(items),
         })

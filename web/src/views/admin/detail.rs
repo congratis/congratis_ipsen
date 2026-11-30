@@ -5,6 +5,7 @@ use crate::models::{CampaignAdminItem, CampaignStats};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
+use crate::views::components::remote_list_with_loading;
 
 pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
     let campaign_id = campaign.id.clone();
@@ -73,25 +74,25 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
         .child(html!("div", {
             .class(styles::adm_kpis())
             .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
-            .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
-                Some(match participants {
-                    Some(items) => {
-                        let stats = CampaignStats::from(items.as_slice());
-                        kpi("Открыли ссылку", &stats.activated.to_string())
-                    }
-                    None => kpi("Открыли ссылку", "—"),
-                })
-            }))
+            .child_signal(remote_list_with_loading(
+                state.admin.campaign_participants.signal_cloned(),
+                || kpi("Открыли ссылку", "—"),
+                || kpi("Открыли ссылку", "0"),
+                |items| {
+                    let stats = CampaignStats::from(items.as_slice());
+                    kpi("Открыли ссылку", &stats.activated.to_string())
+                },
+            ))
             .child(kpi("Онлайн", &campaign.online_count.to_string()))
-            .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
-                Some(match participants {
-                    Some(items) => {
-                        let stats = CampaignStats::from(items.as_slice());
-                        kpi("Всего лайков", &stats.likes.to_string())
-                    }
-                    None => kpi("Всего лайков", "—"),
-                })
-            }))
+            .child_signal(remote_list_with_loading(
+                state.admin.campaign_participants.signal_cloned(),
+                || kpi("Всего лайков", "—"),
+                || kpi("Всего лайков", "0"),
+                |items| {
+                    let stats = CampaignStats::from(items.as_slice());
+                    kpi("Всего лайков", &stats.likes.to_string())
+                },
+            ))
         }))
     })
 }
