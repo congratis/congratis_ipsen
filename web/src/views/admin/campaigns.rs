@@ -3,7 +3,9 @@
 use crate::api::admin as admin_api;
 use crate::browser::invite_url;
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::dialog::{close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger};
+use crate::dialog::{
+    close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger, restore_dialog_focus,
+};
 use crate::models::{CampaignAdminItem, CampaignStats, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
@@ -346,16 +348,33 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
         .child(html!("button", {
             .class(styles::adm_item_button())
             .text("Участники и приглашения")
-            .event(clone!(state => move |_: events::Click| {
+            .event(clone!(state => move |event: events::Click| {
+                remember_dialog_trigger(&state, &event);
                 state.admin.selected_campaign.set(Some(campaign_for_manage.clone()));
                 state.admin.campaign_invite_count.set("5".into());
                 state.admin.participant_filter.set(crate::state::ParticipantFilter::All);
+                focus_campaign_heading();
                 let current = state.clone();
                 let campaign_id = campaign_for_manage.id.clone();
                 spawn_local(async move { load_campaign_participants(current, &campaign_id).await; });
             }))
         }))
     })
+}
+
+fn focus_campaign_heading() {
+    if let Some(window) = web_sys::window() {
+        let callback = Closure::once_into_js(move || {
+            if let Some(element) = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.get_element_by_id("campaign-detail-title"))
+                .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+            {
+                let _ = element.focus();
+            }
+        });
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
 }
 
 pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
