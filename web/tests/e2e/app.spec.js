@@ -400,7 +400,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
   });
   await page.getByRole("button", { name: "Отозвать" }).click();
 
-  await expect(page.getByText("Отозвано", { exact: true })).toBeVisible();
+  await expect(page.getByText("Отозвана", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Отозвать" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Перевыпустить ссылку" })).toHaveCount(0);
 });
@@ -929,6 +929,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
   await expect(page.getByRole("heading", { name: "Участники: Зимняя кампания" })).toBeVisible();
   await expect(page.getByText("Шар №1")).toBeVisible();
+  await page.getByRole("tab", { name: "Приглашения" }).click();
   await page.screenshot({ path: test.info().outputPath("admin-campaign-desktop.png"), fullPage: true });
 
   await page.getByRole("spinbutton", { name: "Количество новых приглашений" }).fill("2");
