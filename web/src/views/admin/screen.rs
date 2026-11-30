@@ -6,7 +6,7 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::admin::header::admin_header;
-use crate::views::admin::participants::{campaign_participants_panel, participants_grid};
+use crate::views::admin::participants::{campaign_participants_panel, participants_table};
 use crate::views::admin::sidebar::sidebar;
 
 pub(crate) fn admin_screen(state: AppState) -> Dom {
@@ -183,7 +183,7 @@ fn system_participants_panel(state: &AppState) -> Dom {
                     let refresh: Rc<dyn Fn(AppState)> = Rc::new(|current| {
                         spawn_local(async move { load_participants(current).await; });
                     });
-                    participants_grid(state.clone(), list, "/api/admin/invitations".to_owned(), refresh, false, false)
+                    participants_table(state.clone(), list, "/api/admin/invitations".to_owned(), refresh, true)
                 },
             })
         })))

@@ -230,6 +230,7 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             .event(clone!(state => move |_: events::Click| {
                 state.admin.selected_campaign.set(Some(campaign_for_manage.clone()));
                 state.admin.campaign_invite_count.set("5".into());
+                state.admin.participant_filter.set(crate::state::ParticipantFilter::All);
                 let current = state.clone();
                 let campaign_id = campaign_for_manage.id.clone();
                 spawn_local(async move { load_campaign_participants(current, &campaign_id).await; });

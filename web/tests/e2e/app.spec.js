@@ -363,7 +363,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
 
   await page.goto("/#/admin");
   await expect(page.getByRole("heading", { name: /Панель администратора/ })).toBeVisible();
-  await expect(page.getByText("Ожидает участника")).toBeVisible();
+  await expect(page.getByText("Ссылка не открыта")).toBeVisible();
 
   page.once("dialog", async dialog => {
     expect(dialog.type()).toBe("confirm");
@@ -372,7 +372,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
   });
   await page.getByRole("button", { name: "Отозвать" }).click();
 
-  await expect(page.getByText("Приглашение отозвано")).toBeVisible();
+  await expect(page.getByText("Отозвано", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Отозвать" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Перевыпустить ссылку" })).toHaveCount(0);
 });
@@ -404,14 +404,14 @@ test("admin can cancel invitation revocation without changing its status", async
   });
 
   await page.goto("/#/admin");
-  await expect(page.getByText("Ожидает участника")).toBeVisible();
+  await expect(page.getByText("Ссылка не открыта")).toBeVisible();
   page.once("dialog", async dialog => {
     expect(dialog.type()).toBe("confirm");
     await dialog.dismiss();
   });
   await page.getByRole("button", { name: "Отозвать" }).click();
 
-  await expect(page.getByText("Ожидает участника")).toBeVisible();
+  await expect(page.getByText("Ссылка не открыта")).toBeVisible();
   await expect(page.getByRole("button", { name: "Отозвать" })).toBeVisible();
   expect(revokeRequests).toBe(0);
 });

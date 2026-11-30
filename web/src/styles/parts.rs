@@ -436,10 +436,6 @@ pub(crate) fn adm_create_title() -> String {
     sx("font:600 27px 'Playfair Display',serif;text-align:center;margin:12px 0")
 }
 
-pub(crate) fn adm_grid() -> String {
-    sx("display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:20px;text-align:left")
-}
-
 pub(crate) fn adm_item() -> String {
     sx("border:1px solid var(--line);border-radius:var(--r);padding:12px;background:var(--bg-deep)")
 }
@@ -463,7 +459,7 @@ pub(crate) fn adm_item_button() -> String {
 }
 
 pub(crate) fn adm_invite_list() -> String {
-    sx("max-width:760px;margin:24px auto;padding:22px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);text-align:left")
+    sx("width:100%;margin:0 0 24px;padding:22px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);text-align:left")
 }
 
 pub(crate) fn adm_list_title() -> String {
@@ -765,4 +761,42 @@ pub(crate) fn adm_notice() -> String {
 
 pub(crate) fn adm_unavailable_button() -> String {
     sx("min-height:38px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted);font-size:12px;opacity:.58;cursor:not-allowed")
+}
+
+pub(crate) fn adm_filters() -> String {
+    sx("display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px")
+}
+pub(crate) fn adm_chip() -> String {
+    sx("min-height:36px;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--cream);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums")
+}
+/// Выбранный фильтр: добавляется к `adm_chip` через `class_signal`.
+pub(crate) fn adm_chip_active() -> String {
+    sx("background:var(--gold);border-color:var(--gold);color:var(--ink)")
+}
+pub(crate) fn adm_table_wrap() -> String {
+    sx("overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
+}
+pub(crate) fn adm_table() -> String {
+    sx("width:100%;min-width:560px;border-collapse:collapse;font-size:13px;text-align:left")
+}
+pub(crate) fn adm_th() -> String {
+    sx("padding:11px 14px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;text-align:left;white-space:nowrap")
+}
+pub(crate) fn adm_td() -> String {
+    sx("padding:10px 14px;border-bottom:1px solid #d8b96d22;vertical-align:middle")
+}
+pub(crate) fn adm_td_num() -> String {
+    sx("color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap")
+}
+pub(crate) fn adm_name_cell() -> String {
+    sx("display:flex;align-items:center;gap:10px;min-width:0")
+}
+pub(crate) fn adm_row_actions() -> String {
+    sx("display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px")
+}
+pub(crate) fn adm_table_foot() -> String {
+    sx("margin:10px 2px 0;color:var(--muted);font-size:12px;line-height:1.5")
+}
+pub(crate) fn adm_sr_only() -> String {
+    sx("position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap")
 }

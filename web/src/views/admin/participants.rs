@@ -4,10 +4,11 @@ use crate::api::{post_empty, post_json};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::models::{CampaignAdminItem, CreatedInvitation, InvitationLink, Participant};
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::set_note;
 use crate::views::admin::detail::campaign_detail;
+use crate::views::components::avatar_dom;
 use crate::dialog::open_dialog;
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
@@ -52,7 +53,7 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
                             load_campaigns(current).await;
                         });
                     });
-                    participants_grid(state.clone(), items, format!("/api/admin/campaigns/{campaign_id}/invitations"), refresh, true, false)
+                    participants_table(state.clone(), items, format!("/api/admin/campaigns/{campaign_id}/invitations"), refresh, true)
                 },
             })
         })))
@@ -124,7 +125,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                             load_campaigns(current).await;
                         });
                     });
-                    participants_grid(state.clone(), items, format!("/api/admin/campaigns/{campaign_id}/invitations"), refresh, false, true)
+                    participants_table(state.clone(), items, format!("/api/admin/campaigns/{campaign_id}/invitations"), refresh, false)
                 },
             })
         })))
@@ -228,53 +229,219 @@ fn tab_button(label: &'static str, id: &'static str, active: &Mutable<String>) -
     })
 }
 
-pub(crate) fn participants_grid(
+const FILTERS: [(ParticipantFilter, &str); 5] = [
+    (ParticipantFilter::All, "Все"),
+    (ParticipantFilter::Submitted, "Отправили"),
+    (ParticipantFilter::Filling, "Пишут"),
+    (ParticipantFilter::Waiting, "Ждут"),
+    (ParticipantFilter::Revoked, "Отозваны"),
+];
+
+/// Попадает ли участник в выбранную группу (по единому статусу, см. `status`).
+pub(crate) fn filter_matches(filter: ParticipantFilter, participant: &Participant) -> bool {
+    let status = status(participant);
+    match filter {
+        ParticipantFilter::All => true,
+        ParticipantFilter::Submitted => status == Status::Submitted,
+        ParticipantFilter::Filling => status == Status::Filling,
+        ParticipantFilter::Waiting => {
+            matches!(status, Status::Online | Status::Activated | Status::Waiting)
+        }
+        ParticipantFilter::Revoked => status == Status::Revoked,
+    }
+}
+
+fn count_matching(items: &[Participant], filter: ParticipantFilter) -> usize {
+    items.iter().filter(|item| filter_matches(filter, item)).count()
+}
+
+fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[Participant]) -> Dom {
+    html!("div", {
+        .class(styles::adm_filters())
+        .attr("role", "group")
+        .attr("aria-label", "Фильтр участников")
+        .children(FILTERS.iter().map(|(value, label)| {
+            let value = *value;
+            let count = count_matching(items, value);
+            html!("button", {
+                .class(styles::adm_chip())
+                .class_signal(styles::adm_chip_active(), filter.signal().map(move |active| active == value))
+                .attr("type", "button")
+                .attr_signal("aria-pressed", filter.signal().map(move |active| if active == value { "true" } else { "false" }))
+                .text(&format!("{label} {count}"))
+                .event(clone!(filter => move |_: events::Click| filter.set(value)))
+            })
+        }))
+    })
+}
+
+/// Таблица участников: №, участник, статус, лайки, действия. Фильтры по группам
+/// включаются `show_filters`; выбранная группа хранится в `AdminState`.
+pub(crate) fn participants_table(
     state: AppState,
     participants: Vec<Participant>,
     invitation_base: String,
     refresh: Rc<dyn Fn(AppState)>,
-    show_like_count: bool,
-    show_invitation_actions: bool,
+    show_filters: bool,
 ) -> Dom {
-    html!("div", {
-        .class(styles::adm_grid())
-        .children(participants.into_iter().map(clone!(state, invitation_base, refresh => move |participant| {
-            let number = participant.ornament_number;
-            let display_name = participant.display_name.clone().unwrap_or_default();
-            let participant_status = status(&participant);
-            let like_count = participant.like_count;
-            let can_manage_invitation = show_invitation_actions && !participant.activated && !participant.submitted && !participant.revoked;
-            let more_open = Mutable::new(false);
-            html!("article", {
-                .class(styles::adm_item())
-                .attr("data-testid", "admin-item")
-                .child(html!("strong", {.class(styles::adm_item_name()).text(&format!("Шар №{number}"))}))
-                .child(html!("span", {.class(styles::adm_status(participant_status.tone())).text(participant_status.label())}))
-                .child(html!("small", {.class(styles::adm_item_note()).text(&display_name)}))
-                .apply_if(show_like_count && participant.submitted, |b| {
-                    b.child(html!("small", {.class(styles::adm_like_count()).text(&format!("♥ {like_count} лайков"))}))
-                })
-                .apply_if(can_manage_invitation, |b| {
-                    b.child(html!("button", {
-                        .class(styles::adm_unavailable_button())
-                        .attr("type", "button")
-                        .attr("disabled", "")
-                        .attr("title", "Старые одноразовые ссылки нельзя восстановить: сервер хранит только хеш токена.")
-                        .text("Копировать ссылку")
+    let total = participants.len();
+    let filter = state.admin.participant_filter.clone();
+    let participants = Rc::new(participants);
+    html!("section", {
+        .apply_if(show_filters, |b| b.child(filter_bar(&filter, &participants)))
+        .child_signal(filter.signal().map(clone!(state, participants, invitation_base, refresh => move |active| {
+            let active = if show_filters { active } else { ParticipantFilter::All };
+            let rows = participants
+                .iter()
+                .filter(|item| filter_matches(active, item))
+                .collect::<Vec<_>>();
+            let shown = rows.len();
+            Some(html!("div", {
+                .child(html!("div", {
+                    .class(styles::adm_table_wrap())
+                    .child(html!("table", {
+                        .class(styles::adm_table())
+                        .attr("aria-label", "Участники кампании")
+                        .child(table_head())
+                        .child(html!("tbody", {
+                            .apply_if(rows.is_empty(), |b| b.child(html!("tr", {
+                                .child(html!("td", {
+                                    .class(styles::adm_td())
+                                    .class(styles::muted())
+                                    .attr("colspan", "5")
+                                    .text("В этой группе пока никого нет")
+                                }))
+                            })))
+                            .children(rows.into_iter().map(|participant| {
+                                participant_row(&state, participant, &invitation_base, refresh.clone())
+                            }))
+                        }))
                     }))
-                    .child(html!("button", {
-                        .class(styles::adm_item_button())
-                        .attr("type", "button")
-                        .attr_signal("aria-expanded", more_open.signal().map(|open| if open { "true" } else { "false" }))
-                        .text("Ещё")
-                        .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
-                    }))
-                    .child_signal(more_open.signal().map(clone!(state, invitation_base, refresh => move |open| {
-                        open.then(|| invitation_actions(&state, number, &invitation_base, refresh.clone()))
-                    })))
-                })
-            })
+                }))
+                .child(html!("p", {
+                    .class(styles::adm_table_foot())
+                    .text(&format!(
+                        "Показано {shown} из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
+                    ))
+                }))
+            }))
         })))
+    })
+}
+
+fn table_head() -> Dom {
+    html!("thead", {
+        .child(html!("tr", {
+            .children([
+                html!("th", {.class(styles::adm_th()).attr("scope", "col").text("№")}),
+                html!("th", {.class(styles::adm_th()).attr("scope", "col").text("Участник")}),
+                html!("th", {.class(styles::adm_th()).attr("scope", "col").text("Статус")}),
+                html!("th", {.class(styles::adm_th()).attr("scope", "col").text("Лайки")}),
+                html!("th", {.class(styles::adm_th()).attr("scope", "col").child(html!("span", {.class(styles::adm_sr_only()).text("Действия")}))}),
+            ])
+        }))
+    })
+}
+
+fn participant_row(
+    state: &AppState,
+    participant: &Participant,
+    invitation_base: &str,
+    refresh: Rc<dyn Fn(AppState)>,
+) -> Dom {
+    let number = participant.ornament_number;
+    let participant_status = status(participant);
+    let name = participant
+        .display_name
+        .clone()
+        .filter(|name| !name.trim().is_empty());
+    let named = participant.surname.is_some() || participant.first_name.is_some();
+    let avatar = participant
+        .avatar_filename
+        .as_ref()
+        .map(|filename| format!("/avatars/{filename}"));
+    let surname = participant.surname.clone().unwrap_or_default();
+    let first_name = participant.first_name.clone().unwrap_or_default();
+    let likes = if participant.submitted {
+        participant.like_count.to_string()
+    } else {
+        "—".to_owned()
+    };
+    html!("tr", {
+        .attr("data-testid", "admin-item")
+        .child(html!("td", {.class(styles::adm_td()).class(styles::adm_td_num()).text(&number.to_string())}))
+        .child(html!("td", {
+            .class(styles::adm_td())
+            .child(html!("div", {
+                .class(styles::adm_name_cell())
+                .apply_if(named, |b| b.child(avatar_dom(&surname, &first_name, avatar)))
+                .child(match name {
+                    Some(name) => html!("strong", {.class(styles::adm_item_name()).text(&name)}),
+                    None => html!("span", {.class(styles::muted()).text(&format!("Шар №{number}"))}),
+                })
+            }))
+        }))
+        .child(html!("td", {
+            .class(styles::adm_td())
+            .child(html!("span", {
+                .class(styles::adm_status(participant_status.tone()))
+                .text(participant_status.label())
+            }))
+        }))
+        .child(html!("td", {.class(styles::adm_td()).class(styles::adm_td_num()).text(&likes)}))
+        .child(html!("td", {
+            .class(styles::adm_td())
+            .child(actions_cell(state, participant_status, number, invitation_base, refresh))
+        }))
+    })
+}
+
+/// «Копировать ссылку» и «Ещё» для неоткрытых приглашений, «Вернуть» для отозванных.
+/// Копирование и возврат упираются в бэкенд (токены хранятся хешами, восстановления нет).
+fn actions_cell(
+    state: &AppState,
+    participant_status: Status,
+    number: i16,
+    invitation_base: &str,
+    refresh: Rc<dyn Fn(AppState)>,
+) -> Dom {
+    let more_open = Mutable::new(false);
+    let manageable = participant_status == Status::Waiting;
+    let revoked = participant_status == Status::Revoked;
+    let state = state.clone();
+    let invitation_base = invitation_base.to_owned();
+    html!("div", {
+        .class(styles::adm_row_actions())
+        .apply_if(manageable, |b| b
+            .child(html!("button", {
+                .class(styles::adm_unavailable_button())
+                .attr("type", "button")
+                .attr("disabled", "")
+                .attr("title", "Старые одноразовые ссылки нельзя восстановить: сервер хранит только хеш токена.")
+                .text("Копировать ссылку")
+            }))
+            .child(html!("button", {
+                .class(styles::adm_item_button())
+                .attr("type", "button")
+                .attr_signal("aria-expanded", more_open.signal().map(|open| if open { "true" } else { "false" }))
+                .text("Ещё")
+                .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
+            }))
+            .child_signal(more_open.signal().map(clone!(state, invitation_base, refresh => move |open| {
+                open.then(|| html!("div", {
+                    .style("flex-basis", "100%")
+                    .child(invitation_actions(&state, number, &invitation_base, refresh.clone()))
+                }))
+            })))
+        )
+        .apply_if(revoked, |b| b.child(html!("button", {
+            .class(styles::adm_unavailable_button())
+            .attr("type", "button")
+            .attr("disabled", "")
+            .attr("title", "Отозванное приглашение пока нельзя вернуть: сервер не поддерживает восстановление.")
+            .text("Вернуть")
+        })))
+        .apply_if(!manageable && !revoked, |b| b.child(html!("span", {.class(styles::muted()).text("—")})))
     })
 }
 
@@ -353,12 +520,12 @@ pub(crate) enum Status {
 impl Status {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Submitted => "Поздравление опубликовано",
-            Self::Filling => "Заполняет приглашение сейчас",
-            Self::Online => "Сейчас онлайн",
-            Self::Activated => "Приглашение активировано",
-            Self::Revoked => "Приглашение отозвано",
-            Self::Waiting => "Ожидает участника",
+            Self::Submitted => "Отправлено",
+            Self::Filling => "Пишет сейчас",
+            Self::Online => "Онлайн",
+            Self::Activated => "Ссылка открыта",
+            Self::Revoked => "Отозвано",
+            Self::Waiting => "Ссылка не открыта",
         }
     }
 
@@ -425,5 +592,22 @@ mod status_tests {
     #[test]
     fn submitted_status_has_highest_priority() {
         assert_eq!(status(&participant(true, true, true, true, true)), Status::Submitted);
+    }
+
+    #[test]
+    fn filters_group_participants_by_status() {
+        use super::filter_matches;
+        use crate::state::ParticipantFilter as F;
+        let waiting = participant(false, false, false, false, false);
+        let opened = participant(true, false, false, false, false);
+        let filling = participant(true, false, false, true, true);
+        let done = participant(true, true, false, false, false);
+        let revoked = participant(false, false, true, false, false);
+        assert!([&waiting, &opened, &filling, &done, &revoked].iter().all(|p| filter_matches(F::All, p)));
+        assert!(filter_matches(F::Waiting, &waiting) && filter_matches(F::Waiting, &opened));
+        assert!(!filter_matches(F::Waiting, &filling) && !filter_matches(F::Waiting, &done));
+        assert!(filter_matches(F::Filling, &filling) && !filter_matches(F::Filling, &opened));
+        assert!(filter_matches(F::Submitted, &done) && !filter_matches(F::Submitted, &revoked));
+        assert!(filter_matches(F::Revoked, &revoked) && !filter_matches(F::Revoked, &waiting));
     }
 }

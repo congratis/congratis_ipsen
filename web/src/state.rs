@@ -66,6 +66,17 @@ impl SubmissionState {
     }
 }
 
+/// Группа участников в таблице админки.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ParticipantFilter {
+    #[default]
+    All,
+    Submitted,
+    Filling,
+    Waiting,
+    Revoked,
+}
+
 /// Вход и управление кампаниями в админке.
 #[derive(Clone)]
 pub(crate) struct AdminState {
@@ -74,6 +85,7 @@ pub(crate) struct AdminState {
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
     pub(crate) campaign_participants: Mutable<Option<Vec<Participant>>>,
     pub(crate) campaign_invite_count: Mutable<String>,
+    pub(crate) participant_filter: Mutable<ParticipantFilter>,
     pub(crate) campaign_name: Mutable<String>,
     pub(crate) campaign_size: Mutable<String>,
     pub(crate) campaign_creating: Mutable<bool>,
@@ -91,6 +103,7 @@ impl AdminState {
             selected_campaign: Mutable::new(None),
             campaign_participants: Mutable::new(None),
             campaign_invite_count: Mutable::new("5".into()),
+            participant_filter: Mutable::new(ParticipantFilter::All),
             campaign_name: Mutable::new(String::new()),
             campaign_size: Mutable::new("20".into()),
             campaign_creating: Mutable::new(false),
