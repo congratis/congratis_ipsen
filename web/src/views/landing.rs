@@ -66,7 +66,7 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
                     .attr("src", "/christmas-tree.webp")
                     .attr("alt", "Новогодняя ёлка")
                 }))
-                .child_signal(state.campaign_count.signal().map(|count| guest_ornaments(count)))
+                .child_signal(state.campaign_count.signal().map(|count| Some(guest_ornaments(count))))
             }))
             .child(html!("div", {
                 .class(styles::guest_lock())
