@@ -90,7 +90,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
             }
         }
         Err(error) => {
-            state.admin.campaigns_error.set(Some(error.clone()));
+            state.admin.campaigns_error.set(Some(error.to_string()));
             state.admin.campaigns_error_hidden.set(false);
             set_note(&state, format!("Не удалось обновить кампании: {error}. Показаны последние загруженные данные; они могут быть устаревшими."));
         }
@@ -145,15 +145,13 @@ pub(crate) async fn refresh_admin_participants(state: AppState) {
 }
 
 pub(crate) async fn load_campaign(state: AppState) {
-    match get_json::<CampaignSummary>("/api/campaign").await {
-        Ok(summary) => {
-            state.campaign_count.set(summary.participant_count);
-            state.submitted_count.set(summary.submitted_count);
-            state.campaign_title.set(summary.campaign_name);
-        }
-        Err(error) => set_note(
-            &state,
-            format!("Не удалось загрузить параметры кампании: {error}"),
-        ),
+    if let Some(summary) = crate::util::report(
+        &state,
+        "Не удалось загрузить параметры кампании",
+        get_json::<CampaignSummary>("/api/campaign").await,
+    ) {
+        state.campaign_count.set(summary.participant_count);
+        state.submitted_count.set(summary.submitted_count);
+        state.campaign_title.set(summary.campaign_name);
     }
 }

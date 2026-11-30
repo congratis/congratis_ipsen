@@ -1,6 +1,6 @@
 //! Сессия: восстановление, сброс, приглашения.
 
-use crate::api::{fetch_me, post_empty, post_json};
+use crate::api::{fetch_me, post_empty, post_json, ApiError};
 use crate::avatars::clear_avatar_preloads;
 use crate::data::{load_campaign, load_campaigns, load_greetings};
 use crate::draft::restore_draft;
@@ -11,7 +11,7 @@ use crate::realtime::sse::{connect_events, disconnect_events};
 use crate::state::AppState;
 use crate::util::{set_note, trace};
 
-pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> Result<(), String> {
+pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> Result<(), ApiError> {
     let still_free = |state: &AppState| {
         (during_exchange || !state.exchanging.get()) && state.user.lock_ref().is_none()
     };
