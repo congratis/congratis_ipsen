@@ -36,7 +36,6 @@ pub(crate) fn show_form(state: AppState) {
                 .class(styles::close())
                 .attr("type", "button")
                 .attr("aria-label", "Закрыть форму поздравления")
-                .attr("autofocus", "")
                 .text("×")
                 .event(clone!(form_state => move |_: events::Click| {
                     close_dialog(&form_state, SUBMISSION_DIALOG_ID);
