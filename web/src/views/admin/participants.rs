@@ -1,7 +1,7 @@
 //! Админка: участники кампании.
 
 use crate::api::{post_empty, post_json};
-use crate::browser::{aria_bool, bind, confirm, input_value, invite_url};
+use crate::browser::{aria_bool, bind, confirm, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::models::{CampaignAdminItem, CreatedInvitation, InvitationLink, Participant};
