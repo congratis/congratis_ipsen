@@ -54,7 +54,7 @@ jobs:
               Cargo.toml|Cargo.lock|build.rs|src/*|tests/*)
                 backend=true
                 ;;
-              Dockerfile|docker-compose.yml|.dockerignore|.env.example|deploy/*|scripts/*)
+              Dockerfile|docker-compose.yml|.dockerignore|.env.example|deploy/*|scripts/*|docs/deploy/*)
                 infrastructure=true
                 ;;
             esac
@@ -135,7 +135,7 @@ jobs:
   backend:
     name: Backend · Rust + RethinkDB
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.infrastructure == 'true'
     runs-on: ubuntu-latest
     services:
       rethinkdb:
@@ -177,7 +177,7 @@ jobs:
   security:
     name: Security · Cargo Audit
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.infrastructure == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
