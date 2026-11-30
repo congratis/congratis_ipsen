@@ -7,10 +7,13 @@ use crate::prelude::*;
 use crate::state::AppState;
 use wasm_bindgen::JsValue;
 
+/// Обработчик события, удерживаемый до закрытия EventSource.
+type EventHandler = (&'static str, Closure<dyn FnMut(web_sys::Event)>);
+
 /// RAII-подписка: при освобождении снимает обработчики и закрывает EventSource.
 pub(crate) struct Subscription {
     source: EventSource,
-    handlers: Vec<(&'static str, Closure<dyn FnMut(web_sys::Event)>)>,
+    handlers: Vec<EventHandler>,
 }
 
 impl Subscription {
