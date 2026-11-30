@@ -60,13 +60,13 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                             }
                         }))
                     }))
-                    .child_signal(name_error.signal_cloned().map(|error| error.map(|message| html!("span", {
+                    .child(html!("span", {
                         .class(styles::adm_notice())
                         .style("display", "block")
                         .attr("id", "admin-campaign-name-error")
                         .attr("role", "alert")
-                        .text(&message)
-                    }))))
+                        .text_signal(name_error.signal_cloned().map(|error| error.unwrap_or_default()))
+                    }))
                 }))
                 .child(html!("div", {
                     .class(styles::adm_list_label())
@@ -301,13 +301,13 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                             }
                         }))
                     }))
-                    .child_signal(confirmation_error.signal_cloned().map(clone!(dialog_id => move |error| error.map(|message| html!("span", {
+                    .child(html!("span", {
                         .class(styles::adm_notice())
                         .style("display", "block")
                         .attr("id", &format!("{dialog_id}-confirmation-error"))
                         .attr("role", "alert")
-                        .text(&message)
-                    })))))
+                        .text_signal(confirmation_error.signal_cloned().map(|error| error.unwrap_or_default()))
+                    }))
                 }))
                 .child(html!("div", {
                     .style("display", "flex")
