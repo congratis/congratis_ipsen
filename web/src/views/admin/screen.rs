@@ -103,7 +103,7 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                                     .child(html!("input", {
                                         .attr("type", "checkbox")
                                         .attr("aria-label", "Я сохранил все ссылки приглашения")
-                                        .prop("checked", &false)
+                                        .prop("checked", wasm_bindgen::JsValue::from_bool(false))
                                         .event(clone!(saved => move |event: events::Change| {
                                             if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                                                 saved.set(input.checked());
