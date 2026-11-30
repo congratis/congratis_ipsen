@@ -695,7 +695,7 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
     html!("div", {
         .class(styles::adm_row_actions())
         .event(clone!(more_open, trigger_id => move |event: events::KeyDown| {
-            if event.key() == "Escape" {
+            if event.key() == "Escape" && more_open.get() {
                 event.prevent_default();
                 more_open.set(false);
                 let id = trigger_id.clone();
