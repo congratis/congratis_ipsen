@@ -138,7 +138,6 @@ pub(crate) async fn delete_json(
     Ok(())
 }
 
-
 /// Типизированные операции админского API.
 pub(crate) mod admin {
     use super::{delete_json, post_empty, post_json, ApiError};
