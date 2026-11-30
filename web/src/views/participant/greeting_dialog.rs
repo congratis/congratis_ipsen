@@ -47,6 +47,7 @@ fn dialog(state: &AppState, greeting: &Greeting) -> Dom {
     html!("dialog", {
         .class(styles::overlay())
         .attr("id", "greeting-dialog")
+        .attr("aria-modal", "true")
         .attr("aria-labelledby", "greeting-title")
         .child(html!("section", {
             .class(styles::dialog_box())
