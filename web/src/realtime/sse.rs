@@ -47,10 +47,13 @@ impl Drop for Subscription {
     }
 }
 
-fn parse_greeting(raw: &str) -> Option<Greeting> {
+fn parse_greeting(raw: &str) -> Option<(String, Greeting)> {
     serde_json::from_str::<RealtimeGreeting>(raw)
         .ok()
-        .map(greeting_from_event)
+        .map(|event| {
+            let campaign_id = event.campaign_id.clone();
+            (campaign_id, greeting_from_event(event))
+        })
 }
 
 fn reconcile(state: AppState) {
@@ -88,7 +91,7 @@ pub(crate) fn connect_events(state: AppState) {
     subscription.listen("greeting", move |event: web_sys::Event| {
         if let Ok(message) = event.dyn_into::<MessageEvent>() {
             if let Some(raw) = message.data().as_string() {
-                if let Some(greeting) = parse_greeting(&raw) {
+                if let Some((campaign_id, greeting)) = parse_greeting(&raw) {
                     let is_admin = greeting_state
                         .user
                         .lock_ref()
@@ -96,7 +99,7 @@ pub(crate) fn connect_events(state: AppState) {
                         .is_some_and(|user| user.role.is_admin());
                     // The admin's public tree is the legacy campaign; named campaign
                     // greetings update only their own admin status lists.
-                    if !is_admin || greeting.campaign_id == congratis_domain::LEGACY_CAMPAIGN_ID {
+                    if !is_admin || campaign_id == congratis_domain::LEGACY_CAMPAIGN_ID {
                         preload_avatar_images(std::slice::from_ref(&greeting));
                         let all = upsert(greeting_state.greetings.get_cloned(), greeting);
                         greeting_state.submitted_count.set(all.len());
