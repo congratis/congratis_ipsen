@@ -695,12 +695,12 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(dialog.locator("[data-testid=presentation-navigation] button")).toHaveCount(3);
   await expect(dialog.locator("[data-testid=presentation-audio-controls] button")).toHaveCount(2);
   await expect(dialog.getByRole("button", { name: "Пауза или продолжение музыки" })).toHaveCount(0);
-  const pauseButton = dialog.getByRole("button", { name: "Поставить презентацию на паузу" });
+  const pauseButton = dialog.locator("[data-testid=presentation-pause");
   await pauseButton.click();
   await expect(dialog.locator("[data-testid=presentation-progress-fill]").first()).toHaveCSS("animation-play-state", "paused");
   await pauseButton.click();
   await expect(dialog.locator("[data-testid=presentation-progress-fill]").first()).toHaveCSS("animation-play-state", "running");
-  await page.getByRole("button", { name: "Следующее поздравление" }).click();
+  await dialog.locator("[data-testid=presentation-navigation]").getByRole("button", { name: "Следующее поздравление" }).click();
   dialog = page.getByRole("dialog", { name: "Борис" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
@@ -710,7 +710,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(likeButton.locator("[data-testid=presentation-like-heart]")).toHaveCSS("font-size", "36px");
 
   // The last forward action must lead to a distinct finale, not a blank/overflow state.
-  await page.getByRole("button", { name: "Следующее поздравление" }).click();
+  await dialog.locator("[data-testid=presentation-navigation]").getByRole("button", { name: "Следующее поздравление" }).click();
   const finale = page.locator("[data-testid=presentation-finale]");
   await expect(finale).toBeVisible();
   await expect(finale.locator("h2")).toHaveText("С Новым годом!");
@@ -727,7 +727,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
 
   await page.getByRole("button", { name: "Включить или выключить звук" }).click();
   await page.getByRole("slider", { name: "Громкость музыки" }).fill("0.4");
-  await page.getByRole("button", { name: "Вернуться к ёлке" }).click();
+  await page.locator("[data-testid=presentation-exit]").click();
   await expect(page.locator("[data-testid=presentation-overlay]")).toHaveCount(0);
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
 });
