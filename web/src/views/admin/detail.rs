@@ -74,13 +74,23 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             .class(styles::adm_kpis())
             .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
             .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
-                let activated = participants.as_ref().map(|items| items.iter().filter(|item| item.activated).count()).unwrap_or(0);
-                Some(kpi("Открыли ссылку", &activated.to_string()))
+                Some(match participants {
+                    Some(items) => {
+                        let activated = items.iter().filter(|item| item.activated).count();
+                        kpi("Открыли ссылку", &activated.to_string())
+                    }
+                    None => kpi("Открыли ссылку", "—"),
+                })
             }))
             .child(kpi("Онлайн", &campaign.online_count.to_string()))
             .child_signal(state.admin.campaign_participants.signal_cloned().map(|participants| {
-                let likes = participants.as_ref().map(|items| items.iter().map(|item| item.like_count).sum::<usize>()).unwrap_or(0);
-                Some(kpi("Всего лайков", &likes.to_string()))
+                Some(match participants {
+                    Some(items) => {
+                        let likes = items.iter().map(|item| item.like_count).sum::<usize>();
+                        kpi("Всего лайков", &likes.to_string())
+                    }
+                    None => kpi("Всего лайков", "—"),
+                })
             }))
         }))
     })
