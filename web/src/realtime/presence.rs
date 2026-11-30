@@ -19,7 +19,8 @@ fn apply_presence_update(state: &AppState, value: serde_json::Value) {
         .unwrap_or_default();
     if let Some(count) = value.get("online_count").and_then(|v| v.as_u64()) {
         if kind == "count"
-            || value.get("campaign_id").and_then(|v| v.as_str()) == Some(congratis_domain::LEGACY_CAMPAIGN_ID)
+            || value.get("campaign_id").and_then(|v| v.as_str())
+                == Some(congratis_domain::LEGACY_CAMPAIGN_ID)
         {
             state.realtime.online_count.set(count as usize);
         }

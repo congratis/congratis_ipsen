@@ -51,7 +51,7 @@ pub(crate) fn ornament_positions(count: usize) -> Vec<(f64, f64)> {
     }
     let row_capacity = [1usize, 2, 3, 4, 5, 6, 7, 7];
     let row_y = [17.5, 27.0, 36.5, 46.0, 55.5, 65.0, 74.5, 84.0];
-    let mut remaining = count.min(35);
+    let mut remaining = count.min(congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize);
     let mut points = Vec::with_capacity(remaining);
     for (row, capacity) in row_capacity.iter().enumerate() {
         if remaining == 0 {
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn length_matches_count_up_to_35() {
-        for count in 0..=35 {
+        for count in 0..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize {
             assert_eq!(ornament_positions(count).len(), count, "count={count}");
             assert_eq!(
                 ornament_positions_in_image(count).len(),
@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn count_above_35_is_capped() {
-        assert_eq!(ornament_positions(50).len(), 35);
+        assert_eq!(ornament_positions(50).len(), congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize);
     }
 
     #[test]

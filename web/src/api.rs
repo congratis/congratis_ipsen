@@ -20,7 +20,9 @@ pub(crate) enum ApiError {
 impl fmt::Display for ApiError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
-            Self::Network => "Не удалось связаться с сервером. Проверьте подключение и повторите попытку.",
+            Self::Network => {
+                "Не удалось связаться с сервером. Проверьте подключение и повторите попытку."
+            }
             Self::Unauthorized => "Сессия истекла. Войдите снова.",
             Self::Forbidden => "Недостаточно прав для выполнения действия.",
             Self::NotFound => "Запрашиваемые данные не найдены.",
@@ -108,9 +110,7 @@ pub(crate) async fn post_json<T: for<'de> Deserialize<'de>>(
     if let Some(token) = csrf {
         request = request.header("x-csrf-token", token);
     }
-    let request = request
-        .json(body)
-        .map_err(|_| ApiError::BadResponse)?;
+    let request = request.json(body).map_err(|_| ApiError::BadResponse)?;
     let response = api_request(request.send(), false).await?;
     parse_json(response).await
 }

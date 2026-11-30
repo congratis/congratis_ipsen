@@ -15,5 +15,7 @@ pub(crate) fn report<T>(
     context: &str,
     result: Result<T, crate::api::ApiError>,
 ) -> Option<T> {
-    result.map_err(|error| set_note(state, format!("{context}: {error}"))).ok()
+    result
+        .map_err(|error| set_note(state, format!("{context}: {error}")))
+        .ok()
 }

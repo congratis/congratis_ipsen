@@ -77,7 +77,12 @@ pub(crate) enum AdminTab {
 }
 
 impl AdminTab {
-    pub(crate) const ALL: [Self; 4] = [Self::Participants, Self::Invitations, Self::Leaderboard, Self::Settings];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Participants,
+        Self::Invitations,
+        Self::Leaderboard,
+        Self::Settings,
+    ];
 
     pub(crate) const fn id(self) -> &'static str {
         match self {

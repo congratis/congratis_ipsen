@@ -11,7 +11,10 @@ use crate::realtime::sse::{connect_events, disconnect_events};
 use crate::state::AppState;
 use crate::util::{set_note, trace};
 
-pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> Result<(), ApiError> {
+pub(crate) async fn restore_session(
+    state: &AppState,
+    during_exchange: bool,
+) -> Result<(), ApiError> {
     let still_free = |state: &AppState| {
         (during_exchange || !state.exchanging.get()) && state.user.lock_ref().is_none()
     };
