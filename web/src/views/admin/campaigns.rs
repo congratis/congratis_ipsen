@@ -10,6 +10,8 @@ use crate::styles;
 use crate::util::set_note;
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
+    let name_error = Mutable::new(None::<String>);
+    let size_error = Mutable::new(None::<String>);
     html!("div", {
         .child(html!("button", {
             .class(styles::adm_new_campaign_button())
@@ -43,13 +45,22 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                         .class(styles::adm_list_input())
                         .attr("type", "text").attr("maxlength", "100")
                         .attr("aria-label", "Название кампании")
+                        .attr("aria-describedby", "admin-campaign-name-error")
+                        .attr_signal("aria-invalid", name_error.signal_cloned().map(|error| if error.is_some() { "true" } else { "false" }))
                         .prop("value", &state.admin.campaign_name.get_cloned())
-                        .event(clone!(state => move |event: events::Input| {
+                        .event(clone!(state, name_error => move |event: events::Input| {
                             if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                                 state.admin.campaign_name.set(input.value());
+                                name_error.set(None);
                             }
                         }))
                     }))
+                    .child_signal(name_error.signal_cloned().map(|error| error.map(|message| html!("p", {
+                        .class(styles::adm_notice())
+                        .attr("id", "admin-campaign-name-error")
+                        .attr("role", "alert")
+                        .text(&message)
+                    }))))
                 }))
                 .child(html!("label", {
                     .class(styles::adm_list_label())
@@ -58,26 +69,41 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                         .class(styles::adm_list_input())
                         .attr("type", "number").attr("min", "1").attr("max", "35").attr("step", "1")
                         .attr("aria-label", "Размер новой кампании")
+                        .attr("aria-describedby", "admin-campaign-size-error")
+                        .attr_signal("aria-invalid", size_error.signal_cloned().map(|error| if error.is_some() { "true" } else { "false" }))
                         .prop("value", &state.admin.campaign_size.get_cloned())
-                        .event(clone!(state => move |event: events::Input| {
+                        .event(clone!(state, size_error => move |event: events::Input| {
                             if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                                 state.admin.campaign_size.set(input.value());
+                                size_error.set(None);
                             }
                         }))
                     }))
+                    .child_signal(size_error.signal_cloned().map(|error| error.map(|message| html!("p", {
+                        .class(styles::adm_notice())
+                        .attr("id", "admin-campaign-size-error")
+                        .attr("role", "alert")
+                        .text(&message)
+                    }))))
                 }))
                 .child(html!("button", {
                     .class(styles::primary_block(16))
                     .text_signal(state.admin.campaign_creating.signal().map(|creating| if creating { "Создаём кампанию…" } else { "Создать кампанию" }))
-                    .event(clone!(state => move |_: events::Click| {
+                    .event(clone!(state, name_error, size_error => move |_: events::Click| {
                         if state.admin.campaign_creating.get() { return; }
+                        name_error.set(None);
+                        size_error.set(None);
                         let name = state.admin.campaign_name.get_cloned();
                         if name.trim().is_empty() || name.chars().count() > 100 {
-                            set_note(&state, "Название должно содержать от 1 до 100 символов"); return;
+                            name_error.set(Some("Введите название: от 1 до 100 символов".into()));
+                            return;
                         }
                         let count = match state.admin.campaign_size.get_cloned().parse::<i16>() {
                             Ok(count) if (1..=35).contains(&count) => count,
-                            _ => { set_note(&state, "Количество участников должно быть от 1 до 35"); return; }
+                            _ => {
+                                size_error.set(Some("Укажите число от 1 до 35".into()));
+                                return;
+                            }
                         };
                         state.admin.campaign_creating.set(true);
                         let csrf = state.csrf();
@@ -120,6 +146,7 @@ pub(crate) fn delete_campaign_dialog(
     let dialog_id = format!("delete-campaign-{campaign_id}");
     let title_id = format!("{dialog_id}-title");
     let confirmation = Mutable::new(String::new());
+    let confirmation_error = Mutable::new(None::<String>);
     html!("div", {
         .child(html!("button", {
             .class(styles::adm_item_button())
@@ -164,23 +191,33 @@ pub(crate) fn delete_campaign_dialog(
                         .attr("type", "text")
                         .attr("autocomplete", "off")
                         .attr("aria-label", "Подтверждение названия кампании")
+                        .attr("aria-describedby", &format!("{dialog_id}-confirmation-error"))
+                        .attr_signal("aria-invalid", confirmation_error.signal_cloned().map(|error| if error.is_some() { "true" } else { "false" }))
                         .prop("value", &confirmation.get_cloned())
-                        .event(clone!(confirmation => move |event: events::Input| {
+                        .event(clone!(confirmation, confirmation_error => move |event: events::Input| {
                             if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                                 confirmation.set(input.value());
+                                confirmation_error.set(None);
                             }
                         }))
                     }))
+                    .child_signal(confirmation_error.signal_cloned().map(clone!(dialog_id => move |error| error.map(|message| html!("p", {
+                        .class(styles::adm_notice())
+                        .attr("id", &format!("{dialog_id}-confirmation-error"))
+                        .attr("role", "alert")
+                        .text(&message)
+                    }))))
                 }))
                 .child(html!("button", {
                     .class(styles::adm_danger_button())
                     .attr("type", "button")
                     .text("Удалить без возможности восстановления")
-                    .event(clone!(state, dialog_id, campaign_id, campaign_name, confirmation => move |_: events::Click| {
+                    .event(clone!(state, dialog_id, campaign_id, campaign_name, confirmation, confirmation_error => move |_: events::Click| {
                         if confirmation.get_cloned() != campaign_name {
-                            set_note(&state, "Название кампании не совпадает");
+                            confirmation_error.set(Some("Название кампании не совпадает".into()));
                             return;
                         }
+                        confirmation_error.set(None);
                         let csrf = state.csrf();
                         let current = state.clone();
                         let path = format!("/api/admin/campaigns/{campaign_id}");
