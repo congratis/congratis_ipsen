@@ -27,6 +27,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     // Шторка на мобильном: локальное состояние экрана, не поле `AppState`.
     let sheet_open = Mutable::new(false);
     html!("main", {
+        .attr("tabindex", "-1")
         .class(styles::participant_shell())
         .apply_if(is_mine, |b| b.child(ipsen_brand()))
         .child(html!("div", {
