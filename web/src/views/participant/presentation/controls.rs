@@ -118,21 +118,25 @@ pub(super) fn exit_control(state: &AppState) -> Dom {
 
 pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
-    state.presentation.index.signal().map(clone!(state => move |index| {
-        let count = state.greetings.lock_ref().len();
-        (count > 0 && index >= count).then(|| html!("div", {
-            .class(styles::presentation_footer_controls())
-            .child(html!("button", {
-                .class(styles::presentation_repeat_control())
-                .attr("type", "button")
-                .attr("data-testid", "presentation-repeat")
-                .text("↻ Повторить презентацию")
-                .event(clone!(state => move |_: events::Click| {
-                    set_presentation_index(&state, 0);
-                    state.presentation.paused.set(false);
-                    play_presentation_audio(state.clone());
+    state
+        .presentation
+        .index
+        .signal()
+        .map(clone!(state => move |index| {
+            let count = state.greetings.lock_ref().len();
+            (count > 0 && index >= count).then(|| html!("div", {
+                .class(styles::presentation_footer_controls())
+                .child(html!("button", {
+                    .class(styles::presentation_repeat_control())
+                    .attr("type", "button")
+                    .attr("data-testid", "presentation-repeat")
+                    .text("↻ Повторить презентацию")
+                    .event(clone!(state => move |_: events::Click| {
+                        set_presentation_index(&state, 0);
+                        state.presentation.paused.set(false);
+                        play_presentation_audio(state.clone());
+                    }))
                 }))
             }))
         }))
-    }))
 }
