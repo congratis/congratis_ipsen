@@ -46,7 +46,7 @@ fn focus_first_dialog_control(dialog_id: String) {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
-    let Some(dialog) = document.get_element_by_id(dialog_id) else {
+    let Some(dialog) = document.get_element_by_id(&dialog_id) else {
         return;
     };
     let Ok(dialog) = dialog.dyn_into::<web_sys::HtmlDialogElement>() else {
