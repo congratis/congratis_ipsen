@@ -318,3 +318,11 @@ R1–R4 завершены по коду; актуальный Frontend CI дл�
 - Шрифты админки отличаются от preview (Inter/Lora): принятое решение D6 переводит интерфейс на DM Sans/Playfair Display, поэтому это не дефект.
 
 Не вносить визуальные изменения только по статическому сравнению: mockup PR #67 — proposal, а desktop/mobile screenshots приложения ещё не сопоставлены с ним в одном viewport. На финальном этапе снять одинаковые viewport/screens для базового и текущего состояния, сравнить DOM/computed styles и визуальные снимки, затем решить по двум структурным отличиям участника/презентации. Playwright не запускать до этого финального этапа.
+
+
+### Финальный запуск браузерной проверки — ограничение среды (30.11.2026)
+
+- В `web/tests/e2e/app.spec.js` добавлены снимки ключевых состояний для будущего прогона: desktop/mobile participant, greeting dialog, presentation, admin campaign и links dialog.
+- Frontend CI для HEAD `0be12572` завершился успешно (compile, 26 unit tests, Clippy, rustfmt, Rollup, required checks).
+- Playwright фактически не выполнен: локальный Chromium блокирует даже localhost-навигацию с `ERR_BLOCKED_BY_ADMINISTRATOR`; действующий workflow `ci.yml` содержит только Rust/WASM + Rollup и не запускает Playwright. Попытка добавить browser step в workflow не прошла проверку изменения workflow, поэтому конфигурацию CI не обходил.
+- E2E и pixel-level visual comparison остаются незакрытыми; screenshot assertions не считать проверенными до запуска в обычном GitHub Actions runner или локальном окружении владельца.
