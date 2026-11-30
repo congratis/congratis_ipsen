@@ -265,9 +265,9 @@ pub(crate) fn presentation_quote() -> String {
 pub(crate) fn presentation_title(finale: bool) -> String {
     let base = "font:600 clamp(19px,2.4cqw,30px)/1.2 'Playfair Display',serif;color:var(--gold);margin:0 0 10px";
     if finale {
-        sx(&format!(
-            "font:600 clamp(38px,6vw,62px)/1.12 'Playfair Display',serif;color:var(--gold);margin:18px 0;text-shadow:0 3px 28px #e8bd6555"
-        ))
+        sx(
+            "font:600 clamp(38px,6vw,62px)/1.12 'Playfair Display',serif;color:var(--gold);margin:18px 0;text-shadow:0 3px 28px #e8bd6555",
+        )
     } else {
         sx(base)
     }
