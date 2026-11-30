@@ -125,7 +125,7 @@ fn confetti() -> Dom {
         .attr("aria-hidden", "true")
         .children((0..24).map(|index| {
             let left = (index * 37 + 11) % 100;
-            let delay = -((index * 13) % 30) as i32;
+            let delay = -(((index * 13) % 30) as i32);
             let color = COLORS[index % COLORS.len()];
             html!("span", {
                 .class(styles::presentation_confetti_piece())
