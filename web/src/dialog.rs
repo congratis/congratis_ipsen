@@ -31,7 +31,7 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     let Some(element) = state.dialog_return_focus.get_cloned() else {
         return;
     };
-    let Some(window) = web_sys::window() else {
+    let Some(window) = crate::browser::win() else {
         return;
     };
     let callback = Closure::once_into_js(move || {
@@ -43,7 +43,7 @@ pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
 
 /// Закрывает и удаляет диалог по id, затем возвращает фокус на вызвавший элемент.
 pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
-    if let Some(dialog) = web_sys::window()
+    if let Some(dialog) = crate::browser::win()
         .and_then(|window| window.document())
         .and_then(|document| document.get_element_by_id(dialog_id))
     {
@@ -58,7 +58,7 @@ pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
 }
 
 fn focus_first_dialog_control(dialog_id: String) {
-    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+    let Some(document) = crate::browser::win().and_then(|window| window.document()) else {
         return;
     };
     let Some(dialog) = document.get_element_by_id(&dialog_id) else {
@@ -82,13 +82,13 @@ fn focus_first_dialog_control(dialog_id: String) {
 }
 /// Открывает модально и фокусирует первый контрол диалога после обновления DOM.
 pub(crate) fn open_dialog(dialog_id: &'static str) {
-    let Some(window) = web_sys::window() else {
+    let Some(window) = crate::browser::win() else {
         return;
     };
     // child_signal replaces the dialog node asynchronously; wait two frames so
     // focus/showModal run against the final node, not the node being removed.
     let callback = Closure::once_into_js(move || {
-        let Some(window) = web_sys::window() else {
+        let Some(window) = crate::browser::win() else {
             return;
         };
         let callback =
@@ -130,7 +130,7 @@ fn same(a: &Element, b: &Element) -> bool {
 fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<()> {
     (event.key() == "Tab").then_some(())?;
 
-    let document = web_sys::window()?.document()?;
+    let document = crate::browser::win()?.document()?;
     let dialog_element = document.get_element_by_id(dialog_id)?;
     let dialog = dialog_element
         .dyn_into::<web_sys::HtmlDialogElement>()
@@ -173,7 +173,7 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
 }
 
 pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
-    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+    let Some(document) = crate::browser::win().and_then(|window| window.document()) else {
         return;
     };
     let callback =
@@ -190,7 +190,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     }
                     _ => {}
                 }
-            } else if web_sys::window()
+            } else if crate::browser::win()
                 .and_then(|window| window.document())
                 .and_then(|document| document.get_element_by_id("submission-dialog"))
                 .is_some()
@@ -205,7 +205,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     }
                     _ => {}
                 }
-            } else if let Some(dialog_id) = web_sys::window()
+            } else if let Some(dialog_id) = crate::browser::win()
                 .and_then(|window| window.document())
                 .and_then(|document| document.query_selector("dialog[open]").ok().flatten())
                 .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
@@ -258,7 +258,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     "f" | "F" => {
                         event.prevent_default();
                         if let Some(document) =
-                            web_sys::window().and_then(|window| window.document())
+                            crate::browser::win().and_then(|window| window.document())
                         {
                             if document.fullscreen_element().is_some() {
                                 document.exit_fullscreen();
@@ -283,11 +283,11 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
 
 /// Открывает диалог с динамическим id (например, для каждой карточки кампании).
 pub(crate) fn open_dialog_owned(dialog_id: String) {
-    let Some(window) = web_sys::window() else {
+    let Some(window) = crate::browser::win() else {
         return;
     };
     let callback = Closure::once_into_js(move || {
-        let Some(window) = web_sys::window() else {
+        let Some(window) = crate::browser::win() else {
             return;
         };
         let callback = Closure::once_into_js(move || focus_first_dialog_control(dialog_id));

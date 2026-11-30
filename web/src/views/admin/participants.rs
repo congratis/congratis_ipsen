@@ -1,6 +1,7 @@
 //! Админка: участники кампании.
 
 use crate::api::{post_empty, post_json};
+use crate::browser::{bool_attr, confirm, input_value, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::models::{CampaignAdminItem, CreatedInvitation, InvitationLink, Participant};
@@ -131,9 +132,8 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 .attr("aria-label", "Количество новых приглашений")
                 .prop("value", &state.admin.campaign_invite_count.get_cloned())
                 .event(clone!(state => move |event: events::Input| {
-                    if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                        state.admin.campaign_invite_count.set(input.value());
-                    }
+                    if let Some(value) = input_value(&event) {
+                        state.admin.campaign_invite_count.set(value);
                 }))
             }))
         }))
@@ -154,10 +154,9 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                     let body = serde_json::json!({ "count": count });
                     match post_json::<Vec<CreatedInvitation>>(&path, &body, Some(&csrf)).await {
                         Ok(created) => {
-                            let origin = web_sys::window().map(|window| window.location().origin().unwrap_or_default()).unwrap_or_default();
                             let links = created.into_iter().map(|invitation| InvitationLink {
                                 ornament_number: invitation.ornament_number,
-                                url: format!("{origin}/#invite={}", invitation.token),
+                                url: invite_url(&invitation.token),
                             }).collect();
                             current.admin.invite_urls.set(links);
                             open_dialog("admin-links-dialog");
@@ -745,7 +744,7 @@ fn actions_cell(
             .child(html!("button", {
                 .class(styles::adm_item_button())
                 .attr("type", "button")
-                .attr_signal("aria-expanded", more_open.signal().map(|open| if open { "true" } else { "false" }))
+                .attr_signal("aria-expanded", bool_attr(more_open.signal()))
                 .text("Ещё")
                 .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
             }))
@@ -791,10 +790,7 @@ fn invitation_actions(
                     match post_json::<serde_json::Value>(&path, &serde_json::json!({}), Some(&csrf)).await {
                         Ok(data) => {
                             let token = data["token"].as_str().unwrap_or_default();
-                            let origin = web_sys::window()
-                                .map(|window| window.location().origin().unwrap_or_default())
-                                .unwrap_or_default();
-                            let url = format!("{origin}/#invite={token}");
+                            let url = invite_url(token);
                             current.admin.invite_url.set(String::new());
                             current.admin.invite_urls.set(vec![InvitationLink {
                                 ornament_number: number,
@@ -813,11 +809,7 @@ fn invitation_actions(
             .attr("type", "button")
             .text("Отозвать")
             .event(clone!(state, refresh => move |_: events::Click| {
-                let confirmed = web_sys::window()
-                    .and_then(|window| window.confirm_with_message(
-                        &format!("Отозвать приглашение для шара №{number}? Ссылка перестанет работать.")
-                    ).ok())
-                    .unwrap_or(false);
+                let confirmed = confirm(&format!("Отозвать приглашение для шара №{number}? Ссылка перестанет работать."));
                 if !confirmed { return; }
                 let csrf = state.csrf();
                 let current = state.clone();
