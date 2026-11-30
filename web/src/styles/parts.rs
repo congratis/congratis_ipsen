@@ -748,10 +748,15 @@ pub(crate) fn adm_danger_button() -> String {
     sx("display:block;width:100%;margin-top:16px;padding:12px 16px;border:1px solid var(--ruby);border-radius:10px;background:color-mix(in srgb,var(--ruby) 14%,transparent);color:var(--ruby);font-weight:700")
 }
 
-pub(crate) fn adm_links_row() -> String {
-    sx("display:block;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted);font-size:12px")
+pub(crate) fn adm_link_row() -> String {
+    sx("display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted);font-size:12px")
 }
-
+pub(crate) fn adm_link_input() -> String {
+    sx("margin:0;min-width:0;padding:8px 10px;font-size:12px")
+}
+pub(crate) fn adm_links_actions() -> String {
+    sx("display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px")
+}
 pub(crate) fn adm_empty_state() -> String {
     sx("display:flex;flex-direction:column;gap:7px;width:100%;padding:22px 18px;border:1px dashed var(--line);border-radius:var(--r);background:var(--bg);color:var(--cream);text-align:center")
 }

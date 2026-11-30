@@ -1,11 +1,11 @@
 //! Админка: рабочая область.
 
 use crate::data::{load_campaigns, load_participants};
-use crate::dialog::close_dialog;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::admin::header::admin_header;
+use crate::views::admin::links_dialog::links_dialog;
 use crate::views::admin::participants::{campaign_participants_panel, participants_table};
 use crate::views::admin::sidebar::sidebar;
 
@@ -56,76 +56,7 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                     })
                 })))
                 .child_signal(state.admin.invite_urls.signal_cloned().map(clone!(state => move |links| {
-                    if links.is_empty() {
-                        None
-                    } else {
-                        let saved = Mutable::new(false);
-                        Some(html!("dialog", {
-                            .class(styles::overlay())
-                            .attr("id", "admin-links-dialog")
-                            .attr("aria-labelledby", "admin-links-title")
-                            .child(html!("section", {
-                                .class(styles::adm_dialog_box())
-                                .child(html!("div", {.class(styles::kicker_center()).text("INVITATIONS READY")}))
-                                .child(html!("h2", {
-                                    .class(styles::adm_create_title())
-                                    .attr("id", "admin-links-title")
-                                    .text("Ссылки готовы")
-                                }))
-                                .child(html!("p", {
-                                    .class(styles::muted())
-                                    .text("Ссылки одноразовые и показываются только сейчас. Скопируй и сохрани каждую из них.")
-                                }))
-                                .children(links.into_iter().map(|invite| {
-                                    html!("label", {
-                                        .class(styles::adm_links_row())
-                                        .text(&format!("Шар №{}", invite.ornament_number))
-                                        .child(html!("input", {
-                                            .class(styles::adm_list_input())
-                                            .attr("type", "url")
-                                            .attr("readonly", "")
-                                            .attr("aria-label", &format!("Ссылка для шара №{}", invite.ornament_number))
-                                            .prop("value", &invite.url)
-                                            .event(|event: events::Click| {
-                                                if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                                                    input.select();
-                                                }
-                                            })
-                                        }))
-                                    })
-                                }))
-                                .child(html!("label", {
-                                    .style("display", "flex")
-                                    .style("align-items", "flex-start")
-                                    .style("gap", "10px")
-                                    .style("margin-top", "18px")
-                                    .style("color", "var(--cream)")
-                                    .child(html!("input", {
-                                        .attr("type", "checkbox")
-                                        .attr("aria-label", "Я сохранил все ссылки приглашения")
-                                        .prop("checked", wasm_bindgen::JsValue::from_bool(false))
-                                        .event(clone!(saved => move |event: events::Change| {
-                                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                                                saved.set(input.checked());
-                                            }
-                                        }))
-                                    }))
-                                    .child(html!("span", {.text("Я скопировал и сохранил все ссылки. Понимаю, что позже восстановить их будет нельзя.")}))
-                                }))
-                                .child(html!("button", {
-                                    .class(styles::primary_block(18))
-                                    .attr("type", "button")
-                                    .prop_signal("disabled", saved.signal())
-                                    .text("Готово")
-                                    .event(clone!(state, saved => move |_: events::Click| {
-                                        if !saved.get() { return; }
-                                        state.admin.invite_urls.set(Vec::new());
-                                        close_dialog(&state, "admin-links-dialog");
-                                    }))
-                                }))
-                            }))
-                        }))
-                    }
+                    (!links.is_empty()).then(|| links_dialog(&state, links))
                 })))
                 .child_signal(state.admin.invite_url.signal_cloned().map(|url| {
                     if url.is_empty() {

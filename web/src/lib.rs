@@ -5,6 +5,7 @@
 mod api;
 mod app;
 mod avatars;
+mod browser;
 mod data;
 mod dialog;
 mod draft;
