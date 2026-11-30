@@ -23,6 +23,14 @@ pub(crate) struct PresentationState {
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
 }
 impl PresentationState {
+    pub(crate) fn reset_for_session(&self) {
+        self.active.set(false);
+        self.paused.set(false);
+        self.index.set(0);
+        self.ornament.set(None);
+        self.music_playing.set(false);
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             active: Mutable::new(false),
@@ -48,6 +56,14 @@ pub(crate) struct SubmissionState {
     pub(crate) submitting: Mutable<bool>,
 }
 impl SubmissionState {
+    pub(crate) fn reset_for_session(&self) {
+        self.name.set(String::new());
+        self.first_name.set(String::new());
+        self.avatar_data_url.set(None);
+        self.message.set(String::new());
+        self.submitting.set(false);
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             name: Mutable::new(String::new()),
@@ -113,6 +129,26 @@ pub(crate) struct AdminState {
     pub(crate) logging_in: Mutable<bool>,
 }
 impl AdminState {
+    pub(crate) fn reset_for_session(&self) {
+        self.campaigns.set(None);
+        self.campaigns_error.set(None);
+        self.campaigns_error_hidden.set(false);
+        self.selected_campaign.set(None);
+        self.campaign_participants.set(None);
+        self.participants_error.set(None);
+        self.participants_error_hidden.set(false);
+        self.campaign_invite_count.set("5".into());
+        self.participant_filter.set(ParticipantFilter::All);
+        self.campaign_name.set(String::new());
+        self.campaign_size.set("20".into());
+        self.campaign_creating.set(false);
+        self.admin_name.set(String::new());
+        self.admin_password.set(String::new());
+        self.invite_url.set(String::new());
+        self.invite_urls.set(Vec::new());
+        self.logging_in.set(false);
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             campaigns: Mutable::new(None),
@@ -145,6 +181,11 @@ pub(crate) struct RealtimeState {
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
 }
 impl RealtimeState {
+    pub(crate) fn reset_for_session(&self) {
+        self.online_count.set(0);
+        *self.presence_activity_at.borrow_mut() = 0.0;
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             sse_connection: Rc::new(RefCell::new(None)),
