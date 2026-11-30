@@ -1,10 +1,10 @@
 //! Админка: участники кампании.
 
-use crate::api::{post_empty, post_json};
+use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, bind, confirm, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{open_dialog, remember_dialog_trigger};
-use crate::models::{CampaignAdminItem, CreatedInvitation, InvitationLink, Participant};
+use crate::models::{CampaignAdminItem, InvitationLink, Participant};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
@@ -196,8 +196,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 let path = format!("/api/admin/campaigns/{campaign_id}/invitations");
                 let refresh_campaign_id = campaign_id.clone();
                 spawn_local(async move {
-                    let body = serde_json::json!({ "count": count });
-                    match post_json::<Vec<CreatedInvitation>>(&path, &body, Some(&csrf)).await {
+                    match admin_api::add_invitations(&campaign_id, count, &csrf).await {
                         Ok(created) => {
                             let links = created.into_iter().map(|invitation| InvitationLink {
                                 ornament_number: invitation.ornament_number,
@@ -778,8 +777,11 @@ fn invitation_actions(
     invitation_base: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
-    let reissue_path = format!("{invitation_base}/{number}/reissue");
-    let revoke_path = format!("{invitation_base}/{number}/revoke");
+    let campaign_id = invitation_base
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
     html!("div", {
         .class(styles::adm_more_menu())
         .child(html!("button", {
@@ -791,12 +793,11 @@ fn invitation_actions(
                 let csrf = state.csrf();
                 let current = state.clone();
                 let refresh = refresh.clone();
-                let path = reissue_path.clone();
+                let campaign_id = campaign_id.clone();
                 spawn_local(async move {
-                    match post_json::<serde_json::Value>(&path, &serde_json::json!({}), Some(&csrf)).await {
+                    match admin_api::reissue(&campaign_id, number, &csrf).await {
                         Ok(data) => {
-                            let token = data["token"].as_str().unwrap_or_default();
-                            let url = invite_url(token);
+                            let url = invite_url(&data.token);
                             current.admin.invite_url.set(String::new());
                             current.admin.invite_urls.set(vec![InvitationLink {
                                 ornament_number: number,
@@ -820,9 +821,9 @@ fn invitation_actions(
                 let csrf = state.csrf();
                 let current = state.clone();
                 let refresh = refresh.clone();
-                let path = revoke_path.clone();
+                let campaign_id = campaign_id.clone();
                 spawn_local(async move {
-                    match post_empty(&path, &csrf).await {
+                    match admin_api::revoke(&campaign_id, number, &csrf).await {
                         Ok(()) => refresh(current),
                         Err(error) => set_note(&current, error),
                     }
