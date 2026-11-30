@@ -470,10 +470,31 @@ fn tab_button(label: &'static str, id: &'static str, active: &Mutable<String>) -
         .attr("id", &format!("campaign-tab-{id}"))
         .attr("aria-controls", "campaign-tabpanel")
         .attr_signal("aria-selected", active.signal_cloned().map(move |selected| if selected == id { "true" } else { "false" }))
+        .attr_signal("tabindex", active.signal_cloned().map(move |selected| if selected == id { "0" } else { "-1" }))
         .style_signal("color", active.signal_cloned().map(move |selected| if selected == id { "var(--cream)" } else { "var(--muted)" }))
         .style_signal("border-bottom-color", active.signal_cloned().map(move |selected| if selected == id { "var(--gold)" } else { "transparent" }))
         .text(label)
         .event(clone!(active => move |_: events::Click| active.set(id.to_owned())))
+        .event(clone!(active => move |event: events::KeyDown| {
+            let next = match (id, event.key().as_str()) {
+                ("participants", "ArrowRight") | ("leaderboard", "ArrowLeft") => "invitations",
+                ("invitations", "ArrowRight") | ("settings", "ArrowLeft") => "leaderboard",
+                ("leaderboard", "ArrowRight") | ("invitations", "ArrowLeft") => "settings",
+                ("settings", "ArrowRight") | ("participants", "ArrowLeft") => "participants",
+                (_, "Home") => "participants",
+                (_, "End") => "settings",
+                _ => return,
+            };
+            event.prevent_default();
+            active.set(next.to_owned());
+            if let Some(element) = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.get_element_by_id(&format!("campaign-tab-{next}")))
+                .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+            {
+                let _ = element.focus();
+            }
+        }))
     })
 }
 
