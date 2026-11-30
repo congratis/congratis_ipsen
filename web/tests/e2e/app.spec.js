@@ -409,7 +409,7 @@ test("admin can cancel invitation revocation without changing its status", async
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   let revokeRequests = 0;
-  await page.route("**/api/admin/participants", route =>
+  await page.route("**/api/admin/campaigns/legacy-default/participants", route =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
