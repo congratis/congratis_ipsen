@@ -8,7 +8,7 @@ use crate::models::{CampaignAdminItem, InvitationLink, Participant};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
-use crate::util::set_note;
+use crate::util::{run, set_note};
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::{
@@ -192,23 +192,17 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                     _ => { set_note(&state, format!("Количество новых приглашений должно быть от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)); return; }
                 };
                 let csrf = state.csrf();
-                let current = state.clone();
-                let refresh_campaign_id = campaign_id.clone();
-                spawn_local(async move {
-                    match admin_api::add_invitations(&campaign_id, count, &csrf).await {
-                        Ok(created) => {
-                            let links = created.into_iter().map(|invitation| InvitationLink {
-                                ornament_number: invitation.ornament_number,
-                                url: invite_url(&invitation.token),
-                            }).collect();
-                            current.admin.invite_urls.set(links);
-                            open_dialog("admin-links-dialog");
-                            set_note(&current, "Новые приглашения созданы. Сохраните одноразовые ссылки.");
-                            load_campaign_participants(current.clone(), &refresh_campaign_id).await;
-                            load_campaigns(current.clone()).await;
-                        }
-                        Err(error) => set_note(&current, error),
-                    }
+                run(&state, move |current| async move {
+                    let created = admin_api::add_invitations(&campaign_id, count, &csrf).await?;
+                    let links = created.into_iter().map(|invitation| InvitationLink {
+                        ornament_number: invitation.ornament_number,
+                        url: invite_url(&invitation.token),
+                    }).collect();
+                    current.admin.invite_urls.set(links);
+                    open_dialog("admin-links-dialog");
+                    load_campaign_participants(current.clone(), &campaign_id).await;
+                    load_campaigns(current.clone()).await;
+                    Ok(Some("Новые приглашения созданы. Сохраните одноразовые ссылки.".to_owned()))
                 });
             }))
         }))
