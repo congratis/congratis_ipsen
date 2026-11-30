@@ -295,8 +295,8 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                                     current.admin.selected_campaign.set(None);
                                     current.admin.campaign_participants.set(None);
                                 }
-                                close_dialog(&current, &dialog_id);
                                 load_campaigns(current.clone()).await;
+                                close_dialog(&current, &dialog_id);
                                 Ok(Some(format!("Кампания «{deleted_name}» удалена.")))
                             });
                         }))
