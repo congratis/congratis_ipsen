@@ -352,6 +352,7 @@ test("admin can reissue an invitation and select the resulting URL for copying",
   await page.goto("/#/admin");
   await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
   await page.getByRole("tab", { name: "Приглашения" }).click();
+  await page.getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("button", { name: "Перевыпустить ссылку" }).click();
 
   const invite = page.getByLabel("Одноразовая ссылка-приглашение");
@@ -393,6 +394,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
   await page.getByRole("tab", { name: "Приглашения" }).click();
   await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
 
+  await page.getByRole("button", { name: "Ещё" }).click();
   page.once("dialog", async dialog => {
     expect(dialog.type()).toBe("confirm");
     expect(dialog.message()).toContain("шара №1");
@@ -434,6 +436,7 @@ test("admin can cancel invitation revocation without changing its status", async
   await page.goto("/#/admin");
   await page.getByRole("tab", { name: "Приглашения" }).click();
   await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Ещё" }).click();
   page.once("dialog", async dialog => {
     expect(dialog.type()).toBe("confirm");
     await dialog.dismiss();
@@ -693,7 +696,8 @@ test("presentation mode navigates greetings and supports audio controls and sile
 
   // Navigation and audio controls live in the floating dock inside the presentation dialog.
   await expect(dialog.locator("[data-testid=presentation-navigation] button")).toHaveCount(3);
-  await expect(dialog.locator("[data-testid=presentation-audio-controls] button")).toHaveCount(2);
+  await expect(dialog.locator("[data-testid=presentation-audio-controls] button")).toHaveCount(1);
+  await expect(dialog.getByRole("slider", { name: "Громкость музыки" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Пауза или продолжение музыки" })).toHaveCount(0);
   const pauseButton = dialog.locator("[data-testid=presentation-pause]");
   await pauseButton.click();
@@ -851,7 +855,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
   const decrease = page.getByRole("button", { name: "Уменьшить количество участников" });
   for (let i = 0; i < 18; i += 1) await decrease.click();
   await expect(page.locator("output[aria-live=polite]")).toHaveText("2");
-  await page.getByRole("button", { name: "Создать именованную кампанию" }).click();
+  await page.getByRole("button", { name: "Создать и получить ссылки" }).click();
 
   await expect(page.getByText("Зимний вечер", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Ссылка для шара №1")).toHaveValue(/#invite=winter-one$/);
@@ -936,7 +940,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await page.goto("/#/admin");
   const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Зимняя кампания" });
   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
-  await expect(page.getByRole("heading", { name: "Участники: Зимняя кампания" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Зимняя кампания" })).toBeVisible();
   await expect(page.getByText("Шар №1")).toBeVisible();
   await page.getByRole("tab", { name: "Приглашения" }).click();
   await page.screenshot({ path: test.info().outputPath("admin-campaign-desktop.png"), fullPage: true });
@@ -948,12 +952,14 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
 
   await page.getByRole("tab", { name: "Приглашения" }).click();
   const participantOneCard = page.locator("article").filter({ hasText: "Шар №1" });
+  await participantOneCard.getByRole("button", { name: "Ещё" }).click();
   await participantOneCard.getByRole("button", { name: "Перевыпустить ссылку" }).click();
   await expect.poll(() => calls.reissue).toBe(1);
   await expect(page.getByLabel("Одноразовая ссылка-приглашение")).toHaveValue(/#invite=winter-one-reissued$/);
 
   page.once("dialog", dialog => dialog.accept());
   const participantTwoCard = page.locator("article").filter({ hasText: "Шар №2" });
+  await participantTwoCard.getByRole("button", { name: "Ещё" }).click();
   await participantTwoCard.getByRole("button", { name: "Отозвать" }).click();
   await expect.poll(() => calls.revoke).toBe(1);
   await expect.poll(() => calls.list).toBeGreaterThan(1);
