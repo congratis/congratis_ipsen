@@ -20,12 +20,13 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
             .text("+ Новая кампания")
             .event(clone!(state => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog("admin-create-campaign-dialog"); }))
         }))
-        .child(html!("dialog", {
-            .class(styles::overlay())
-            .attr("id", "admin-create-campaign-dialog")
-            .attr("aria-modal", "true")
-            .attr("aria-labelledby", "admin-create-campaign-title")
-            .child(html!("section", {
+        .child(crate::views::components::modal(
+            crate::views::components::ModalCfg {
+                id: "admin-create-campaign-dialog".to_owned(),
+                title_id: "admin-create-campaign-title".to_owned(),
+                block_escape: false,
+            },
+            || html!("section", {
                 .class(styles::adm_dialog_box())
                 .child(html!("button", {
                     .class(styles::close())
@@ -188,8 +189,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                         }))
                     }))
                 }))
-            }))
-        }))
+            })))
     })
 }
 
@@ -221,18 +221,13 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
             .text("Удалить кампанию…")
             .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog_owned(dialog_id.clone()); }))
         }))
-        .child(html!("dialog", {
-            .class(styles::overlay())
-            .attr("id", &dialog_id)
-            .attr("aria-modal", "true")
-            .attr("aria-labelledby", &title_id)
-            .event(clone!(state, dialog_id => move |event: events::KeyDown| {
-                if event.key() == "Escape" {
-                    event.prevent_default();
-                    close_dialog(&state, &dialog_id);
-                }
-            }))
-            .child(html!("section", {
+        .child(crate::views::components::modal(
+            crate::views::components::ModalCfg {
+                id: dialog_id.clone(),
+                title_id: title_id.clone(),
+                block_escape: false,
+            },
+            || html!("section", {
                 .class(styles::adm_dialog_box())
                 .child(html!("button", {
                     .class(styles::close())
@@ -319,8 +314,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                         }))
                     }))
                 }))
-            }))
-        }))
+            })))
     })
 }
 
