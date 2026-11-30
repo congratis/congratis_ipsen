@@ -691,11 +691,11 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("presentation-desktop.png"), fullPage: true });
 
-  // Navigation appears once; the floating dock owns the single presentation pause control.
-  await expect(dialog.locator("[data-testid=presentation-controls] button")).toHaveCount(2);
+  // Navigation and audio controls live in the floating dock inside the presentation dialog.
+  await expect(dialog.locator("[data-testid=presentation-navigation] button")).toHaveCount(3);
   await expect(dialog.locator("[data-testid=presentation-audio-controls] button")).toHaveCount(2);
   await expect(dialog.getByRole("button", { name: "Пауза или продолжение музыки" })).toHaveCount(0);
-  const pauseButton = dialog.getByRole("button", { name: "Пауза или продолжение презентации" });
+  const pauseButton = dialog.getByRole("button", { name: "Поставить презентацию на паузу" });
   await pauseButton.click();
   await expect(dialog.locator("[data-testid=presentation-progress-fill]").first()).toHaveCSS("animation-play-state", "paused");
   await pauseButton.click();
@@ -745,7 +745,7 @@ test("presentation mode handles an empty campaign without starting audio", async
   await expect(page.locator("[data-testid=presentation-overlay]")).toHaveCount(0);
 });
 
-test("admin rejects invalid participant counts for named campaigns", async ({ page }) => {
+test("admin campaign size controls enforce the supported participant-count bounds", async ({ page }) => {
   await page.route("**/api/me", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
@@ -771,11 +771,17 @@ test("admin rejects invalid participant counts for named campaigns", async ({ pa
   });
 
   await page.goto("/#/admin");
-  await page.getByRole("textbox", { name: "Название кампании" }).fill("Неверная кампания");
-  await page.getByRole("spinbutton", { name: "Размер новой кампании" }).fill("36");
-  await page.getByRole("button", { name: "Создать именованную кампанию" }).click();
+  await page.getByRole("button", { name: "+ Новая кампания" }).click();
+  await page.getByRole("textbox", { name: "Название кампании" }).fill("Кампания на границе");
 
-  await expect(page.locator("[data-testid=status-note]")).toContainText("от 1 до 35");
+  const decrease = page.getByRole("button", { name: "Уменьшить количество участников" });
+  const increase = page.getByRole("button", { name: "Увеличить количество участников" });
+  for (let i = 0; i < 19; i += 1) await decrease.click();
+  await expect(decrease).toBeDisabled();
+  await expect(page.locator("output[aria-live=polite]")).toHaveText("1");
+  for (let i = 0; i < 34; i += 1) await increase.click();
+  await expect(increase).toBeDisabled();
+  await expect(page.locator("output[aria-live=polite]")).toHaveText("35");
   expect(creationRequests).toBe(0);
 });
 
@@ -840,8 +846,11 @@ test("admin can create and delete a named campaign with exact-name confirmation"
 
   await page.goto("/#/admin");
   await expect(page.getByRole("heading", { name: "Кампании" })).toBeVisible();
+  await page.getByRole("button", { name: "+ Новая кампания" }).click();
   await page.getByRole("textbox", { name: "Название кампании" }).fill("Зимний вечер");
-  await page.getByRole("spinbutton", { name: "Размер новой кампании" }).fill("2");
+  const decrease = page.getByRole("button", { name: "Уменьшить количество участников" });
+  for (let i = 0; i < 18; i += 1) await decrease.click();
+  await expect(page.locator("output[aria-live=polite]")).toHaveText("2");
   await page.getByRole("button", { name: "Создать именованную кампанию" }).click();
 
   await expect(page.getByText("Зимний вечер", { exact: true })).toBeVisible();
