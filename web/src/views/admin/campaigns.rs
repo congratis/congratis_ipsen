@@ -213,11 +213,12 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     let protected = campaign.id == "legacy-default";
     let campaign_id = campaign.id.clone();
     let campaign_for_manage = campaign.clone();
-    let progress = if campaign.participant_count == 0 {
-        0
-    } else {
-        (campaign.submitted_count.saturating_mul(100) / campaign.participant_count).min(100)
-    };
+    let progress = campaign
+        .submitted_count
+        .saturating_mul(100)
+        .checked_div(campaign.participant_count)
+        .unwrap_or(0)
+        .min(100);
     html!("article", {
         .class(styles::adm_item())
         .class_signal(styles::adm_item_selected(), state.admin.selected_campaign.signal_ref(move |selected| selected.as_ref().is_some_and(|item| item.id == campaign_id)))
