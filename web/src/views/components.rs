@@ -16,10 +16,12 @@ pub(crate) fn remote_list<T: 'static>(
 ) -> impl Signal<Item = Option<Dom>> {
     remote_list_with_loading(
         source,
-        move || html!("p", {
-            .class(styles::muted())
-            .text(loading)
-        }),
+        move || {
+            html!("p", {
+                .class(styles::muted())
+                .text(loading)
+            })
+        },
         empty,
         ready,
     )
