@@ -50,6 +50,10 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
     let greetings = state.greetings.get_cloned();
     let count = greetings.len();
     let content = slide_content(&greetings, index);
+    let author = match &content {
+        Slide::Greeting(greeting) => Some(*greeting),
+        _ => None,
+    };
     let finale = matches!(content, Slide::Finale);
     let (title, message, counter) = content.texts(index, count);
     let paused = state.presentation.paused.clone();
@@ -74,17 +78,11 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
             }))
         }))
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
-        .apply_if(matches!(content, Slide::Greeting(_)), |b| {
-            if let Slide::Greeting(greeting) = content {
-                b.child(greeting_author(greeting))
-            } else {
-                b
-            }
-        })
+        .apply_if(author.is_some(), |b| b.child(greeting_author(author.unwrap())))
         .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").text(&title)}))
-        .child(html!("p", {
+        .child(html!("q", {
             .class(styles::presentation_message(finale))
-            .apply_if(matches!(content, Slide::Greeting(_)), |b| b.class(styles::presentation_quote()))
+            .apply_if(author.is_some(), |b| b.class(styles::presentation_quote()))
             .text(&message)
         }))
         .child(html!("div", {.class(styles::presentation_counter()).text(&counter)}))
