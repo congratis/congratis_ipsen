@@ -12,7 +12,8 @@ use crate::util::set_note;
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::{
-    avatar_dom, choice_group, choice_group_with_label, choice_option_id, remote_list, ChoiceLook,
+    avatar_dom, choice_group, choice_group_with_label, choice_option_id, remote_list, table_shell,
+    th, th_sr_only, ChoiceLook,
 };
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
@@ -604,12 +605,10 @@ pub(crate) fn participants_table(
             let shown = rows.len();
             Some(html!("div", {
                 .child(html!("div", {
-                    .class(styles::adm_table_wrap())
-                    .child(html!("table", {
-                        .class(styles::adm_table())
-                        .attr("aria-label", "Участники кампании")
-                        .child(table_head())
-                        .child(html!("tbody", {
+                    .child(table_shell(
+                        "Участники кампании",
+                        table_head(),
+                        html!("tbody", {
                             .class(styles::adm_tbody())
                             .apply_if(rows.is_empty(), |b| b.child(html!("tr", {
                                 .child(html!("td", {
@@ -622,8 +621,8 @@ pub(crate) fn participants_table(
                             .children(rows.into_iter().map(|participant| {
                                 participant_row(&state, participant, &invitation_base, refresh.clone())
                             }))
-                        }))
-                    }))
+                        }),
+                    ))
                 }))
                 .child(html!("p", {
                     .class(styles::adm_table_foot())
@@ -641,11 +640,11 @@ fn table_head() -> Dom {
         .class(styles::adm_thead())
         .child(html!("tr", {
             .children([
-                html!("th", {.class(styles::adm_th()).attr("scope", "col").text("№")}),
-                html!("th", {.class(styles::adm_th()).attr("scope", "col").text("Участник")}),
-                html!("th", {.class(styles::adm_th()).attr("scope", "col").text("Статус")}),
-                html!("th", {.class(styles::adm_th()).attr("scope", "col").text("Лайки")}),
-                html!("th", {.class(styles::adm_th()).attr("scope", "col").child(html!("span", {.class(styles::adm_sr_only()).text("Действия")}))}),
+                th("№"),
+                th("Участник"),
+                th("Статус"),
+                th("Лайки"),
+                th_sr_only("Действия"),
             ])
         }))
     })
