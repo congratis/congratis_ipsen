@@ -110,7 +110,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
 }
 
 
-fn delete_campaign_dialog(state: &AppState, campaign_id: &str, campaign_name: &str) -> Dom {
+pub(crate) fn delete_campaign_dialog(state: &AppState, campaign_id: &str, campaign_name: &str) -> Dom {
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
     let campaign_name = campaign_name.to_owned();
@@ -207,9 +207,7 @@ fn delete_campaign_dialog(state: &AppState, campaign_id: &str, campaign_name: &s
 }
 
 fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
-    let id = campaign.id.clone();
-    let name = campaign.name.clone();
-    let protected = id == "legacy-default";
+    let protected = campaign.id == "legacy-default";
     let campaign_for_manage = campaign.clone();
     html!("article", {
         .class(styles::adm_item())
@@ -236,11 +234,6 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
                 spawn_local(async move { load_campaign_participants(current, &campaign_id).await; });
             }))
         }))
-        .child(if protected {
-            html!("span", {.class(styles::muted()).text("Удаление запрещено")})
-        } else {
-            delete_campaign_dialog(&state, &id, &name)
-        })
     })
 }
 

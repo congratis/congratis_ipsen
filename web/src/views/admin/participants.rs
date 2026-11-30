@@ -7,6 +7,7 @@ use crate::prelude::*;
 use crate::state::{AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::set_note;
+use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::avatar_dom;
 use crate::dialog::open_dialog;
@@ -27,7 +28,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             "participants" => participants_tab(&state, &campaign_id),
                             "invitations" => invitations_tab(&state, &campaign_id),
                             "leaderboard" => leaderboard_tab(&state),
-                            _ => settings_tab(&campaign_for_tabs),
+                            _ => settings_tab(&state, &campaign_for_tabs),
                         })
                     })))
                 })
@@ -169,39 +170,67 @@ fn leaderboard_tab(state: &AppState) -> Dom {
     })
 }
 
-fn settings_tab(campaign: &CampaignAdminItem) -> Dom {
-    html!("section", {
-        .class(styles::adm_settings())
-        .child(html!("h3", {
-            .style("margin", "0 0 14px")
-            .style("font", "600 20px 'Playfair Display',serif")
-            .text("Параметры кампании")
-        }))
-        .child(html!("label", {
-            .class(styles::adm_list_label())
-            .text("Название кампании")
-            .child(html!("input", {
-                .class(styles::adm_list_input())
-                .attr("type", "text")
+fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+    let protected = campaign.id == "legacy-default";
+    html!("div", {
+        .child(html!("section", {
+            .class(styles::adm_settings())
+            .child(html!("label", {
+                .class(styles::adm_list_label())
+                .text("Название кампании")
+                .child(html!("input", {
+                    .class(styles::adm_list_input())
+                    .attr("type", "text")
+                    .attr("disabled", "")
+                    .attr("title", "Переименование кампании пока не поддерживается серверным API.")
+                    .prop("value", &campaign.name)
+                }))
+            }))
+            .child(html!("button", {
+                .class(styles::adm_unavailable_button())
+                .style("margin-top", "10px")
+                .attr("type", "button")
                 .attr("disabled", "")
                 .attr("title", "Переименование кампании пока не поддерживается серверным API.")
-                .prop("value", &campaign.name)
+                .text("Сохранить название")
+            }))
+            .child(html!("h3", {.class(styles::adm_settings_title()).text("Экспорт")}))
+            .child(html!("div", {
+                .class(styles::adm_links_actions())
+                .child(html!("button", {
+                    .class(styles::adm_unavailable_button())
+                    .attr("type", "button")
+                    .attr("disabled", "")
+                    .attr("title", "Администратор пока не может читать поздравления именованной кампании: нужен отдельный API.")
+                    .text("Поздравления CSV")
+                }))
+                .child(html!("button", {
+                    .class(styles::adm_unavailable_button())
+                    .attr("type", "button")
+                    .attr("disabled", "")
+                    .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
+                    .text("Ссылки CSV")
+                }))
             }))
         }))
-        .child(html!("label", {
-            .class(styles::adm_list_label())
-            .text("Количество участников")
-            .child(html!("input", {
-                .class(styles::adm_list_input())
-                .attr("type", "number")
-                .attr("readonly", "")
-                .prop("value", &campaign.participant_count.to_string())
-            }))
-        }))
+        .child(danger_zone(state, campaign, protected))
+    })
+}
+
+/// Удаление кампании: единственное место, откуда оно запускается.
+fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) -> Dom {
+    html!("section", {
+        .class(styles::adm_danger_zone())
+        .child(html!("h3", {.class(styles::adm_settings_title()).text("Опасная зона")}))
         .child(html!("p", {
             .class(styles::muted())
-            .text("Изменение названия и размера кампании пока не поддерживается серверным API.")
+            .text(if protected {
+                "Системную кампанию удалить нельзя."
+            } else {
+                "Удалить кампанию вместе с поздравлениями и фото. Действие необратимо."
+            })
         }))
+        .apply_if(!protected, |b| b.child(delete_campaign_dialog(state, &campaign.id, &campaign.name)))
     })
 }
 

@@ -733,6 +733,13 @@ pub(crate) fn adm_settings() -> String {
     sx("max-width:620px;padding:18px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
 }
 
+pub(crate) fn adm_settings_title() -> String {
+    sx("margin:22px 0 10px;font:600 18px 'Playfair Display',serif;color:var(--cream)")
+}
+pub(crate) fn adm_danger_zone() -> String {
+    sx("max-width:620px;margin-top:18px;padding:18px;border:1px solid color-mix(in srgb,var(--ruby) 45%,transparent);border-radius:var(--r);background:color-mix(in srgb,var(--ruby) 6%,transparent)")
+}
+
 pub(crate) fn adm_more_menu() -> String {
     sx("display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep)")
 }
