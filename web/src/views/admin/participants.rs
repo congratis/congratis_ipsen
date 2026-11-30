@@ -3,7 +3,7 @@
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, bind, confirm, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
 use crate::models::{CampaignAdminItem, InvitationLink, Participant};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
@@ -780,7 +780,8 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
                     admin_api::revoke(&campaign_id, number, &csrf).await?;
-                    refresh_campaign(current, campaign_id).await;
+                    refresh_campaign(current.clone(), campaign_id).await;
+                    restore_dialog_focus(&current);
                     Ok(None)
                 });
             }))
