@@ -293,15 +293,37 @@ pub(crate) fn presentation_counter() -> String {
 }
 
 pub(crate) fn presentation_controls() -> String {
-    sxe("display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:24px", &[Ext::Media("(max-width:600px)", "display:none")])
+    sx("display:flex;align-items:center;justify-content:center;gap:8px;flex:none")
+}
+
+pub(crate) fn presentation_round_control() -> String {
+    sxe(
+        "display:grid;place-items:center;flex:none;width:46px;height:46px;padding:0;border:1px solid #e8c77b88;border-radius:50%;background:#000b;color:var(--cream);font-size:20px;line-height:1;box-shadow:0 4px 18px #0006",
+        &[Ext::Media("(max-width:600px)", "width:42px;height:42px;font-size:18px")],
+    )
+}
+
+pub(crate) fn presentation_exit_control() -> String {
+    sxe(
+        "position:fixed;z-index:45;top:max(18px,env(safe-area-inset-top));right:max(18px,env(safe-area-inset-right));display:grid;place-items:center;width:46px;height:46px;padding:0;border:1px solid #e8c77b88;border-radius:50%;background:#000b;color:var(--cream);font-size:28px;line-height:1;box-shadow:0 4px 18px #0006",
+        &[Ext::Media("(max-width:600px)", "top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:42px;height:42px;font-size:25px")],
+    )
+}
+
+pub(crate) fn presentation_audio_controls() -> String {
+    sx("display:flex;align-items:center;justify-content:center;gap:8px;flex:none")
 }
 
 pub(crate) fn presentation_footer_controls() -> String {
     sx("display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:16px")
 }
 
+pub(crate) fn presentation_repeat_control() -> String {
+    sx("display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 20px;border:1px solid #e8c77b99;border-radius:999px;background:#09251edb;color:var(--cream);font-weight:700")
+}
+
 pub(crate) fn audio_dock() -> String {
-    sxe("display:flex;align-items:center;justify-content:center;gap:10px;position:fixed;z-index:40;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);flex-wrap:nowrap;width:max-content;max-width:calc(100vw - 24px);padding:10px 14px;border:1px solid #e8c77b88;border-radius:999px;background:#071e19ed;box-shadow:0 8px 32px #000b;backdrop-filter:blur(12px)", &[Ext::Media("(max-width:600px)", "bottom:max(12px,env(safe-area-inset-bottom));gap:7px;padding:8px 10px")])
+    sxe("display:flex;align-items:center;justify-content:center;gap:10px;position:fixed;z-index:40;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);flex-wrap:nowrap;width:max-content;max-width:calc(100vw - 24px);padding:10px 14px;border:1px solid #e8c77b88;border-radius:999px;background:#071e19ed;box-shadow:0 8px 32px #000b;backdrop-filter:blur(12px)", &[Ext::Media("(max-width:600px)", "bottom:max(12px,env(safe-area-inset-bottom));gap:7px;padding:8px 10px;max-width:calc(100vw - 16px)")])
 }
 
 pub(crate) fn icon_control() -> String {
