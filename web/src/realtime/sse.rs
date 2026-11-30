@@ -24,11 +24,7 @@ impl Subscription {
         })
     }
 
-    fn listen(
-        &mut self,
-        event_name: &'static str,
-        callback: impl FnMut(web_sys::Event) + 'static,
-    ) {
+    fn listen(&mut self, event_name: &'static str, callback: impl FnMut(web_sys::Event) + 'static) {
         let handler = Closure::<dyn FnMut(web_sys::Event)>::new(callback);
         if self
             .source
