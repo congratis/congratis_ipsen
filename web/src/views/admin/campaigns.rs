@@ -206,22 +206,27 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     })
 }
 
-pub(crate) fn delete_campaign_dialog(
-    state: &AppState,
-    campaign: &CampaignAdminItem,
-) -> Dom {
+pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
     let state = state.clone();
     let campaign_id = campaign.id.clone();
     let campaign_name = campaign.name.clone();
     let invitation_count = campaign.participant_count;
     let participants = state.admin.campaign_participants.get_cloned();
-    let greeting_count = participants.as_ref()
+    let greeting_count = participants
+        .as_ref()
         .map(|items| items.iter().filter(|item| item.submitted).count())
         .unwrap_or(campaign.submitted_count);
-    let photo_count = participants.as_ref()
-        .map(|items| items.iter().filter(|item| item.avatar_filename.is_some()).count())
+    let photo_count = participants
+        .as_ref()
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| item.avatar_filename.is_some())
+                .count()
+        })
         .unwrap_or(0);
-    let likes = participants.as_ref()
+    let likes = participants
+        .as_ref()
         .map(|items| items.iter().map(|item| item.like_count).sum::<usize>())
         .unwrap_or(0);
     let dialog_id = format!("delete-campaign-{campaign_id}");
