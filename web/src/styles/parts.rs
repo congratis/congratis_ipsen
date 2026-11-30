@@ -229,15 +229,23 @@ pub(crate) fn greeting_counter() -> String {
 }
 
 pub(crate) fn presentation_overlay() -> String {
-    sxe(&format!("{MODAL};z-index:30;padding:20px"), &[
-        Ext::Pseudo(":not([open])", "display:none"),
-        Ext::Pseudo("::backdrop", "background:radial-gradient(ellipse at 50% 20%,#205644f5,#061a16f7 72%);backdrop-filter:blur(12px)"),
-        Ext::Media("(max-width:600px)", "padding:10px"),
-    ])
+    sxe(
+        &format!("{MODAL};z-index:30;padding:20px"),
+        &[
+            Ext::Pseudo(":not([open])", "display:none"),
+            Ext::Pseudo("::backdrop", "background:radial-gradient(ellipse at 50% 20%,#205644f5,#061a16f7 72%);backdrop-filter:blur(12px)"),
+            Ext::Media("(max-width:760px)", "display:block;padding:0;overflow:hidden"),
+        ],
+    )
 }
 pub(crate) fn presentation_card() -> String {
-    sxe("position:relative;width:min(56vw,760px);max-height:92vh;margin-left:auto;margin-right:clamp(16px,4vw,64px);overflow-y:auto;padding:clamp(24px,5vw,52px);padding-top:clamp(24px,4vw,44px);padding-bottom:96px;border:1px solid #e8c77b88;border-radius:26px;background:linear-gradient(145deg,#174336f5,#071e19f8);box-shadow:0 28px 100px #000b;text-align:center;touch-action:pan-y",
-        &[Ext::Media("(max-width:600px)", "width:min(100%,760px);max-height:calc(100dvh - 20px);margin:0 auto;padding:24px 14px 100px;overflow-y:auto;border-radius:18px")])
+    sxe(
+        "position:relative;width:min(56vw,760px);max-height:92vh;margin-left:auto;margin-right:clamp(16px,4vw,64px);overflow-y:auto;padding:clamp(24px,5vw,52px);padding-top:clamp(24px,4vw,44px);padding-bottom:96px;border:1px solid #e8c77b88;border-radius:26px;background:linear-gradient(145deg,#174336f5,#071e19f8);box-shadow:0 28px 100px #000b;text-align:center;touch-action:pan-y",
+        &[
+            Ext::Media("(max-width:760px)", "position:absolute;top:46%;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));left:10px;width:auto;max-width:none;max-height:none;margin:0;padding:16px 14px 18px;overflow-y:auto;overscroll-behavior:contain;border-radius:18px"),
+            Ext::Media("(max-width:760px) and (max-height:640px)", "top:40%;bottom:calc(76px + env(safe-area-inset-bottom));padding:12px"),
+        ],
+    )
 }
 pub(crate) fn presentation_content(finale: bool) -> String {
     if !finale {
@@ -252,17 +260,20 @@ pub(crate) fn presentation_content(finale: bool) -> String {
 pub(crate) fn presentation_author() -> String {
     sxe(
         "display:flex;justify-content:center;align-items:center;margin:0 auto 12px",
-        &[Ext::Media("(max-width:600px)", "margin-bottom:8px")],
+        &[Ext::Media("(max-width:760px)", "margin-bottom:8px")],
     )
 }
 pub(crate) fn presentation_avatar() -> String {
-    sxe("display:block;width:clamp(60px,7cqw,92px);height:clamp(60px,7cqw,92px);object-fit:cover;border-radius:50%;border:2px solid #e8c77b99;box-shadow:0 8px 28px #0008", &[Ext::Media("(max-width:600px)", "width:48px;height:48px")])
+    sxe("display:block;width:clamp(60px,7cqw,92px);height:clamp(60px,7cqw,92px);object-fit:cover;border-radius:50%;border:2px solid #e8c77b99;box-shadow:0 8px 28px #0008", &[Ext::Media("(max-width:760px)", "width:48px;height:48px")])
 }
 pub(crate) fn presentation_avatar_fallback() -> String {
-    sxe("display:grid;place-items:center;width:clamp(60px,7cqw,92px);height:clamp(60px,7cqw,92px);border-radius:50%;border:1px solid #e8c77b88;background:linear-gradient(145deg,#315b49,#102b22);color:var(--gold);font:600 clamp(22px,2.8cqw,34px) 'Playfair Display',serif;box-shadow:0 8px 28px #0008", &[Ext::Media("(max-width:600px)", "width:48px;height:48px;font-size:18px")])
+    sxe("display:grid;place-items:center;width:clamp(60px,7cqw,92px);height:clamp(60px,7cqw,92px);border-radius:50%;border:1px solid #e8c77b88;background:linear-gradient(145deg,#315b49,#102b22);color:var(--gold);font:600 clamp(22px,2.8cqw,34px) 'Playfair Display',serif;box-shadow:0 8px 28px #0008", &[Ext::Media("(max-width:760px)", "width:48px;height:48px;font-size:18px")])
 }
 pub(crate) fn presentation_quote() -> String {
-    sx("font:500 clamp(22px,3.2cqw,40px)/1.3 'Playfair Display',serif;quotes:'«' '»';margin-top:14px")
+    sxe(
+        "font:500 clamp(22px,3.2cqw,40px)/1.3 'Playfair Display',serif;quotes:'«' '»';margin-top:14px",
+        &[Ext::Media("(max-width:760px)", "font-size:clamp(18px,5vw,21px);line-height:1.45;margin-top:10px")],
+    )
 }
 
 pub(crate) fn presentation_title(finale: bool) -> String {
@@ -272,7 +283,10 @@ pub(crate) fn presentation_title(finale: bool) -> String {
             "font:600 clamp(38px,6vw,62px)/1.12 'Playfair Display',serif;color:var(--gold);margin:18px 0;text-shadow:0 3px 28px #e8bd6555",
         )
     } else {
-        sx(base)
+        sxe(
+            base,
+            &[Ext::Media("(max-width:760px)", "font-size:18px;margin-bottom:8px")],
+        )
     }
 }
 pub(crate) fn presentation_message(finale: bool) -> String {
@@ -284,12 +298,15 @@ pub(crate) fn presentation_message(finale: bool) -> String {
     };
     sxe(
         &format!("{base};{width}"),
-        &[Ext::Media("(max-width:600px)", "max-height:34vh")],
+        &[Ext::Media("(max-width:760px)", "max-height:18dvh;width:100%;font-size:17px;line-height:1.5;margin:12px auto")],
     )
 }
 
 pub(crate) fn presentation_counter() -> String {
-    sx("color:#c3d5c9;font-size:13px;font-variant-numeric:tabular-nums;margin:14px 0")
+    sxe(
+        "color:#c3d5c9;font-size:13px;font-variant-numeric:tabular-nums;margin:14px 0",
+        &[Ext::Media("(max-width:760px)", "font-size:12px;margin:8px 0")],
+    )
 }
 
 pub(crate) fn presentation_controls() -> String {
@@ -299,14 +316,14 @@ pub(crate) fn presentation_controls() -> String {
 pub(crate) fn presentation_round_control() -> String {
     sxe(
         "display:grid;place-items:center;flex:none;width:46px;height:46px;padding:0;border:1px solid #e8c77b88;border-radius:50%;background:#000b;color:var(--cream);font-size:20px;line-height:1;box-shadow:0 4px 18px #0006",
-        &[Ext::Media("(max-width:600px)", "width:42px;height:42px;font-size:18px")],
+        &[Ext::Media("(max-width:760px)", "width:40px;height:40px;font-size:17px")],
     )
 }
 
 pub(crate) fn presentation_exit_control() -> String {
     sxe(
         "position:fixed;z-index:45;top:max(18px,env(safe-area-inset-top));right:max(18px,env(safe-area-inset-right));display:grid;place-items:center;width:46px;height:46px;padding:0;border:1px solid #e8c77b88;border-radius:50%;background:#000b;color:var(--cream);font-size:28px;line-height:1;box-shadow:0 4px 18px #0006",
-        &[Ext::Media("(max-width:600px)", "top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:42px;height:42px;font-size:25px")],
+        &[Ext::Media("(max-width:760px)", "top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:40px;height:40px;font-size:24px")],
     )
 }
 
@@ -323,19 +340,19 @@ pub(crate) fn presentation_repeat_control() -> String {
 }
 
 pub(crate) fn audio_dock() -> String {
-    sxe("display:flex;align-items:center;justify-content:center;gap:10px;position:fixed;z-index:40;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);flex-wrap:nowrap;width:max-content;max-width:calc(100vw - 24px);padding:10px 14px;border:1px solid #e8c77b88;border-radius:999px;background:#071e19ed;box-shadow:0 8px 32px #000b;backdrop-filter:blur(12px)", &[Ext::Media("(max-width:600px)", "bottom:max(12px,env(safe-area-inset-bottom));gap:7px;padding:8px 10px;max-width:calc(100vw - 16px)")])
+    sxe("display:flex;align-items:center;justify-content:center;gap:10px;position:fixed;z-index:40;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);flex-wrap:nowrap;width:max-content;max-width:calc(100vw - 24px);padding:10px 14px;border:1px solid #e8c77b88;border-radius:999px;background:#071e19ed;box-shadow:0 8px 32px #000b;backdrop-filter:blur(12px)", &[Ext::Media("(max-width:760px)", "bottom:max(8px,env(safe-area-inset-bottom));gap:6px;padding:7px 8px;max-width:calc(100vw - 16px)")])
 }
 
 pub(crate) fn icon_control() -> String {
-    sxe(&format!("{PILL};padding:0;width:42px;height:42px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1"), &[Ext::Media("(max-width:600px)", "width:38px;height:38px;font-size:16px")])
+    sxe(&format!("{PILL};padding:0;width:42px;height:42px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1"), &[Ext::Media("(max-width:760px)", "width:36px;height:36px;font-size:15px")])
 }
 
 pub(crate) fn volume_control() -> String {
     sxe(
         "display:flex;align-items:center;gap:9px;margin:0 4px;color:#e6d8b7;font-size:12px",
         &[Ext::Media(
-            "(max-width:600px)",
-            "width:100%;justify-content:center;gap:6px",
+            "(max-width:760px)",
+            "justify-content:center;gap:5px;margin:0 2px",
         )],
     )
 }
@@ -347,22 +364,22 @@ pub(crate) fn volume_icon() -> String {
 pub(crate) fn volume_input() -> String {
     sxe(
         "margin:0;padding:0;accent-color:var(--gold);width:88px",
-        &[Ext::Media("(max-width:600px)", "width:70px")],
+        &[Ext::Media("(max-width:760px)", "width:60px")],
     )
 }
 
 /// Невидимые зоны тапа (только на мобильных).
 pub(crate) fn tap_zone(prev: bool) -> String {
     let side = if prev { "left:0" } else { "right:0" };
-    sxe("display:none", &[Ext::Media("(max-width:600px)", &format!("display:block;position:absolute;z-index:3;top:34%;bottom:30%;width:12%;padding:0;border:0;border-radius:0;background:transparent;opacity:0;touch-action:pan-y;{side}"))])
+    sxe("display:none", &[Ext::Media("(max-width:760px)", &format!("display:block;position:absolute;z-index:3;top:34%;bottom:30%;width:12%;padding:0;border:0;border-radius:0;background:transparent;opacity:0;touch-action:pan-y;{side}"))])
 }
 
 pub(crate) fn presentation_progress() -> String {
     sxe(
         "display:flex;gap:5px;width:100%;margin:0 0 24px",
         &[Ext::Media(
-            "(max-width:600px)",
-            "gap:3px;margin-bottom:18px",
+            "(max-width:760px)",
+            "position:fixed;z-index:46;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;width:auto;gap:3px;margin:0",
         )],
     )
 }
@@ -629,7 +646,10 @@ pub(crate) fn hello_name() -> String {
 
 /// Фоновая сцена полноэкранной презентации.
 pub(crate) fn presentation_scene() -> String {
-    sx("position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.78;mask-image:linear-gradient(to bottom,#000 65%,transparent 100%)")
+    sxe(
+        "position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.78;mask-image:linear-gradient(to bottom,#000 65%,transparent 100%)",
+        &[Ext::Media("(max-width:760px)", "height:60%;opacity:.9;mask-image:linear-gradient(to bottom,#000 70%,transparent 100%)")],
+    )
 }
 pub(crate) fn presentation_scene_world() -> String {
     let aspect = crate::views::ornaments::IMAGE_ASPECT;
