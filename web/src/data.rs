@@ -96,8 +96,14 @@ pub(crate) async fn load_greetings(state: AppState) {
     }
 }
 pub(crate) async fn load_campaigns(state: AppState) {
-    state.admin.campaigns_error.set(None);
-    state.admin.campaigns_error_hidden.set(false);
+    // Reconciliation runs after every SSE reconnect. Avoid emitting unchanged error
+    // signals: their subscribers rebuild DOM even when there is no visible state change.
+    if state.admin.campaigns_error.get_cloned().is_some() {
+        state.admin.campaigns_error.set(None);
+    }
+    if state.admin.campaigns_error_hidden.get() {
+        state.admin.campaigns_error_hidden.set(false);
+    }
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(items) => {
             let first_load = state.admin.campaigns.lock_ref().is_none();
@@ -137,8 +143,6 @@ pub(crate) async fn load_campaigns(state: AppState) {
             if campaigns_changed {
                 state.admin.campaigns.set(Some(items));
             }
-            state.admin.campaigns_error.set(None);
-            state.admin.campaigns_error_hidden.set(false);
             // Как в макете: при первой загрузке сразу открыта первая кампания (системная — такая же).
             if first_load && state.admin.selected_campaign.lock_ref().is_none() {
                 if let Some(first) = first {
@@ -155,8 +159,12 @@ pub(crate) async fn load_campaigns(state: AppState) {
     }
 }
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    state.admin.participants_error.set(None);
-    state.admin.participants_error_hidden.set(false);
+    if state.admin.participants_error.get_cloned().is_some() {
+        state.admin.participants_error.set(None);
+    }
+    if state.admin.participants_error_hidden.get() {
+        state.admin.participants_error_hidden.set(false);
+    }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
         Ok(items) => {
@@ -175,8 +183,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
                 },
             );
             state.admin.campaign_participants.set(Some(items));
-            state.admin.participants_error.set(None);
-            state.admin.participants_error_hidden.set(false);
+
         }
         Err(error) => {
             state.admin.participants_error.set(Some(error.to_string()));
@@ -208,9 +215,15 @@ pub(crate) async fn load_campaign(state: AppState) {
         "Не удалось загрузить параметры кампании",
         get_json::<CampaignSummary>("/api/campaign").await,
     ) {
-        state.campaign_count.set(summary.participant_count);
-        state.submitted_count.set(summary.submitted_count);
-        state.campaign_title.set(summary.campaign_name);
+        if state.campaign_count.get() != summary.participant_count {
+            state.campaign_count.set(summary.participant_count);
+        }
+        if state.submitted_count.get() != summary.submitted_count {
+            state.submitted_count.set(summary.submitted_count);
+        }
+        if state.campaign_title.get_cloned() != summary.campaign_name {
+            state.campaign_title.set(summary.campaign_name);
+        }
     }
 }
 
