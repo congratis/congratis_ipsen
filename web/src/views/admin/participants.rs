@@ -240,7 +240,7 @@ pub(crate) fn participants_grid(
         .class(styles::adm_grid())
         .children(participants.into_iter().map(clone!(state, invitation_base, refresh => move |participant| {
             let number = participant.ornament_number;
-            let display_name = participant.display_name.unwrap_or_default();
+            let display_name = participant.display_name.clone().unwrap_or_default();
             let participant_status = status(&participant);
             let like_count = participant.like_count;
             let can_manage_invitation = show_invitation_actions && !participant.activated && !participant.submitted && !participant.revoked;
