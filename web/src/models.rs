@@ -104,3 +104,51 @@ impl From<&[Participant]> for CampaignStats {
             })
     }
 }
+
+
+#[cfg(test)]
+mod campaign_stats_tests {
+    use super::{CampaignStats, Participant};
+
+    fn participant(submitted: bool, photo: bool, activated: bool, likes: usize) -> Participant {
+        Participant {
+            ornament_number: 1,
+            activated,
+            submitted,
+            revoked: false,
+            online: false,
+            filling: false,
+            display_name: None,
+            surname: None,
+            first_name: None,
+            avatar_filename: photo.then(|| "avatar.webp".to_owned()),
+            created_at: 0,
+            used_at: None,
+            like_count: likes,
+        }
+    }
+
+    #[test]
+    fn aggregates_campaign_stats_in_one_pass() {
+        let participants = [
+            participant(true, true, true, 3),
+            participant(false, false, true, 2),
+            participant(true, true, false, 1),
+        ];
+
+        assert_eq!(
+            CampaignStats::from(participants.as_slice()),
+            CampaignStats {
+                greetings: 2,
+                photos: 2,
+                likes: 6,
+                activated: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn empty_campaign_stats_are_zeroed() {
+        assert_eq!(CampaignStats::from([].as_slice()), CampaignStats::default());
+    }
+}
