@@ -778,8 +778,8 @@ fn invitation_actions(
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let campaign_id = invitation_base
-        .rsplit('/')
-        .next()
+        .strip_prefix("/api/admin/campaigns/")
+        .and_then(|path| path.strip_suffix("/invitations"))
         .unwrap_or_default()
         .to_owned();
     html!("div", {
