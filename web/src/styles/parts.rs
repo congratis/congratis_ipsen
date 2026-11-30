@@ -625,14 +625,32 @@ pub(crate) fn presentation_confetti_piece() -> String {
     sxe("position:absolute;top:-16px;width:8px;height:14px;border-radius:2px;opacity:.85;animation:confetti-fall 3.2s linear infinite", &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none;display:none")])
 }
 
+pub(crate) fn guest_online() -> String {
+    sx("display:inline-flex;align-items:center;margin:2px auto 0;padding:7px 13px;border:1px solid var(--line);border-radius:999px;background:#071e19d9;color:#d8e5d9;font-size:12px;font-variant-numeric:tabular-nums")
+}
 pub(crate) fn guest_scene() -> String {
-    sxe("position:relative;width:min(100%,760px);height:clamp(220px,42vh,420px);margin:18px auto 22px;overflow:hidden;border:1px solid var(--line);border-radius:20px;background:#10251e;box-shadow:0 22px 75px #0007", &[Ext::Media("(max-width:600px)", "height:32vh;min-height:210px;margin:14px auto 18px;border-radius:14px")])
+    sxe("position:relative;container-type:size;width:min(100%,1000px);height:clamp(300px,58vh,640px);margin:8px auto 18px;overflow:hidden;border:1px solid var(--line);border-radius:26px;background:#10251e;box-shadow:0 22px 75px #0007", &[Ext::Media("(max-width:600px)", "height:42vh;min-height:240px;margin:8px auto 14px;border-radius:14px")])
+}
+pub(crate) fn guest_scene_world() -> String {
+    let aspect = crate::views::ornaments::IMAGE_ASPECT;
+    sx(&format!("position:absolute;left:50%;top:50%;width:max(100cqw,calc(100cqh*{aspect}));aspect-ratio:2752/1536;transform:translate(-50%,-50%)"))
 }
 pub(crate) fn guest_scene_art() -> String {
-    sx("display:block;width:100%;height:100%;object-fit:cover;filter:brightness(.55) saturate(.75)")
+    sx("display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.55) saturate(.75)")
+}
+pub(crate) fn guest_hotspots() -> String {
+    sx("position:absolute;inset:0")
+}
+pub(crate) fn guest_ornament(mine: bool) -> String {
+    let base = "position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);border-radius:50%;color:#f4f0e5;font-size:10px;font-weight:700;box-shadow:inset -5px -6px 8px #0008,inset 3px 3px 6px #ffffff55,0 3px 8px #0008";
+    if mine {
+        sx(&format!("{base};width:clamp(28px,5.5cqh,44px);height:clamp(28px,5.5cqh,44px);border:2px solid #f0d58d;background:radial-gradient(circle at 32% 28%,#f4f1df,#9a9b8c 58%,#555b55);box-shadow:0 0 0 4px #e8c77b44,0 0 20px 6px #e8c77b88"))
+    } else {
+        sx(&format!("{base};width:clamp(22px,4.5cqh,36px);height:clamp(22px,4.5cqh,36px);border:1px solid #d4d2c7aa;background:radial-gradient(circle at 32% 28%,#c8c9c0,#777d78 58%,#3c4541);opacity:.82"))
+    }
 }
 pub(crate) fn guest_lock() -> String {
-    sx("position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:76px;height:76px;border:1px solid #e8c77b99;border-radius:50%;background:#071e19d9;box-shadow:0 8px 32px #0009;font-size:34px")
+    sx("position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:58px;height:58px;border:1px solid #e8c77b66;border-radius:50%;background:#071e19a8;box-shadow:0 8px 32px #0009;font-size:26px;opacity:.85")
 }
 
 /// Токенизированная оболочка формы участника.

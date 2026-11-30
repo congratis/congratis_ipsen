@@ -4,6 +4,24 @@ use crate::prelude::*;
 use crate::route::parse_invitation_input;
 use crate::state::AppState;
 use crate::styles;
+use crate::views::ornaments::ornament_positions_in_image;
+
+fn guest_ornaments(count: usize) -> Dom {
+    let points = ornament_positions_in_image(count);
+    html!("div", {
+        .class(styles::guest_hotspots())
+        .attr("aria-hidden", "true")
+        .children(points.iter().enumerate().map(|(index, (x, y))| {
+            let mine = index == 0;
+            html!("span", {
+                .class(styles::guest_ornament(mine))
+                .style("left", &format!("{x}%"))
+                .style("top", &format!("{y}%"))
+                .text(if mine { "вы" } else { "" })
+            })
+        }))
+    })
+}
 
 pub(crate) fn loading_screen() -> Dom {
     html!("main", {
@@ -22,13 +40,33 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
             .text("Ёлка добрых ")
             .child(html!("span", {.text("пожеланий")}))
         }))
+        .child(html!("div", {
+            .class(styles::guest_online())
+            .attr("aria-live", "polite")
+            .child(html!("span", {
+                .style("display", "inline-block")
+                .style("width", "7px")
+                .style("height", "7px")
+                .style("margin-right", "7px")
+                .style("border-radius", "50%")
+                .style("background", "#77d69a")
+                .style("box-shadow", "0 0 8px #77d69a")
+                .attr("aria-hidden", "true")
+            }))
+            .text_signal(state.realtime.online_count.signal().map(|count| format!("{count} онлайн")))
+        }))
         .child(html!("section", {
             .class(styles::guest_scene())
-            .attr("aria-label", "Запертая новогодняя ёлка")
-            .child(html!("img", {
-                .class(styles::guest_scene_art())
-                .attr("src", "/christmas-tree.webp")
-                .attr("alt", "Новогодняя ёлка, доступная по персональному приглашению")
+            .attr("aria-label", "Ёлка с закрытыми поздравлениями")
+            .attr("data-testid", "guest-scene")
+            .child(html!("div", {
+                .class(styles::guest_scene_world())
+                .child(html!("img", {
+                    .class(styles::guest_scene_art())
+                    .attr("src", "/christmas-tree.webp")
+                    .attr("alt", "Новогодняя ёлка")
+                }))
+                .child_signal(state.campaign_count.signal().map(|count| guest_ornaments(count)))
             }))
             .child(html!("div", {
                 .class(styles::guest_lock())
