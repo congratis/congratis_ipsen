@@ -604,8 +604,7 @@ pub(crate) fn participants_table(
                 .collect::<Vec<_>>();
             let shown = rows.len();
             Some(html!("div", {
-                .child(html!("div", {
-                    .child(table_shell(
+                .child(table_shell(
                         "Участники кампании",
                         table_head(),
                         html!("tbody", {
@@ -622,8 +621,7 @@ pub(crate) fn participants_table(
                                 participant_row(&state, participant, &invitation_base, refresh.clone())
                             }))
                         }),
-                    ))
-                }))
+                ))
                 .child(html!("p", {
                     .class(styles::adm_table_foot())
                     .text(&format!(
