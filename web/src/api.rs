@@ -137,3 +137,68 @@ pub(crate) async fn delete_json(
     api_request(request.send(), false).await?;
     Ok(())
 }
+
+
+/// Типизированные операции админского API.
+pub(crate) mod admin {
+    use super::{delete_json, post_empty, post_json, ApiError};
+    use crate::models::{CreateCampaignResponse, CreatedInvitation};
+    use serde::Deserialize;
+
+    #[derive(Debug, Deserialize)]
+    pub(crate) struct ReissuedInvitation {
+        pub(crate) token: String,
+    }
+
+    pub(crate) async fn create_campaign(
+        name: &str,
+        participant_count: i16,
+        csrf: &str,
+    ) -> Result<CreateCampaignResponse, ApiError> {
+        let body = serde_json::json!({
+            "name": name,
+            "participant_count": participant_count,
+        });
+        post_json("/api/admin/campaigns", &body, Some(csrf)).await
+    }
+
+    pub(crate) async fn delete_campaign(
+        campaign_id: &str,
+        confirm_name: &str,
+        csrf: &str,
+    ) -> Result<(), ApiError> {
+        let path = format!("/api/admin/campaigns/{campaign_id}");
+        let body = serde_json::json!({ "confirm_name": confirm_name });
+        delete_json(&path, &body, csrf).await
+    }
+
+    pub(crate) async fn add_invitations(
+        campaign_id: &str,
+        count: i16,
+        csrf: &str,
+    ) -> Result<Vec<CreatedInvitation>, ApiError> {
+        let path = format!("/api/admin/campaigns/{campaign_id}/invitations");
+        let body = serde_json::json!({ "count": count });
+        post_json(&path, &body, Some(csrf)).await
+    }
+
+    pub(crate) async fn reissue(
+        campaign_id: &str,
+        ornament_number: i16,
+        csrf: &str,
+    ) -> Result<ReissuedInvitation, ApiError> {
+        let path =
+            format!("/api/admin/campaigns/{campaign_id}/invitations/{ornament_number}/reissue");
+        post_json(&path, &serde_json::json!({}), Some(csrf)).await
+    }
+
+    pub(crate) async fn revoke(
+        campaign_id: &str,
+        ornament_number: i16,
+        csrf: &str,
+    ) -> Result<(), ApiError> {
+        let path =
+            format!("/api/admin/campaigns/{campaign_id}/invitations/{ornament_number}/revoke");
+        post_empty(&path, csrf).await
+    }
+}
