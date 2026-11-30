@@ -79,7 +79,10 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
 }
 pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
 
-/// Закрывает и удаляет диалог по id, затем возвращает фокус на вызвавший элемент.
+/// Закрывает нативный диалог и возвращает фокус.
+/// Удаление DOM-узла остаётся за владельцем дерева (Dominator/child_signal):
+/// ручной remove() здесь рассинхронизирует реальное DOM-дерево с virtual DOM
+/// и приводит к NotFoundError при следующем обновлении родителя.
 pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
     if let Some(dialog) = crate::browser::win()
         .and_then(|window| window.document())
@@ -89,7 +92,6 @@ pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
             if dialog.open() {
                 dialog.close();
             }
-            dialog.remove();
         }
     }
     restore_dialog_focus(state);
