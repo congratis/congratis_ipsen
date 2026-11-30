@@ -185,6 +185,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                     _ => { set_note(&state, format!("Количество новых приглашений должно быть от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)); return; }
                 };
                 let csrf = state.csrf();
+                let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
                     let created = admin_api::add_invitations(&campaign_id, count, &csrf).await?;
                     let links = created.into_iter().map(|invitation| InvitationLink {
