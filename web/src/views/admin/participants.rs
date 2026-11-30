@@ -153,7 +153,7 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
                 participants_table(
                     ready_state.clone(),
                     items,
-                    format!("/api/admin/campaigns/{ready_campaign_id}/invitations"),
+                    ready_campaign_id.clone(),
                     refresh,
                 )
             },
@@ -193,7 +193,6 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 };
                 let csrf = state.csrf();
                 let current = state.clone();
-                let path = format!("/api/admin/campaigns/{campaign_id}/invitations");
                 let refresh_campaign_id = campaign_id.clone();
                 spawn_local(async move {
                     match admin_api::add_invitations(&campaign_id, count, &csrf).await {
@@ -235,7 +234,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 invitations_list(
                     &ready_state,
                     items,
-                    format!("/api/admin/campaigns/{ready_campaign_id}/invitations"),
+                    ready_campaign_id.clone(),
                     refresh,
                 )
             },
@@ -247,7 +246,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
 fn invitations_list(
     state: &AppState,
     mut items: Vec<Participant>,
-    invitation_base: String,
+    campaign_id: String,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     items.sort_by_key(|item| item.ornament_number);
@@ -262,7 +261,7 @@ fn invitations_list(
             .style("flex-direction", "column")
             .style("gap", "8px")
             .children(items.iter().map(|item| {
-                invitation_row(state, item, &invitation_base, refresh.clone())
+                invitation_row(state, item, &campaign_id, refresh.clone())
             }))
         }))
         .child(html!("p", {
@@ -275,7 +274,7 @@ fn invitations_list(
 fn invitation_row(
     state: &AppState,
     participant: &Participant,
-    invitation_base: &str,
+    campaign_id: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let number = participant.ornament_number;
@@ -321,7 +320,7 @@ fn invitation_row(
             state,
             action_status,
             number,
-            invitation_base,
+            campaign_id,
             refresh,
         ))
     })
@@ -587,7 +586,7 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
 pub(crate) fn participants_table(
     state: AppState,
     participants: Vec<Participant>,
-    invitation_base: String,
+    campaign_id: String,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let total = participants.len();
@@ -596,7 +595,7 @@ pub(crate) fn participants_table(
     html!("section", {
         .apply_if(participants.iter().all(|item| !item.submitted), |b| b.child(no_greetings_reminder(&state)))
         .child(filter_bar(&filter, &participants))
-        .child_signal(filter.signal().map(clone!(state, participants, invitation_base, refresh => move |active| {
+        .child_signal(filter.signal().map(clone!(state, participants, campaign_id, refresh => move |active| {
             let rows = participants
                 .iter()
                 .filter(|item| filter_matches(active, item))
@@ -617,7 +616,7 @@ pub(crate) fn participants_table(
                                 }))
                             })))
                             .children(rows.into_iter().map(|participant| {
-                                participant_row(&state, participant, &invitation_base, refresh.clone())
+                                participant_row(&state, participant, &campaign_id, refresh.clone())
                             }))
                         }),
                 ))
@@ -650,7 +649,7 @@ fn table_head() -> Dom {
 fn participant_row(
     state: &AppState,
     participant: &Participant,
-    invitation_base: &str,
+    campaign_id: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let number = participant.ornament_number;
@@ -699,7 +698,7 @@ fn participant_row(
         .child(html!("td", {
             .class(styles::adm_td())
             .class(styles::adm_td_actions())
-            .child(actions_cell(state, participant_status, number, invitation_base, refresh))
+            .child(actions_cell(state, participant_status, number, campaign_id, refresh))
         }))
     })
 }
@@ -710,11 +709,11 @@ fn actions_cell(
     state: &AppState,
     participant_status: Status,
     number: i16,
-    invitation_base: &str,
+    campaign_id: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     match participant_status {
-        Status::Waiting => waiting_actions(state, number, invitation_base, refresh),
+        Status::Waiting => waiting_actions(state, number, campaign_id, refresh),
         Status::Revoked => html!("div", {
             .class(styles::adm_row_actions())
             .child(html!("button", {
@@ -740,12 +739,12 @@ fn actions_cell(
 fn waiting_actions(
     state: &AppState,
     number: i16,
-    invitation_base: &str,
+    campaign_id: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let more_open = Mutable::new(false);
     let state = state.clone();
-    let invitation_base = invitation_base.to_owned();
+    let campaign_id = campaign_id.to_owned();
     html!("div", {
         .class(styles::adm_row_actions())
         .child(html!("button", {
@@ -762,10 +761,10 @@ fn waiting_actions(
             .text("Ещё")
             .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
         }))
-        .child_signal(more_open.signal().map(clone!(state, invitation_base, refresh => move |open| {
+        .child_signal(more_open.signal().map(clone!(state, campaign_id, refresh => move |open| {
             open.then(|| html!("div", {
                 .style("flex-basis", "100%")
-                .child(invitation_actions(&state, number, &invitation_base, refresh.clone()))
+                .child(invitation_actions(&state, number, &campaign_id, refresh.clone()))
             }))
         })))
     })
@@ -774,14 +773,9 @@ fn waiting_actions(
 fn invitation_actions(
     state: &AppState,
     number: i16,
-    invitation_base: &str,
+    campaign_id: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
-    let campaign_id = invitation_base
-        .strip_prefix("/api/admin/campaigns/")
-        .and_then(|path| path.strip_suffix("/invitations"))
-        .unwrap_or_default()
-        .to_owned();
     html!("div", {
         .class(styles::adm_more_menu())
         .child(html!("button", {
