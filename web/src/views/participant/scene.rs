@@ -127,12 +127,24 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
                 .class(styles::hotspots())
                 .children(points.iter().enumerate().map(|(index, (x, y))| {
                     let number = (index + 1) as i16;
-                    let filled = state.greetings.lock_ref().iter().any(|g| g.ornament_number == number);
+                    let filled = clone!(state => move || {
+                        state.greetings.signal_ref(move |items| {
+                            items.iter().any(|greeting| greeting.ornament_number == number)
+                        }).dedupe()
+                    });
+                    let presenting = state.presentation.ornament.signal_cloned()
+                        .map(move |selected| selected == Some(number))
+                        .dedupe();
                     html!("span", {
                         .class(styles::ornament(points.len() > 20))
+                        .class_signal(styles::ornament_presenting(), presenting.clone())
                         .style("left", &format!("{x}%"))
                         .style("top", &format!("{y}%"))
-                        .style("background", styles::ornament_bg(filled))
+                        .style_signal("background", filled().map(styles::ornament_bg))
+                        .style_signal("outline", presenting.clone().map(|active| active.then_some("3px solid #fff4a8")))
+                        .style_signal("outline-offset", presenting.clone().map(|active| active.then_some("5px")))
+                        .style_signal("filter", presenting.clone().map(|active| active.then_some("brightness(1.8)")))
+                        .style_signal("z-index", presenting.map(|active| active.then_some("8")))
                         .style("pointer-events", "none")
                         .text(&number.to_string())
                     })
