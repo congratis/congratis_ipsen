@@ -21,6 +21,7 @@ pub(crate) fn show_form(state: AppState) {
     let dialog = html!("dialog", {
         .class(styles::overlay())
         .attr("id", "submission-dialog")
+        .attr("aria-modal", "true")
         .attr("aria-labelledby", "submission-title")
         .event(clone!(form_state => move |event: events::KeyDown| {
             if event.key() == "Escape" {
