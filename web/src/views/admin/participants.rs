@@ -9,6 +9,11 @@ use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
+
+async fn refresh_campaign(state: AppState, campaign_id: String) {
+    load_campaign_participants(state.clone(), &campaign_id).await;
+    load_campaigns(state).await;
+}
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::{
@@ -142,20 +147,7 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
                 "После активации приглашений участники появятся здесь.",
             ),
             move |items| {
-                let refresh_campaign_id = ready_campaign_id.clone();
-                let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
-                    let campaign_id = refresh_campaign_id.clone();
-                    spawn_local(async move {
-                        load_campaign_participants(current.clone(), &campaign_id).await;
-                        load_campaigns(current).await;
-                    });
-                });
-                participants_table(
-                    ready_state.clone(),
-                    items,
-                    ready_campaign_id.clone(),
-                    refresh,
-                )
+                participants_table(ready_state.clone(), items, ready_campaign_id.clone())
             },
         ))
     })
@@ -216,22 +208,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 "Приглашений пока нет",
                 "Добавьте приглашения, чтобы выдать участникам личные ссылки.",
             ),
-            move |items| {
-                let refresh_campaign_id = ready_campaign_id.clone();
-                let refresh: Rc<dyn Fn(AppState)> = Rc::new(move |current| {
-                    let campaign_id = refresh_campaign_id.clone();
-                    spawn_local(async move {
-                        load_campaign_participants(current.clone(), &campaign_id).await;
-                        load_campaigns(current).await;
-                    });
-                });
-                invitations_list(
-                    &ready_state,
-                    items,
-                    ready_campaign_id.clone(),
-                    refresh,
-                )
-            },
+            move |items| invitations_list(&ready_state, items, ready_campaign_id.clone()),
         ))
     })
 }
@@ -241,7 +218,6 @@ fn invitations_list(
     state: &AppState,
     mut items: Vec<Participant>,
     campaign_id: String,
-    refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     items.sort_by_key(|item| item.ornament_number);
     let total = items.len();
@@ -255,7 +231,7 @@ fn invitations_list(
             .style("flex-direction", "column")
             .style("gap", "8px")
             .children(items.iter().map(|item| {
-                invitation_row(state, item, &campaign_id, refresh.clone())
+                invitation_row(state, item, &campaign_id)
             }))
         }))
         .child(html!("p", {
@@ -269,7 +245,6 @@ fn invitation_row(
     state: &AppState,
     participant: &Participant,
     campaign_id: &str,
-    refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let number = participant.ornament_number;
     let revoked = participant.revoked;
@@ -581,7 +556,6 @@ pub(crate) fn participants_table(
     state: AppState,
     participants: Vec<Participant>,
     campaign_id: String,
-    refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let total = participants.len();
     let filter = state.admin.participant_filter.clone();
@@ -589,7 +563,7 @@ pub(crate) fn participants_table(
     html!("section", {
         .apply_if(participants.iter().all(|item| !item.submitted), |b| b.child(no_greetings_reminder(&state)))
         .child(filter_bar(&filter, &participants))
-        .child_signal(filter.signal().map(clone!(state, participants, campaign_id, refresh => move |active| {
+        .child_signal(filter.signal().map(clone!(state, participants, campaign_id => move |active| {
             let rows = participants
                 .iter()
                 .filter(|item| filter_matches(active, item))
@@ -610,7 +584,7 @@ pub(crate) fn participants_table(
                                 }))
                             })))
                             .children(rows.into_iter().map(|participant| {
-                                participant_row(&state, participant, &campaign_id, refresh.clone())
+                                participant_row(&state, participant, &campaign_id)
                             }))
                         }),
                 ))
@@ -644,7 +618,6 @@ fn participant_row(
     state: &AppState,
     participant: &Participant,
     campaign_id: &str,
-    refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let number = participant.ornament_number;
     let participant_status = status(participant);
@@ -692,7 +665,7 @@ fn participant_row(
         .child(html!("td", {
             .class(styles::adm_td())
             .class(styles::adm_td_actions())
-            .child(actions_cell(state, participant_status, number, campaign_id, refresh))
+            .child(actions_cell(state, participant_status, number, campaign_id))
         }))
     })
 }
@@ -704,10 +677,9 @@ fn actions_cell(
     participant_status: Status,
     number: i16,
     campaign_id: &str,
-    refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     match participant_status {
-        Status::Waiting => waiting_actions(state, number, campaign_id, refresh),
+        Status::Waiting => waiting_actions(state, number, campaign_id),
         Status::Revoked => html!("div", {
             .class(styles::adm_row_actions())
             .child(html!("button", {
@@ -734,7 +706,6 @@ fn waiting_actions(
     state: &AppState,
     number: i16,
     campaign_id: &str,
-    refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let more_open = Mutable::new(false);
     let state = state.clone();
@@ -755,10 +726,10 @@ fn waiting_actions(
             .text("Ещё")
             .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
         }))
-        .child_signal(more_open.signal().map(clone!(state, campaign_id, refresh => move |open| {
+        .child_signal(more_open.signal().map(clone!(state, campaign_id => move |open| {
             open.then(|| html!("div", {
                 .style("flex-basis", "100%")
-                .child(invitation_actions(&state, number, &campaign_id, refresh.clone()))
+                .child(invitation_actions(&state, number, &campaign_id))
             }))
         })))
     })
@@ -768,7 +739,6 @@ fn invitation_actions(
     state: &AppState,
     number: i16,
     campaign_id: &str,
-    refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
     let campaign_id = campaign_id.to_owned();
     html!("div", {
@@ -777,10 +747,9 @@ fn invitation_actions(
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Перевыпустить ссылку")
-            .event(clone!(state, refresh, campaign_id => move |event: events::Click| {
+            .event(clone!(state, campaign_id => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 let csrf = state.csrf();
-                let refresh = refresh.clone();
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
                     let data = admin_api::reissue(&campaign_id, number, &csrf).await?;
@@ -791,7 +760,7 @@ fn invitation_actions(
                         url,
                     }]);
                     open_dialog("admin-links-dialog");
-                    refresh(current);
+                    refresh_campaign(current, campaign_id).await;
                     Ok(None)
                 });
             }))
@@ -800,15 +769,14 @@ fn invitation_actions(
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Отозвать")
-            .event(clone!(state, refresh, campaign_id => move |_: events::Click| {
+            .event(clone!(state, campaign_id => move |_: events::Click| {
                 let confirmed = confirm(&format!("Отозвать приглашение для шара №{number}? Ссылка перестанет работать."));
                 if !confirmed { return; }
                 let csrf = state.csrf();
-                let refresh = refresh.clone();
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
                     admin_api::revoke(&campaign_id, number, &csrf).await?;
-                    refresh(current);
+                    refresh_campaign(current, campaign_id).await;
                     Ok(None)
                 });
             }))
