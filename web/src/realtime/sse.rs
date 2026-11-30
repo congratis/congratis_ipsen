@@ -1,8 +1,8 @@
 //! Реалтайм через Server-Sent Events.
 
 use crate::avatars::preload_avatar_images;
-use crate::data::{load_campaign, load_greetings, refresh_admin_participants};
-use crate::models::RealtimeGreeting;
+use crate::data::{load_campaign, load_greetings, refresh_admin_participants, upsert};
+use crate::models::{greeting_from_event, RealtimeGreeting};
 use crate::prelude::*;
 use crate::state::{AppState, EventSourceConnection, RealtimeState};
 
@@ -48,32 +48,11 @@ pub(crate) fn connect_events(state: AppState) {
                         // The admin's public tree is the legacy campaign; named campaign
                         // greetings update only their own admin status lists.
                         if !is_admin || event.campaign_id == congratis_domain::LEGACY_CAMPAIGN_ID {
-                            let greeting = Greeting {
-                                ornament_number: event.ornament_number,
-                                display_name: event.display_name,
-                                surname: event.surname.unwrap_or_default(),
-                                first_name: event.first_name.unwrap_or_default(),
-                                avatar_url: event
-                                    .avatar_filename
-                                    .map(|filename| format!("/avatars/{filename}")),
-                                message: event.message,
-                                like_count: 0,
-                                liked_by_me: false,
-                            };
+                            let greeting = greeting_from_event(event);
                             preload_avatar_images(std::slice::from_ref(&greeting));
-                            let mut all = greeting_state.greetings.lock_mut();
-                            if let Some(old) = all
-                                .iter_mut()
-                                .find(|g| g.ornament_number == greeting.ornament_number)
-                            {
-                                *old = greeting;
-                            } else {
-                                all.push(greeting);
-                            }
-                            all.sort_by_key(|item| item.ornament_number);
-                            let submitted_count = all.len();
-                            drop(all);
-                            greeting_state.submitted_count.set(submitted_count);
+                            let all = upsert(greeting_state.greetings.get_cloned(), greeting);
+                            greeting_state.submitted_count.set(all.len());
+                            greeting_state.greetings.set(all);
                         }
 
                         if is_admin {
