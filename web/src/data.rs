@@ -111,7 +111,15 @@ pub(crate) async fn load_campaigns(state: AppState) {
             );
             if let Some(selected) = state.admin.selected_campaign.get_cloned() {
                 if let Some(updated) = items.iter().find(|item| item.id == selected.id) {
-                    state.admin.selected_campaign.set(Some(updated.clone()));
+                    // SSE reconnects reconcile the campaign list. Avoid emitting an identical
+                    // selection: that would rebuild the entire admin workspace on every open.
+                    let changed = selected.name != updated.name
+                        || selected.participant_count != updated.participant_count
+                        || selected.submitted_count != updated.submitted_count
+                        || selected.online_count != updated.online_count;
+                    if changed {
+                        state.admin.selected_campaign.set(Some(updated.clone()));
+                    }
                 }
             }
             let first_load = state.admin.campaigns.lock_ref().is_none();
