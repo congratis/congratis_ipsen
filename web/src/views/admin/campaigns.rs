@@ -1,10 +1,10 @@
 //! Админка: кампании.
 
 use crate::api::{delete_json, post_json};
+use crate::browser::invite_url;
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger};
 use crate::models::{CampaignAdminItem, CampaignStats, CreateCampaignResponse, InvitationLink};
-use crate::browser::invite_url;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -213,8 +213,15 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
     let campaign_name = campaign.name.clone();
     let invitation_count = campaign.participant_count;
     let participants = state.admin.campaign_participants.get_cloned();
-    let stats = participants.as_deref().map(CampaignStats::from).unwrap_or_default();
-    let greeting_count = if participants.is_some() { stats.greetings } else { campaign.submitted_count };
+    let stats = participants
+        .as_deref()
+        .map(CampaignStats::from)
+        .unwrap_or_default();
+    let greeting_count = if participants.is_some() {
+        stats.greetings
+    } else {
+        campaign.submitted_count
+    };
     let photo_count = stats.photos;
     let likes = stats.likes;
     let dialog_id = format!("delete-campaign-{campaign_id}");

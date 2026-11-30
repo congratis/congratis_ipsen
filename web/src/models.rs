@@ -82,7 +82,6 @@ pub(crate) struct InvitationLink {
     pub(crate) url: String,
 }
 
-
 /// Однопроходная сводка по участникам кампании.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CampaignStats {
@@ -94,12 +93,14 @@ pub(crate) struct CampaignStats {
 
 impl From<&[Participant]> for CampaignStats {
     fn from(participants: &[Participant]) -> Self {
-        participants.iter().fold(Self::default(), |mut stats, participant| {
-            stats.greetings += participant.submitted as usize;
-            stats.photos += participant.avatar_filename.is_some() as usize;
-            stats.likes += participant.like_count;
-            stats.activated += participant.activated as usize;
-            stats
-        })
+        participants
+            .iter()
+            .fold(Self::default(), |mut stats, participant| {
+                stats.greetings += participant.submitted as usize;
+                stats.photos += participant.avatar_filename.is_some() as usize;
+                stats.likes += participant.like_count;
+                stats.activated += participant.activated as usize;
+                stats
+            })
     }
 }
