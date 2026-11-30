@@ -250,7 +250,10 @@ pub(crate) fn presentation_content(finale: bool) -> String {
     ])
 }
 pub(crate) fn presentation_author() -> String {
-    sxe("display:flex;justify-content:center;align-items:center;margin:0 auto 12px", &[Ext::Media("(max-width:600px)", "margin-bottom:8px")])
+    sxe(
+        "display:flex;justify-content:center;align-items:center;margin:0 auto 12px",
+        &[Ext::Media("(max-width:600px)", "margin-bottom:8px")],
+    )
 }
 pub(crate) fn presentation_avatar() -> String {
     sxe("display:block;width:clamp(60px,7cqw,92px);height:clamp(60px,7cqw,92px);object-fit:cover;border-radius:50%;border:2px solid #e8c77b99;box-shadow:0 8px 28px #0008", &[Ext::Media("(max-width:600px)", "width:48px;height:48px")])
