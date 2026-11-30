@@ -231,7 +231,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                 }))),
                 block_escape: false,
             },
-            || html!("section", {
+            |close_button| html!("section", {
                 .class(styles::adm_dialog_box())
                 .child(html!("div", {.class(styles::kicker_center()).text("ОПАСНАЯ ЗОНА")}))
                 .child(html!("h2", {
