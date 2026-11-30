@@ -25,6 +25,7 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
                         state.selected.set(Some(greeting));
                         open_dialog("greeting-dialog");
                     } else {
+                        remember_dialog_trigger(&state, &event);
                         show_form(state.clone());
                     }
                 }
