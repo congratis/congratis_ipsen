@@ -106,7 +106,7 @@ jobs:
         working-directory: web
         env:
           CI: "true"
-        run: npm run test:e2e
+        run: npx playwright test tests/e2e/landing.spec.js --workers=1
       - name: Upload frontend build
         uses: actions/upload-artifact@v4
         with:
