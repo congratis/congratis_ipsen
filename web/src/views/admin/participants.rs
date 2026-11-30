@@ -690,6 +690,8 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
     let more_open = Mutable::new(false);
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
+    let trigger_id = format!("invitation-actions-trigger-{number}");
+    let menu_id = format!("invitation-actions-{number}");
     html!("div", {
         .class(styles::adm_row_actions())
         .child(html!("button", {
@@ -702,13 +704,40 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
         .child(html!("button", {
             .class(styles::adm_item_button())
             .attr("type", "button")
+            .attr("id", &trigger_id)
+            .attr("aria-controls", &menu_id)
             .attr_signal("aria-expanded", aria_bool(more_open.signal()))
             .text("Ещё")
-            .event(clone!(more_open => move |_: events::Click| more_open.set(!more_open.get())))
+            .event(clone!(state, more_open => move |event: events::Click| {
+                remember_dialog_trigger(&state, &event);
+                more_open.set(!more_open.get());
+            }))
         }))
-        .child_signal(more_open.signal().map(clone!(state, campaign_id => move |open| {
+        .child_signal(more_open.signal().map(clone!(state, campaign_id, more_open, trigger_id, menu_id => move |open| {
             open.then(|| html!("div", {
                 .style("flex-basis", "100%")
+                .attr("id", &menu_id)
+                .attr("role", "group")
+                .attr("aria-label", &format!("Действия для шара №{number}"))
+                .event(clone!(more_open, trigger_id => move |event: events::KeyDown| {
+                    if event.key() == "Escape" {
+                        event.prevent_default();
+                        more_open.set(false);
+                        let id = trigger_id.clone();
+                        if let Some(window) = web_sys::window() {
+                            let callback = Closure::once_into_js(move || {
+                                if let Some(element) = web_sys::window()
+                                    .and_then(|window| window.document())
+                                    .and_then(|document| document.get_element_by_id(&id))
+                                    .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+                                {
+                                    let _ = element.focus();
+                                }
+                            });
+                            let _ = window.request_animation_frame(callback.unchecked_ref());
+                        }
+                    }
+                }))
                 .child(invitation_actions(&state, number, &campaign_id))
             }))
         })))
@@ -723,8 +752,7 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Перевыпустить ссылку")
-            .event(clone!(state, campaign_id => move |event: events::Click| {
-                remember_dialog_trigger(&state, &event);
+            .event(clone!(state, campaign_id => move |_: events::Click| {
                 let csrf = state.csrf();
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
