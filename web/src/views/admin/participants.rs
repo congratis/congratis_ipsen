@@ -583,7 +583,7 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
 }
 
 /// Таблица участников: №, участник, статус, лайки, действия. Фильтры по группам
-/// включаются `show_filters`; выбранная группа хранится в `AdminState`.
+/// фильтр выбранной группы хранится в `AdminState`.
 pub(crate) fn participants_table(
     state: AppState,
     participants: Vec<Participant>,
@@ -717,26 +717,28 @@ fn actions_cell(
     invitation_base: &str,
     refresh: Rc<dyn Fn(AppState)>,
 ) -> Dom {
-    let action = match participant_status {
+    match participant_status {
         Status::Waiting => waiting_actions(state, number, invitation_base, refresh),
-        Status::Revoked => html!("button", {
-            .class(styles::adm_unavailable_button())
-            .attr("type", "button")
-            .attr("disabled", "")
-            .attr("title", "Отозванное приглашение пока нельзя вернуть: сервер не поддерживает восстановление.")
-            .text("Вернуть")
+        Status::Revoked => html!("div", {
+            .class(styles::adm_row_actions())
+            .child(html!("button", {
+                .class(styles::adm_unavailable_button())
+                .attr("type", "button")
+                .attr("disabled", "")
+                .attr("title", "Отозванное приглашение пока нельзя вернуть: сервер не поддерживает восстановление.")
+                .text("Вернуть")
+            }))
         }),
         Status::Submitted | Status::Filling | Status::Online | Status::Activated => {
-            html!("span", {
-                .class(styles::muted())
-                .text("—")
+            html!("div", {
+                .class(styles::adm_row_actions())
+                .child(html!("span", {
+                    .class(styles::muted())
+                    .text("—")
+                }))
             })
         }
-    };
-    html!("div", {
-        .class(styles::adm_row_actions())
-        .child(action)
-    })
+    }
 }
 
 fn waiting_actions(
@@ -749,6 +751,7 @@ fn waiting_actions(
     let state = state.clone();
     let invitation_base = invitation_base.to_owned();
     html!("div", {
+        .class(styles::adm_row_actions())
         .child(html!("button", {
             .class(styles::adm_unavailable_button())
             .attr("type", "button")
