@@ -416,8 +416,8 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
         .child_signal(map_ref! {
             let campaigns = state.admin.campaigns.signal_cloned(),
             let error = state.admin.campaigns_error.signal_cloned(),
-            let hidden = state.admin.campaigns_error_hidden.signal()
-        } => (campaigns.clone(), error.clone(), hidden).map(clone!(state => move |(campaigns, error, hidden)| {
+            let hidden = state.admin.campaigns_error_hidden.signal() => (campaigns.clone(), error.clone(), hidden)
+        }.map(clone!(state => move |(campaigns, error, hidden)| {
             if campaigns.is_some() {
                 error.map(|error| {
                     let retry_state = state.clone();

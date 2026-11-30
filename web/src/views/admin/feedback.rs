@@ -39,7 +39,7 @@ pub(crate) fn load_error(
                 .text("Повторить")
                 .event(move |_: events::Click| retry())
             }))
-            .apply_if(!hidden, |b| b.child(html!("button", {
+            .apply_if(!hidden, move |b| b.child(html!("button", {
                 .class(styles::adm_item_button())
                 .attr("type", "button")
                 .text("Скрыть")
@@ -84,7 +84,7 @@ pub(crate) fn stale_data_notice(
                 .text("Обновить")
                 .event(move |_: events::Click| retry())
             }))
-            .apply_if(!hidden, |b| b.child(html!("button", {
+            .apply_if(!hidden, move |b| b.child(html!("button", {
                 .class(styles::adm_item_button())
                 .attr("type", "button")
                 .text("Скрыть")
