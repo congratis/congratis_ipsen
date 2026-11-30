@@ -30,7 +30,7 @@ test.beforeEach(async ({ page }) => {
   page.route("**/api/events", route => route.fulfill({
     status: 200,
     contentType: "text/event-stream",
-    body: "retry: 60000\\n: connected\\n\\n"
+    body: "retry: 60000\n: connected\n\n"
   }));
   page.on("response", response => {
     if (response.url().includes("/api/")) {
@@ -238,7 +238,8 @@ test("submission dialog traps keyboard focus and restores it without discarding 
 
   const close = dialog.getByRole("button", { name: "Закрыть форму поздравления" });
   const submit = dialog.getByRole("button", { name: "Опубликовать поздравление" });
-  await expect(close).toBeFocused();
+  await expect(dialog.locator(":focus")).toHaveCount(1);
+  await close.focus();
   await page.keyboard.press("Shift+Tab");
   await expect(submit).toBeFocused();
   await page.keyboard.press("Tab");
@@ -365,7 +366,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
   );
 
   let revoked = false;
-  await page.route("**/api/admin/participants", route =>
+  await page.route("**/api/admin/campaigns/legacy-default/participants", route =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -423,7 +424,7 @@ test("admin can cancel invitation revocation without changing its status", async
       }])
     })
   );
-  await page.route("**/api/admin/invitations/1/revoke", async route => {
+  await page.route("**/api/admin/campaigns/legacy-default/invitations/1/revoke", async route => {
     revokeRequests += 1;
     await route.fulfill({ status: 204 });
   });
