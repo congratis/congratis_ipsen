@@ -27,6 +27,23 @@ pub(crate) struct RealtimeGreeting {
     pub(crate) avatar_filename: Option<String>,
     pub(crate) message: String,
 }
+
+/// Преобразует SSE DTO в модель поздравления участника.
+pub(crate) fn greeting_from_event(event: RealtimeGreeting) -> Greeting {
+    Greeting {
+        ornament_number: event.ornament_number,
+        display_name: event.display_name,
+        surname: event.surname.unwrap_or_default(),
+        first_name: event.first_name.unwrap_or_default(),
+        avatar_url: event
+            .avatar_filename
+            .map(|filename| format!("/avatars/{filename}")),
+        message: event.message,
+        like_count: 0,
+        liked_by_me: false,
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[allow(dead_code)]
 pub(crate) struct Participant {

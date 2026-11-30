@@ -100,9 +100,9 @@ pub(crate) async fn load_campaigns(state: AppState) {
     state.admin.campaigns_error.set(None);
     state.admin.campaigns_error_hidden.set(false);
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
-        Ok(mut items) => {
+        Ok(items) => {
             let previous = state.admin.campaigns.get_cloned().unwrap_or_default();
-            let mut items = carry_over(items, &previous, |item| item.id.clone(), |item, old| {
+            let items = carry_over(items, &previous, |item| item.id.clone(), |item, old| {
                 item.online_count = old.online_count;
             });
             if let Some(selected) = state.admin.selected_campaign.get_cloned() {
@@ -135,7 +135,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
     state.admin.participants_error_hidden.set(false);
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
-        Ok(mut items) => {
+        Ok(items) => {
             let previous = state
                 .admin
                 .campaign_participants
@@ -256,7 +256,7 @@ mod reducer_tests {
             item.online = previous.online;
         });
 
-        assert_eq!(merged[0].online, true);
-        assert_eq!(merged[1].online, false);
+        assert!(merged[0].online);
+        assert!(!merged[1].online);
     }
 }
