@@ -246,7 +246,6 @@ pub(crate) fn exit_presentation(state: AppState) {
     restore_dialog_focus(&state);
 }
 
-
 #[cfg(test)]
 mod navigation_tests {
     use super::{key_action, step, KeyAction, Layer};
@@ -284,7 +283,10 @@ mod navigation_tests {
     #[test]
     fn key_action_maps_presentation_controls_and_respects_editing() {
         let layer = Layer::Presentation { editing: false };
-        assert_eq!(key_action(layer, "Escape"), Some(KeyAction::ExitPresentation));
+        assert_eq!(
+            key_action(layer, "Escape"),
+            Some(KeyAction::ExitPresentation)
+        );
         assert_eq!(key_action(layer, "ArrowLeft"), Some(KeyAction::Prev));
         assert_eq!(key_action(layer, "ArrowRight"), Some(KeyAction::Next));
         assert_eq!(key_action(layer, " "), Some(KeyAction::TogglePause));
