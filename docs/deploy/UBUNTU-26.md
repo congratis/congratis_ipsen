@@ -97,7 +97,11 @@ Also make a protected copy of the current `.env` and note the old app image ID:
 ```bash
 sudo cp -a .env "/opt/congratis/backups/env-${STAMP}"
 docker image inspect congratis:rethinkdb --format '{{.Id}}'
+docker image tag congratis:rethinkdb "congratis:rollback:${STAMP}"
+docker image tag congratis-nginx:1.30.8 "congratis-nginx:rollback:${STAMP}"
 ```
+
+These rollback tags must be created **before** rebuilding either image. Keep the same `STAMP` value for the deployment session.
 
 ## 3. Update the checkout
 
@@ -234,13 +238,7 @@ The script `deploy/scripts/smoke-test-api.sh` is an integration test, not a read
 
 ## 8. Rollback
 
-Before replacing the old app image, save it under a dated tag:
-
-```bash
-docker image tag congratis:rethinkdb "congratis:rollback:${STAMP}"
-```
-
-If the new app is unhealthy, restore the previous app image and recreate only the app container:
+The old app and Nginx images were tagged in step 2 before the build. If the new app is unhealthy, restore the previous app image and recreate only the app container:
 
 ```bash
 docker image tag "congratis:rollback:${STAMP}" congratis:rethinkdb
@@ -248,7 +246,7 @@ docker compose up -d --no-build --no-deps --force-recreate app
 docker compose logs --tail=100 app
 ```
 
-If Nginx configuration is the problem, inspect `docker compose logs nginx` and the mounted certificate paths before changing anything. Keep the RethinkDB volume and backups untouched during rollback.
+If Nginx configuration is the problem, restore its saved image tag with `docker image tag "congratis-nginx:rollback:${STAMP}" congratis-nginx:1.30.8`, then run `docker compose up -d --no-build --no-deps --force-recreate nginx`. Inspect `docker compose logs nginx` and the mounted certificate paths before changing anything. Keep the RethinkDB volume and backups untouched during rollback.
 
 ---
 
