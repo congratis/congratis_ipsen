@@ -220,12 +220,7 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     };
     html!("article", {
         .class(styles::adm_item())
-        .class_signal(
-            styles::adm_item_selected(),
-            state.admin.selected_campaign.signal_ref(move |selected| {
-                selected.as_ref().is_some_and(|item| item.id == campaign_id)
-            }),
-        )
+        .class_signal(styles::adm_item_selected(), state.admin.selected_campaign.signal_ref(move |selected| selected.as_ref().is_some_and(|item| item.id == campaign_id)))
         .attr("data-testid", "admin-item")
         .child(html!("div", {
             .style("display", "flex")

@@ -16,10 +16,7 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
         .child(html!("div", {
             .class(styles::adm_workspace())
             .child(html!("div", {
-                .class_signal(
-                    styles::adm_mobile_sidebar_hidden(),
-                    state.admin.selected_campaign.signal_ref(|selected| selected.is_some()),
-                )
+                .class_signal(styles::adm_mobile_sidebar_hidden(), state.admin.selected_campaign.signal_ref(|selected| selected.is_some()))
                 .child(sidebar(state.clone()))
             }))
             .child(html!("section", {
