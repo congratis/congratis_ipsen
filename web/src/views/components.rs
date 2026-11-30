@@ -174,6 +174,40 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
     })
 }
 
+/// Общая оболочка таблицы админки; сохраняет единые классы и доступное имя.
+pub(crate) fn table_shell(label: &'static str, head: Dom, body: Dom) -> Dom {
+    html!("div", {
+        .class(styles::adm_table_wrap())
+        .child(html!("table", {
+            .class(styles::adm_table())
+            .attr("aria-label", label)
+            .child(head)
+            .child(body)
+        }))
+    })
+}
+
+/// Заголовочная ячейка таблицы с едиными семантическими атрибутами.
+pub(crate) fn th(label: &'static str) -> Dom {
+    html!("th", {
+        .class(styles::adm_th())
+        .attr("scope", "col")
+        .text(label)
+    })
+}
+
+/// Заголовочная ячейка для действий: доступна скринридеру, но визуально скрыта.
+pub(crate) fn th_sr_only(label: &'static str) -> Dom {
+    html!("th", {
+        .class(styles::adm_th())
+        .attr("scope", "col")
+        .child(html!("span", {
+            .class(styles::adm_sr_only())
+            .text(label)
+        }))
+    })
+}
+
 pub(crate) fn field(
     label: &'static str,
     placeholder: &'static str,
