@@ -72,32 +72,14 @@ pub(crate) fn reset_session_state(state: &AppState) {
     clear_presentation_timeout(state);
     state.greetings.set(Vec::new());
     state.leaderboard.set(Vec::new());
-    state.admin.campaigns.set(None);
-    state.admin.selected_campaign.set(None);
-    state.admin.campaign_participants.set(None);
-    state.admin.campaign_invite_count.set("5".into());
-    state.admin.campaign_name.set(String::new());
     state.campaign_title.set(String::new());
     state.campaign_count.set(0);
     state.submitted_count.set(0);
-    state.realtime.online_count.set(0);
     state.selected.set(None);
-    state.presentation.active.set(false);
-    state.presentation.paused.set(false);
-    state.presentation.music_playing.set(false);
-    state.presentation.index.set(0);
-    state.presentation.ornament.set(None);
-    state.admin.invite_url.set(String::new());
-    state.admin.invite_urls.set(Vec::new());
-    state.submission.name.set(String::new());
-    state.submission.first_name.set(String::new());
-    state.submission.avatar_data_url.set(None);
-    state.submission.message.set(String::new());
-    state.admin.admin_name.set(String::new());
-    state.admin.admin_password.set(String::new());
-    state.admin.campaign_creating.set(false);
-    state.submission.submitting.set(false);
-    state.admin.logging_in.set(false);
+    state.presentation.reset_for_session();
+    state.admin.reset_for_session();
+    state.submission.reset_for_session();
+    state.realtime.reset_for_session();
     state.note.set(String::new());
 }
 
