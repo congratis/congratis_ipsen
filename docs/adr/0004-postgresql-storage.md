@@ -95,7 +95,7 @@ The following state changes must be one PostgreSQL transaction each:
 6. **Campaign phase advance:** lock the campaign row with `SELECT ... FOR UPDATE`; compare `expected_phase`, validate transition and preconditions, update phase, deactivate unsubmitted invitations, revoke their sessions, and insert `phase_changed` outbox event in one transaction. A concurrent second advance observes the new phase and returns `PHASE_MISMATCH`. No RethinkDB CAS or separate transition reconciler is needed for these relational writes.
 7. **Campaign deletion:** transactionally mark `deleting` and persist the avatar filename snapshot; delete filesystem assets idempotently outside the DB transaction; then delete campaign in a second transaction with FK cascades. Keep deletion retryable because filesystem operations cannot join a SQL transaction.
 
-Use explicit row locks/conditional updates and unique constraints for race-sensitive operations. Do not rely on read-then-write checks without a database constraint or lock.
+Use explicit row locks/conditional updates and unique constraints for race-sensitive operations. For campaign-scoped writes, use a consistent lock order: lock the campaign row first (`FOR SHARE` for ordinary phase-gated operations; `FOR UPDATE` for phase advance/deletion), then lock the invitation/voter slot row when needed. This makes in-flight submissions/likes finish before a phase advance and avoids inconsistent lock ordering. Do not rely on read-then-write checks without a database constraint or lock.
 
 ### 2.5 Realtime delivery
 
