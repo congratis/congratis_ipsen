@@ -32,20 +32,27 @@ impl Drop for Timer {
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
     pub(crate) index: Mutable<usize>,
-    pub(crate) ornament: Mutable<Option<i16>>,
     pub(crate) paused: Mutable<bool>,
-    pub(crate) timer: Rc<RefCell<Option<Timer>>>,
+    pub(crate) timer_task_started: Mutable<bool>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
 }
 impl PresentationState {
+    /// Орнамент всегда выводится из индекса и актуального списка поздравлений.
+    pub(crate) fn ornament_signal(&self, greetings: &Mutable<Vec<Greeting>>) -> impl futures_signals::signal::Signal<Item = Option<i16>> {
+        map_ref! {
+            let index = self.index.signal(),
+            let greetings = greetings.signal_cloned() =>
+                greetings.get(*index).map(|greeting| greeting.ornament_number)
+        }
+    }
+
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
         self.paused.set(false);
         self.index.set(0);
-        self.ornament.set(None);
         self.music_playing.set(false);
     }
 
@@ -53,9 +60,8 @@ impl PresentationState {
         Self {
             active: Mutable::new(false),
             index: Mutable::new(0),
-            ornament: Mutable::new(None),
             paused: Mutable::new(false),
-            timer: Rc::new(RefCell::new(None)),
+            timer_task_started: Mutable::new(false),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),
@@ -284,7 +290,6 @@ impl AppState {
             .unwrap_or_default()
     }
 }
-
 
 #[cfg(test)]
 mod tests {
