@@ -153,10 +153,8 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                             if current == value { "0" } else { "-1" }
                         }))
                 })
-                .apply_if(!look.is_tab(), |builder| {
-                    builder.attr_signal("aria-pressed", selected.signal().map(move |current| {
-                        if current == value { "true" } else { "false" }
-                    }))
+                .apply_if(!is_tab, |builder| {
+                    builder.attr_signal("aria-pressed", crate::browser::aria_bool(is_sel()))
                 })
                 .text(&display_text)
                 .event(clone!(selected => move |_: events::Click| selected.set(value)))
