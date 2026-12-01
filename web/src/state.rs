@@ -73,13 +73,11 @@ impl PresentationState {
 }
 
 /// Возвращает орнамент текущего слайда только при активной презентации.
-pub(crate) fn current_ornament(
-    active: bool,
-    index: usize,
-    greetings: &[Greeting],
-) -> Option<i16> {
+pub(crate) fn current_ornament(active: bool, index: usize, greetings: &[Greeting]) -> Option<i16> {
     if active {
-        greetings.get(index).map(|greeting| greeting.ornament_number)
+        greetings
+            .get(index)
+            .map(|greeting| greeting.ornament_number)
     } else {
         None
     }
@@ -131,7 +129,10 @@ pub(crate) enum ParticipantFilter {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Remote<T> {
     Loading,
-    Ready { data: T, stale_error: Option<String> },
+    Ready {
+        data: T,
+        stale_error: Option<String>,
+    },
     Failed(String),
 }
 
@@ -194,7 +195,8 @@ impl AdminState {
 #[derive(Clone)]
 pub(crate) struct RealtimeState {
     pub(crate) sse_connection: Rc<RefCell<Option<crate::realtime::sse::Subscription>>>,
-    pub(crate) presence_connection: Rc<RefCell<Option<crate::realtime::presence::PresenceConnection>>>,
+    pub(crate) presence_connection:
+        Rc<RefCell<Option<crate::realtime::presence::PresenceConnection>>>,
     pub(crate) online_count: Mutable<usize>,
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
 }
