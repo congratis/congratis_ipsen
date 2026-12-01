@@ -1,6 +1,7 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
+use crate::presentation::Cursor;
 use crate::prelude::*;
 use std::cell::Cell;
 
@@ -26,6 +27,7 @@ macro_rules! session_state {
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
     pub(crate) index: Mutable<usize>,
+    pub(crate) cursor: Mutable<Cursor>,
     pub(crate) paused: Mutable<bool>,
     pub(crate) timer_task_started: Rc<Cell<bool>>,
     pub(crate) music_muted: Mutable<bool>,
@@ -55,6 +57,7 @@ impl PresentationState {
         self.active.set(false);
         self.paused.set(false);
         self.index.set(0);
+        self.cursor.set(Cursor::End);
         self.music_playing.set(false);
     }
 
@@ -62,6 +65,7 @@ impl PresentationState {
         Self {
             active: Mutable::new(false),
             index: Mutable::new(0),
+            cursor: Mutable::new(Cursor::End),
             paused: Mutable::new(false),
             timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),

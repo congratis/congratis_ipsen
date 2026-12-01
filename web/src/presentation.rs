@@ -135,18 +135,18 @@ pub(crate) fn toggle_presentation_fullscreen() {
     }
 }
 
-/// Возвращает индекс слайда, для которого должен идти таймер.
+/// Возвращает идентичность слайда, для которого должен идти таймер.
+/// Финальный экран и неактивная/приостановленная презентация не запускают отсчёт.
 pub(crate) fn timer_target(
     active: bool,
     paused: bool,
-    index: usize,
-    total: usize,
-) -> Option<usize> {
-    (active && !paused && index < total).then_some(index)
+    cursor: Cursor,
+) -> Option<Cursor> {
+    (active && !paused && matches!(cursor, Cursor::Greeting(_))).then_some(cursor)
 }
 
-/// Таймер запускается один раз; дедупликация не позволяет обновлениям списка
-/// (например, лайкам и SSE) перезапускать отсчёт того же слайда.
+/// Таймер привязан к ornament_number, а не к позиции в изменяемом списке.
+/// Вставки и удаления не перезапускают отсчёт текущего слайда.
 pub(crate) fn start_presentation_timer(state: &AppState) {
     if state.presentation.timer_task_started.get() {
         return;
@@ -157,34 +157,54 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
         map_ref! {
             let active = state.presentation.active.signal(),
             let paused = state.presentation.paused.signal(),
-            let index = state.presentation.index.signal(),
-            let greetings = state.greetings.signal_cloned() =>
-                timer_target(*active, *paused, *index, greetings.len())
+            let cursor = state.presentation.cursor.signal() =>
+                timer_target(*active, *paused, *cursor)
         }
         .dedupe()
-        .map_future(|index| async move {
-            match index {
-                Some(index) => {
+        .map_future(|cursor| async move {
+            match cursor {
+                Some(cursor) => {
                     TimeoutFuture::new(SLIDE_MS).await;
-                    Some(index)
+                    Some(cursor)
                 }
                 None => std::future::pending().await,
             }
         })
         .filter_map(|fired| fired.flatten())
-        .for_each(clone!(current => move |index| {
-            if let Some(index) = index {
-                let total = current.greetings.lock_ref().len();
-                set_presentation_index(&current, step(index, total, 1));
+        .for_each(clone!(current => move |fired_cursor| {
+            if current.presentation.cursor.get() == fired_cursor {
+                let next = {
+                    let greetings = current.greetings.lock_ref();
+                    next(&greetings, fired_cursor)
+                };
+                set_presentation_cursor(&current, next);
             }
             async {}
         })),
     );
 }
 
+/// Совместимый setter для индексных контролов на переходном этапе.
+/// Cursor остаётся источником идентичности для таймера.
 pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
-    let total = state.greetings.lock_ref().len();
-    state.presentation.index.set(index.min(total));
+    let cursor = {
+        let greetings = state.greetings.lock_ref();
+        greetings
+            .get(index)
+            .map(|greeting| Cursor::Greeting(greeting.ornament_number))
+            .unwrap_or(Cursor::End)
+    };
+    set_presentation_cursor(state, cursor);
+}
+
+/// Устанавливает стабильную идентичность слайда и синхронизирует legacy-индекс.
+pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
+    let index = {
+        let greetings = state.greetings.lock_ref();
+        position(&greetings, cursor)
+    };
+    state.presentation.cursor.set(cursor);
+    state.presentation.index.set(index);
 }
 pub(crate) fn step_prev(state: &AppState) {
     let current = state.presentation.index.get();
@@ -390,11 +410,17 @@ mod navigation_tests {
     fn timer_target_tracks_only_a_runnable_slide() {
         use super::timer_target;
 
-        assert_eq!(timer_target(false, false, 0, 3), None);
-        assert_eq!(timer_target(true, true, 0, 3), None);
-        assert_eq!(timer_target(true, false, 3, 3), None);
-        assert_eq!(timer_target(true, false, 0, 3), Some(0));
-        assert_eq!(timer_target(true, false, 2, 3), Some(2));
+        assert_eq!(timer_target(false, false, Cursor::Greeting(1)), None);
+        assert_eq!(timer_target(true, true, Cursor::Greeting(1)), None);
+        assert_eq!(timer_target(true, false, Cursor::End), None);
+        assert_eq!(
+            timer_target(true, false, Cursor::Greeting(1)),
+            Some(Cursor::Greeting(1))
+        );
+        assert_eq!(
+            timer_target(true, false, Cursor::Greeting(7)),
+            Some(Cursor::Greeting(7))
+        );
     }
 
     #[test]
