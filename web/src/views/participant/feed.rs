@@ -90,6 +90,10 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
             .attr("aria-label", &format!("{}Нравится: {} лайков", if greeting.liked_by_me { "Убрать отметку. " } else { "Нравится. " }, greeting.like_count))
             .attr("title", if is_own { "Своё поздравление нельзя лайкнуть" } else if !can_like { "Лайки доступны участникам" } else { "Нравится" })
             .apply_if(!can_like, |builder| builder.attr("disabled", ""))
+            .prop_signal("disabled", state.pending_likes.signal_ref({
+                let number = greeting.ornament_number;
+                move |pending| !can_like || pending.contains(&number)
+            }))
             .class(styles::feed_like_button())
             .style_signal("color", state.greetings.signal_ref({
                 let number = greeting.ornament_number;
