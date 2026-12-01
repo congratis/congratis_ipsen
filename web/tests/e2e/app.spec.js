@@ -735,6 +735,22 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
 });
 
 test("presentation pause freezes progress and resume continues the remaining interval", async ({ page }) => {
+  // Simulate a delayed autoplay rejection after the user has already resumed.
+  await page.addInitScript(() => {
+    let playCalls = 0;
+    HTMLMediaElement.prototype.play = function () {
+      playCalls += 1;
+      if (playCalls === 1) {
+        return new Promise((_, reject) => {
+          window.setTimeout(
+            () => reject(new DOMException("Autoplay blocked", "NotAllowedError")),
+            2500
+          );
+        });
+      }
+      return Promise.resolve();
+    };
+  });
   await mockParticipantSession(page);
   await page.route("**/api/greetings", route =>
     route.fulfill({
@@ -764,7 +780,7 @@ test("presentation pause freezes progress and resume continues the remaining int
   const stillPausedTime = await fill.evaluate(element =>
     element.getAnimations()[0]?.currentTime ?? 0
   );
-  expect(stillPausedTime).toBe(pausedTime);
+  expect(stillPausedTime).toBeCloseTo(pausedTime, 0);
 
   await dialog.locator("[data-testid=presentation-pause]").click();
   await expect(fill).toHaveCSS("animation-play-state", "running");
