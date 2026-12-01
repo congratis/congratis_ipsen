@@ -1,8 +1,8 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
-use crate::presentation::Cursor;
 use crate::prelude::*;
+use crate::presentation::Cursor;
 use std::cell::Cell;
 
 macro_rules! session_state {

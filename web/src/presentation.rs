@@ -137,11 +137,7 @@ pub(crate) fn toggle_presentation_fullscreen() {
 
 /// Возвращает идентичность слайда, для которого должен идти таймер.
 /// Финальный экран и неактивная/приостановленная презентация не запускают отсчёт.
-pub(crate) fn timer_target(
-    active: bool,
-    paused: bool,
-    cursor: Cursor,
-) -> Option<Cursor> {
+pub(crate) fn timer_target(active: bool, paused: bool, cursor: Cursor) -> Option<Cursor> {
     (active && !paused && matches!(cursor, Cursor::Greeting(_))).then_some(cursor)
 }
 
