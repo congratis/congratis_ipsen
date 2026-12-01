@@ -16,13 +16,14 @@ fn step_button(
     delta: i16,
     min: i16,
     max: i16,
-    label: &'static str,
+    label: &str,
 ) -> Dom {
     let symbol = if delta < 0 { "−" } else { "+" };
+    let aria_label = label.to_owned();
     html!("button", {
         .class(styles::adm_item_button())
         .attr("type", "button")
-        .attr("aria-label", label)
+        .attr("aria-label", &aria_label)
         .prop_signal("disabled", value.signal().map(move |current| {
             if delta < 0 { current <= min } else { current >= max }
         }))
@@ -38,7 +39,7 @@ fn stepper(value: &Mutable<i16>, min: i16, max: i16, label: &'static str) -> Dom
         .style("display", "flex")
         .style("align-items", "center")
         .style("gap", "10px")
-        .child(step_button(value, -1, min, max, &format!("Уменьшить {label}").leak()))
+        .child(step_button(value, -1, min, max, &format!("Уменьшить {label}")))
         .child(html!("output", {
             .style("min-width", "64px")
             .style("text-align", "center")
@@ -47,7 +48,7 @@ fn stepper(value: &Mutable<i16>, min: i16, max: i16, label: &'static str) -> Dom
             .attr("aria-live", "polite")
             .text_signal(value.signal().map(|current| current.to_string()))
         }))
-        .child(step_button(value, 1, min, max, &format!("Увеличить {label}").leak()))
+        .child(step_button(value, 1, min, max, &format!("Увеличить {label}")))
         .child(html!("span", {
             .class(styles::muted())
             .text(&format!("от {min} до {max}"))
