@@ -1,14 +1,16 @@
 //! Админка: участники кампании.
 
 use crate::api::admin as admin_api;
-use crate::browser::{aria_bool, bind, confirm, invite_url};
+use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
-use crate::models::{CampaignAdminItem, InvitationLink, Participant};
+use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
+use std::cmp::Reverse;
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -65,7 +67,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             .attr("id", "campaign-tabpanel")
                             .attr("role", "tabpanel")
                             .attr("tabindex", "0")
-                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", tab.index()))
+                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab)))
                             .child(match tab {
                                 AdminTab::Participants => participants_tab(campaign_ctx.clone()),
                                 AdminTab::Invitations => invitations_tab(campaign_ctx.clone()),
@@ -93,6 +95,24 @@ fn participants_tab(ctx: CampaignCtx) -> Dom {
     })
 }
 
+const INVITE_RANGE: RangeInclusive<i16> =
+    congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS;
+
+fn parse_invite_count(value: &str) -> Result<i16, String> {
+    value
+        .trim()
+        .parse::<i16>()
+        .ok()
+        .filter(|count| INVITE_RANGE.contains(count))
+        .ok_or_else(|| {
+            format!(
+                "Количество новых приглашений должно быть от {} до {}",
+                congratis_domain::MIN_CAMPAIGN_PARTICIPANTS,
+                congratis_domain::MAX_CAMPAIGN_PARTICIPANTS
+            )
+        })
+}
+
 fn invitations_tab(ctx: CampaignCtx) -> Dom {
     let ready_ctx = ctx.clone();
     html!("section", {
@@ -113,9 +133,12 @@ fn invitations_tab(ctx: CampaignCtx) -> Dom {
             .text("Добавить приглашения")
             .event(clone!(ctx => move |event: events::Click| {
                 remember_dialog_trigger(&ctx.state, &event);
-                let count = match ctx.state.admin.campaign_invite_count.get_cloned().parse::<i16>() {
-                    Ok(value) if (congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).contains(&value) => value,
-                    _ => { set_note(&ctx.state, format!("Количество новых приглашений должно быть от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)); return; }
+                let count = match parse_invite_count(&ctx.state.admin.campaign_invite_count.get_cloned()) {
+                    Ok(count) => count,
+                    Err(error) => {
+                        set_note(&ctx.state, error);
+                        return;
+                    }
                 };
                 let csrf = ctx.state.csrf();
                 let campaign_id = ctx.id.clone();
@@ -153,9 +176,7 @@ fn invitations_list(state: &AppState, mut items: Vec<Participant>, campaign_id: 
             .text("Ссылка показывается один раз. После выдачи её можно только перевыпустить.")
         }))
         .child(html!("div", {
-            .style("display", "flex")
-            .style("flex-direction", "column")
-            .style("gap", "8px")
+            .class(styles::adm_invitation_items())
             .children(items.iter().map(|item| {
                 invitation_row(state, item, &campaign_id)
             }))
@@ -180,22 +201,11 @@ fn invitation_row(state: &AppState, participant: &Participant, campaign_id: &str
     };
     let issued = invitation_issued_date(participant.created_at);
     html!("article", {
-        .style("display", "flex")
-        .style("align-items", "center")
-        .style("justify-content", "space-between")
-        .style("gap", "12px")
-        .style("padding", "12px")
-        .style("border", "1px solid var(--line)")
-        .style("border-radius", "12px")
-        .style("background", "#071e19a8")
+        .class(styles::adm_invitation_row())
         .child(html!("div", {
-            .style("display", "flex")
-            .style("flex-direction", "column")
-            .style("gap", "5px")
+            .class(styles::adm_invitation_details())
             .child(html!("div", {
-                .style("display", "flex")
-                .style("align-items", "center")
-                .style("gap", "9px")
+                .class(styles::adm_invitation_identity())
                 .child(html!("strong", {.text(&format!("Шар №{number}"))}))
                 .child(html!("span", {
                     .class(styles::adm_status(tone))
@@ -216,20 +226,10 @@ fn invitation_issued_date(timestamp: i64) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(
         timestamp.saturating_mul(1000) as f64,
     ));
-    let month = match date.get_month() {
-        0 => "янв",
-        1 => "фев",
-        2 => "мар",
-        3 => "апр",
-        4 => "мая",
-        5 => "июн",
-        6 => "июл",
-        7 => "авг",
-        8 => "сен",
-        9 => "окт",
-        10 => "ноя",
-        _ => "дек",
-    };
+    const MONTHS: [&str; 12] = [
+        "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
+    ];
+    let month = MONTHS.get(date.get_month() as usize).copied().unwrap_or("дек");
     format!("выдана {} {month}", date.get_date())
 }
 
@@ -240,17 +240,9 @@ fn leaderboard_tab(ctx: CampaignCtx) -> Dom {
             state.admin.campaign_participants.signal_cloned(),
             "Загружаем рейтинг…",
             |_| crate::views::admin::feedback::empty_state("Не удалось загрузить рейтинг", "Повторите загрузку с помощью кнопки выше."),
-            || crate::views::admin::feedback::empty_state("Рейтинг пока пуст", "Лайки появятся здесь после первых голосов за поздравления."),
-            move |mut items| {
-                items.sort_by(|a, b| {
-                    b.like_count
-                        .cmp(&a.like_count)
-                        .then_with(|| a.ornament_number.cmp(&b.ornament_number))
-                });
-                let ranked = items
-                    .into_iter()
-                    .filter(|item| item.submitted && item.like_count > 0)
-                    .collect::<Vec<_>>();
+            || ranking_empty_state(),
+            move |items| {
+                let ranked = ranking(items);
                 if ranked.is_empty() {
                     crate::views::admin::feedback::empty_state(
                         "Рейтинг пока пуст",
@@ -260,12 +252,11 @@ fn leaderboard_tab(ctx: CampaignCtx) -> Dom {
                     html!("div", {
                         .class(styles::adm_leaderboard())
                         .children(ranked.into_iter().enumerate().map(|(index, participant)| {
-                            let name = participant.display_name.unwrap_or_else(|| {
-                                format!("Шар №{}", participant.ornament_number)
-                            });
-                            let avatar = participant
-                                .avatar_filename
-                                .map(|filename| format!("/avatars/{filename}"));
+                            let name = participant
+                                .display_name()
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| format!("Шар №{}", participant.ornament_number));
+                            let avatar = participant.avatar_url();
                             html!("article", {
                                 .class(styles::adm_leaderboard_row())
                                 .child(html!("span", {
@@ -278,7 +269,7 @@ fn leaderboard_tab(ctx: CampaignCtx) -> Dom {
                                     avatar,
                                 ))
                                 .child(html!("strong", {
-                                    .style("flex", "1")
+                                    .class(styles::adm_leaderboard_name())
                                     .text(&name)
                                 }))
                                 .child(html!("b", {
@@ -310,31 +301,21 @@ fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
                     .prop("value", &campaign.name)
                 }))
             }))
-            .child(html!("button", {
-                .class(styles::adm_unavailable_button())
-                .style("margin-top", "10px")
-                .attr("type", "button")
-                .attr("disabled", "")
-                .attr("title", "Переименование кампании пока не поддерживается серверным API.")
-                .text("Сохранить название")
-            }))
+            .child(unavailable_button(
+                "Сохранить название",
+                "Переименование кампании пока не поддерживается серверным API.",
+            ))
             .child(html!("h3", {.class(styles::adm_settings_title()).text("Экспорт")}))
             .child(html!("div", {
                 .class(styles::adm_links_actions())
-                .child(html!("button", {
-                    .class(styles::adm_unavailable_button())
-                    .attr("type", "button")
-                    .attr("disabled", "")
-                    .attr("title", "Администратор пока не может читать поздравления именованной кампании: нужен отдельный API.")
-                    .text("Поздравления CSV")
-                }))
-                .child(html!("button", {
-                    .class(styles::adm_unavailable_button())
-                    .attr("type", "button")
-                    .attr("disabled", "")
-                    .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
-                    .text("Ссылки CSV")
-                }))
+                .child(unavailable_button(
+                    "Поздравления CSV",
+                    "Администратор пока не может читать поздравления именованной кампании: нужен отдельный API.",
+                ))
+                .child(unavailable_button(
+                    "Ссылки CSV",
+                    "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.",
+                ))
             }))
         }))
         .child(danger_zone(state, campaign, protected))
@@ -356,6 +337,13 @@ fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) 
         }))
         .apply_if(!protected, |b| b.child(delete_campaign_dialog(state, campaign)))
     })
+}
+
+fn admin_tab_index(tab: AdminTab) -> usize {
+    ADMIN_TAB_OPTIONS
+        .iter()
+        .position(|(option, _)| *option == tab)
+        .unwrap_or_default()
 }
 
 const ADMIN_TAB_OPTIONS: [(AdminTab, &str); 4] = [
@@ -383,23 +371,25 @@ const FILTERS: [(ParticipantFilter, &str); 5] = [
 ];
 
 /// Попадает ли участник в выбранную группу (по единому статусу, см. `status`).
-pub(crate) fn filter_matches(filter: ParticipantFilter, participant: &Participant) -> bool {
-    let status = status(participant);
-    match filter {
-        ParticipantFilter::All => true,
-        ParticipantFilter::Submitted => status == Status::Submitted,
-        ParticipantFilter::Filling => status == Status::Filling,
-        ParticipantFilter::Waiting => {
-            matches!(status, Status::Online | Status::Activated | Status::Waiting)
+impl ParticipantFilter {
+    fn matches(self, participant_status: Status) -> bool {
+        match self {
+            Self::All => true,
+            Self::Submitted => participant_status == Status::Submitted,
+            Self::Filling => participant_status == Status::Filling,
+            Self::Waiting => matches!(
+                participant_status,
+                Status::Online | Status::Activated | Status::Waiting
+            ),
+            Self::Revoked => participant_status == Status::Revoked,
         }
-        ParticipantFilter::Revoked => status == Status::Revoked,
     }
 }
 
 fn count_matching(items: &[Participant], filter: ParticipantFilter) -> usize {
     items
         .iter()
-        .filter(|item| filter_matches(filter, item))
+        .filter(|item| filter.matches(status(item)))
         .count()
 }
 
@@ -436,17 +426,17 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
             .text("Копировать текст напоминания")
             .event(clone!(state, reminder => move |_: events::Click| {
                 let current = state.clone();
-                if let Some(window) = web_sys::window() {
-                    let promise = window.navigator().clipboard().write_text(&reminder);
-                    spawn_local(async move {
-                        match JsFuture::from(promise).await {
-                            Ok(_) => set_note(&current, "Текст напоминания скопирован."),
-                            Err(_) => set_note(&current, "Не удалось скопировать текст. Проверьте разрешение браузера на буфер обмена."),
-                        }
-                    });
-                } else {
-                    set_note(&current, "Буфер обмена недоступен в этом браузере.");
-                }
+                let current = current.clone();
+                spawn_local(async move {
+                    set_note(
+                        &current,
+                        if copy_text(&reminder).await {
+                            "Текст напоминания скопирован."
+                        } else {
+                            "Не удалось скопировать текст. Проверьте разрешение браузера."
+                        },
+                    );
+                });
             }))
         }))
     })
@@ -468,7 +458,7 @@ pub(crate) fn participants_table(
         .child_signal(filter.signal().map(clone!(state, participants, campaign_id => move |active| {
             let rows = participants
                 .iter()
-                .filter(|item| filter_matches(active, item))
+                .filter(|item| active.matches(status(item)))
                 .collect::<Vec<_>>();
             let shown = rows.len();
             Some(html!("div", {
@@ -519,15 +509,9 @@ fn table_head() -> Dom {
 fn participant_row(state: &AppState, participant: &Participant, campaign_id: &str) -> Dom {
     let number = participant.ornament_number;
     let participant_status = status(participant);
-    let name = participant
-        .display_name
-        .clone()
-        .filter(|name| !name.trim().is_empty());
+    let name = participant.display_name().map(str::to_owned);
     let named = participant.surname.is_some() || participant.first_name.is_some();
-    let avatar = participant
-        .avatar_filename
-        .as_ref()
-        .map(|filename| format!("/avatars/{filename}"));
+    let avatar = participant.avatar_url();
     let surname = participant.surname.clone().unwrap_or_default();
     let first_name = participant.first_name.clone().unwrap_or_default();
     let likes = if participant.submitted {
@@ -580,13 +564,10 @@ fn actions_cell(
         Status::Waiting => waiting_actions(state, number, campaign_id),
         Status::Revoked => html!("div", {
             .class(styles::adm_row_actions())
-            .child(html!("button", {
-                .class(styles::adm_unavailable_button())
-                .attr("type", "button")
-                .attr("disabled", "")
-                .attr("title", "Отозванное приглашение пока нельзя вернуть: сервер не поддерживает восстановление.")
-                .text("Вернуть")
-            }))
+            .child(unavailable_button(
+                "Вернуть",
+                "Отозванное приглашение пока нельзя вернуть: сервер не поддерживает восстановление.",
+            ))
         }),
         Status::Submitted | Status::Filling | Status::Online | Status::Activated => {
             html!("div", {
@@ -616,13 +597,10 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                 crate::browser::after_frames(1, move || crate::browser::focus_id(&id));
             }
         }))
-        .child(html!("button", {
-            .class(styles::adm_unavailable_button())
-            .attr("type", "button")
-            .attr("disabled", "")
-            .attr("title", "Старые одноразовые ссылки нельзя восстановить: сервер хранит только хеш токена.")
-            .text("Копировать ссылку")
-        }))
+        .child(unavailable_button(
+            "Копировать ссылку",
+            "Старые одноразовые ссылки нельзя восстановить: сервер хранит только хеш токена.",
+        ))
         .child(html!("button", {
             .class(styles::adm_item_button())
             .attr("type", "button")
@@ -637,7 +615,7 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
         }))
         .child(html!("div", {
             .style_signal("display", more_open.signal().map(|open| if open { "flex" } else { "none" }))
-            .style("flex-basis", "100%")
+            .class(styles::adm_invitation_menu())
             .attr("id", &menu_id)
             .attr("role", "group")
             .attr("aria-label", &format!("Действия для шара №{number}"))
@@ -689,6 +667,29 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
             }))
         }))
     })
+}
+
+fn unavailable_button(label: &str, reason: &str) -> Dom {
+    html!("button", {
+        .class(styles::adm_unavailable_button())
+        .attr("type", "button")
+        .attr("disabled", "")
+        .attr("title", reason)
+        .text(label)
+    })
+}
+
+fn ranking(mut participants: Vec<Participant>) -> Vec<Participant> {
+    participants.retain(|participant| participant.submitted && participant.like_count > 0);
+    participants.sort_by_key(|participant| (Reverse(participant.like_count), participant.ornament_number));
+    participants
+}
+
+fn ranking_empty_state() -> Dom {
+    crate::views::admin::feedback::empty_state(
+        "Рейтинг пока пуст",
+        "Лайки появятся здесь после первых голосов за поздравления.",
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -798,6 +799,37 @@ mod status_tests {
     }
 
     #[test]
+    fn invite_count_parser_trims_and_enforces_campaign_bounds() {
+        assert_eq!(parse_invite_count(" 5 "), Ok(5));
+        assert!(parse_invite_count("0").is_err());
+        assert!(parse_invite_count("not-a-number").is_err());
+        assert!(parse_invite_count("999999").is_err());
+    }
+
+    #[test]
+    fn ranking_filters_before_sorting_and_breaks_ties_by_ornament() {
+        let mut low = participant(true, false, false, false, false);
+        low.ornament_number = 9;
+        low.like_count = 2;
+        let mut high_tie = participant(true, false, false, false, false);
+        high_tie.ornament_number = 3;
+        high_tie.like_count = 5;
+        let mut high = participant(true, false, false, false, false);
+        high.ornament_number = 1;
+        high.like_count = 5;
+        let mut unsubmitted = participant(false, false, false, false, false);
+        unsubmitted.ornament_number = 0;
+        unsubmitted.like_count = 100;
+        let mut no_likes = participant(true, false, false, false, false);
+        no_likes.ornament_number = 2;
+        let ranked = ranking(vec![low, high_tie, unsubmitted, no_likes, high]);
+        assert_eq!(
+            ranked.iter().map(|p| p.ornament_number).collect::<Vec<_>>(),
+            vec![1, 3, 9]
+        );
+    }
+
+    #[test]
     fn submitted_status_has_highest_priority() {
         assert_eq!(
             status(&participant(true, true, true, true, true)),
@@ -807,20 +839,21 @@ mod status_tests {
 
     #[test]
     fn filters_group_participants_by_status() {
-        use super::filter_matches;
+        use super::{parse_invite_count, ranking};
         use crate::state::ParticipantFilter as F;
         let waiting = participant(false, false, false, false, false);
         let opened = participant(true, false, false, false, false);
         let filling = participant(true, false, false, true, true);
         let done = participant(true, true, false, false, false);
         let revoked = participant(false, false, true, false, false);
+        let matches = |filter, participant: &Participant| filter.matches(status(participant));
         assert!([&waiting, &opened, &filling, &done, &revoked]
             .iter()
-            .all(|p| filter_matches(F::All, p)));
-        assert!(filter_matches(F::Waiting, &waiting) && filter_matches(F::Waiting, &opened));
-        assert!(!filter_matches(F::Waiting, &filling) && !filter_matches(F::Waiting, &done));
-        assert!(filter_matches(F::Filling, &filling) && !filter_matches(F::Filling, &opened));
-        assert!(filter_matches(F::Submitted, &done) && !filter_matches(F::Submitted, &revoked));
-        assert!(filter_matches(F::Revoked, &revoked) && !filter_matches(F::Revoked, &waiting));
+            .all(|participant| matches(F::All, participant)));
+        assert!(matches(F::Waiting, &waiting) && matches(F::Waiting, &opened));
+        assert!(!matches(F::Waiting, &filling) && !matches(F::Waiting, &done));
+        assert!(matches(F::Filling, &filling) && !matches(F::Filling, &opened));
+        assert!(matches(F::Submitted, &done) && !matches(F::Submitted, &revoked));
+        assert!(matches(F::Revoked, &revoked) && !matches(F::Revoked, &waiting));
     }
 }
