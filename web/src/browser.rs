@@ -17,6 +17,37 @@ pub(crate) fn document() -> Option<web_sys::Document> {
     win().and_then(|window| window.document())
 }
 
+/// Получает DOM-элемент по id и преобразует его к требуемому типу.
+pub(crate) fn element_by_id<T: JsCast>(id: &str) -> Option<T> {
+    document()?.get_element_by_id(id)?.dyn_into().ok()
+}
+
+/// Переводит фокус на элемент с указанным id, если он существует.
+pub(crate) fn focus_id(id: &str) {
+    if let Some(element) = element_by_id::<web_sys::HtmlElement>(id) {
+        let _ = element.focus();
+    }
+}
+
+/// Выполняет `f` через `n` кадров анимации.
+pub(crate) fn after_frames(n: u32, f: impl FnOnce() + 'static) {
+    fn go(n: u32, f: Box<dyn FnOnce()>) {
+        let Some(window) = win() else {
+            return;
+        };
+        let callback = Closure::once_into_js(move || {
+            if n <= 1 {
+                f();
+            } else {
+                go(n - 1, f);
+            }
+        });
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
+
+    go(n, Box::new(f));
+}
+
 /// Преобразует boolean-сигнал в строковое значение HTML-атрибута.
 pub(crate) fn aria_bool<S>(signal: S) -> impl Signal<Item = &'static str>
 where
