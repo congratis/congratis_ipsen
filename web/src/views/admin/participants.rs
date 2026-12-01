@@ -460,12 +460,10 @@ pub(crate) fn participants_table(
             .collect::<Vec<_>>(),
     );
     let total = participants.len();
+    let show_reminder = participants.iter().all(|(item, _)| !item.submitted);
     let filter = state.admin.participant_filter.clone();
     html!("section", {
-        .apply_if(
-            participants.iter().all(|(item, _)| !item.submitted),
-            |b| b.child(no_greetings_reminder(&state)),
-        )
+        .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state)))
         .child(filter_bar(&filter, &participants))
         .child_signal(filter.signal().map(clone!(state, participants, campaign_id => move |active| {
             let rows = participants
