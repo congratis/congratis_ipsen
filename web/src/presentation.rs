@@ -1,29 +1,32 @@
 //! Режим презентации: слайды, таймеры, музыка.
 
 use crate::api::get_json;
-use crate::dialog::restore_dialog_focus;
+use crate::dialog::{restore_dialog_focus, SUBMISSION_DIALOG_ID};
 use crate::models::LeaderboardEntry;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
+use gloo_timers::future::TimeoutFuture;
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
 
 /// Длительность одного слайда: и таймер, и CSS-анимация сегмента берут отсюда.
-pub(crate) const SLIDE_MS: i32 = 4000;
+pub(crate) const SLIDE_MS: u32 = 4000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Layer {
     Greeting,
     Submission,
+    Dialog(String),
     Presentation { editing: bool },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum KeyAction {
     CloseGreeting,
     CloseSubmission,
-    TrapFocus(&'static str),
+    CloseDialog(String),
+    TrapFocus(String),
     ExitPresentation,
     Prev,
     Next,
@@ -39,9 +42,11 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
 
     match (layer, key) {
         (Greeting, "Escape") => Some(CloseGreeting),
-        (Greeting, "Tab") => Some(TrapFocus("greeting-dialog")),
+        (Greeting, "Tab") => Some(TrapFocus("greeting-dialog".to_owned())),
         (Submission, "Escape") => Some(CloseSubmission),
-        (Submission, "Tab") => Some(TrapFocus("submission-dialog")),
+        (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID.to_owned())),
+        (Dialog(id), "Escape") => Some(CloseDialog(id)),
+        (Dialog(id), "Tab") => Some(TrapFocus(id)),
         (Presentation { .. }, "Escape") => Some(ExitPresentation),
         (Presentation { editing: true }, _) => None,
         (Presentation { .. }, "ArrowLeft") => Some(Prev),
@@ -68,55 +73,57 @@ pub(crate) fn toggle_presentation_fullscreen() {
     }
 }
 
-pub(crate) fn clear_presentation_timeout(state: &AppState) {
-    if let Some(id) = state.presentation.timeout.borrow_mut().take() {
-        if let Some(window) = web_sys::window() {
-            window.clear_timeout_with_handle(id);
-        }
-    }
-}
-fn schedule_presentation_timeout(state: &AppState) {
-    clear_presentation_timeout(state);
-    if !state.presentation.active.get() || state.presentation.paused.get() {
-        return;
-    }
-    let index = state.presentation.index.get();
-    if index >= state.greetings.lock_ref().len() {
-        return;
-    }
-    let current = state.clone();
-    let callback = Closure::once_into_js(move || {
-        if !current.presentation.active.get() || current.presentation.paused.get() {
-            return;
-        }
-        let next = step(
-            current.presentation.index.get(),
-            current.greetings.lock_ref().len(),
-            1,
-        );
-        set_presentation_index(&current, next);
-    });
-    if let Some(window) = web_sys::window() {
-        if let Ok(id) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-            callback.unchecked_ref(),
-            SLIDE_MS,
-        ) {
-            *state.presentation.timeout.borrow_mut() = Some(id);
-        }
-    }
-}
-pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
-    let greetings = state.greetings.get_cloned();
-    let index = index.min(greetings.len());
-    state.presentation.index.set(index);
-    state.presentation.ornament.set(
-        greetings
-            .get(index)
-            .map(|greeting| greeting.ornament_number),
-    );
-    schedule_presentation_timeout(state);
+/// Возвращает индекс слайда, для которого должен идти таймер.
+pub(crate) fn timer_target(
+    active: bool,
+    paused: bool,
+    index: usize,
+    total: usize,
+) -> Option<usize> {
+    (active && !paused && index < total).then_some(index)
 }
 
+/// Таймер запускается один раз; дедупликация не позволяет обновлениям списка
+/// (например, лайкам и SSE) перезапускать отсчёт того же слайда.
+pub(crate) fn start_presentation_timer(state: &AppState) {
+    if state.presentation.timer_task_started.get() {
+        return;
+    }
+    state.presentation.timer_task_started.set(true);
+    let current = state.clone();
+    spawn_local(
+        map_ref! {
+            let active = state.presentation.active.signal(),
+            let paused = state.presentation.paused.signal(),
+            let index = state.presentation.index.signal(),
+            let greetings = state.greetings.signal_cloned() =>
+                timer_target(*active, *paused, *index, greetings.len())
+        }
+        .dedupe()
+        .map_future(|index| async move {
+            match index {
+                Some(index) => {
+                    TimeoutFuture::new(SLIDE_MS).await;
+                    Some(index)
+                }
+                None => std::future::pending().await,
+            }
+        })
+        .filter_map(|fired| fired.flatten())
+        .for_each(clone!(current => move |index| {
+            if let Some(index) = index {
+                let total = current.greetings.lock_ref().len();
+                set_presentation_index(&current, step(index, total, 1));
+            }
+            async {}
+        })),
+    );
+}
+
+pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
+    let total = state.greetings.lock_ref().len();
+    state.presentation.index.set(index.min(total));
+}
 pub(crate) fn step_prev(state: &AppState) {
     let current = state.presentation.index.get();
     let total = state.greetings.lock_ref().len();
@@ -170,7 +177,6 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                     // Keep the first slide visible until the user explicitly resumes
                     // after the browser's autoplay policy has rejected audio.
                     current.presentation.paused.set(true);
-                    clear_presentation_timeout(&current);
                     set_note(&current, "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.");
                 } else {
                     current.presentation.music_playing.set(true);
@@ -189,6 +195,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
 }
 
 pub(crate) fn start_presentation(state: AppState) {
+    start_presentation_timer(&state);
     state.presentation.active.set(true);
     state.presentation.paused.set(false);
     state.leaderboard.set(Vec::new());
@@ -210,14 +217,12 @@ pub(crate) fn toggle_presentation_pause(state: AppState) {
     let paused = !state.presentation.paused.get();
     state.presentation.paused.set(paused);
     if paused {
-        clear_presentation_timeout(&state);
         if let Some(audio) = state.presentation.audio.get_cloned() {
             let _ = audio.pause();
         }
         state.presentation.music_playing.set(false);
     } else {
         play_presentation_audio(state.clone());
-        schedule_presentation_timeout(&state);
     }
 }
 
@@ -238,7 +243,6 @@ pub(crate) fn set_music_volume(state: &AppState, volume: f64) {
 }
 
 pub(crate) fn exit_presentation(state: AppState) {
-    clear_presentation_timeout(&state);
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
@@ -246,13 +250,24 @@ pub(crate) fn exit_presentation(state: AppState) {
     state.presentation.music_playing.set(false);
     state.presentation.active.set(false);
     state.presentation.paused.set(false);
-    state.presentation.ornament.set(None);
     restore_dialog_focus(&state);
 }
 
 #[cfg(test)]
 mod navigation_tests {
     use super::{key_action, step, KeyAction, Layer};
+    use crate::dialog::SUBMISSION_DIALOG_ID;
+
+    #[test]
+    fn timer_target_tracks_only_a_runnable_slide() {
+        use super::timer_target;
+
+        assert_eq!(timer_target(false, false, 0, 3), None);
+        assert_eq!(timer_target(true, true, 0, 3), None);
+        assert_eq!(timer_target(true, false, 3, 3), None);
+        assert_eq!(timer_target(true, false, 0, 3), Some(0));
+        assert_eq!(timer_target(true, false, 2, 3), Some(2));
+    }
 
     #[test]
     fn step_clamps_empty_and_boundary_indices() {
@@ -272,7 +287,7 @@ mod navigation_tests {
         );
         assert_eq!(
             key_action(Layer::Greeting, "Tab"),
-            Some(KeyAction::TrapFocus("greeting-dialog"))
+            Some(KeyAction::TrapFocus("greeting-dialog".to_owned()))
         );
         assert_eq!(
             key_action(Layer::Submission, "Escape"),
@@ -280,7 +295,15 @@ mod navigation_tests {
         );
         assert_eq!(
             key_action(Layer::Submission, "Tab"),
-            Some(KeyAction::TrapFocus("submission-dialog"))
+            Some(KeyAction::TrapFocus(SUBMISSION_DIALOG_ID.to_owned()))
+        );
+        assert_eq!(
+            key_action(Layer::Dialog("share-dialog".to_owned()), "Escape"),
+            Some(KeyAction::CloseDialog("share-dialog".to_owned()))
+        );
+        assert_eq!(
+            key_action(Layer::Dialog("share-dialog".to_owned()), "Tab"),
+            Some(KeyAction::TrapFocus("share-dialog".to_owned()))
         );
     }
 
@@ -288,15 +311,27 @@ mod navigation_tests {
     fn key_action_maps_presentation_controls_and_respects_editing() {
         let layer = Layer::Presentation { editing: false };
         assert_eq!(
-            key_action(layer, "Escape"),
+            key_action(layer.clone(), "Escape"),
             Some(KeyAction::ExitPresentation)
         );
-        assert_eq!(key_action(layer, "ArrowLeft"), Some(KeyAction::Prev));
-        assert_eq!(key_action(layer, "ArrowRight"), Some(KeyAction::Next));
-        assert_eq!(key_action(layer, " "), Some(KeyAction::TogglePause));
-        assert_eq!(key_action(layer, "Spacebar"), Some(KeyAction::TogglePause));
-        assert_eq!(key_action(layer, "m"), Some(KeyAction::ToggleMute));
-        assert_eq!(key_action(layer, "F"), Some(KeyAction::ToggleFullscreen));
+        assert_eq!(
+            key_action(layer.clone(), "ArrowLeft"),
+            Some(KeyAction::Prev)
+        );
+        assert_eq!(
+            key_action(layer.clone(), "ArrowRight"),
+            Some(KeyAction::Next)
+        );
+        assert_eq!(key_action(layer.clone(), " "), Some(KeyAction::TogglePause));
+        assert_eq!(
+            key_action(layer.clone(), "Spacebar"),
+            Some(KeyAction::TogglePause)
+        );
+        assert_eq!(key_action(layer.clone(), "m"), Some(KeyAction::ToggleMute));
+        assert_eq!(
+            key_action(layer.clone(), "F"),
+            Some(KeyAction::ToggleFullscreen)
+        );
         assert_eq!(
             key_action(Layer::Presentation { editing: true }, "ArrowRight"),
             None

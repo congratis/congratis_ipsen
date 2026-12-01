@@ -58,7 +58,7 @@ fn ornament(
         state.greetings.signal_ref(move |list| list.iter().any(|g| g.ornament_number == number)).dedupe()
     });
     let presenting = clone!(state => move || {
-        state.presentation.ornament.signal_cloned().map(move |selected| selected == Some(number)).dedupe()
+        state.presentation.ornament_signal(&state.greetings).map(move |selected| selected == Some(number)).dedupe()
     });
     html!("button", {
         .class(styles::ornament(dense))
@@ -166,8 +166,7 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
     let positions = points.clone();
     let camera = state
         .presentation
-        .ornament
-        .signal_cloned()
+        .ornament_signal(&state.greetings)
         .map(move |selected| {
             let (x, y, zoom) = selected
                 .and_then(|number| positions.get(number.saturating_sub(1) as usize).copied())
@@ -196,7 +195,7 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
                         }).dedupe()
                     });
                     let presenting = clone!(state => move || {
-                        state.presentation.ornament.signal_cloned()
+                        state.presentation.ornament_signal(&state.greetings)
                             .map(move |selected| selected == Some(number))
                             .dedupe()
                     });

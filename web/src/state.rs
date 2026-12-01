@@ -2,11 +2,23 @@
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
+use std::cell::Cell;
 
-pub(crate) struct PresenceConnection {
-    pub(crate) socket: WebSocket,
-    pub(crate) _message_handler: Closure<dyn FnMut(MessageEvent)>,
-    pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
+macro_rules! session_state {
+    ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
+        #[derive(Clone)]
+        pub(crate) struct $name {
+            $(pub(crate) $field: Mutable<$ty>),*
+        }
+        impl $name {
+            pub(crate) fn new() -> Self {
+                Self { $($field: Mutable::new($init)),* }
+            }
+            pub(crate) fn reset_for_session(&self) {
+                $(self.$field.set($init);)*
+            }
+        }
+    };
 }
 
 /// Презентация и фоновая музыка.
@@ -14,20 +26,35 @@ pub(crate) struct PresenceConnection {
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
     pub(crate) index: Mutable<usize>,
-    pub(crate) ornament: Mutable<Option<i16>>,
     pub(crate) paused: Mutable<bool>,
-    pub(crate) timeout: Rc<RefCell<Option<i32>>>,
+    pub(crate) timer_task_started: Rc<Cell<bool>>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
 }
 impl PresentationState {
+    /// Орнамент подсвечивается только во время активной презентации.
+    pub(crate) fn ornament_signal(
+        &self,
+        greetings: &Mutable<Vec<Greeting>>,
+    ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
+        let active = self.active.clone();
+        let index = self.index.clone();
+        let greetings = greetings.clone();
+        map_ref! {
+            let active = active.signal(),
+            let index = index.signal(),
+            let greetings = greetings.signal_cloned() =>
+                current_ornament(*active, *index, greetings)
+        }
+        .dedupe()
+    }
+
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
         self.paused.set(false);
         self.index.set(0);
-        self.ornament.set(None);
         self.music_playing.set(false);
     }
 
@@ -35,9 +62,8 @@ impl PresentationState {
         Self {
             active: Mutable::new(false),
             index: Mutable::new(0),
-            ornament: Mutable::new(None),
             paused: Mutable::new(false),
-            timeout: Rc::new(RefCell::new(None)),
+            timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),
@@ -46,34 +72,26 @@ impl PresentationState {
     }
 }
 
-/// Форма поздравления участника.
-#[derive(Clone)]
-pub(crate) struct SubmissionState {
-    pub(crate) name: Mutable<String>,
-    pub(crate) first_name: Mutable<String>,
-    pub(crate) avatar_data_url: Mutable<Option<String>>,
-    pub(crate) message: Mutable<String>,
-    pub(crate) submitting: Mutable<bool>,
-}
-impl SubmissionState {
-    pub(crate) fn reset_for_session(&self) {
-        self.name.set(String::new());
-        self.first_name.set(String::new());
-        self.avatar_data_url.set(None);
-        self.message.set(String::new());
-        self.submitting.set(false);
+/// Возвращает орнамент текущего слайда только при активной презентации.
+pub(crate) fn current_ornament(active: bool, index: usize, greetings: &[Greeting]) -> Option<i16> {
+    if active {
+        greetings
+            .get(index)
+            .map(|greeting| greeting.ornament_number)
+    } else {
+        None
     }
+}
 
-    pub(crate) fn new() -> Self {
-        Self {
-            name: Mutable::new(String::new()),
-            first_name: Mutable::new(String::new()),
-            avatar_data_url: Mutable::new(None),
-            message: Mutable::new(String::new()),
-            submitting: Mutable::new(false),
-        }
-    }
-}
+// Форма поздравления участника.
+session_state!(SubmissionState {
+    name: String = String::new(),
+    first_name: String = String::new(),
+    avatar_data_url: Option<String> = None,
+    message: String = String::new(),
+    submitting: bool = false,
+    open: bool = false,
+});
 
 /// Типизированные разделы выбранной кампании.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,17 +101,6 @@ pub(crate) enum AdminTab {
     Invitations,
     Leaderboard,
     Settings,
-}
-
-impl AdminTab {
-    pub(crate) const fn index(self) -> usize {
-        match self {
-            Self::Participants => 0,
-            Self::Invitations => 1,
-            Self::Leaderboard => 2,
-            Self::Settings => 3,
-        }
-    }
 }
 
 /// Группа участников в таблице админки.
@@ -107,67 +114,68 @@ pub(crate) enum ParticipantFilter {
     Revoked,
 }
 
-/// Вход и управление кампаниями в админке.
+/// Состояние удалённой загрузки: первичная загрузка, данные или ошибка.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Remote<T> {
+    Loading,
+    Ready {
+        data: T,
+        stale_error: Option<String>,
+    },
+    Failed(String),
+}
+
+// Данные формы входа администратора.
+session_state!(LoginForm {
+    admin_name: String = String::new(),
+    admin_password: String = String::new(),
+    logging_in: bool = false,
+});
+
+// Данные формы создания кампании.
+session_state!(CampaignForm {
+    campaign_name: String = String::new(),
+    campaign_size: i16 = 20,
+    campaign_creating: bool = false,
+});
+
+/// Данные кампаний и независимые формы админки.
 #[derive(Clone)]
 pub(crate) struct AdminState {
-    pub(crate) campaigns: Mutable<Option<Vec<CampaignAdminItem>>>,
-    pub(crate) campaigns_error: Mutable<Option<String>>,
-    pub(crate) campaigns_error_hidden: Mutable<bool>,
+    pub(crate) campaigns: Mutable<Remote<Vec<CampaignAdminItem>>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
-    pub(crate) campaign_participants: Mutable<Option<Vec<Participant>>>,
-    pub(crate) participants_error: Mutable<Option<String>>,
-    pub(crate) participants_error_hidden: Mutable<bool>,
+    pub(crate) campaign_participants: Mutable<Remote<Vec<Participant>>>,
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
-    pub(crate) campaign_name: Mutable<String>,
-    pub(crate) campaign_size: Mutable<String>,
-    pub(crate) campaign_creating: Mutable<bool>,
-    pub(crate) admin_name: Mutable<String>,
-    pub(crate) admin_password: Mutable<String>,
+    pub(crate) login: LoginForm,
+    pub(crate) campaign_form: CampaignForm,
     pub(crate) invite_url: Mutable<String>,
     pub(crate) invite_urls: Mutable<Vec<InvitationLink>>,
-    pub(crate) logging_in: Mutable<bool>,
 }
 impl AdminState {
     pub(crate) fn reset_for_session(&self) {
-        self.campaigns.set(None);
-        self.campaigns_error.set(None);
-        self.campaigns_error_hidden.set(false);
+        self.campaigns.set(Remote::Loading);
         self.selected_campaign.set(None);
-        self.campaign_participants.set(None);
-        self.participants_error.set(None);
-        self.participants_error_hidden.set(false);
+        self.campaign_participants.set(Remote::Loading);
         self.campaign_invite_count.set("5".into());
         self.participant_filter.set(ParticipantFilter::All);
-        self.campaign_name.set(String::new());
-        self.campaign_size.set("20".into());
-        self.campaign_creating.set(false);
-        self.admin_name.set(String::new());
-        self.admin_password.set(String::new());
+        self.login.reset_for_session();
+        self.campaign_form.reset_for_session();
         self.invite_url.set(String::new());
         self.invite_urls.set(Vec::new());
-        self.logging_in.set(false);
     }
 
     pub(crate) fn new() -> Self {
         Self {
-            campaigns: Mutable::new(None),
-            campaigns_error: Mutable::new(None),
-            campaigns_error_hidden: Mutable::new(false),
+            campaigns: Mutable::new(Remote::Loading),
             selected_campaign: Mutable::new(None),
-            campaign_participants: Mutable::new(None),
-            participants_error: Mutable::new(None),
-            participants_error_hidden: Mutable::new(false),
+            campaign_participants: Mutable::new(Remote::Loading),
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),
-            campaign_name: Mutable::new(String::new()),
-            campaign_size: Mutable::new("20".into()),
-            campaign_creating: Mutable::new(false),
-            admin_name: Mutable::new(String::new()),
-            admin_password: Mutable::new(String::new()),
+            login: LoginForm::new(),
+            campaign_form: CampaignForm::new(),
             invite_url: Mutable::new(String::new()),
             invite_urls: Mutable::new(Vec::new()),
-            logging_in: Mutable::new(false),
         }
     }
 }
@@ -176,7 +184,8 @@ impl AdminState {
 #[derive(Clone)]
 pub(crate) struct RealtimeState {
     pub(crate) sse_connection: Rc<RefCell<Option<crate::realtime::sse::Subscription>>>,
-    pub(crate) presence_connection: Rc<RefCell<Option<PresenceConnection>>>,
+    pub(crate) presence_connection:
+        Rc<RefCell<Option<crate::realtime::presence::PresenceConnection>>>,
     pub(crate) online_count: Mutable<usize>,
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
 }
@@ -240,5 +249,64 @@ impl AppState {
             .as_ref()
             .map(|u| u.csrf_token.clone())
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{current_ornament, SubmissionState};
+    use crate::prelude::Greeting;
+
+    fn greeting(ornament_number: i16) -> Greeting {
+        Greeting {
+            ornament_number,
+            display_name: "Guest".into(),
+            surname: String::new(),
+            first_name: String::new(),
+            avatar_url: None,
+            message: "Hello".into(),
+            like_count: 0,
+            liked_by_me: false,
+        }
+    }
+
+    #[test]
+    fn ornament_is_not_selected_outside_presentation() {
+        let greetings = [greeting(7), greeting(8)];
+        assert_eq!(current_ornament(false, 0, &greetings), None);
+        assert_eq!(current_ornament(false, 1, &greetings), None);
+        assert_eq!(current_ornament(true, 0, &greetings), Some(7));
+        assert_eq!(current_ornament(true, 1, &greetings), Some(8));
+        assert_eq!(current_ornament(true, 2, &greetings), None);
+        assert_eq!(current_ornament(true, 0, &[]), None);
+    }
+
+    #[test]
+    fn session_reset_closes_submission_dialog_and_clears_form() {
+        let form = SubmissionState::new();
+        let open = form.open.clone();
+        let message = form.message.clone();
+        form.open.set(true);
+        form.message.set("draft".into());
+
+        form.reset_for_session();
+
+        assert!(!open.get());
+        assert!(message.get_cloned().is_empty());
+    }
+
+    #[test]
+    fn admin_form_reset_preserves_mutable_handles() {
+        let login = super::LoginForm::new();
+        let login_name = login.admin_name.clone();
+        login_name.set("admin".into());
+        login.reset_for_session();
+        assert!(login.admin_name.get_cloned().is_empty());
+
+        let campaign = super::CampaignForm::new();
+        let size = campaign.campaign_size.clone();
+        size.set(42);
+        campaign.reset_for_session();
+        assert_eq!(size.get(), 20);
     }
 }

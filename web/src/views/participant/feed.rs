@@ -6,7 +6,7 @@ use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use crate::views::components::{avatar_dom, choice_group, ChoiceLook};
+use crate::views::components::{avatar_dom, choice_group, ChoiceLook, ChoiceSemantics};
 
 const FEED_TABS: [(bool, &str); 2] = [(false, "Лента"), (true, "Топ ♥")];
 
@@ -25,6 +25,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                 &FEED_TABS,
                 &top_tab,
                 ChoiceLook::Pill,
+                ChoiceSemantics::Toggle,
             ))
             .child(html!("span", {
                 .class(styles::feed_count())

@@ -102,3 +102,23 @@ mod campaign_stats_tests {
         assert_eq!(CampaignStats::from([].as_slice()), CampaignStats::default());
     }
 }
+
+/// Вспомогательные представления полей участника для UI.
+pub(crate) trait ParticipantView {
+    fn avatar_url(&self) -> Option<String>;
+    fn display_name(&self) -> Option<&str>;
+}
+
+impl ParticipantView for Participant {
+    fn avatar_url(&self) -> Option<String> {
+        self.avatar_filename
+            .as_deref()
+            .map(|filename| format!("/avatars/{filename}"))
+    }
+
+    fn display_name(&self) -> Option<&str> {
+        self.display_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+    }
+}
