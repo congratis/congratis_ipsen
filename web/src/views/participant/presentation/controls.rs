@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use crate::presentation::{
-    exit_presentation, first, play_presentation_audio, set_music_volume, set_presentation_cursor,
+    exit_presentation, first, is_paused, now, play_presentation_audio, set_music_volume, set_presentation_cursor, start,
     step_next, step_prev, toggle_music_mute, toggle_presentation_pause, Cursor,
 };
 use crate::state::AppState;
@@ -33,7 +33,7 @@ pub(super) fn nav_controls(state: &AppState) -> Dom {
             .class(styles::presentation_round_control())
             .attr("type", "button")
             .attr("data-testid", "presentation-pause")
-            .attr_signal("aria-label", state.presentation.paused.signal().map(|paused| {
+            .attr_signal("aria-label", state.presentation.clock.signal().map(|clock| { let paused = is_paused(clock);
                 if paused { "Продолжить презентацию" } else { "Поставить презентацию на паузу" }
             }))
             .attr_signal("aria-pressed", state.presentation.paused.signal().map(|paused| {
@@ -136,7 +136,7 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
                     .event(clone!(state => move |_: events::Click| {
                         let first_cursor = first(&state.greetings.lock_ref());
                         set_presentation_cursor(&state, first_cursor);
-                        state.presentation.paused.set(false);
+                        state.presentation.clock.set(start(now(), crate::presentation::SLIDE_MS));
                         play_presentation_audio(state.clone());
                     }))
                 }))
