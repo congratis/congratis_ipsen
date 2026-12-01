@@ -139,7 +139,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(fetched) => {
             let current = state.admin.campaigns.get_cloned();
-            let first_load = !matches!(current, Remote::Ready { .. });
+            let first_load = !matches!(&current, Remote::Ready { .. });
             let previous = match &current { Remote::Ready { data, .. } => data.clone(), _ => Vec::new() };
             let selected = state.admin.selected_campaign.get_cloned();
             let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
@@ -151,7 +151,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
                     .set(reconciled.selected.clone());
             }
             // Не перестраиваем список без изменений: это сохраняет фокус и открытые меню.
-            if first_load || reconciled.changed || matches!(current, Remote::Ready { stale_error: Some(_), .. }) {
+            if first_load || reconciled.changed || matches!(&current, Remote::Ready { stale_error: Some(_), .. }) {
                 state.admin.campaigns.set(Remote::Ready { data: reconciled.items.clone(), stale_error: None });
             }
             // Автовыбор первой кампании выполняется только при самой первой загрузке.
