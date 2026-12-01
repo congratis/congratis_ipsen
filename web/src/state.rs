@@ -39,6 +39,10 @@ pub(crate) struct PresentationState {
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
 }
 impl PresentationState {
+    pub(crate) fn bump_pause_revision(&self) {
+        self.bump_pause_revision();
+    }
+
     /// Орнамент подсвечивается только во время активной презентации.
     pub(crate) fn ornament_signal(
         &self,
