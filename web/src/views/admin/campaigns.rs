@@ -342,6 +342,7 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             .text("Участники и приглашения")
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
+                state.admin.campaign_participants.set(crate::state::Remote::Loading);
                 state.admin.selected_campaign.set(Some(campaign_for_manage.clone()));
                 state.admin.campaign_invite_count.set("5".into());
                 state.admin.participant_filter.set(crate::state::ParticipantFilter::All);
