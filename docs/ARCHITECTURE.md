@@ -66,10 +66,7 @@ src/
     events/
     admin/
 src/store/
-  connection.rs
-  schema.rs
   connection.rs           # SQLx PgPool and database configuration
-  migrations/             # versioned SQL migrations (owned by deployment step)
   auth_sessions.rs
   campaigns.rs
   invitations.rs
@@ -78,6 +75,7 @@ src/store/
   likes.rs
   avatars.rs
   outbox.rs                # durable event writes/dispatch reads
+migrations/                # versioned SQL migrations, outside app module tree
 web/src/
   shared/{api,components,dialogs,media,utils}/
   features/{auth,tree,submission,presentation,realtime,admin}/
