@@ -312,7 +312,7 @@ pub(crate) struct ModalCfg<'a> {
     pub(crate) id: &'a str,
     pub(crate) title_id: &'a str,
     pub(crate) close_label: Option<&'static str>,
-    pub(crate) on_close: Option<Box<dyn Fn() + 'a>>,
+    pub(crate) on_close: Option<Box<dyn Fn()>>,
     pub(crate) block_escape: bool,
 }
 
