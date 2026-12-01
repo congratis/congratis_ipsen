@@ -240,7 +240,7 @@ fn leaderboard_tab(ctx: CampaignCtx) -> Dom {
             state.admin.campaign_participants.signal_cloned(),
             "Загружаем рейтинг…",
             |_| crate::views::admin::feedback::empty_state("Не удалось загрузить рейтинг", "Повторите загрузку с помощью кнопки выше."),
-            || ranking_empty_state(),
+            ranking_empty_state,
             move |items| {
                 let ranked = ranking(items);
                 if ranked.is_empty() {
