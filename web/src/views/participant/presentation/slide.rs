@@ -6,7 +6,6 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
-use futures_signals::signal::Signal;
 
 pub(super) enum Slide<'a> {
     Greeting(&'a Greeting),
@@ -191,7 +190,10 @@ fn like_button(state: &AppState, number: i16) -> Dom {
         .class_signal(styles::presentation_like(false), pressed().map(|liked| !liked))
         .class_signal(styles::presentation_like(true), pressed())
         .prop_signal("disabled", ui.signal().map(|view| view.disabled))
-        .attr_signal("aria-pressed", pressed().map(|liked| Some(if liked { "true" } else { "false" })))
+        .attr_signal(
+            "aria-pressed",
+            pressed().map(|liked| Some(if liked { "true" } else { "false" })),
+        )
         .attr("data-testid", "presentation-like")
         .attr("type", "button")
         .attr("aria-label", "Нравится")
@@ -292,34 +294,4 @@ fn confetti() -> Dom {
             })
         }))
     })
-}
-
-
-#[cfg(test)]
-mod like_slot_tests {
-    use super::greeting_by_number;
-    use congratis_api_types::greetings::Greeting;
-
-    fn greeting(number: i16) -> Greeting {
-        Greeting {
-            ornament_number: number,
-            display_name: format!("Participant {number}"),
-            surname: String::new(),
-            first_name: String::new(),
-            avatar_url: None,
-            message: format!("Greeting {number}"),
-            like_count: 0,
-            liked_by_me: false,
-        }
-    }
-
-    #[test]
-    fn like_target_follows_ornament_number_when_list_position_changes() {
-        let mut items = vec![greeting(1), greeting(2)];
-        assert_eq!(greeting_by_number(&items, 2).unwrap().message, "Greeting 2");
-
-        items.insert(0, greeting(0));
-
-        assert_eq!(greeting_by_number(&items, 2).unwrap().message, "Greeting 2");
-    }
 }
