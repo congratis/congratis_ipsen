@@ -5,27 +5,15 @@ use crate::presentation::{exit_presentation, key_action, KeyAction, Layer};
 use crate::state::AppState;
 
 pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
-    let Some(mut element) = event
+    let Some(button) = event
         .target()
         .and_then(|target| target.dyn_into::<Element>().ok())
+        .and_then(|target| target.closest("button").ok().flatten())
+        .and_then(|button| button.dyn_into::<HtmlElement>().ok())
     else {
         return;
     };
-
-    // Dominator's Click wrapper exposes target, not current_target. Walk up from
-    // nested text/icon elements to the actual button that owns the handler.
-    loop {
-        if element.tag_name() == "BUTTON" {
-            if let Ok(button) = element.dyn_into::<HtmlElement>() {
-                state.dialog_return_focus.set(Some(button));
-            }
-            return;
-        }
-        let Some(parent) = element.parent_element() else {
-            return;
-        };
-        element = parent;
-    }
+    state.dialog_return_focus.set(Some(button));
 }
 pub(crate) fn restore_dialog_focus(state: &AppState) {
     let Some(element) = state.dialog_return_focus.get_cloned() else {
@@ -125,19 +113,19 @@ fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
     }
     // Respect explicit autofocus; otherwise put focus in the primary form
     // field before the close button, then fall back to the first control.
-    let control = dialog
-        .query_selector("[autofocus]")
-        .ok()
-        .flatten()
+    const PREFERRED: &[&str] = &[
+        "[autofocus]",
+        "input:not([disabled]):not([type='hidden']),select:not([disabled]),textarea:not([disabled])",
+    ];
+    let control = PREFERRED
+        .iter()
+        .find_map(|selector| dialog.query_selector(selector).ok().flatten())
         .or_else(|| {
             dialog
-                .query_selector(
-                    "input:not([disabled]):not([type='hidden']),select:not([disabled]),textarea:not([disabled])",
-                )
+                .query_selector(dialog_focusable_selector())
                 .ok()
                 .flatten()
-        })
-        .or_else(|| dialog.query_selector(&dialog_focusable_selector()).ok().flatten());
+        });
     if let Some(control) = control {
         if let Ok(control) = control.dyn_into::<web_sys::HtmlElement>() {
             let _ = control.focus();
@@ -156,23 +144,28 @@ pub(crate) fn open_dialog(dialog_id: impl Into<String>) {
     crate::browser::after_frames(2, move || focus_first_dialog_control(dialog_id));
 }
 
-fn dialog_focusable_selector() -> String {
-    const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true']):not([inert]):not([hidden] *):not([aria-hidden='true'] *):not([inert] *)";
+static DIALOG_FOCUSABLE_SELECTOR: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| {
+        const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true']):not([inert]):not([hidden] *):not([aria-hidden='true'] *):not([inert] *)";
 
-    [
-        "button:not([disabled])",
-        "input:not([disabled]):not([type='hidden'])",
-        "select:not([disabled])",
-        "textarea:not([disabled])",
-        "a[href]",
-        "summary",
-        "[contenteditable='true']",
-        "[tabindex]:not([tabindex='-1'])",
-    ]
-    .iter()
-    .map(|selector| format!("{selector}{VISIBLE}"))
-    .collect::<Vec<_>>()
-    .join(", ")
+        [
+            "button:not([disabled])",
+            "input:not([disabled]):not([type='hidden'])",
+            "select:not([disabled])",
+            "textarea:not([disabled])",
+            "a[href]",
+            "summary",
+            "[contenteditable='true']",
+            "[tabindex]:not([tabindex='-1'])",
+        ]
+        .iter()
+        .map(|selector| format!("{selector}{VISIBLE}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+    });
+
+fn dialog_focusable_selector() -> &'static str {
+    DIALOG_FOCUSABLE_SELECTOR.as_str()
 }
 
 fn html_elements(list: &NodeList) -> Vec<HtmlElement> {
@@ -205,7 +198,6 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
     // Пустой диалог тоже не должен отдавать Tab-фокус за пределы модального окна.
     let (Some(first), Some(last)) = (items.first(), items.last()) else {
         if outside {
-            event.prevent_default();
             let _ = dialog.focus();
         }
         return Some(());
@@ -227,42 +219,44 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
     Some(())
 }
 
+fn prevents_default(action: &KeyAction) -> bool {
+    !matches!(action, KeyAction::TrapFocus(_))
+}
+
 fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: KeyAction) {
+    if prevents_default(&action) {
+        event.prevent_default();
+    }
     match action {
         KeyAction::CloseGreeting => {
-            event.prevent_default();
             state.selected.set(None);
             restore_dialog_focus(state);
         }
         KeyAction::CloseSubmission => {
-            event.prevent_default();
             close_submission(state);
         }
+        KeyAction::CloseDialog(dialog_id) => {
+            close_dialog(state, &dialog_id);
+        }
         KeyAction::TrapFocus(dialog_id) => {
-            trap_dialog_focus(event, dialog_id);
+            trap_dialog_focus(event, &dialog_id);
         }
         KeyAction::ExitPresentation => {
-            event.prevent_default();
             exit_presentation(state.clone());
         }
         KeyAction::Prev => {
-            event.prevent_default();
             crate::presentation::step_prev(state);
         }
         KeyAction::Next => {
-            event.prevent_default();
             crate::presentation::step_next(state);
         }
         KeyAction::TogglePause => {
-            event.prevent_default();
             crate::presentation::toggle_presentation_pause(state.clone());
         }
         KeyAction::ToggleMute => {
-            event.prevent_default();
             crate::presentation::toggle_music_mute(state.clone());
         }
         KeyAction::ToggleFullscreen => {
-            event.prevent_default();
             crate::presentation::toggle_presentation_fullscreen();
         }
     }
@@ -328,31 +322,20 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 state.submission.open.get(),
             );
 
+            let layer = layer.or_else(|| {
+                callback_document
+                    .query_selector("dialog[open]")
+                    .ok()
+                    .flatten()
+                    .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
+                    .map(|dialog| dialog.id())
+                    .filter(|dialog_id| dialog_id != "presentation-dialog")
+                    .map(Layer::Dialog)
+            });
+
             if let Some(layer) = layer {
                 if let Some(action) = key_action(layer, &key) {
                     apply_key_action(&state, &event, action);
-                }
-                return;
-            }
-
-            if let Some(dialog_id) = callback_document
-                .query_selector("dialog[open]")
-                .ok()
-                .flatten()
-                .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
-                .map(|dialog| dialog.id())
-                .filter(|dialog_id| dialog_id != "presentation-dialog")
-            {
-                // Диалог ссылок сам блокирует Escape, пока организатор не подтвердит сохранение.
-                match key.as_str() {
-                    "Escape" if !event.default_prevented() => {
-                        event.prevent_default();
-                        close_dialog(&state, &dialog_id);
-                    }
-                    "Tab" => {
-                        trap_dialog_focus(&event, &dialog_id);
-                    }
-                    _ => {}
                 }
                 return;
             }
