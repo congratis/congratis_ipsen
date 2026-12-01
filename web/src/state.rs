@@ -4,6 +4,7 @@ use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Partici
 use crate::prelude::*;
 use crate::presentation::{resolve, Cursor};
 use std::cell::Cell;
+use std::collections::HashSet;
 
 macro_rules! session_state {
     ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
@@ -265,6 +266,7 @@ pub(crate) struct AppState {
     pub(crate) auth_ready: Mutable<bool>,
     pub(crate) exchanging: Mutable<bool>,
     pub(crate) greetings: Mutable<Vec<Greeting>>,
+    pub(crate) pending_likes: Mutable<HashSet<i16>>,
     pub(crate) leaderboard: Mutable<Vec<LeaderboardEntry>>,
     pub(crate) campaign_title: Mutable<String>,
     pub(crate) campaign_count: Mutable<usize>,
@@ -284,6 +286,7 @@ impl AppState {
             auth_ready: Mutable::new(false),
             exchanging: Mutable::new(false),
             greetings: Mutable::new(Vec::new()),
+            pending_likes: Mutable::new(HashSet::new()),
             leaderboard: Mutable::new(Vec::new()),
             campaign_title: Mutable::new(String::new()),
             campaign_count: Mutable::new(0),
