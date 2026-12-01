@@ -612,18 +612,7 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                 event.prevent_default();
                 more_open.set(false);
                 let id = trigger_id.clone();
-                if let Some(window) = web_sys::window() {
-                    let callback = Closure::once_into_js(move || {
-                        if let Some(element) = web_sys::window()
-                            .and_then(|window| window.document())
-                            .and_then(|document| document.get_element_by_id(&id))
-                            .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-                        {
-                            let _ = element.focus();
-                        }
-                    });
-                    let _ = window.request_animation_frame(callback.unchecked_ref());
-                }
+                crate::browser::after_frames(1, move || crate::browser::focus_id(&id));
             }
         }))
         .child(html!("button", {
