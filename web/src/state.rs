@@ -10,6 +10,23 @@ pub(crate) struct PresenceConnection {
     pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
 }
 
+/// RAII-обёртка над browser timeout: отменяет таймер при уничтожении.
+pub(crate) struct Timer(i32);
+
+impl Timer {
+    pub(crate) fn new(id: i32) -> Self {
+        Self(id)
+    }
+}
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        if let Some(window) = web_sys::window() {
+            window.clear_timeout_with_handle(self.0);
+        }
+    }
+}
+
 /// Презентация и фоновая музыка.
 #[derive(Clone)]
 pub(crate) struct PresentationState {
@@ -17,7 +34,7 @@ pub(crate) struct PresentationState {
     pub(crate) index: Mutable<usize>,
     pub(crate) ornament: Mutable<Option<i16>>,
     pub(crate) paused: Mutable<bool>,
-    pub(crate) timeout: Rc<RefCell<Option<i32>>>,
+    pub(crate) timer: Rc<RefCell<Option<Timer>>>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
@@ -38,7 +55,7 @@ impl PresentationState {
             index: Mutable::new(0),
             ornament: Mutable::new(None),
             paused: Mutable::new(false),
-            timeout: Rc::new(RefCell::new(None)),
+            timer: Rc::new(RefCell::new(None)),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),
