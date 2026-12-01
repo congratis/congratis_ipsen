@@ -36,11 +36,11 @@ pub(super) fn nav_controls(state: &AppState) -> Dom {
             .attr_signal("aria-label", state.presentation.clock.signal().map(|clock| { let paused = is_paused(clock);
                 if paused { "Продолжить презентацию" } else { "Поставить презентацию на паузу" }
             }))
-            .attr_signal("aria-pressed", state.presentation.paused.signal().map(|paused| {
-                if paused { "true" } else { "false" }
+            .attr_signal("aria-pressed", state.presentation.clock.signal().map(|clock| {
+                if is_paused(clock) { "true" } else { "false" }
             }))
-            .text_signal(state.presentation.paused.signal().map(|paused| {
-                if paused { "▶" } else { "Ⅱ" }
+            .text_signal(state.presentation.clock.signal().map(|clock| {
+                if is_paused(clock) { "▶" } else { "Ⅱ" }
             }))
             .event(clone!(state => move |_: events::Click| {
                 toggle_presentation_pause(state.clone());
