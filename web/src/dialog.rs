@@ -315,6 +315,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
     let Some(document) = crate::browser::document() else {
         return;
     };
+    let callback_document = document.clone();
     let callback =
         Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
             // A dialog-local handler may already have consumed Escape (or another key).
@@ -324,7 +325,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
             let key = event.key();
             let layer = modal_layer(
                 state.selected.get_cloned().is_some(),
-                document.get_element_by_id(SUBMISSION_DIALOG_ID).is_some(),
+                callback_document.get_element_by_id(SUBMISSION_DIALOG_ID).is_some(),
             );
 
             if let Some(layer) = layer {
@@ -334,7 +335,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 return;
             }
 
-            if let Some(dialog_id) = document
+            if let Some(dialog_id) = callback_document
                 .query_selector("dialog[open]")
                 .ok()
                 .flatten()
