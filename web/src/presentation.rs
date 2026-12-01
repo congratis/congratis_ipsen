@@ -105,7 +105,7 @@ pub(crate) fn now() -> f64 {
     web_sys::window()
         .and_then(|window| window.performance())
         .map(|performance| performance.now())
-        .unwrap_or_else(js_sys::Date::now)
+        .unwrap_or(0.0)
 }
 
 /// Стабильная идентичность текущего элемента презентации.
@@ -263,6 +263,7 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
             match state.presentation.clock.get() {
                 Clock::Running { .. } => start(now(), SLIDE_MS),
                 Clock::Paused { .. } => Clock::Paused { remaining: SLIDE_MS },
+                Clock::Idle if state.presentation.active.get() => start(now(), SLIDE_MS),
                 Clock::Idle => Clock::Idle,
             }
         };
@@ -353,9 +354,6 @@ pub(crate) fn start_presentation(state: AppState) {
         first(&greetings)
     };
     set_presentation_cursor(&state, first_cursor);
-    if matches!(first_cursor, Cursor::Greeting(_)) {
-        state.presentation.clock.set(start(now(), SLIDE_MS));
-    }
     let leaderboard_state = state.clone();
     spawn_local(async move {
         if let Ok(entries) = get_json::<Vec<LeaderboardEntry>>("/api/leaderboard").await {
