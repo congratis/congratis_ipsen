@@ -2,6 +2,7 @@
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
+use std::cell::Cell;
 
 macro_rules! session_state {
     ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
@@ -26,25 +27,28 @@ pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
     pub(crate) index: Mutable<usize>,
     pub(crate) paused: Mutable<bool>,
-    pub(crate) timer_task_started: Mutable<bool>,
+    pub(crate) timer_task_started: Rc<Cell<bool>>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
 }
 impl PresentationState {
-    /// Орнамент всегда выводится из индекса и актуального списка поздравлений.
+    /// Орнамент подсвечивается только во время активной презентации.
     pub(crate) fn ornament_signal(
         &self,
         greetings: &Mutable<Vec<Greeting>>,
     ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
+        let active = self.active.clone();
         let index = self.index.clone();
         let greetings = greetings.clone();
         map_ref! {
+            let active = active.signal(),
             let index = index.signal(),
             let greetings = greetings.signal_cloned() =>
-                greetings.get(*index).map(|greeting| greeting.ornament_number)
+                current_ornament(*active, *index, greetings)
         }
+        .dedupe()
     }
 
     pub(crate) fn reset_for_session(&self) {
@@ -59,12 +63,25 @@ impl PresentationState {
             active: Mutable::new(false),
             index: Mutable::new(0),
             paused: Mutable::new(false),
-            timer_task_started: Mutable::new(false),
+            timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),
             audio: Mutable::new(None),
         }
+    }
+}
+
+/// Возвращает орнамент текущего слайда только при активной презентации.
+pub(crate) fn current_ornament(
+    active: bool,
+    index: usize,
+    greetings: &[Greeting],
+) -> Option<i16> {
+    if active {
+        greetings.get(index).map(|greeting| greeting.ornament_number)
+    } else {
+        None
     }
 }
 
@@ -246,7 +263,32 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::SubmissionState;
+    use super::{current_ornament, SubmissionState};
+    use crate::prelude::Greeting;
+
+    fn greeting(ornament_number: i16) -> Greeting {
+        Greeting {
+            ornament_number,
+            display_name: "Guest".into(),
+            surname: String::new(),
+            first_name: String::new(),
+            avatar_url: None,
+            message: "Hello".into(),
+            like_count: 0,
+            liked_by_me: false,
+        }
+    }
+
+    #[test]
+    fn ornament_is_not_selected_outside_presentation() {
+        let greetings = [greeting(7), greeting(8)];
+        assert_eq!(current_ornament(false, 0, &greetings), None);
+        assert_eq!(current_ornament(false, 1, &greetings), None);
+        assert_eq!(current_ornament(true, 0, &greetings), Some(7));
+        assert_eq!(current_ornament(true, 1, &greetings), Some(8));
+        assert_eq!(current_ornament(true, 2, &greetings), None);
+        assert_eq!(current_ornament(true, 0, &[]), None);
+    }
 
     #[test]
     fn session_reset_closes_submission_dialog_and_clears_form() {
