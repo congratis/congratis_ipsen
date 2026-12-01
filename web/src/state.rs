@@ -62,7 +62,8 @@ impl PresentationState {
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
         self.paused.set(false);
-        self.pause_revision.set(self.pause_revision.get().wrapping_add(1));
+        self.pause_revision
+            .set(self.pause_revision.get().wrapping_add(1));
         self.remaining_ms.set(crate::presentation::SLIDE_MS);
         self.timer_deadline_ms.set(None);
         self.index.set(0);
