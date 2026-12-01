@@ -82,6 +82,24 @@ fn less_than(greetings: &[Greeting], number: i16) -> Option<i16> {
         .max()
 }
 
+/// Нормализует отсутствующую идентичность до следующего доступного слайда.
+pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+    match cursor {
+        Cursor::Greeting(number)
+            if !greetings.iter().any(|greeting| greeting.ornament_number == number) =>
+        {
+            next(greetings, cursor)
+        }
+        cursor => cursor,
+    }
+}
+
+/// Первый слайд в порядке ornament_number, независимо от порядка списка.
+pub(crate) fn first(greetings: &[Greeting]) -> Cursor {
+    greetings.iter().map(|greeting| greeting.ornament_number)
+        .min().map_or(Cursor::End, Cursor::Greeting)
+}
+
 /// Следующее поздравление в актуальном порядке; после последнего — финал.
 pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
@@ -180,37 +198,19 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
     );
 }
 
-/// Совместимый setter для индексных контролов на переходном этапе.
-/// Cursor остаётся источником идентичности для таймера.
-pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
-    let cursor = {
-        let greetings = state.greetings.lock_ref();
-        greetings
-            .get(index)
-            .map(|greeting| Cursor::Greeting(greeting.ornament_number))
-            .unwrap_or(Cursor::End)
-    };
-    set_presentation_cursor(state, cursor);
-}
-
 /// Устанавливает стабильную идентичность слайда и синхронизирует legacy-индекс.
 pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
     if state.presentation.cursor.get() != cursor {
         state.presentation.remaining_ms.set(SLIDE_MS);
         state.presentation.timer_deadline_ms.set(None);
     }
-    let index = {
-        let greetings = state.greetings.lock_ref();
-        position(&greetings, cursor)
-    };
     state.presentation.cursor.set(cursor);
-    state.presentation.index.set(index);
 }
 pub(crate) fn step_prev(state: &AppState) {
     let cursor = state.presentation.cursor.get();
     let previous = {
         let greetings = state.greetings.lock_ref();
-        prev(&greetings, cursor)
+        prev(&greetings, resolve(&greetings, cursor))
     };
     if previous != cursor {
         set_presentation_cursor(state, previous);
@@ -221,7 +221,7 @@ pub(crate) fn step_next(state: &AppState) {
     let cursor = state.presentation.cursor.get();
     let following = {
         let greetings = state.greetings.lock_ref();
-        next(&greetings, cursor)
+        next(&greetings, resolve(&greetings, cursor))
     };
     if following != cursor {
         set_presentation_cursor(state, following);
@@ -297,14 +297,18 @@ pub(crate) fn start_presentation(state: AppState) {
     state.presentation.remaining_ms.set(SLIDE_MS);
     state.presentation.timer_deadline_ms.set(None);
     state.leaderboard.set(Vec::new());
-    set_presentation_index(&state, 0);
+    let first_cursor = {
+        let greetings = state.greetings.lock_ref();
+        first(&greetings)
+    };
+    set_presentation_cursor(&state, first_cursor);
     let leaderboard_state = state.clone();
     spawn_local(async move {
         if let Ok(entries) = get_json::<Vec<LeaderboardEntry>>("/api/leaderboard").await {
             leaderboard_state.leaderboard.set(entries);
         }
     });
-    if state.greetings.get_cloned().is_empty() {
+    if state.greetings.lock_ref().is_empty() {
         set_note(&state, "Пока нет опубликованных поздравлений");
     } else {
         play_presentation_audio(state);
