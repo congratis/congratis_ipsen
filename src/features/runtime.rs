@@ -1,5 +1,4 @@
 use crate::{ApiError, AppState};
-use congratis_api_types::presence::PresenceMsg;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -13,6 +12,7 @@ use axum::{
     Json,
 };
 use christmas_greetings::store::AuthSession;
+use congratis_api_types::presence::PresenceMsg;
 use futures::{stream, SinkExt};
 use std::{
     convert::Infallible,
