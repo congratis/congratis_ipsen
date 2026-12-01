@@ -161,7 +161,6 @@ pub(crate) fn download_text(filename: &str, content: &str) -> bool {
     let _ = anchor.set_attribute("href", &url);
     let _ = anchor.set_attribute("download", filename);
     anchor.click();
-    let clicked = true;
     let _ = Url::revoke_object_url(&url);
-    clicked
+    true
 }
