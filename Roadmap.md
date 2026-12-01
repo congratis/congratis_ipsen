@@ -140,7 +140,7 @@ There are no legacy campaigns or user data that need to be preserved. This is th
   - Map current Store methods and domain entities to PostgreSQL tables, constraints and repository operations.
   - Define ownership, foreign keys, uniqueness constraints, deletion behavior and indexes.
   - Decide how ephemeral presence is represented and how SSE reconnects recover from missed notifications.
-  - Record the target schema and migration decisions in an ADR. No application behavior or production infrastructure changes.
+  - Record the target schema and migration decisions in an ADR; explicitly supersede the RethinkDB-specific transition/CAS assumptions in ADR 0001 with PostgreSQL transaction and locking semantics before phase implementation. No application behavior or production infrastructure changes.
 
 - [ ] **PG1 — PostgreSQL foundation.**
   - Add SQLx and PostgreSQL connection/configuration handling.
