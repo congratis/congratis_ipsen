@@ -121,12 +121,12 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
     let state = state.clone();
     map_ref! {
         let cursor = state.presentation.cursor.signal(),
-        let greetings = state.greetings.signal_ref(|items| !items.is_empty()) =>
-            (*cursor, *greetings)
+        let greetings = state.greetings.signal_cloned() =>
+            (resolve(greetings, *cursor) == Cursor::End, !greetings.is_empty())
     }
         .dedupe()
-        .map(clone!(state => move |(cursor, has_greetings)| {
-            (has_greetings && cursor == Cursor::End).then(|| html!("div", {
+        .map(clone!(state => move |(at_end, has_greetings)| {
+            (has_greetings && at_end).then(|| html!("div", {
                 .class(styles::presentation_footer_controls())
                 .child(html!("button", {
                     .class(styles::presentation_repeat_control())
