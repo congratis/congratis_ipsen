@@ -66,7 +66,6 @@ fn ornament_dots(count: usize) -> Dom {
 
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     let name_error = Mutable::new(None::<String>);
-    let size_error = Mutable::new(None::<String>);
     html!("div", {
         .child(html!("button", {
             .class(styles::adm_new_campaign_button())
@@ -117,12 +116,6 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                         congratis_domain::MAX_CAMPAIGN_PARTICIPANTS,
                         "количество участников",
                     ))
-                    .child_signal(size_error.signal_cloned().map(|error| error.map(|message| html!("span", {
-                        .class(styles::adm_notice())
-                        .style("display", "block")
-                        .attr("role", "alert")
-                        .text(&message)
-                    }))))
                 }))
                 .child(html!("div", {
                     .style("margin-top", "4px")
@@ -159,20 +152,15 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                     .child(html!("button", {
                         .class(styles::primary())
                         .text_signal(state.admin.campaign_creating.signal().map(|creating| if creating { "Создаём…" } else { "Создать и получить ссылки" }))
-                        .event(clone!(state, name_error, size_error => move |_: events::Click| {
+                        .event(clone!(state, name_error => move |_: events::Click| {
                             if state.admin.campaign_creating.get() { return; }
                             name_error.set(None);
-                            size_error.set(None);
                             let name = state.admin.campaign_name.get_cloned();
                             if name.trim().is_empty() || name.chars().count() > 100 {
                                 name_error.set(Some("Введите название: от 1 до 100 символов".into()));
                                 return;
                             }
                             let count = state.admin.campaign_size.get();
-                            if !(congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).contains(&count) {
-                                size_error.set(Some(format!("Укажите число от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)));
-                                return;
-                            }
                             state.admin.campaign_creating.set(true);
                             let csrf = state.csrf();
                             run(&state, move |current| async move {
