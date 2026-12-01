@@ -76,7 +76,6 @@ session_state!(SubmissionState {
     avatar_data_url: Option<String> = None,
     message: String = String::new(),
     submitting: bool = false,
-    /// Диалог открыт. Узел диалога принадлежит `child_signal`.
     open: bool = false,
 });
 
