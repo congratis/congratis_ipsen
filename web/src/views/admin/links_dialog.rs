@@ -106,8 +106,8 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
     let links = Rc::new(links);
     crate::views::components::modal(
         crate::views::components::ModalCfg {
-            id: "admin-links-dialog".to_owned(),
-            title_id: "admin-links-title".to_owned(),
+            id: "admin-links-dialog",
+            title_id: "admin-links-title",
             close_label: None,
             on_close: None,
             block_escape: true,
