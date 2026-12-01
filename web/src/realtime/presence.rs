@@ -58,31 +58,37 @@ fn apply_presence_update(state: &AppState, value: serde_json::Value) {
         .as_ref()
         .is_some_and(|campaign| campaign.id == campaign_id)
     {
-        if let Remote::Ready { mut data, stale_error } =
-            state.admin.campaign_participants.get_cloned()
+        if let Remote::Ready {
+            mut data,
+            stale_error,
+        } = state.admin.campaign_participants.get_cloned()
         {
             if let Some(item) = data.iter_mut().find(|item| item.ornament_number == number) {
                 item.online = online;
                 item.filling = filling;
             }
-            state.admin.campaign_participants.set(Remote::Ready {
-                data,
-                stale_error,
-            });
+            state
+                .admin
+                .campaign_participants
+                .set(Remote::Ready { data, stale_error });
         }
     }
     let online_count = value
         .get("online_count")
         .and_then(|v| v.as_u64())
         .unwrap_or(0) as usize;
-    if let Remote::Ready { mut data, stale_error } = state.admin.campaigns.get_cloned() {
+    if let Remote::Ready {
+        mut data,
+        stale_error,
+    } = state.admin.campaigns.get_cloned()
+    {
         if let Some(item) = data.iter_mut().find(|item| item.id == campaign_id) {
             item.online_count = online_count;
         }
-        state.admin.campaigns.set(Remote::Ready {
-            data,
-            stale_error,
-        });
+        state
+            .admin
+            .campaigns
+            .set(Remote::Ready { data, stale_error });
     }
     if let Some(mut selected) = state.admin.selected_campaign.get_cloned() {
         if selected.id == campaign_id {
