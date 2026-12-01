@@ -25,6 +25,22 @@ pub(crate) fn remote_list<T: 'static>(
     })
 }
 
+/// Variante KPI: ошибки de carga primaria permanecen como indicador de carga.
+pub(crate) fn remote_list_with_loading<T: 'static>(
+    source: impl Signal<Item = Remote<Vec<T>>> + 'static,
+    loading: impl Fn() -> Dom + 'static,
+    empty: impl Fn() -> Dom + 'static,
+    ready: impl Fn(Vec<T>) -> Dom + 'static,
+) -> impl Signal<Item = Option<Dom>> {
+    source.map(move |remote| {
+        Some(match remote {
+            Remote::Loading | Remote::Failed(_) => loading(),
+            Remote::Ready { data, .. } if data.is_empty() => empty(),
+            Remote::Ready { data, .. } => ready(data),
+        })
+    })
+}
+
 /// Варианты оформления общей группы выбора.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChoiceLook {
