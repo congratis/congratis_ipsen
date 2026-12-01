@@ -3,7 +3,7 @@
 use crate::api::admin as admin_api;
 use crate::browser::invite_url;
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::dialog::{close_dialog, open_dialog, open_dialog_owned, remember_dialog_trigger};
+use crate::dialog::{close_dialog, open_dialog, remember_dialog_trigger};
 use crate::models::{CampaignAdminItem, CampaignStats, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
@@ -210,7 +210,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Удалить кампанию…")
-            .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog_owned(dialog_id.clone()); }))
+            .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog(dialog_id.clone()); }))
         }))
         .child(crate::views::components::modal(
             crate::views::components::ModalCfg {
