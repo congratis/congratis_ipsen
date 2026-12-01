@@ -7,7 +7,6 @@ use crate::presentation::{next, position, Cursor};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
-use futures_signals::signal::Signal;
 
 pub(super) enum Slide<'a> {
     Greeting(&'a Greeting),
