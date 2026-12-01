@@ -14,6 +14,7 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::components::ipsen_brand;
+use crate::views::submission_form::submission_dialog;
 
 /// Номер собственного шара участника (`None` для администратора).
 pub(crate) fn own_ornament(user: &User) -> Option<i16> {
@@ -50,6 +51,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
             }))
         }))
         .child_signal(greeting_dialog::greeting_dialog(&state))
+        .child_signal(submission_dialog(&state))
         .child_signal(presentation::presentation_dialog(&state))
     })
 }
