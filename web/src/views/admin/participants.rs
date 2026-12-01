@@ -24,41 +24,31 @@ use crate::views::components::{
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     let active_tab = Mutable::new(AdminTab::Participants);
+    let notice_hidden = Mutable::new(false);
+    let notice_state = state.clone();
     html!("section", {
         .class(styles::adm_invite_list())
-        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
+        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab, notice_hidden, notice_state => move |selected| {
             selected.map(|campaign| {
                 let campaign_id = campaign.id.clone();
                 let campaign_for_tabs = campaign.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
-                    .child_signal(map_ref! {
-                        let participants = state.admin.campaign_participants.signal_cloned(),
-            let error = state.admin.participants_error.message.signal_cloned(),
-            let hidden = state.admin.participants_error.hidden.signal() => (participants.clone(), error.clone(), *hidden)
-        }.map(clone!(state, campaign_id => move |(participants, error, hidden)| {
-                        if participants.is_some() {
-                            error.map(|error| {
-                                let retry_state = state.clone();
-                                let retry_id = campaign_id.clone();
-                                let hide_state = state.clone();
-                                crate::views::admin::feedback::stale_data_notice(
-                                    "Не удалось обновить участников",
-                                    error,
-                                    hidden,
-                                    move || {
-                                let current = retry_state.clone();
-                                let id = retry_id.clone();
-                                spawn_local(async move {
-                    load_campaign_participants(current, &id).await;
-                });
+                    .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id => move |remote| {
+                        crate::views::admin::feedback::remote_notice(
+                            &remote,
+                            "Не удалось загрузить участников",
+                            &notice_hidden,
+                            {
+                                let state = notice_state.clone();
+                                let id = campaign_id.clone();
+                                move || {
+                                    let current = state.clone();
+                                    let id = id.clone();
+                                    spawn_local(async move { load_campaign_participants(current, &id).await; });
+                                }
                             },
-                                    move || hide_state.admin.participants_error.hidden.set(true),
-                                )
-                            })
-                        } else {
-                            None
-                        }
+                        )
                     })))
                     .child(tab_bar(&active_tab))
                     .child_signal(active_tab.signal_cloned().map(clone!(state, campaign_id, campaign_for_tabs => move |tab| {
@@ -67,7 +57,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             .attr("role", "tabpanel")
                             .attr("tabindex", "0")
                             .attr("aria-labelledby", &choice_option_id("Разделы кампании", tab.index()))
-                             .child(match tab {
+                            .child(match tab {
                                 AdminTab::Participants => participants_tab(&state, &campaign_id),
                                 AdminTab::Invitations => invitations_tab(&state, &campaign_id),
                                 AdminTab::Leaderboard => leaderboard_tab(&state),
@@ -81,75 +71,17 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     })
 }
 
-fn participant_list_source(
-    state: &AppState,
-) -> impl futures_signals::signal::Signal<Item = Option<Vec<Participant>>> + 'static {
-    map_ref! {
-        let participants = state.admin.campaign_participants.signal_cloned(),
-        let error = state.admin.participants_error.message.signal_cloned(),
-        let hidden = state.admin.participants_error.hidden.signal() => {
-            let _ = *hidden;
-            if participants.is_none() && error.is_some() {
-                Some(Vec::new())
-            } else {
-                participants.clone()
-            }
-        }
-    }
-}
-
-fn participant_list_empty_state(
-    state: AppState,
-    campaign_id: String,
-    error_title: &'static str,
-    empty_title: &'static str,
-    empty_description: &'static str,
-) -> Dom {
-    if let Some(error) = state.admin.participants_error.message.get_cloned() {
-        let hidden = state.admin.participants_error.hidden.get();
-        let retry_state = state.clone();
-        let retry_id = campaign_id;
-        let hide_state = state.clone();
-        crate::views::admin::feedback::load_error(
-            error_title,
-            error,
-            hidden,
-            move || {
-                let current = retry_state.clone();
-                let id = retry_id.clone();
-                spawn_local(async move {
-                    load_campaign_participants(current, &id).await;
-                });
-            },
-            move || hide_state.admin.participants_error.hidden.set(true),
-        )
-    } else {
-        crate::views::admin::feedback::empty_state(empty_title, empty_description)
-    }
-}
-
 fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
-    let empty_state = state.clone();
-    let empty_campaign_id = campaign_id.clone();
     let ready_state = state.clone();
-    let ready_campaign_id = campaign_id.clone();
-
     html!("div", {
         .child_signal(remote_list(
-            participant_list_source(&state),
+            state.admin.campaign_participants.signal_cloned(),
             "Загружаем участников…",
-            move || participant_list_empty_state(
-                empty_state.clone(),
-                empty_campaign_id.clone(),
-                "Не удалось загрузить участников",
-                "Участников пока нет",
-                "После активации приглашений участники появятся здесь.",
-            ),
-            move |items| {
-                participants_table(ready_state.clone(), items, ready_campaign_id.clone())
-            },
+            |_| crate::views::admin::feedback::empty_state("Не удалось загрузить участников", "Повторите загрузку с помощью кнопки выше."),
+            || crate::views::admin::feedback::empty_state("Участников пока нет", "После активации приглашений участники появятся здесь."),
+            move |items| participants_table(ready_state.clone(), items, campaign_id.clone()),
         ))
     })
 }
