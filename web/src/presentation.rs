@@ -282,7 +282,7 @@ mod navigation_tests {
         );
         assert_eq!(
             key_action(Layer::Greeting, "Tab"),
-            Some(KeyAction::TrapFocus("greeting-dialog"))
+            Some(KeyAction::TrapFocus("greeting-dialog".to_owned()))
         );
         assert_eq!(
             key_action(Layer::Submission, "Escape"),
@@ -290,7 +290,15 @@ mod navigation_tests {
         );
         assert_eq!(
             key_action(Layer::Submission, "Tab"),
-            Some(KeyAction::TrapFocus(SUBMISSION_DIALOG_ID))
+            Some(KeyAction::TrapFocus(SUBMISSION_DIALOG_ID.to_owned()))
+        );
+        assert_eq!(
+            key_action(Layer::Dialog("share-dialog".to_owned()), "Escape"),
+            Some(KeyAction::CloseDialog("share-dialog".to_owned()))
+        );
+        assert_eq!(
+            key_action(Layer::Dialog("share-dialog".to_owned()), "Tab"),
+            Some(KeyAction::TrapFocus("share-dialog".to_owned()))
         );
     }
 
@@ -298,15 +306,15 @@ mod navigation_tests {
     fn key_action_maps_presentation_controls_and_respects_editing() {
         let layer = Layer::Presentation { editing: false };
         assert_eq!(
-            key_action(layer, "Escape"),
+            key_action(layer.clone(), "Escape"),
             Some(KeyAction::ExitPresentation)
         );
-        assert_eq!(key_action(layer, "ArrowLeft"), Some(KeyAction::Prev));
-        assert_eq!(key_action(layer, "ArrowRight"), Some(KeyAction::Next));
-        assert_eq!(key_action(layer, " "), Some(KeyAction::TogglePause));
-        assert_eq!(key_action(layer, "Spacebar"), Some(KeyAction::TogglePause));
-        assert_eq!(key_action(layer, "m"), Some(KeyAction::ToggleMute));
-        assert_eq!(key_action(layer, "F"), Some(KeyAction::ToggleFullscreen));
+        assert_eq!(key_action(layer.clone(), "ArrowLeft"), Some(KeyAction::Prev));
+        assert_eq!(key_action(layer.clone(), "ArrowRight"), Some(KeyAction::Next));
+        assert_eq!(key_action(layer.clone(), " "), Some(KeyAction::TogglePause));
+        assert_eq!(key_action(layer.clone(), "Spacebar"), Some(KeyAction::TogglePause));
+        assert_eq!(key_action(layer.clone(), "m"), Some(KeyAction::ToggleMute));
+        assert_eq!(key_action(layer.clone(), "F"), Some(KeyAction::ToggleFullscreen));
         assert_eq!(
             key_action(Layer::Presentation { editing: true }, "ArrowRight"),
             None
