@@ -29,6 +29,39 @@ pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_>
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SlideKey {
+    heading: String,
+    message: String,
+    author: Option<(i16, String, String, Option<String>)>,
+}
+
+/// Key excludes like fields so optimistic likes never rebuild slide content.
+pub(super) fn slide_key(greetings: &[Greeting], cursor: Cursor) -> SlideKey {
+    match slide_content(greetings, cursor) {
+        Slide::Greeting(greeting) => SlideKey {
+            heading: greeting.display_name.clone(),
+            message: greeting.message.clone(),
+            author: Some((
+                greeting.ornament_number,
+                greeting.first_name.clone(),
+                greeting.surname.clone(),
+                greeting.avatar_url.clone(),
+            )),
+        },
+        Slide::Empty => SlideKey {
+            heading: "Ёлка ждёт добрых слов".into(),
+            message: "Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания.".into(),
+            author: None,
+        },
+        Slide::Finale => SlideKey {
+            heading: "С Новым годом!".into(),
+            message: "Спасибо, что поделились теплом и сделали этот год чуточку светлее.".into(),
+            author: None,
+        },
+    }
+}
+
 impl Slide<'_> {
     /// Заголовок и текст содержимого слайда.
     fn texts(&self) -> (String, String) {
@@ -202,6 +235,24 @@ mod slide_content_tests {
             slide_content(&greetings, Cursor::Greeting(7)),
             Slide::Finale
         ));
+    }
+
+    #[test]
+    fn slide_key_ignores_like_updates_but_tracks_visible_content() {
+        use super::slide_key;
+
+        let mut item = greeting(2);
+        let before = slide_key(&[item.clone()], Cursor::Greeting(2));
+        item.liked_by_me = true;
+        item.like_count = 1;
+        assert_eq!(slide_key(&[item.clone()], Cursor::Greeting(2)), before);
+
+        item.message.push_str(" updated");
+        assert_ne!(slide_key(&[item.clone()], Cursor::Greeting(2)), before);
+        assert_ne!(
+            slide_key(&[greeting(6)], Cursor::Greeting(2)),
+            before
+        );
     }
 
     #[test]
