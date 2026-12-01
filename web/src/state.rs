@@ -10,23 +10,6 @@ pub(crate) struct PresenceConnection {
     pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
 }
 
-/// RAII-обёртка над browser timeout: отменяет таймер при уничтожении.
-pub(crate) struct Timer(i32);
-
-impl Timer {
-    pub(crate) fn new(id: i32) -> Self {
-        Self(id)
-    }
-}
-
-impl Drop for Timer {
-    fn drop(&mut self) {
-        if let Some(window) = web_sys::window() {
-            window.clear_timeout_with_handle(self.0);
-        }
-    }
-}
-
 /// Презентация и фоновая музыка.
 #[derive(Clone)]
 pub(crate) struct PresentationState {
@@ -41,7 +24,7 @@ pub(crate) struct PresentationState {
 }
 impl PresentationState {
     /// Орнамент всегда выводится из индекса и актуального списка поздравлений.
-    pub(crate) fn ornament_signal(&self, greetings: &Mutable<Vec<Greeting>>) -> impl futures_signals::signal::Signal<Item = Option<i16>> {
+    pub(crate) fn ornament_signal<'a>(&'a self, greetings: &'a Mutable<Vec<Greeting>>) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'a {
         map_ref! {
             let index = self.index.signal(),
             let greetings = greetings.signal_cloned() =>
