@@ -48,7 +48,7 @@ fn dialog(state: &AppState) -> Dom {
             .style("--slide-ms", &format!("{SLIDE_MS}ms"))
             .child(controls::tap_zone(true, "Предыдущее поздравление", state, step_prev))
             .child(controls::tap_zone(false, "Следующее поздравление", state, step_next))
-            .child_signal(state.presentation.playback.signal().map(clone!(state => move |playback| {
+            .child_signal(state.presentation.playback.signal().map(|playback| playback.cursor).dedupe().map(clone!(state => move |cursor| {
                 let heading_was_focused = web_sys::window()
                     .and_then(|window| window.document())
                     .and_then(|document| document.active_element())
@@ -56,7 +56,7 @@ fn dialog(state: &AppState) -> Dom {
                 if heading_was_focused {
                     focus_presentation_heading();
                 }
-                Some(slide::slide(&state, playback.cursor))
+                Some(slide::slide(&state, cursor))
             })))
             .child_signal(controls::footer_controls(state))
         }))
