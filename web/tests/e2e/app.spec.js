@@ -736,6 +736,67 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
 });
 
+test("presentation like button keeps the same focused DOM node and toggles aria-pressed", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockParticipantSession(page);
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" },
+          { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" }
+        ])
+      });
+    }
+    return route.continue();
+  });
+  await page.route("**/api/leaderboard", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+
+  let liked = false;
+  let count = 0;
+  await page.route("**/api/greetings/2/like", route => {
+    liked = !liked;
+    count += liked ? 1 : -1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ liked, like_count: count })
+    });
+  });
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByRole("button", { name: "▶ Презентация" }).click();
+
+  let dialog = page.getByRole("dialog", { name: "Анна" });
+  await dialog.locator("[data-testid=presentation-pause]").click();
+  await dialog.locator("[data-testid=presentation-navigation]")
+    .getByRole("button", { name: "Следующее поздравление" }).click();
+  dialog = page.getByRole("dialog", { name: "Борис" });
+
+  const like = dialog.locator("[data-testid=presentation-like]");
+  await expect(like).toHaveAttribute("aria-pressed", "false");
+  await like.focus();
+  await like.evaluate(element => { window.__likeButton = element; });
+  const classBefore = await like.evaluate(element => element.className);
+
+  for (const [pressed, heart, total] of [["true", "♥", "1"], ["false", "♡", "0"]]) {
+    await page.keyboard.press("Enter");
+    await expect(like).toHaveAttribute("aria-pressed", pressed);
+    await expect(like.locator("[data-testid=presentation-like-heart]")).toHaveText(heart);
+    await expect(like).toContainText(total);
+    expect(await page.evaluate(() =>
+      window.__likeButton.isConnected && document.activeElement === window.__likeButton
+    )).toBe(true);
+    expect(await like.evaluate(element => element.classList.length)).toBe(1);
+  }
+
+  expect(await like.evaluate(element => element.className)).toBe(classBefore);
+});
+
 test("presentation mode handles an empty campaign without starting audio", async ({ page }) => {
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
