@@ -862,7 +862,9 @@ mod status_tests {
         let filling = participant(true, false, false, true, true);
         let done = participant(true, true, false, false, false);
         let revoked = participant(false, false, true, false, false);
-        let matches = |filter, participant: &Participant| filter.matches(status(participant));
+        let matches = |filter: crate::state::ParticipantFilter, participant: &Participant| {
+            filter.matches(status(participant))
+        };
         assert!([&waiting, &opened, &filling, &done, &revoked]
             .iter()
             .all(|participant| matches(F::All, participant)));
