@@ -2,7 +2,7 @@
 
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
-use crate::data::{load_campaign_participants, load_campaigns};
+use crate::data::{load_campaign_participants, load_campaigns, refresh_selected};
 use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
 use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
 use crate::prelude::*;
@@ -19,11 +19,6 @@ struct CampaignCtx {
     id: Rc<str>,
 }
 
-/// Перезагружает список участников и агрегаты кампании после admin-мутации.
-async fn refresh_campaign(state: AppState, campaign_id: String) {
-    load_campaign_participants(state.clone(), &campaign_id).await;
-    load_campaigns(state).await;
-}
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::{
@@ -659,7 +654,7 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                         url,
                     }]);
                     open_dialog("admin-links-dialog");
-                    refresh_campaign(current, campaign_id).await;
+                    refresh_selected(current).await;
                     Ok(None)
                 });
             }))
@@ -675,7 +670,7 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
                     admin_api::revoke(&campaign_id, number, &csrf).await?;
-                    refresh_campaign(current.clone(), campaign_id).await;
+                    refresh_selected(current.clone()).await;
                     restore_dialog_focus(&current);
                     Ok(None)
                 });
