@@ -159,13 +159,16 @@ pub(crate) async fn load_campaigns(state: AppState) {
     ) else {
         return;
     };
-    let previous = match state.admin.campaigns.lock_ref().as_ref() {
+    let previous = match &*state.admin.campaigns.lock_ref() {
         Remote::Ready { data, .. } => Some(data.clone()),
         _ => None,
     };
     let first_load = previous.is_none();
     let previous = previous.unwrap_or_default();
-    let selected = state.admin.selected_campaign.lock_ref().as_ref().cloned();
+    let selected = {
+        let selected = state.admin.selected_campaign.lock_ref();
+        (*selected).as_ref().cloned()
+    };
     let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
 
     state
@@ -176,7 +179,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
     if first_load
         || reconciled.changed
         || matches!(
-            state.admin.campaigns.lock_ref().as_ref(),
+            &*state.admin.campaigns.lock_ref(),
             Remote::Ready {
                 stale_error: Some(_),
                 ..
@@ -214,7 +217,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
     ) else {
         return;
     };
-    let previous = match state.admin.campaign_participants.lock_ref().as_ref() {
+    let previous = match &*state.admin.campaign_participants.lock_ref() {
         Remote::Ready { data, .. } => data.clone(),
         _ => Vec::new(),
     };
@@ -235,13 +238,11 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
 
 pub(crate) async fn refresh_selected(state: AppState) {
     load_campaigns(state.clone()).await;
-    if let Some(campaign_id) = state
-        .admin
-        .selected_campaign
-        .lock_ref()
-        .as_ref()
-        .map(|campaign| campaign.id.clone())
-    {
+    let campaign_id = {
+        let selected = state.admin.selected_campaign.lock_ref();
+        (*selected).as_ref().map(|campaign| campaign.id.clone())
+    };
+    if let Some(campaign_id) = campaign_id {
         load_campaign_participants(state, &campaign_id).await;
     }
 }
