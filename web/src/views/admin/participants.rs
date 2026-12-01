@@ -3,8 +3,8 @@
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns, refresh_selected};
-use crate::icons::{icon, Icon};
 use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
+use crate::icons::{icon, Icon};
 use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};

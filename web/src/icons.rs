@@ -79,11 +79,17 @@ struct Shape {
 }
 
 const fn fill(d: &'static str) -> Shape {
-    Shape { d, paint: Paint::Fill }
+    Shape {
+        d,
+        paint: Paint::Fill,
+    }
 }
 
 const fn stroke(d: &'static str, width: &'static str) -> Shape {
-    Shape { d, paint: Paint::Stroke(width) }
+    Shape {
+        d,
+        paint: Paint::Stroke(width),
+    }
 }
 
 const SPEAKER: &str = "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z";
