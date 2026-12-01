@@ -14,7 +14,6 @@ use axum::{
 };
 use christmas_greetings::store::AuthSession;
 use futures::{stream, SinkExt};
-use serde::Serialize;
 use std::{
     convert::Infallible,
     time::{Duration, Instant},
