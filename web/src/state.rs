@@ -2,7 +2,7 @@
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
-use crate::presentation::Cursor;
+use crate::presentation::{resolve, Cursor};
 use std::cell::Cell;
 
 macro_rules! session_state {
@@ -26,7 +26,6 @@ macro_rules! session_state {
 #[derive(Clone)]
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
-    pub(crate) index: Mutable<usize>,
     pub(crate) cursor: Mutable<Cursor>,
     pub(crate) paused: Mutable<bool>,
     /// Invalidates delayed audio-playback results after explicit presentation actions.
@@ -66,7 +65,6 @@ impl PresentationState {
             .set(self.pause_revision.get().wrapping_add(1));
         self.remaining_ms.set(crate::presentation::SLIDE_MS);
         self.timer_deadline_ms.set(None);
-        self.index.set(0);
         self.cursor.set(Cursor::End);
         self.music_playing.set(false);
     }
@@ -74,7 +72,6 @@ impl PresentationState {
     pub(crate) fn new() -> Self {
         Self {
             active: Mutable::new(false),
-            index: Mutable::new(0),
             cursor: Mutable::new(Cursor::End),
             paused: Mutable::new(false),
             pause_revision: Mutable::new(0),
@@ -99,7 +96,7 @@ pub(crate) fn current_ornament(
         return None;
     }
 
-    match cursor {
+    match resolve(greetings, cursor) {
         Cursor::Greeting(number) => greetings
             .iter()
             .any(|greeting| greeting.ornament_number == number)
