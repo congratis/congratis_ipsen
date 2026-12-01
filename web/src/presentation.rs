@@ -6,6 +6,7 @@ use crate::models::LeaderboardEntry;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
+use gloo_timers::future::TimeoutFuture;
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
 
@@ -68,51 +69,45 @@ pub(crate) fn toggle_presentation_fullscreen() {
     }
 }
 
-pub(crate) fn clear_presentation_timeout(state: &AppState) {
-    state.presentation.timer.borrow_mut().take();
-}
-fn schedule_presentation_timeout(state: &AppState) {
-    clear_presentation_timeout(state);
-    if !state.presentation.active.get() || state.presentation.paused.get() {
+/// Реактивный таймер запускается один раз; map_future отменяет предыдущий timeout
+/// при изменении active, paused, index или списка поздравлений.
+fn start_presentation_timer(state: &AppState) {
+    if state.presentation.timer_task_started.get() {
         return;
     }
-    let index = state.presentation.index.get();
-    if index >= state.greetings.lock_ref().len() {
-        return;
-    }
+    state.presentation.timer_task_started.set(true);
     let current = state.clone();
-    let callback = Closure::once_into_js(move || {
-        if !current.presentation.active.get() || current.presentation.paused.get() {
-            return;
+    spawn_local(
+        map_ref! {
+            let active = state.presentation.active.signal(),
+            let paused = state.presentation.paused.signal(),
+            let index = state.presentation.index.signal(),
+            let greetings = state.greetings.signal_cloned() =>
+                (*active && !*paused && *index < greetings.len()).then_some(*index)
         }
-        let next = step(
-            current.presentation.index.get(),
-            current.greetings.lock_ref().len(),
-            1,
-        );
-        set_presentation_index(&current, next);
-    });
-    if let Some(window) = web_sys::window() {
-        if let Ok(id) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-            callback.unchecked_ref(),
-            SLIDE_MS,
-        ) {
-            *state.presentation.timer.borrow_mut() = Some(crate::state::Timer::new(id));
-        }
-    }
-}
-pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
-    let greetings = state.greetings.get_cloned();
-    let index = index.min(greetings.len());
-    state.presentation.index.set(index);
-    state.presentation.ornament.set(
-        greetings
-            .get(index)
-            .map(|greeting| greeting.ornament_number),
+        .map_future(|index| async move {
+            match index {
+                Some(index) => {
+                    TimeoutFuture::new(SLIDE_MS as u32).await;
+                    Some(index)
+                }
+                None => std::future::pending().await,
+            }
+        })
+        .for_each(clone!(current => move |fired| {
+            if let Some(index) = fired {
+                let total = current.greetings.lock_ref().len();
+                set_presentation_index(&current, step(index, total, 1));
+            }
+            async {}
+        })),
     );
-    schedule_presentation_timeout(state);
 }
 
+pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
+    let total = state.greetings.lock_ref().len();
+    state.presentation.index.set(index.min(total));
+}
 pub(crate) fn step_prev(state: &AppState) {
     let current = state.presentation.index.get();
     let total = state.greetings.lock_ref().len();
@@ -166,7 +161,6 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                     // Keep the first slide visible until the user explicitly resumes
                     // after the browser's autoplay policy has rejected audio.
                     current.presentation.paused.set(true);
-                    clear_presentation_timeout(&current);
                     set_note(&current, "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.");
                 } else {
                     current.presentation.music_playing.set(true);
@@ -185,6 +179,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
 }
 
 pub(crate) fn start_presentation(state: AppState) {
+    start_presentation_timer(&state);
     state.presentation.active.set(true);
     state.presentation.paused.set(false);
     state.leaderboard.set(Vec::new());
@@ -206,14 +201,12 @@ pub(crate) fn toggle_presentation_pause(state: AppState) {
     let paused = !state.presentation.paused.get();
     state.presentation.paused.set(paused);
     if paused {
-        clear_presentation_timeout(&state);
         if let Some(audio) = state.presentation.audio.get_cloned() {
             let _ = audio.pause();
         }
         state.presentation.music_playing.set(false);
     } else {
         play_presentation_audio(state.clone());
-        schedule_presentation_timeout(&state);
     }
 }
 
@@ -234,7 +227,6 @@ pub(crate) fn set_music_volume(state: &AppState, volume: f64) {
 }
 
 pub(crate) fn exit_presentation(state: AppState) {
-    clear_presentation_timeout(&state);
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
@@ -242,7 +234,6 @@ pub(crate) fn exit_presentation(state: AppState) {
     state.presentation.music_playing.set(false);
     state.presentation.active.set(false);
     state.presentation.paused.set(false);
-    state.presentation.ornament.set(None);
     restore_dialog_focus(&state);
 }
 
