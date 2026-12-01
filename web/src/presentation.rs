@@ -60,6 +60,8 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
 
 /// Стабильная идентичность текущего элемента презентации.
 /// End — отдельное состояние финального слайда, не зависящее от длины списка.
+/// Эти примитивы подключаются к runtime в следующих шагах рефакторинга.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cursor {
     Greeting(i16),
@@ -83,6 +85,7 @@ fn less_than(greetings: &[Greeting], number: i16) -> Option<i16> {
 }
 
 /// Следующее поздравление в актуальном порядке; после последнего — финал.
+#[allow(dead_code)]
 pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
         Cursor::Greeting(number) => greater_than(greetings, number)
@@ -92,6 +95,7 @@ pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
 }
 
 /// Предыдущее поздравление; перед первым остаёмся на нём.
+#[allow(dead_code)]
 pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
         Cursor::Greeting(number) => less_than(greetings, number)
@@ -106,6 +110,7 @@ pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
 
 /// Позиция для счётчика и прогресса в текущем списке.
 /// Для отсутствующего номера возвращает позицию вставки; End равен длине списка.
+#[allow(dead_code)]
 pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
     match cursor {
         Cursor::Greeting(number) => greetings
