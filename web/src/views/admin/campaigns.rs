@@ -99,7 +99,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                 .child(crate::views::components::admin_field(
                     "Название кампании",
                     "admin-campaign-name",
-                    &state.admin.campaign_name,
+                    &state.admin.campaign_form.campaign_name,
                     &name_error,
                     crate::views::components::FieldAttrs {
                         input_type: "text",
@@ -111,7 +111,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                     .class(styles::adm_list_label())
                     .child(html!("span", {.text("Количество участников")}))
                     .child(stepper(
-                        &state.admin.campaign_size,
+                        &state.admin.campaign_form.campaign_size,
                         congratis_domain::MIN_CAMPAIGN_PARTICIPANTS,
                         congratis_domain::MAX_CAMPAIGN_PARTICIPANTS,
                         "количество участников",
@@ -121,11 +121,11 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                     .style("margin-top", "4px")
                     .child(html!("p", {
                         .class(styles::muted())
-                        .text_signal(state.admin.campaign_size.signal().map(|count| {
+                        .text_signal(state.admin.campaign_form.campaign_size.signal().map(|count| {
                             format!("Так будет выглядеть ёлка: {count} шаров")
                         }))
                     }))
-                    .child_signal(state.admin.campaign_size.signal().map(|count| {
+                    .child_signal(state.admin.campaign_form.campaign_size.signal().map(|count| {
                         Some(ornament_dots(count as usize))
                     }))
                 }))
@@ -151,21 +151,21 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                     }))
                     .child(html!("button", {
                         .class(styles::primary())
-                        .text_signal(state.admin.campaign_creating.signal().map(|creating| if creating { "Создаём…" } else { "Создать и получить ссылки" }))
+                        .text_signal(state.admin.campaign_form.campaign_creating.signal().map(|creating| if creating { "Создаём…" } else { "Создать и получить ссылки" }))
                         .event(clone!(state, name_error => move |_: events::Click| {
-                            if state.admin.campaign_creating.get() { return; }
+                            if state.admin.campaign_form.campaign_creating.get() { return; }
                             name_error.set(None);
-                            let name = state.admin.campaign_name.get_cloned();
+                            let name = state.admin.campaign_form.campaign_name.get_cloned();
                             if name.trim().is_empty() || name.chars().count() > 100 {
                                 name_error.set(Some("Введите название: от 1 до 100 символов".into()));
                                 return;
                             }
-                            let count = state.admin.campaign_size.get();
-                            state.admin.campaign_creating.set(true);
+                            let count = state.admin.campaign_form.campaign_size.get();
+                            state.admin.campaign_form.campaign_creating.set(true);
                             let csrf = state.csrf();
                             run(&state, move |current| async move {
                                 let result = admin_api::create_campaign(&name, count, &csrf).await;
-                                current.admin.campaign_creating.set(false);
+                                current.admin.campaign_form.campaign_creating.set(false);
                                 let created = result?;
                                 let links = created.invitations.into_iter().map(|invitation| InvitationLink {
                                     ornament_number: invitation.ornament_number,
@@ -173,7 +173,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                                 }).collect();
                                 current.admin.invite_urls.set(links);
                                 open_dialog("admin-links-dialog");
-                                current.admin.campaign_name.set(String::new());
+                                current.admin.campaign_form.campaign_name.set(String::new());
                                 load_campaigns(current.clone()).await;
                                 close_dialog(&current, "admin-create-campaign-dialog");
                                 Ok(Some(format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name)))
