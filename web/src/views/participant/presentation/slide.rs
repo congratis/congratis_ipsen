@@ -87,7 +87,7 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
         }))
         .child(html!("div", {.class(styles::presentation_counter()).text(&counter)}))
         .apply(|b| match author {
-            Some(greeting) => b.child_signal(like_slot(state, greeting.ornament_number)),
+            Some(greeting) => b.child(like_slot(state, greeting.ornament_number)),
             None => b,
         })
         .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(state)))
@@ -123,34 +123,75 @@ fn greeting_author(greeting: &Greeting) -> Dom {
     })
 }
 
-/// Находит поздравление по стабильному номеру, не зависящему от позиции в списке.
-fn greeting_by_number(items: &[Greeting], number: i16) -> Option<&Greeting> {
-    items.iter().find(|greeting| greeting.ornament_number == number)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LikeView {
+    liked: bool,
+    count: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LikeUi {
+    disabled: bool,
+    pressed: bool,
+    count: Option<usize>,
+}
+
+/// Извлекает состояние лайка по стабильному номеру поздравления.
+fn like_view_of(items: &[Greeting], number: i16) -> Option<LikeView> {
+    items
+        .iter()
+        .find(|greeting| greeting.ornament_number == number)
+        .map(|greeting| LikeView {
+            liked: greeting.liked_by_me,
+            count: greeting.like_count,
+        })
+}
+
+/// Преобразует состояние данных в полное состояние кнопки.
+fn like_ui(view: Option<LikeView>) -> LikeUi {
+    match view {
+        Some(view) => LikeUi {
+            disabled: false,
+            pressed: view.liked,
+            count: Some(view.count),
+        },
+        None => LikeUi {
+            disabled: true,
+            pressed: false,
+            count: None,
+        },
+    }
 }
 
 /// Лайк под слайдом (или пометка «Это твоё поздравление»).
-fn like_slot(state: &AppState, number: i16) -> impl Signal<Item = Option<Dom>> {
-    let state = state.clone();
-    state
-        .greetings
-        .signal_ref(move |items| greeting_by_number(items, number).cloned())
-        .dedupe_cloned()
-        .map(clone!(state => move |greeting| {
-            let greeting = greeting?;
-            let own = state.user.lock_ref().as_ref().and_then(own_ornament)
-                == Some(greeting.ornament_number);
-            Some(if own {
-                html!("p", {.class(styles::muted()).text("Это твоё поздравление")})
-            } else {
-                like_button(&state, &greeting)
-            })
-        }))
+fn like_slot(state: &AppState, number: i16) -> Dom {
+    let own = state.user.lock_ref().as_ref().and_then(own_ornament) == Some(number);
+    if own {
+        html!("p", {
+            .class(styles::muted())
+            .text("Это твоё поздравление")
+        })
+    } else {
+        like_button(state, number)
+    }
 }
 
-fn like_button(state: &AppState, greeting: &Greeting) -> Dom {
-    let number = greeting.ornament_number;
+/// Кнопка создаётся один раз; её состояние обновляется реактивно без замены DOM-узла.
+fn like_button(state: &AppState, number: i16) -> Dom {
+    let ui = state
+        .greetings
+        .signal_ref(move |items| like_view_of(items, number))
+        .map(like_ui)
+        .dedupe()
+        .broadcast();
+
+    let pressed = || ui.signal().map(|view| view.pressed);
+
     html!("button", {
-        .class(styles::presentation_like(greeting.liked_by_me))
+        .class_signal(styles::presentation_like(false), pressed().map(|liked| !liked))
+        .class_signal(styles::presentation_like(true), pressed())
+        .prop_signal("disabled", ui.signal().map(|view| view.disabled))
+        .attr_signal("aria-pressed", pressed().map(|liked| Some(if liked { "true" } else { "false" })))
         .attr("data-testid", "presentation-like")
         .attr("type", "button")
         .attr("aria-label", "Нравится")
@@ -159,14 +200,78 @@ fn like_button(state: &AppState, greeting: &Greeting) -> Dom {
             .class(styles::presentation_like_heart())
             .attr("data-testid", "presentation-like-heart")
             .attr("aria-hidden", "true")
-            .text(if greeting.liked_by_me { "♥" } else { "♡" })
+            .text_signal(pressed().map(|liked| if liked { "♥" } else { "♡" }))
         }))
-        .child(html!("span", {.text(&greeting.like_count.to_string())}))
+        .child(html!("span", {
+            .text_signal(ui.signal().map(|view| {
+                view.count.map(|count| count.to_string()).unwrap_or_default()
+            }))
+        }))
         .event(clone!(state => move |_: events::Click| {
             let state = state.clone();
             spawn_local(async move { toggle_greeting_like(state, number).await; });
         }))
     })
+}
+
+#[cfg(test)]
+mod like_tests {
+    use super::{like_ui, like_view_of, LikeUi, LikeView};
+    use congratis_api_types::greetings::Greeting;
+
+    fn greeting(number: i16, liked: bool, count: usize) -> Greeting {
+        Greeting {
+            ornament_number: number,
+            display_name: "x".into(),
+            surname: String::new(),
+            first_name: String::new(),
+            avatar_url: None,
+            message: "m".into(),
+            like_count: count,
+            liked_by_me: liked,
+        }
+    }
+
+    #[test]
+    fn view_follows_ornament_number_not_position() {
+        let mut list = vec![greeting(1, false, 0), greeting(2, true, 5)];
+        let expected = Some(LikeView {
+            liked: true,
+            count: 5,
+        });
+        assert_eq!(like_view_of(&list, 2), expected);
+
+        list.insert(0, greeting(0, false, 9));
+
+        assert_eq!(like_view_of(&list, 2), expected);
+    }
+
+    #[test]
+    fn missing_record_disables_button_and_clears_count() {
+        assert_eq!(
+            like_ui(None),
+            LikeUi {
+                disabled: true,
+                pressed: false,
+                count: None,
+            }
+        );
+    }
+
+    #[test]
+    fn restored_record_enables_button_with_actual_state() {
+        let [gone, back] = [None, Some(LikeView { liked: true, count: 3 })].map(like_ui);
+
+        assert!(gone.disabled);
+        assert_eq!(
+            back,
+            LikeUi {
+                disabled: false,
+                pressed: true,
+                count: Some(3),
+            }
+        );
+    }
 }
 
 fn confetti() -> Dom {
