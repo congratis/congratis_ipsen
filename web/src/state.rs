@@ -2,8 +2,9 @@
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
-use crate::presentation::Cursor;
+use crate::presentation::{resolve, Clock, Cursor, Playback};
 use std::cell::Cell;
+use std::collections::HashSet;
 
 macro_rules! session_state {
     ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
@@ -26,15 +27,11 @@ macro_rules! session_state {
 #[derive(Clone)]
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
-    pub(crate) index: Mutable<usize>,
-    pub(crate) cursor: Mutable<Cursor>,
-    pub(crate) paused: Mutable<bool>,
+
     /// Invalidates delayed audio-playback results after explicit presentation actions.
-    pub(crate) pause_revision: Mutable<u64>,
-    /// Оставшееся время текущего слайда; сохраняется при паузе.
-    pub(crate) remaining_ms: Mutable<u32>,
-    /// Монотонная точка завершения активного отсчёта (Date.now, ms).
-    pub(crate) timer_deadline_ms: Mutable<Option<f64>>,
+    pub(crate) pause_revision: Rc<Cell<u64>>,
+    /// Единый источник истины для часов презентации.
+    pub(crate) playback: Mutable<Playback>,
     pub(crate) timer_task_started: Rc<Cell<bool>>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
@@ -42,44 +39,46 @@ pub(crate) struct PresentationState {
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
 }
 impl PresentationState {
+    pub(crate) fn bump_pause_revision(&self) {
+        self.pause_revision
+            .set(self.pause_revision.get().wrapping_add(1));
+    }
+
     /// Орнамент подсвечивается только во время активной презентации.
     pub(crate) fn ornament_signal(
         &self,
         greetings: &Mutable<Vec<Greeting>>,
     ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
         let active = self.active.clone();
-        let cursor = self.cursor.clone();
+        let playback = self.playback.clone();
         let greetings = greetings.clone();
         map_ref! {
             let active = active.signal(),
-            let cursor = cursor.signal(),
+            let playback = playback.signal(),
             let greetings = greetings.signal_cloned() =>
-                current_ornament(*active, *cursor, greetings)
+                current_ornament(*active, playback.cursor, greetings)
         }
         .dedupe()
     }
 
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
-        self.paused.set(false);
-        self.pause_revision
-            .set(self.pause_revision.get().wrapping_add(1));
-        self.remaining_ms.set(crate::presentation::SLIDE_MS);
-        self.timer_deadline_ms.set(None);
-        self.index.set(0);
-        self.cursor.set(Cursor::End);
+        self.bump_pause_revision();
+        self.playback.set(Playback {
+            cursor: Cursor::End,
+            clock: Clock::Idle,
+        });
         self.music_playing.set(false);
     }
 
     pub(crate) fn new() -> Self {
         Self {
             active: Mutable::new(false),
-            index: Mutable::new(0),
-            cursor: Mutable::new(Cursor::End),
-            paused: Mutable::new(false),
-            pause_revision: Mutable::new(0),
-            remaining_ms: Mutable::new(crate::presentation::SLIDE_MS),
-            timer_deadline_ms: Mutable::new(None),
+            playback: Mutable::new(Playback {
+                cursor: Cursor::End,
+                clock: Clock::Idle,
+            }),
+            pause_revision: Rc::new(Cell::new(0)),
             timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
@@ -99,11 +98,8 @@ pub(crate) fn current_ornament(
         return None;
     }
 
-    match cursor {
-        Cursor::Greeting(number) => greetings
-            .iter()
-            .any(|greeting| greeting.ornament_number == number)
-            .then_some(number),
+    match resolve(greetings, cursor) {
+        Cursor::Greeting(number) => Some(number),
         Cursor::End => None,
     }
 }
@@ -140,8 +136,9 @@ pub(crate) enum ParticipantFilter {
 }
 
 /// Состояние удалённой загрузки: первичная загрузка, данные или ошибка.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) enum Remote<T> {
+    #[default]
     Loading,
     Ready {
         data: T,
@@ -262,6 +259,7 @@ pub(crate) struct AppState {
     pub(crate) auth_ready: Mutable<bool>,
     pub(crate) exchanging: Mutable<bool>,
     pub(crate) greetings: Mutable<Vec<Greeting>>,
+    pub(crate) pending_likes: Mutable<HashSet<i16>>,
     pub(crate) leaderboard: Mutable<Vec<LeaderboardEntry>>,
     pub(crate) campaign_title: Mutable<String>,
     pub(crate) campaign_count: Mutable<usize>,
@@ -281,6 +279,7 @@ impl AppState {
             auth_ready: Mutable::new(false),
             exchanging: Mutable::new(false),
             greetings: Mutable::new(Vec::new()),
+            pending_likes: Mutable::new(HashSet::new()),
             leaderboard: Mutable::new(Vec::new()),
             campaign_title: Mutable::new(String::new()),
             campaign_count: Mutable::new(0),
@@ -368,6 +367,15 @@ mod tests {
             None
         );
         assert_eq!(current_ornament(true, Cursor::Greeting(7), &[]), None);
+    }
+
+    #[test]
+    fn missing_ornament_cursor_highlights_the_resolved_greeting() {
+        let greetings = [greeting(8), greeting(11)];
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(7), &greetings),
+            Some(8)
+        );
     }
 
     #[test]

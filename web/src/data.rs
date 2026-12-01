@@ -9,6 +9,7 @@ use crate::util::{report, set_note};
 use std::collections::{BTreeMap, HashMap};
 
 /// Обновляет лайк в локальном списке по ответу API.
+#[cfg(test)]
 pub(crate) fn apply_like(list: &mut [Greeting], number: i16, response: &LikeResponse) {
     if let Some(greeting) = list
         .iter_mut()
@@ -21,15 +22,17 @@ pub(crate) fn apply_like(list: &mut [Greeting], number: i16, response: &LikeResp
 
 /// Переключает локальный лайк без побочных эффектов; используется для оптимистичного UI.
 pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
-    let mut next = greeting.clone();
-    if next.liked_by_me {
-        next.like_count = next.like_count.saturating_sub(1);
-        next.liked_by_me = false;
+    let liked = !greeting.liked_by_me;
+    let like_count = if liked {
+        greeting.like_count.saturating_add(1)
     } else {
-        next.like_count = next.like_count.saturating_add(1);
-        next.liked_by_me = true;
+        greeting.like_count.saturating_sub(1)
+    };
+    Greeting {
+        liked_by_me: liked,
+        like_count,
+        ..greeting.clone()
     }
-    next
 }
 
 /// Вставляет новое SSE-поздравление или обновляет существующее, сохраняя лайки.
@@ -80,8 +83,18 @@ where
         .collect()
 }
 
+fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&mut Greeting)) {
+    if let Some(greeting) = state
+        .greetings
+        .lock_mut()
+        .iter_mut()
+        .find(|greeting| greeting.ornament_number == number)
+    {
+        update(greeting);
+    }
+}
+
 pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) {
-    let csrf = state.csrf();
     let previous = state
         .greetings
         .lock_ref()
@@ -92,15 +105,15 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         return;
     };
 
-    let optimistic = toggled(&previous);
-    if let Some(greeting) = state
-        .greetings
-        .lock_mut()
-        .iter_mut()
-        .find(|greeting| greeting.ornament_number == ornament_number)
-    {
-        *greeting = optimistic;
+    // Only one request per greeting may be in flight; this keeps rollback deterministic.
+    if !state.pending_likes.lock_mut().insert(ornament_number) {
+        return;
     }
+
+    let csrf = state.csrf();
+    update_greeting(&state, ornament_number, |greeting| {
+        *greeting = toggled(&previous);
+    });
 
     let result = post_json::<LikeResponse>(
         &format!("/api/greetings/{ornament_number}/like"),
@@ -110,24 +123,24 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     .await;
     match report(&state, "Не удалось сохранить лайк", result) {
         Some(response) => {
-            apply_like(&mut state.greetings.lock_mut(), ornament_number, &response);
+            update_greeting(&state, ornament_number, |greeting| {
+                greeting.like_count = response.like_count;
+                greeting.liked_by_me = response.liked;
+            });
             let leaderboard_state = state.clone();
             spawn_local(async move {
                 refresh_leaderboard(leaderboard_state).await;
             });
         }
         None => {
-            // Reverse only the optimistic toggle, preserving unrelated realtime changes.
-            if let Some(greeting) = state
-                .greetings
-                .lock_mut()
-                .iter_mut()
-                .find(|greeting| greeting.ornament_number == ornament_number)
-            {
-                *greeting = toggled(greeting);
-            }
+            // Restore the exact pre-request snapshot, not an inversion of current state.
+            update_greeting(&state, ornament_number, |greeting| {
+                greeting.like_count = previous.like_count;
+                greeting.liked_by_me = previous.liked_by_me;
+            });
         }
     }
+    state.pending_likes.lock_mut().remove(&ornament_number);
 }
 
 pub(crate) async fn refresh_leaderboard(state: AppState) {
@@ -163,7 +176,7 @@ fn report_remote<T>(
         Ok(data) => Some(data),
         Err(error) => {
             let mut current = remote.lock_mut();
-            let previous = std::mem::replace(&mut *current, Remote::Loading);
+            let previous = std::mem::take(&mut *current);
             *current = previous.with_error(error.to_string());
             set_note(state, format!("{context}: {error}. {STALE_DATA_NOTE}."));
             None
@@ -383,6 +396,23 @@ mod reducer_tests {
         assert_eq!(liked.like_count, 1);
         assert!(liked.liked_by_me);
         assert_eq!(toggled(&liked), original);
+    }
+
+    #[test]
+    fn toggled_handles_inconsistent_liked_zero_count_without_underflow() {
+        let mut inconsistent = greeting(1, "one");
+        inconsistent.liked_by_me = true;
+        inconsistent.like_count = 0;
+
+        let unliked = toggled(&inconsistent);
+        assert!(!unliked.liked_by_me);
+        assert_eq!(unliked.like_count, 0);
+
+        // Saturating arithmetic intentionally does not promise involution for
+        // inconsistent server snapshots (liked=true with count=0).
+        let liked_again = toggled(&unliked);
+        assert!(liked_again.liked_by_me);
+        assert_eq!(liked_again.like_count, 1);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
 use crate::prelude::*;
-use crate::presentation::{next, position, Cursor, SLIDE_MS};
+use crate::presentation::{is_paused, now, position, remaining, resolve, Cursor, SLIDE_MS};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
@@ -16,16 +16,7 @@ pub(super) enum Slide<'a> {
 
 /// Что показывать на слайде с заданной стабильной идентичностью.
 pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_> {
-    let cursor = match cursor {
-        Cursor::Greeting(number)
-            if !greetings
-                .iter()
-                .any(|greeting| greeting.ornament_number == number) =>
-        {
-            next(greetings, cursor)
-        }
-        cursor => cursor,
-    };
+    let cursor = resolve(greetings, cursor);
 
     match cursor {
         Cursor::Greeting(number) => greetings
@@ -35,6 +26,41 @@ pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_>
             .unwrap_or(Slide::Finale),
         Cursor::End if greetings.is_empty() => Slide::Empty,
         Cursor::End => Slide::Finale,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SlideKey {
+    heading: String,
+    message: String,
+    author: Option<(i16, String, String, Option<String>)>,
+}
+
+/// Key excludes like fields so optimistic likes never rebuild slide content.
+pub(super) fn slide_key(greetings: &[Greeting], cursor: Cursor) -> SlideKey {
+    match slide_content(greetings, cursor) {
+        Slide::Greeting(greeting) => SlideKey {
+            heading: greeting.display_name.clone(),
+            message: greeting.message.clone(),
+            author: Some((
+                greeting.ornament_number,
+                greeting.first_name.clone(),
+                greeting.surname.clone(),
+                greeting.avatar_url.clone(),
+            )),
+        },
+        Slide::Empty => SlideKey {
+            heading: "Ёлка ждёт добрых слов".into(),
+            message:
+                "Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания."
+                    .into(),
+            author: None,
+        },
+        Slide::Finale => SlideKey {
+            heading: "С Новым годом!".into(),
+            message: "Спасибо, что поделились теплом и сделали этот год чуточку светлее.".into(),
+            author: None,
+        },
     }
 }
 
@@ -57,7 +83,10 @@ impl Slide<'_> {
 
 /// Позиция и размер прогресса вычисляются из текущего списка, а не снимка слайда.
 fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
-    (position(greetings, cursor), greetings.len())
+    (
+        position(greetings, resolve(greetings, cursor)),
+        greetings.len(),
+    )
 }
 
 fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
@@ -84,37 +113,33 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
         .apply_if(finale, |b| b.attr("data-testid", "presentation-finale"))
         .child_signal({
             let greetings = state.greetings.clone();
-            let cursor = state.presentation.cursor.clone();
-            let paused = state.presentation.paused.clone();
-            let remaining = state.presentation.remaining_ms.clone();
+            let playback = state.presentation.playback.clone();
             map_ref! {
                 let greetings = greetings.signal_cloned(),
-                let cursor = cursor.signal() => {
-                    let (index, count) = progress_position(greetings, *cursor);
-                    Some(html!("div", {
-                        .class(styles::presentation_progress())
-                        .attr("aria-label", "Прогресс презентации")
-                        .children((0..count).map(|segment| {
-                            let paused = paused.clone();
-                            let remaining = remaining.clone();
-                            html!("div", {
-                                .class(styles::progress_segment())
-                                .child(html!("span", {
-                                    .class(styles::progress_fill())
-                                    .attr("data-testid", "presentation-progress-fill")
-                                    .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
-                                    .apply_if(segment < index, |b| b.style("width", "100%"))
-                                    .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
-                                    // Negative delay restores the elapsed portion when the progress DOM is rebuilt.
-                                    .style_signal("animation-delay", remaining.signal().map(|ms| {
-                                        format!("-{}ms", SLIDE_MS.saturating_sub(ms))
-                                    }))
-                                }))
-                            })
-                        }))
-                    }))
-                }
+                let playback = playback.signal() => progress_position(greetings, playback.cursor)
             }
+            .dedupe()
+            .map(clone!(playback => move |(index, count)| {
+                Some(html!("div", {
+                    .class(styles::presentation_progress())
+                    .attr("aria-label", "Прогресс презентации")
+                    .children((0..count).map(|segment| {
+                        html!("div", {
+                            .class(styles::progress_segment())
+                            .child(html!("span", {
+                                .class(styles::progress_fill())
+                                .attr("data-testid", "presentation-progress-fill")
+                                .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
+                                .apply_if(segment < index, |b| b.style("width", "100%"))
+                                .style_signal("animation-play-state", playback.signal().map(|value| is_paused(value.clock).then_some("paused")))
+                                .style_signal("animation-delay", playback.signal().map(|value| {
+                                    format!("-{}ms", SLIDE_MS.saturating_sub(remaining(value.clock, now())))
+                                }))
+                            }))
+                        })
+                    }))
+                }))
+            }))
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
         .apply_if(author.is_some(), |b| b.child(greeting_author(author.unwrap())))
@@ -128,13 +153,12 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             .class(styles::presentation_counter())
             .text_signal({
                 let greetings = state.greetings.clone();
-                let cursor = state.presentation.cursor.clone();
+                let playback = state.presentation.playback.clone();
                 map_ref! {
                     let greetings = greetings.signal_cloned(),
-                    let cursor = cursor.signal() => {
-                        counter_text(greetings, *cursor)
-                    }
+                    let playback = playback.signal() => counter_text(greetings, playback.cursor)
                 }
+                .dedupe_cloned()
             })
         }))
         .apply(|b| match author {
@@ -213,6 +237,21 @@ mod slide_content_tests {
             slide_content(&greetings, Cursor::Greeting(7)),
             Slide::Finale
         ));
+    }
+
+    #[test]
+    fn slide_key_ignores_like_updates_but_tracks_visible_content() {
+        use super::slide_key;
+
+        let mut item = greeting(2);
+        let before = slide_key(&[item.clone()], Cursor::Greeting(2));
+        item.liked_by_me = true;
+        item.like_count = 1;
+        assert_eq!(slide_key(&[item.clone()], Cursor::Greeting(2)), before);
+
+        item.message.push_str(" updated");
+        assert_ne!(slide_key(&[item.clone()], Cursor::Greeting(2)), before);
+        assert_ne!(slide_key(&[greeting(6)], Cursor::Greeting(2)), before);
     }
 
     #[test]
@@ -312,7 +351,10 @@ fn like_button(state: &AppState, number: i16) -> Dom {
     html!("button", {
         .class_signal(styles::presentation_like(false), pressed().map(|liked| !liked))
         .class_signal(styles::presentation_like(true), pressed())
-        .prop_signal("disabled", ui.signal().map(|view| view.disabled))
+        .prop_signal("disabled", map_ref! {
+            let view = ui.signal(),
+            let pending = state.pending_likes.signal_cloned() => view.disabled || pending.contains(&number)
+        })
         .attr_signal("aria-pressed", pressed().map(|liked| Some(if liked { "true" } else { "false" })))
         .attr("data-testid", "presentation-like")
         .attr("type", "button")
