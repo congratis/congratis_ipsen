@@ -29,7 +29,7 @@ pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
     pub(crate) cursor: Mutable<Cursor>,
     /// Invalidates delayed audio-playback results after explicit presentation actions.
-    pub(crate) pause_revision: Mutable<u64>,
+    pub(crate) pause_revision: Rc<Cell<u64>>,
     /// Единый источник истины для часов презентации.
     pub(crate) clock: Mutable<Clock>,
     pub(crate) timer_task_started: Rc<Cell<bool>>,
@@ -73,7 +73,7 @@ impl PresentationState {
         Self {
             active: Mutable::new(false),
             cursor: Mutable::new(Cursor::End),
-            pause_revision: Mutable::new(0),
+            pause_revision: Rc::new(Cell::new(0)),
             clock: Mutable::new(Clock::Idle),
             timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
