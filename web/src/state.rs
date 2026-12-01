@@ -29,6 +29,10 @@ pub(crate) struct PresentationState {
     pub(crate) index: Mutable<usize>,
     pub(crate) cursor: Mutable<Cursor>,
     pub(crate) paused: Mutable<bool>,
+    /// Оставшееся время текущего слайда; сохраняется при паузе.
+    pub(crate) remaining_ms: Mutable<u32>,
+    /// Монотонная точка завершения активного отсчёта (Date.now, ms).
+    pub(crate) timer_deadline_ms: Mutable<Option<f64>>,
     pub(crate) timer_task_started: Rc<Cell<bool>>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
@@ -56,6 +60,8 @@ impl PresentationState {
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
         self.paused.set(false);
+        self.remaining_ms.set(crate::presentation::SLIDE_MS);
+        self.timer_deadline_ms.set(None);
         self.index.set(0);
         self.cursor.set(Cursor::End);
         self.music_playing.set(false);
@@ -67,6 +73,8 @@ impl PresentationState {
             index: Mutable::new(0),
             cursor: Mutable::new(Cursor::End),
             paused: Mutable::new(false),
+            remaining_ms: Mutable::new(crate::presentation::SLIDE_MS),
+            timer_deadline_ms: Mutable::new(None),
             timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
