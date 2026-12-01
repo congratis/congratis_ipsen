@@ -66,7 +66,7 @@ RethinkDB остаётся текущей БД до PG4. После cutover Reth
 | `greetings` | `campaign_id`, `slot_number`, `surname`, `first_name`, `message`, `avatar_filename`, `submitted_at` | Composite PK and FK `(campaign_id, slot_number)` to invitation; one greeting per slot |
 | `auth_sessions` | `id`, `role`, `admin_subject`, `campaign_id`, `participant_number`, `csrf_hash`, `created_at`, `expires_at`, `revoked_at` | PK `id`; role check; participant session references its campaign slot; admin session has no campaign/participant scope |
 | `greeting_likes` | `campaign_id`, `target_number`, `voter_number`, `created_at` | PK `(campaign_id, target_number, voter_number)`; FK voter to invitation slot and target to greeting; CHECK target != voter |
-| `event_outbox` | `id`, `campaign_id`, `event_type`, `payload`, `created_at` | Generated monotonic PK; campaign FK where applicable; JSONB payload; indexed for ordered dispatch |
+| `event_outbox` | `id`, `campaign_id`, `event_type`, `payload`, `created_at`, `dispatched_at` | Generated PK; campaign FK where applicable; JSONB payload; pending rows indexed by `id` where `dispatched_at IS NULL` |
 
 A participant is a campaign invitation slot, not a separately persisted user account. The greeting row represents the submitted greeting and participant profile fields. Do not add a separate `participants` table unless a concrete product requirement appears.
 
@@ -102,10 +102,11 @@ Use explicit row locks/conditional updates and unique constraints for race-sensi
 
 - Replace RethinkDB Changefeeds with a transactional outbox.
 - Insert the outbox row in the same transaction as the state change it describes. A rolled-back business change must not produce an event.
-- PostgreSQL `LISTEN/NOTIFY` is only a low-latency wake-up signal. The outbox table is the durable source for the application dispatcher; use ordered IDs and periodic polling so missed notifications/process restarts do not lose committed events.
-- Each running application instance dispatches committed events to its own connected SSE clients. Delivery is at-least-once internally; event IDs allow deduplication. Keep current browser contract: on initial load and reconnect, fetch the authoritative API snapshot. Do not promise browser replay unless a separate API contract adds it.
+- PostgreSQL `LISTEN/NOTIFY` is only a low-latency wake-up signal. One dispatcher in the initial single-app-instance deployment polls pending outbox rows (`dispatched_at IS NULL`) in ID order, so a missed notification or a lower-ID transaction committing later cannot be skipped by a monotonic cursor.
+- The dispatcher broadcasts the event to local SSE subscribers and marks the row dispatched. A crash between broadcast and marking may cause a duplicate; include the outbox ID as event ID and make delivery idempotent. Never mark dispatched before the broadcast.
+- Browser contract remains snapshot-based: on initial load and reconnect, fetch the authoritative API snapshot. Outbox delivery is durable between DB commit and process dispatch, not a browser replay log.
 - Keep event payloads campaign-scoped and privacy-safe. Never publish invitation tokens, session secrets, CSRF hashes or like-voter identities.
-- Do not add Redis for the initial single-app-instance deployment.
+- One application replica is the supported topology during this migration. If multiple replicas become necessary, design per-instance fan-out/consumer state or add a broker as a separate ADR; do not assume one global `dispatched_at` flag fans out to every replica. Do not add Redis for the initial single-app-instance deployment.
 
 ### 2.6 Presence
 
@@ -127,7 +128,7 @@ Do not write every heartbeat to PostgreSQL. If/when multiple app replicas are re
 - Multi-row business invariants become ACID transactions instead of retryable cross-document cleanup.
 - Campaign isolation and one-time invitation behavior are enforced by relational keys and constraints.
 - The storage facade can remain stable while its internal implementation moves from ReQL to SQLx; no generic repository abstraction or separate storage crate is required solely for this migration.
-- Realtime needs an explicit outbox dispatcher, but no additional message broker for the initial single-instance deployment.
+- Realtime needs an explicit single-instance outbox dispatcher, but no additional message broker for the initial deployment.
 - Avatar files remain a separate filesystem resource; campaign deletion remains a two-phase, retryable operation around the non-transactional filesystem.
 - There is no RethinkDB-to-PostgreSQL data copy. Start PostgreSQL with an empty schema; the application creates fresh campaigns using the existing product flows. This does not authorize touching production services or volumes.
 - ADR 0001 phase semantics remain valid; its RethinkDB-specific CAS/transition-marker mechanism is superseded by the PostgreSQL row-lock + transaction + outbox protocol in this ADR.
