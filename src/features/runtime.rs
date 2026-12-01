@@ -1,4 +1,5 @@
 use crate::{ApiError, AppState};
+use congratis_api_types::presence::PresenceMsg;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -35,17 +36,7 @@ pub(crate) struct PresenceRecord {
     filling: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct PresenceUpdate {
-    kind: String,
-    campaign_id: String,
-    ornament_number: i16,
-    online: bool,
-    filling: bool,
-    online_count: usize,
-}
-
-fn presence_message(update: &PresenceUpdate) -> Result<Message, serde_json::Error> {
+fn presence_message(update: &PresenceMsg) -> Result<Message, serde_json::Error> {
     Ok(Message::Text(serde_json::to_string(update)?.into()))
 }
 
@@ -61,8 +52,7 @@ async fn publish_presence(state: &AppState, campaign_id: &str, ornament_number: 
     let filling =
         record.is_some_and(|item| online && item.filling && now - item.last_activity <= 30);
     drop(presence);
-    let _ = state.presence_events.send(PresenceUpdate {
-        kind: "presence".into(),
+    let _ = state.presence_events.send(PresenceMsg::Presence {
         campaign_id: campaign_id.to_owned(),
         ornament_number,
         online,
@@ -108,8 +98,7 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
                 .iter()
                 .filter(|((id, _), value)| id == &campaign && value.connections > 0)
                 .count();
-            let update = PresenceUpdate {
-                kind: "presence".into(),
+            let update = PresenceMsg::Presence {
                 campaign_id: campaign,
                 ornament_number: number,
                 online: record.connections > 0,
@@ -162,10 +151,12 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
                         let outgoing = if is_admin {
                             presence_message(&update)
                         } else {
-                            Ok(Message::Text(serde_json::json!({
-                                "kind": "count",
-                                "online_count": update.online_count
-                            }).to_string().into()))
+                            presence_message(&PresenceMsg::Count {
+                                online_count: match &update {
+                                    PresenceMsg::Presence { online_count, .. } => *online_count,
+                                    PresenceMsg::Count { online_count } => *online_count,
+                                },
+                            })
                         };
                         if let Ok(message) = outgoing {
                             if socket.send(message).await.is_err() { break; }
