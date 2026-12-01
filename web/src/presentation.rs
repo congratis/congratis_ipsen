@@ -102,8 +102,10 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
         })
         .filter_map(|fired| fired.flatten())
         .for_each(clone!(current => move |index| {
-            let total = current.greetings.lock_ref().len();
-            set_presentation_index(&current, step(index, total, 1));
+            if let Some(index) = index {
+                let total = current.greetings.lock_ref().len();
+                set_presentation_index(&current, step(index, total, 1));
+            }
             async {}
         })),
     );
