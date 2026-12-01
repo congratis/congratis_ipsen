@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use crate::presentation::{
-    exit_presentation, first, is_paused, play_presentation_audio, set_music_volume, set_presentation_cursor,
+    exit_presentation, first, is_paused, play_presentation_audio, set_music_volume, set_presentation_cursor, resolve,
     step_next, step_prev, toggle_music_mute, toggle_presentation_pause, Cursor,
 };
 use crate::state::AppState;
