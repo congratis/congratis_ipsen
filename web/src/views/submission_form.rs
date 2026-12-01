@@ -57,7 +57,7 @@ fn dialog(state: &AppState) -> Dom {
                 .attr("aria-label", "Закрыть форму поздравления")
                 .text("×")
                 .event(clone!(form_state => move |_: events::Click| {
-                    close_dialog(&form_state, SUBMISSION_DIALOG_ID);
+                    close_submission(&form_state);
                 }))
             }))
             .child(html!("div", {
