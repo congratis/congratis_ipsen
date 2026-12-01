@@ -4,7 +4,6 @@ use crate::api::ApiError;
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
 
-
 macro_rules! session_state {
     ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
         #[derive(Clone)]
@@ -204,7 +203,7 @@ impl AdminState {
 #[derive(Clone)]
 pub(crate) struct RealtimeState {
     pub(crate) sse_connection: Rc<RefCell<Option<crate::realtime::sse::Subscription>>>,
-    pub(crate) presence_connection: Rc<RefCell<Option<PresenceConnection>>>,
+    pub(crate) presence_connection: Rc<RefCell<Option<crate::realtime::presence::PresenceConnection>>>,
     pub(crate) online_count: Mutable<usize>,
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
 }
