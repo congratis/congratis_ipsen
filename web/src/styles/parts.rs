@@ -1069,3 +1069,23 @@ pub(crate) fn adm_detail_subtitle() -> String {
 pub(crate) fn adm_kpi_label() -> String {
     sx("color:var(--muted);font-size:12px")
 }
+
+// Админка: список приглашений и компактные элементы строки.
+pub(crate) fn adm_invitation_items() -> String {
+    sx("display:flex;flex-direction:column;gap:8px")
+}
+pub(crate) fn adm_invitation_row() -> String {
+    sx("display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#071e19a8")
+}
+pub(crate) fn adm_invitation_details() -> String {
+    sx("display:flex;flex-direction:column;gap:5px")
+}
+pub(crate) fn adm_invitation_identity() -> String {
+    sx("display:flex;align-items:center;gap:9px")
+}
+pub(crate) fn adm_invitation_menu() -> String {
+    sx("flex-basis:100%")
+}
+pub(crate) fn adm_leaderboard_name() -> String {
+    sx("flex:1")
+}
