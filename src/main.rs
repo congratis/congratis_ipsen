@@ -7,6 +7,7 @@ mod shared;
 use config::Config;
 
 use christmas_greetings::store::{GreetingEvent, Store};
+use congratis_api_types::presence::PresenceMsg;
 pub(crate) use shared::errors::ApiError;
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 use tokio::sync::{broadcast, Mutex};
@@ -16,7 +17,7 @@ use tracing_subscriber::EnvFilter;
 pub(crate) struct AppState {
     pub(crate) store: Store,
     pub(crate) events: broadcast::Sender<GreetingEvent>,
-    pub(crate) presence_events: broadcast::Sender<features::runtime::PresenceUpdate>,
+    pub(crate) presence_events: broadcast::Sender<PresenceMsg>,
     pub(crate) presence: Arc<Mutex<HashMap<(String, i16), features::runtime::PresenceRecord>>>,
     pub(crate) cookie_secure: bool,
 }
