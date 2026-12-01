@@ -3,7 +3,7 @@
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
 use crate::prelude::*;
-use crate::presentation::{position, resolve, Cursor, SLIDE_MS};
+use crate::presentation::{is_paused, now, position, remaining, resolve, Clock, Cursor, SLIDE_MS};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
@@ -76,14 +76,13 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
         .child_signal({
             let greetings = state.greetings.clone();
             let cursor = state.presentation.cursor.clone();
-            let paused = state.presentation.paused.clone();
-            let remaining = state.presentation.remaining_ms.clone();
+            let clock = state.presentation.clock.clone();
             map_ref! {
                 let greetings = greetings.signal_cloned(),
                 let cursor = cursor.signal() => progress_position(greetings, *cursor)
             }
             .dedupe()
-            .map(clone!(paused, remaining => move |(index, count)| {
+            .map(clone!(clock => move |(index, count)| {
                 Some(html!("div", {
                     .class(styles::presentation_progress())
                     .attr("aria-label", "Прогресс презентации")
@@ -97,9 +96,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                                 .attr("data-testid", "presentation-progress-fill")
                                 .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
                                 .apply_if(segment < index, |b| b.style("width", "100%"))
-                                .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
-                                .style_signal("animation-delay", remaining.signal().map(|ms| {
-                                    format!("-{}ms", SLIDE_MS.saturating_sub(ms))
+                                .style_signal("animation-play-state", clock.signal().map(|value| is_paused(value).then_some("paused")))
+                                .style_signal("animation-delay", clock.signal().map(|value| {
+                                    format!("-{}ms", SLIDE_MS.saturating_sub(remaining(value, now())))
                                 }))
                             }))
                         })
