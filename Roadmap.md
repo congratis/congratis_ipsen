@@ -193,7 +193,7 @@ There are no legacy campaigns or user data that need to be preserved. This is th
 
 ## Campaign phases: writing → voting → presentation
 
-The campaign phase model is a separate product workflow and does not replace the existing campaign lifecycle status (`active/deleting`). New campaigns start in `writing`; phase transitions are admin-only, forward-only and guarded by an atomic expected-phase compare-and-set. The writing → voting transition requires at least three submitted greetings; campaign creation remains valid for 1–35 participants.
+The campaign phase model is a separate product workflow and does not replace the existing campaign lifecycle status (`active/deleting`). New campaigns start in `writing`; phase transitions are admin-only, forward-only and guarded by an expected-phase check under a PostgreSQL campaign-row lock and transaction. The writing → voting transition requires at least three submitted greetings; campaign creation remains valid for 1–35 participants.
 
 - [ ] Stage 0 — document phase contracts, ADR and implementation roadmap.
 - [ ] Phase implementation starts only after the PostgreSQL migration stages below are complete and merged.
