@@ -693,6 +693,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
     return route.fulfill({
       status: 200,
       contentType: "application/json",
+      headers: { "cache-control": "no-store" },
       body: JSON.stringify(greetings)
     });
   });
