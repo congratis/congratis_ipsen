@@ -145,7 +145,7 @@ pub(crate) struct AdminState {
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
     pub(crate) campaign_name: Mutable<String>,
-    pub(crate) campaign_size: Mutable<String>,
+    pub(crate) campaign_size: Mutable<i16>,
     pub(crate) campaign_creating: Mutable<bool>,
     pub(crate) admin_name: Mutable<String>,
     pub(crate) admin_password: Mutable<String>,
@@ -163,7 +163,7 @@ impl AdminState {
         self.campaign_invite_count.set("5".into());
         self.participant_filter.set(ParticipantFilter::All);
         self.campaign_name.set(String::new());
-        self.campaign_size.set("20".into());
+        self.campaign_size.set(20);
         self.campaign_creating.set(false);
         self.admin_name.set(String::new());
         self.admin_password.set(String::new());
@@ -182,7 +182,7 @@ impl AdminState {
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),
             campaign_name: Mutable::new(String::new()),
-            campaign_size: Mutable::new("20".into()),
+            campaign_size: Mutable::new(20),
             campaign_creating: Mutable::new(false),
             admin_name: Mutable::new(String::new()),
             admin_password: Mutable::new(String::new()),
