@@ -368,10 +368,7 @@ pub(crate) fn start_presentation(state: AppState) {
 }
 
 pub(crate) fn toggle_presentation_pause(state: AppState) {
-    state
-        .presentation
-        .pause_revision
-        .set(state.presentation.pause_revision.get().wrapping_add(1));
+    state.presentation.bump_pause_revision();
     let clock = state.presentation.clock.get();
     let paused = !is_paused(clock);
     let next_clock = if paused {
