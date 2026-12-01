@@ -9,6 +9,8 @@ use crate::util::set_note;
 use gloo_timers::future::TimeoutFuture;
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
+const MUSIC_UNAVAILABLE_NOTE: &str =
+    "Музыка недоступна — презентация продолжится без звука";
 
 /// Длительность одного слайда: и таймер, и CSS-анимация сегмента берут отсюда.
 pub(crate) const SLIDE_MS: u32 = 4000;
@@ -288,25 +290,19 @@ pub(crate) fn step_next(state: &AppState) {
 }
 
 pub(crate) fn play_presentation_audio(state: AppState) {
-    let audio = match state.presentation.audio.get_cloned() {
-        Some(audio) => audio,
-        None => match HtmlAudioElement::new_with_src(PRESENTATION_AUDIO_URL) {
-            Ok(audio) => {
-                audio.set_loop(true);
-                audio.set_volume(state.presentation.music_volume.get().clamp(0.0, 1.0));
-                audio.set_muted(state.presentation.music_muted.get());
-                state.presentation.audio.set(Some(audio.clone()));
-                audio
-            }
-            Err(_) => {
-                state.presentation.music_playing.set(false);
-                set_note(
-                    &state,
-                    "Музыка недоступна — презентация продолжится без звука",
-                );
-                return;
-            }
-        },
+    let audio = if let Some(audio) = state.presentation.audio.get_cloned() {
+        audio
+    } else {
+        let Ok(audio) = HtmlAudioElement::new_with_src(PRESENTATION_AUDIO_URL) else {
+            state.presentation.music_playing.set(false);
+            set_note(&state, MUSIC_UNAVAILABLE_NOTE);
+            return;
+        };
+        audio.set_loop(true);
+        audio.set_volume(state.presentation.music_volume.get().clamp(0.0, 1.0));
+        audio.set_muted(state.presentation.music_muted.get());
+        state.presentation.audio.set(Some(audio.clone()));
+        audio
     };
 
     let pause_revision = state.presentation.pause_revision.get();
@@ -340,17 +336,14 @@ pub(crate) fn play_presentation_audio(state: AppState) {
             state.presentation.music_playing.set(false);
             set_note(
                 &state,
-                "Музыка недоступна — презентация продолжится без звука",
+                MUSIC_UNAVAILABLE_NOTE,
             );
         }
     }
 }
 
 pub(crate) fn start_presentation(state: AppState) {
-    state
-        .presentation
-        .pause_revision
-        .set(state.presentation.pause_revision.get().wrapping_add(1));
+    state.presentation.bump_pause_revision();
     start_presentation_timer(&state);
     state.presentation.active.set(true);
     state.presentation.clock.set(Clock::Idle);
