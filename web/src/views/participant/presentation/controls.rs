@@ -2,8 +2,9 @@
 
 use crate::prelude::*;
 use crate::presentation::{
-    exit_presentation, first, is_paused, play_presentation_audio, set_music_volume, set_presentation_cursor, resolve,
-    step_next, step_prev, toggle_music_mute, toggle_presentation_pause, Cursor,
+    exit_presentation, first, is_paused, play_presentation_audio, resolve, set_music_volume,
+    set_presentation_cursor, step_next, step_prev, toggle_music_mute, toggle_presentation_pause,
+    Cursor,
 };
 use crate::state::AppState;
 use crate::styles;
@@ -124,21 +125,21 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
         let greetings = state.greetings.signal_cloned() =>
             (resolve(greetings, playback.cursor) == Cursor::End, !greetings.is_empty())
     }
-        .dedupe()
-        .map(clone!(state => move |(at_end, has_greetings)| {
-            (has_greetings && at_end).then(|| html!("div", {
-                .class(styles::presentation_footer_controls())
-                .child(html!("button", {
-                    .class(styles::presentation_repeat_control())
-                    .attr("type", "button")
-                    .attr("data-testid", "presentation-repeat")
-                    .text("↻ Повторить презентацию")
-                    .event(clone!(state => move |_: events::Click| {
-                        let first_cursor = first(&state.greetings.lock_ref());
-                        set_presentation_cursor(&state, first_cursor);
-                        play_presentation_audio(state.clone());
-                    }))
+    .dedupe()
+    .map(clone!(state => move |(at_end, has_greetings)| {
+        (has_greetings && at_end).then(|| html!("div", {
+            .class(styles::presentation_footer_controls())
+            .child(html!("button", {
+                .class(styles::presentation_repeat_control())
+                .attr("type", "button")
+                .attr("data-testid", "presentation-repeat")
+                .text("↻ Повторить презентацию")
+                .event(clone!(state => move |_: events::Click| {
+                    let first_cursor = first(&state.greetings.lock_ref());
+                    set_presentation_cursor(&state, first_cursor);
+                    play_presentation_audio(state.clone());
                 }))
             }))
         }))
+    }))
 }
