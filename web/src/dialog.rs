@@ -268,8 +268,51 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
     }
 }
 
+#[cfg(test)]
+mod keyboard_layer_tests {
+    use super::modal_layer;
+    use crate::presentation::Layer;
+
+    #[test]
+    fn greeting_layer_has_priority_over_submission() {
+        assert_eq!(modal_layer(true, true), Some(Layer::Greeting));
+    }
+
+    #[test]
+    fn submission_layer_is_selected_when_greeting_is_absent() {
+        assert_eq!(modal_layer(false, true), Some(Layer::Submission));
+    }
+
+    #[test]
+    fn no_modal_layer_is_selected_when_both_are_absent() {
+        assert_eq!(modal_layer(false, false), None);
+    }
+}
+
+/// Определяет приоритетный модальный слой без обращения к DOM.
+fn modal_layer(has_selected_greeting: bool, submission_open: bool) -> Option<Layer> {
+    if has_selected_greeting {
+        Some(Layer::Greeting)
+    } else if submission_open {
+        Some(Layer::Submission)
+    } else {
+        None
+    }
+}
+
+/// Проверяет, должен ли элемент сохранять нативную клавиатурную активацию.
+fn is_interactive(element: &Element) -> bool {
+    matches!(
+        element.tag_name().as_str(),
+        "INPUT" | "TEXTAREA" | "SELECT" | "BUTTON" | "A" | "SUMMARY"
+    ) || element.get_attribute("role").as_deref() == Some("button")
+        || element
+            .get_attribute("contenteditable")
+            .is_some_and(|value| value != "false")
+}
+
 pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
-    let Some(document) = crate::browser::win().and_then(|window| window.document()) else {
+    let Some(document) = crate::browser::document() else {
         return;
     };
     let callback =
@@ -279,28 +322,22 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 return;
             }
             let key = event.key();
-            let modal_layer = if state.selected.get_cloned().is_some() {
-                Some(Layer::Greeting)
-            } else if crate::browser::win()
-                .and_then(|window| window.document())
-                .and_then(|document| document.get_element_by_id(SUBMISSION_DIALOG_ID))
-                .is_some()
-            {
-                Some(Layer::Submission)
-            } else {
-                None
-            };
+            let layer = modal_layer(
+                state.selected.get_cloned().is_some(),
+                document.get_element_by_id(SUBMISSION_DIALOG_ID).is_some(),
+            );
 
-            if let Some(layer) = modal_layer {
+            if let Some(layer) = layer {
                 if let Some(action) = key_action(layer, &key) {
                     apply_key_action(&state, &event, action);
                 }
                 return;
             }
 
-            if let Some(dialog_id) = crate::browser::win()
-                .and_then(|window| window.document())
-                .and_then(|document| document.query_selector("dialog[open]").ok().flatten())
+            if let Some(dialog_id) = document
+                .query_selector("dialog[open]")
+                .ok()
+                .flatten()
                 .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
                 .map(|dialog| dialog.id())
                 .filter(|dialog_id| dialog_id != "presentation-dialog")
@@ -320,19 +357,10 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
             }
 
             if state.presentation.active.get() {
-                // Не перехватываем клавиши, пока пользователь управляет полем громкости.
-                // Preserve native keyboard activation for focused controls; presentation
-                // shortcuts apply only while focus is on non-interactive content.
                 let editing = event
                     .target()
                     .and_then(|target| target.dyn_into::<Element>().ok())
-                    .is_some_and(|target| {
-                        matches!(
-                            target.tag_name().as_str(),
-                            "INPUT" | "TEXTAREA" | "SELECT" | "BUTTON" | "A" | "SUMMARY"
-                        ) || target.get_attribute("role").as_deref() == Some("button")
-                            || target.get_attribute("contenteditable").as_deref() == Some("true")
-                    });
+                    .is_some_and(|target| is_interactive(&target));
                 if let Some(action) = key_action(Layer::Presentation { editing }, &key) {
                     apply_key_action(&state, &event, action);
                 }
