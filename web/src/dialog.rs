@@ -42,7 +42,7 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
             return;
         };
         let callback = Closure::once_into_js(move || {
-            let Some(document) = crate::browser::win().and_then(|window| window.document()) else {
+            let Some(document) = crate::browser::document() else {
                 return;
             };
             if document
@@ -185,7 +185,7 @@ fn same(a: &Element, b: &Element) -> bool {
 fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<()> {
     (event.key() == "Tab").then_some(())?;
 
-    let document = crate::browser::win()?.document()?;
+    let document = crate::browser::document()?;
     let dialog_element = document.get_element_by_id(dialog_id)?;
     let dialog = dialog_element
         .dyn_into::<web_sys::HtmlDialogElement>()
