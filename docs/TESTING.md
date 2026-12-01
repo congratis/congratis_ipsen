@@ -66,4 +66,4 @@ PostgreSQL integration coverage must include:
 
 ## Безопасность окружений
 
-Тесты используют disposable RethinkDB/credentials. Никаких production credentials, production DB mutations, deploy или `docker compose down -v` на production в рамках тестов. PostgreSQL tests must use disposable service containers and isolated database names.
+До PG4 текущие integration tests используют disposable RethinkDB. После PG4 — disposable PostgreSQL service containers и изолированные database names. Никаких production credentials, production DB mutations, deploy или `docker compose down -v` на production в рамках тестов.
