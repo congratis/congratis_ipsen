@@ -164,14 +164,16 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
                 }
             }
         })
-        .for_each(clone!(current => move |fired_cursor| {
-            current.presentation.timer_deadline_ms.set(None);
-            if current.presentation.cursor.get() == fired_cursor {
-                let following = {
-                    let greetings = current.greetings.lock_ref();
-                    next(&greetings, fired_cursor)
-                };
-                set_presentation_cursor(&current, following);
+        .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
+            if let Some(fired_cursor) = fired_cursor {
+                current.presentation.timer_deadline_ms.set(None);
+                if current.presentation.cursor.get() == fired_cursor {
+                    let following = {
+                        let greetings = current.greetings.lock_ref();
+                        next(&greetings, fired_cursor)
+                    };
+                    set_presentation_cursor(&current, following);
+                }
             }
             async {}
         })),
