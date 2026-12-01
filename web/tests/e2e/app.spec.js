@@ -773,6 +773,10 @@ test("presentation pause freezes progress and resume continues the remaining int
   await page.waitForTimeout(700);
   await dialog.locator("[data-testid=presentation-pause]").click();
   await expect(fill).toHaveCSS("animation-play-state", "paused");
+  // Let the browser finish the frame in which the paused state was applied.
+  await page.evaluate(() =>
+    new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  );
   const pausedTime = await fill.evaluate(element =>
     element.getAnimations()[0]?.currentTime ?? 0
   );
