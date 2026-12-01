@@ -22,8 +22,13 @@ pub(crate) fn remote_notice<T: 'static>(
     let (error, stale) = match remote {
         Remote::Loading => return None,
         Remote::Failed(error) => (error.clone(), false),
-        Remote::Ready { stale_error: Some(error), .. } => (error.clone(), true),
-        Remote::Ready { stale_error: None, .. } => return None,
+        Remote::Ready {
+            stale_error: Some(error),
+            ..
+        } => (error.clone(), true),
+        Remote::Ready {
+            stale_error: None, ..
+        } => return None,
     };
     let description = if hidden.get() {
         if stale {
@@ -32,7 +37,9 @@ pub(crate) fn remote_notice<T: 'static>(
             "Подробности ошибки скрыты. Повторите загрузку, чтобы получить данные.".to_owned()
         }
     } else if stale {
-        format!("{error}. Показаны последние успешно загруженные данные; они могут быть устаревшими.")
+        format!(
+            "{error}. Показаны последние успешно загруженные данные; они могут быть устаревшими."
+        )
     } else {
         error
     };
