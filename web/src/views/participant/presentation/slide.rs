@@ -89,32 +89,32 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             let remaining = state.presentation.remaining_ms.clone();
             map_ref! {
                 let greetings = greetings.signal_cloned(),
-                let cursor = cursor.signal() => {
-                    let (index, count) = progress_position(greetings, *cursor);
-                    Some(html!("div", {
-                        .class(styles::presentation_progress())
-                        .attr("aria-label", "Прогресс презентации")
-                        .children((0..count).map(|segment| {
-                            let paused = paused.clone();
-                            let remaining = remaining.clone();
-                            html!("div", {
-                                .class(styles::progress_segment())
-                                .child(html!("span", {
-                                    .class(styles::progress_fill())
-                                    .attr("data-testid", "presentation-progress-fill")
-                                    .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
-                                    .apply_if(segment < index, |b| b.style("width", "100%"))
-                                    .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
-                                    // Negative delay restores the elapsed portion when the progress DOM is rebuilt.
-                                    .style_signal("animation-delay", remaining.signal().map(|ms| {
-                                        format!("-{}ms", SLIDE_MS.saturating_sub(ms))
-                                    }))
-                                }))
-                            })
-                        }))
-                    }))
-                }
+                let cursor = cursor.signal() => progress_position(greetings, *cursor)
             }
+            .dedupe()
+            .map(clone!(paused, remaining => move |(index, count)| {
+                Some(html!("div", {
+                    .class(styles::presentation_progress())
+                    .attr("aria-label", "Прогресс презентации")
+                    .children((0..count).map(|segment| {
+                        let paused = paused.clone();
+                        let remaining = remaining.clone();
+                        html!("div", {
+                            .class(styles::progress_segment())
+                            .child(html!("span", {
+                                .class(styles::progress_fill())
+                                .attr("data-testid", "presentation-progress-fill")
+                                .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
+                                .apply_if(segment < index, |b| b.style("width", "100%"))
+                                .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
+                                .style_signal("animation-delay", remaining.signal().map(|ms| {
+                                    format!("-{}ms", SLIDE_MS.saturating_sub(ms))
+                                }))
+                            }))
+                        })
+                    }))
+                }))
+            }))
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
         .apply_if(author.is_some(), |b| b.child(greeting_author(author.unwrap())))
@@ -131,10 +131,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 let cursor = state.presentation.cursor.clone();
                 map_ref! {
                     let greetings = greetings.signal_cloned(),
-                    let cursor = cursor.signal() => {
-                        counter_text(greetings, *cursor)
-                    }
+                    let cursor = cursor.signal() => counter_text(greetings, *cursor)
                 }
+                .dedupe()
             })
         }))
         .apply(|b| match author {
