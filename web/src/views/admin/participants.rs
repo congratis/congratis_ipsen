@@ -133,7 +133,9 @@ fn invitations_tab(ctx: CampaignCtx) -> Dom {
             .text("Добавить приглашения")
             .event(clone!(ctx => move |event: events::Click| {
                 remember_dialog_trigger(&ctx.state, &event);
-                let count = match parse_invite_count(&ctx.state.admin.campaign_invite_count.get_cloned()) {
+                let count = match parse_invite_count(
+                    &ctx.state.admin.campaign_invite_count.get_cloned(),
+                ) {
                     Ok(count) => count,
                     Err(error) => {
                         set_note(&ctx.state, error);
@@ -229,7 +231,10 @@ fn invitation_issued_date(timestamp: i64) -> String {
     const MONTHS: [&str; 12] = [
         "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
     ];
-    let month = MONTHS.get(date.get_month() as usize).copied().unwrap_or("дек");
+    let month = MONTHS
+        .get(date.get_month() as usize)
+        .copied()
+        .unwrap_or("дек");
     format!("выдана {} {month}", date.get_date())
 }
 
@@ -483,7 +488,7 @@ pub(crate) fn participants_table(
                                 }))
                             })))
                             .children(rows.into_iter().map(|(participant, participant_status)| {
-                                participant_row(&state, participant, participant_status, &campaign_id)
+                                participant_row(&state, participant, *participant_status, &campaign_id)
                             }))
                         }),
                 ))
@@ -692,7 +697,9 @@ fn unavailable_button(label: &str, reason: &str) -> Dom {
 
 fn ranking(mut participants: Vec<Participant>) -> Vec<Participant> {
     participants.retain(|participant| participant.submitted && participant.like_count > 0);
-    participants.sort_by_key(|participant| (Reverse(participant.like_count), participant.ornament_number));
+    participants.sort_by_key(|participant| {
+        (Reverse(participant.like_count), participant.ornament_number)
+    });
     participants
 }
 
