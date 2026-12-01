@@ -10,6 +10,23 @@ pub(crate) struct PresenceConnection {
     pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
 }
 
+macro_rules! session_state {
+    ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
+        #[derive(Clone)]
+        pub(crate) struct $name {
+            $(pub(crate) $field: Mutable<$ty>),*
+        }
+        impl $name {
+            pub(crate) fn new() -> Self {
+                Self { $($field: Mutable::new($init)),* }
+            }
+            pub(crate) fn reset_for_session(&self) {
+                $(self.$field.set($init);)*
+            }
+        }
+    };
+}
+
 /// Презентация и фоновая музыка.
 #[derive(Clone)]
 pub(crate) struct PresentationState {
@@ -59,37 +76,15 @@ impl PresentationState {
 }
 
 /// Форма поздравления участника.
-#[derive(Clone)]
-pub(crate) struct SubmissionState {
-    pub(crate) name: Mutable<String>,
-    pub(crate) first_name: Mutable<String>,
-    pub(crate) avatar_data_url: Mutable<Option<String>>,
-    pub(crate) message: Mutable<String>,
-    pub(crate) submitting: Mutable<bool>,
-    /// Диалог открыт. Узел диалога принадлежит `child_signal`, а не императивному коду.
-    pub(crate) open: Mutable<bool>,
-}
-impl SubmissionState {
-    pub(crate) fn reset_for_session(&self) {
-        self.name.set(String::new());
-        self.first_name.set(String::new());
-        self.avatar_data_url.set(None);
-        self.message.set(String::new());
-        self.submitting.set(false);
-        self.open.set(false);
-    }
-
-    pub(crate) fn new() -> Self {
-        Self {
-            name: Mutable::new(String::new()),
-            first_name: Mutable::new(String::new()),
-            avatar_data_url: Mutable::new(None),
-            message: Mutable::new(String::new()),
-            submitting: Mutable::new(false),
-            open: Mutable::new(false),
-        }
-    }
-}
+session_state!(SubmissionState {
+    name: String = String::new(),
+    first_name: String = String::new(),
+    avatar_data_url: Option<String> = None,
+    message: String = String::new(),
+    submitting: bool = false,
+    /// Диалог открыт. Узел диалога принадлежит `child_signal`.
+    open: bool = false,
+});
 
 /// Типизированные разделы выбранной кампании.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -149,7 +144,21 @@ impl RemoteError {
     }
 }
 
-/// Вход и управление кампаниями в админке.
+/// Данные формы входа администратора.
+session_state!(LoginForm {
+    admin_name: String = String::new(),
+    admin_password: String = String::new(),
+    logging_in: bool = false,
+});
+
+/// Данные формы создания кампании.
+session_state!(CampaignForm {
+    campaign_name: String = String::new(),
+    campaign_size: i16 = 20,
+    campaign_creating: bool = false,
+});
+
+/// Данные кампаний и независимые формы админки.
 #[derive(Clone)]
 pub(crate) struct AdminState {
     pub(crate) campaigns: Mutable<Option<Vec<CampaignAdminItem>>>,
@@ -159,14 +168,10 @@ pub(crate) struct AdminState {
     pub(crate) participants_error: RemoteError,
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
-    pub(crate) campaign_name: Mutable<String>,
-    pub(crate) campaign_size: Mutable<i16>,
-    pub(crate) campaign_creating: Mutable<bool>,
-    pub(crate) admin_name: Mutable<String>,
-    pub(crate) admin_password: Mutable<String>,
+    pub(crate) login: LoginForm,
+    pub(crate) campaign_form: CampaignForm,
     pub(crate) invite_url: Mutable<String>,
     pub(crate) invite_urls: Mutable<Vec<InvitationLink>>,
-    pub(crate) logging_in: Mutable<bool>,
 }
 impl AdminState {
     pub(crate) fn reset_for_session(&self) {
@@ -177,14 +182,10 @@ impl AdminState {
         self.participants_error.clear();
         self.campaign_invite_count.set("5".into());
         self.participant_filter.set(ParticipantFilter::All);
-        self.campaign_name.set(String::new());
-        self.campaign_size.set(20);
-        self.campaign_creating.set(false);
-        self.admin_name.set(String::new());
-        self.admin_password.set(String::new());
+        self.login.reset_for_session();
+        self.campaign_form.reset_for_session();
         self.invite_url.set(String::new());
         self.invite_urls.set(Vec::new());
-        self.logging_in.set(false);
     }
 
     pub(crate) fn new() -> Self {
@@ -196,14 +197,10 @@ impl AdminState {
             participants_error: RemoteError::new(),
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),
-            campaign_name: Mutable::new(String::new()),
-            campaign_size: Mutable::new(20),
-            campaign_creating: Mutable::new(false),
-            admin_name: Mutable::new(String::new()),
-            admin_password: Mutable::new(String::new()),
+            login: LoginForm::new(),
+            campaign_form: CampaignForm::new(),
             invite_url: Mutable::new(String::new()),
             invite_urls: Mutable::new(Vec::new()),
-            logging_in: Mutable::new(false),
         }
     }
 }
