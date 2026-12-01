@@ -126,6 +126,22 @@ Congratis is an interactive New Year greeting experience. An organizer creates a
 
 **Acceptance:** CI and production smoke tests pass, and the documented deployment procedure works on the live VPS.
 
+## Campaign phases: writing → voting → presentation
+
+The campaign phase model is a separate product workflow and does not replace the existing campaign lifecycle status (`active/deleting`). New campaigns start in `writing`; phase transitions are admin-only, forward-only and guarded by an atomic expected-phase compare-and-set. The writing → voting transition requires at least three submitted greetings; campaign creation remains valid for 1–35 participants.
+
+- [ ] Stage 0 — document phase contracts, ADR and implementation roadmap.
+- [ ] Stage 1 — domain rules and RethinkDB storage, including phase state, durable transition marker, invitation deactivation, session revocation and atomic voter like budget.
+- [ ] Stage 2 — backend routes, phase-specific DTOs, authorization, errors and realtime event contract.
+- [ ] Stage 3 — administration controls for advancing phases.
+- [ ] Stage 4 — frontend writing/voting experiences and anonymous voting projections.
+- [ ] Stage 5 — frontend presentation experience, online roster and podium.
+- [ ] Stage 6 — concurrency, privacy, recovery, E2E tests and final documentation sync.
+
+Each stage is a separate pull request. Do not start a later stage until the preceding PR has been reviewed and merged or the user explicitly directs otherwise. No production deployment or legacy-campaign migration is included.
+
+Decision details: [ADR 0001 — Campaign phases and safe transition](docs/adr/0001-campaign-phases.md). API shapes and phase-specific privacy rules: [API contracts](docs/API_CONTRACTS.md).
+
 ## Next execution sequence
 
 1. Review the multi-campaign implementation and its integration coverage on main.
