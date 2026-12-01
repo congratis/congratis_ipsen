@@ -26,10 +26,10 @@
 
 ### Store: границы данных
 
-Текущий `src/store.rs` содержит подключение, создание/проверку таблиц и индексов, миграцию legacy campaign и операции над документами. Целевое разбиение:
+Текущий `src/store/mod.rs` и внутренние `src/store/*.rs` содержат RethinkDB connection/bootstrap, startup collection/index creation, legacy campaign assignment и document operations. Целевая реализация сохраняет фасад `Store`, но использует SQLx/PostgreSQL. Целевое разбиение:
 
-- `connection.rs` — config, session/connection, retry и низкоуровневые helpers;
-- `schema.rs` — таблицы, индексы, startup checks и additive migrations;
+- `connection.rs` — PostgreSQL config and bounded SQLx `PgPool`;
+- `migrations/` — versioned SQL schema migrations, отдельно от обычного app startup;
 - `auth_sessions.rs` — auth session CRUD, revoke и cleanup;
 - `campaigns.rs` — campaign CRUD и агрегаты;
 - `invitations.rs` — token lookup/activation/reissue/revoke;
@@ -37,9 +37,10 @@
 - `greetings.rs` — greeting CRUD/list/submit;
 - `likes.rs` — like records и aggregation;
 - `avatars.rs` — avatar metadata/files lifecycle;
-- `realtime.rs` — changefeed subscriptions и event mapping.
+- `outbox.rs` — transactional outbox writes, ordered dispatch reads and event mapping;
+- `realtime.rs` — process-local fan-out to SSE/WebSocket connections; PostgreSQL LISTEN/NOTIFY only wakes the outbox dispatcher.
 
-Публичный фасад `Store` сохраняется на первом этапе разбиения. Не менять схему БД только ради перемещения кода.
+Публичный фасад `Store` сохраняется на этапе миграции, чтобы handlers/services не зависели от конкретного driver. Не вводить generic Repository trait или отдельный storage crate без конкретной пользы. Target relational mapping: `campaigns`, `invitations`, `greetings`, `auth_sessions`, `greeting_likes`, `event_outbox`; participant identity is a campaign invitation slot, not a separate table. См. [ADR 0004](adr/0004-postgresql-storage.md).
 
 ## Frontend: сущности и владельцы
 
