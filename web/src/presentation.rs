@@ -475,6 +475,13 @@ mod navigation_tests {
     }
 
     #[test]
+    fn first_cursor_uses_lowest_ornament_number_not_vector_order() {
+        use super::first;
+        assert_eq!(first(&[greeting(9), greeting(2), greeting(5)]), Cursor::Greeting(2));
+        assert_eq!(first(&[]), Cursor::End);
+    }
+
+    #[test]
     fn cursor_navigation_handles_empty_lists_and_end() {
         let empty: [Greeting; 0] = [];
         assert_eq!(next(&empty, Cursor::Greeting(3)), Cursor::End);
