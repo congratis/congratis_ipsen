@@ -50,7 +50,7 @@ PostgreSQL schema не должна создаваться произвольн�
 
 Использовать **PostgreSQL 18.x** как единственную постоянную БД Congratis и SQLx как Rust database toolkit.
 
-PostgreSQL 18 выбран как поддерживаемая зрелая major-версия с длительным окном поддержки; PostgreSQL 19 вышел недавно и не берётся как production baseline до отдельной оценки после первых minor releases. Всегда использовать актуальный minor release выбранной major-ветки. См. [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/).
+PostgreSQL 18 выбран как зрелая поддерживаемая major-версия с исправлениями и security updates до ноября 2030 года. PostgreSQL 19 вышел 19 ноября 2026 года; не берём только что выпущенную major-версию как production baseline до отдельной оценки после первых minor releases. Всегда использовать актуальный minor release выбранной major-ветки. См. [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/) и [PostgreSQL 19 release announcement](https://www.postgresql.org/about/news/postgresql-19-released-3189/).
 
 RethinkDB остаётся текущей БД до PG4. После cutover RethinkDB полностью удаляется из runtime, CI и deployment configuration. Не оставлять dual-write, shadow database или fallback backend.
 
