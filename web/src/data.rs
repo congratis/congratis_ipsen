@@ -61,15 +61,15 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     .await
     {
         Ok(result) => {
-            let mut greetings = state.greetings.get_cloned();
-            if let Some(greeting) = greetings
+            state
+                .greetings
+                .lock_mut()
                 .iter_mut()
-                .find(|item| item.ornament_number == ornament_number)
-            {
-                greeting.like_count = result.like_count;
-                greeting.liked_by_me = result.liked;
-            }
-            state.greetings.set(greetings);
+                .filter(|item| item.ornament_number == ornament_number)
+                .for_each(|item| {
+                    item.like_count = result.like_count;
+                    item.liked_by_me = result.liked;
+                });
             if let Ok(entries) = get_json::<Vec<LeaderboardEntry>>("/api/leaderboard").await {
                 state.leaderboard.set(entries);
             }
@@ -98,12 +98,8 @@ pub(crate) async fn load_greetings(state: AppState) {
 pub(crate) async fn load_campaigns(state: AppState) {
     // Reconciliation runs after every SSE reconnect. Avoid emitting unchanged error
     // signals: their subscribers rebuild DOM even when there is no visible state change.
-    if state.admin.campaigns_error.get_cloned().is_some() {
-        state.admin.campaigns_error.set(None);
-    }
-    if state.admin.campaigns_error_hidden.get() {
-        state.admin.campaigns_error_hidden.set(false);
-    }
+    state.admin.campaigns_error.set_neq(None);
+    state.admin.campaigns_error_hidden.set_neq(false);
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(items) => {
             let first_load = state.admin.campaigns.lock_ref().is_none();
@@ -118,11 +114,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
             );
             if let Some(selected) = state.admin.selected_campaign.get_cloned() {
                 if let Some(updated) = items.iter().find(|item| item.id == selected.id) {
-                    let changed = selected.name != updated.name
-                        || selected.participant_count != updated.participant_count
-                        || selected.submitted_count != updated.submitted_count
-                        || selected.online_count != updated.online_count;
-                    if changed {
+                    if &selected != updated {
                         state.admin.selected_campaign.set(Some(updated.clone()));
                     }
                 }
@@ -130,15 +122,8 @@ pub(crate) async fn load_campaigns(state: AppState) {
             // SSE reconnects reconcile this endpoint frequently. Do not rebuild the
             // campaign sidebar when the server returned an identical snapshot: besides
             // wasting DOM work, replacing cards can invalidate focus and active menus.
-            let campaigns_changed = first_load
-                || previous.len() != items.len()
-                || previous.iter().zip(&items).any(|(old, new)| {
-                    old.id != new.id
-                        || old.name != new.name
-                        || old.participant_count != new.participant_count
-                        || old.submitted_count != new.submitted_count
-                        || old.online_count != new.online_count
-                });
+            let campaigns_changed =
+                first_load || previous.len() != items.len() || previous != items;
             let first = items.first().cloned();
             if campaigns_changed {
                 state.admin.campaigns.set(Some(items));
@@ -159,12 +144,8 @@ pub(crate) async fn load_campaigns(state: AppState) {
     }
 }
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    if state.admin.participants_error.get_cloned().is_some() {
-        state.admin.participants_error.set(None);
-    }
-    if state.admin.participants_error_hidden.get() {
-        state.admin.participants_error_hidden.set(false);
-    }
+    state.admin.participants_error.set_neq(None);
+    state.admin.participants_error_hidden.set_neq(false);
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
         Ok(items) => {
@@ -209,20 +190,13 @@ pub(crate) async fn refresh_admin_participants(state: AppState) {
 }
 
 pub(crate) async fn load_campaign(state: AppState) {
-    if let Some(summary) = crate::util::report(
-        &state,
-        "Не удалось загрузить параметры кампании",
-        get_json::<CampaignSummary>("/api/campaign").await,
-    ) {
-        if state.campaign_count.get() != summary.participant_count {
-            state.campaign_count.set(summary.participant_count);
-        }
-        if state.submitted_count.get() != summary.submitted_count {
-            state.submitted_count.set(summary.submitted_count);
-        }
-        if state.campaign_title.get_cloned() != summary.campaign_name {
-            state.campaign_title.set(summary.campaign_name);
-        }
+    let result = get_json::<CampaignSummary>("/api/campaign").await;
+    if let Some(summary) =
+        crate::util::report(&state, "Не удалось загрузить параметры кампании", result)
+    {
+        state.campaign_count.set_neq(summary.participant_count);
+        state.submitted_count.set_neq(summary.submitted_count);
+        state.campaign_title.set_neq(summary.campaign_name);
     }
 }
 

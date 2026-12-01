@@ -2,31 +2,14 @@
 
 use crate::prelude::*;
 
-#[derive(Clone, Deserialize)]
-pub(crate) struct LeaderboardEntry {
-    pub(crate) display_name: String,
-    #[serde(default)]
-    pub(crate) avatar_url: Option<String>,
-    pub(crate) like_count: usize,
-}
-#[derive(Deserialize)]
-pub(crate) struct LikeResponse {
-    pub(crate) liked: bool,
-    pub(crate) like_count: usize,
-}
-#[derive(Clone, Deserialize)]
-pub(crate) struct RealtimeGreeting {
-    pub(crate) campaign_id: String,
-    pub(crate) ornament_number: i16,
-    pub(crate) display_name: String,
-    #[serde(default)]
-    pub(crate) surname: Option<String>,
-    #[serde(default)]
-    pub(crate) first_name: Option<String>,
-    #[serde(default)]
-    pub(crate) avatar_filename: Option<String>,
-    pub(crate) message: String,
-}
+// Общие DTO живут в `congratis-api-types`: один источник истины для сервера и браузера.
+pub(crate) use congratis_api_types::campaigns::{
+    CampaignAdminItem, CampaignSummary, CreateCampaignResponse,
+};
+pub(crate) use congratis_api_types::greetings::{LikeResponse, RealtimeGreeting};
+pub(crate) use congratis_api_types::invitations::CreatedInvitation;
+pub(crate) use congratis_api_types::leaderboard::LeaderboardEntry;
+pub(crate) use congratis_api_types::participants::Participant;
 
 /// Преобразует SSE DTO в модель поздравления участника.
 pub(crate) fn greeting_from_event(event: RealtimeGreeting) -> Greeting {
@@ -44,55 +27,6 @@ pub(crate) fn greeting_from_event(event: RealtimeGreeting) -> Greeting {
     }
 }
 
-#[derive(Clone, Deserialize)]
-#[allow(dead_code)]
-pub(crate) struct Participant {
-    pub(crate) ornament_number: i16,
-    pub(crate) activated: bool,
-    pub(crate) submitted: bool,
-    pub(crate) revoked: bool,
-    #[serde(default)]
-    pub(crate) online: bool,
-    #[serde(default)]
-    pub(crate) filling: bool,
-    pub(crate) display_name: Option<String>,
-    #[serde(default)]
-    pub(crate) surname: Option<String>,
-    #[serde(default)]
-    pub(crate) first_name: Option<String>,
-    #[serde(default)]
-    pub(crate) avatar_filename: Option<String>,
-    pub(crate) created_at: i64,
-    pub(crate) used_at: Option<i64>,
-    #[serde(default)]
-    pub(crate) like_count: usize,
-}
-#[derive(Clone, Deserialize)]
-pub(crate) struct CampaignSummary {
-    pub(crate) participant_count: usize,
-    pub(crate) submitted_count: usize,
-    #[serde(default)]
-    pub(crate) campaign_name: String,
-}
-#[derive(Clone, Deserialize)]
-pub(crate) struct CampaignAdminItem {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) participant_count: usize,
-    pub(crate) submitted_count: usize,
-    #[serde(default)]
-    pub(crate) online_count: usize,
-}
-#[derive(Clone, Deserialize)]
-pub(crate) struct CreateCampaignResponse {
-    pub(crate) campaign: CampaignAdminItem,
-    pub(crate) invitations: Vec<CreatedInvitation>,
-}
-#[derive(Clone, Deserialize)]
-pub(crate) struct CreatedInvitation {
-    pub(crate) ornament_number: i16,
-    pub(crate) token: String,
-}
 #[derive(Clone)]
 pub(crate) struct InvitationLink {
     pub(crate) ornament_number: i16,
