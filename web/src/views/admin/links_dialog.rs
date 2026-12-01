@@ -218,8 +218,8 @@ fn confirm_footer(state: AppState, dialog: Rc<LinksDialogState>) -> Dom {
                 .style("margin-top", "2px")
                 .prop("checked", wasm_bindgen::JsValue::from_bool(false))
                 .event(clone!(dialog => move |event: events::Change| {
-                    if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                        dialog.saved.set(input.checked());
+                    if let Some(checked) = crate::browser::checked(&event) {
+                        dialog.saved.set(checked);
                     }
                 }))
             }))
