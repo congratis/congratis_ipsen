@@ -86,7 +86,10 @@ pub(super) fn slide(state: &AppState, index: usize) -> Dom {
             .text(&message)
         }))
         .child(html!("div", {.class(styles::presentation_counter()).text(&counter)}))
-        .child_signal(like_slot(state, index))
+        .apply(|b| match author {
+            Some(greeting) => b.child_signal(like_slot(state, greeting.ornament_number)),
+            None => b,
+        })
         .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(state)))
     })
 }
@@ -120,18 +123,28 @@ fn greeting_author(greeting: &Greeting) -> Dom {
     })
 }
 
-/// Лайк под слайдом (или пометка «Это твоё поздравление»). Один сигнал на `greetings`.
-fn like_slot(state: &AppState, index: usize) -> impl Signal<Item = Option<Dom>> {
+/// Находит поздравление по стабильному номеру, не зависящему от позиции в списке.
+fn greeting_by_number(items: &[Greeting], number: i16) -> Option<&Greeting> {
+    items.iter().find(|greeting| greeting.ornament_number == number)
+}
+
+/// Лайк под слайдом (или пометка «Это твоё поздравление»).
+fn like_slot(state: &AppState, number: i16) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
-    state.greetings.signal_cloned().map(clone!(state => move |items| {
-        let greeting = items.get(index)?;
-        let own = state.user.lock_ref().as_ref().and_then(own_ornament) == Some(greeting.ornament_number);
-        Some(if own {
-            html!("p", {.class(styles::muted()).text("Это твоё поздравление")})
-        } else {
-            like_button(&state, greeting)
-        })
-    }))
+    state
+        .greetings
+        .signal_ref(move |items| greeting_by_number(items, number).cloned())
+        .dedupe_cloned()
+        .map(clone!(state => move |greeting| {
+            let greeting = greeting?;
+            let own = state.user.lock_ref().as_ref().and_then(own_ornament)
+                == Some(greeting.ornament_number);
+            Some(if own {
+                html!("p", {.class(styles::muted()).text("Это твоё поздравление")})
+            } else {
+                like_button(&state, &greeting)
+            })
+        }))
 }
 
 fn like_button(state: &AppState, greeting: &Greeting) -> Dom {
@@ -174,4 +187,34 @@ fn confetti() -> Dom {
             })
         }))
     })
+}
+
+
+#[cfg(test)]
+mod like_slot_tests {
+    use super::greeting_by_number;
+    use congratis_api_types::greetings::Greeting;
+
+    fn greeting(number: i16) -> Greeting {
+        Greeting {
+            ornament_number: number,
+            display_name: format!("Participant {number}"),
+            surname: String::new(),
+            first_name: String::new(),
+            avatar_url: None,
+            message: format!("Greeting {number}"),
+            like_count: 0,
+            liked_by_me: false,
+        }
+    }
+
+    #[test]
+    fn like_target_follows_ornament_number_when_list_position_changes() {
+        let mut items = vec![greeting(1), greeting(2)];
+        assert_eq!(greeting_by_number(&items, 2).unwrap().message, "Greeting 2");
+
+        items.insert(0, greeting(0));
+
+        assert_eq!(greeting_by_number(&items, 2).unwrap().message, "Greeting 2");
+    }
 }
