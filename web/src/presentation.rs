@@ -116,6 +116,12 @@ pub(crate) enum Cursor {
     End,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Playback {
+    pub(crate) cursor: Cursor,
+    pub(crate) clock: Clock,
+}
+
 fn greater_than(greetings: &[Greeting], number: i16) -> Option<i16> {
     greetings
         .iter()
