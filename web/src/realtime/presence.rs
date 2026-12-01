@@ -130,8 +130,12 @@ pub(crate) fn connect_presence_events(state: AppState) {
     let message_state = state.clone();
     let message_handler = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
         if let Some(raw) = event.data().as_string() {
-            if let Ok(message) = serde_json::from_str::<PresenceMsg>(&raw) {
-                apply_presence_update(&message_state, message);
+            match serde_json::from_str::<PresenceMsg>(&raw) {
+                Ok(message) => apply_presence_update(&message_state, message),
+                Err(error) => web_sys::console::warn_2(
+                    &"Ignoring malformed presence message".into(),
+                    &format!("{error}: {raw}").into(),
+                ),
             }
         }
     });
