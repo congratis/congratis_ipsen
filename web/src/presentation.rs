@@ -356,14 +356,20 @@ pub(crate) fn start_presentation(state: AppState) {
     state.presentation.bump_pause_revision();
     start_presentation_timer(&state);
     state.presentation.active.set(true);
-    let playback = state.presentation.playback.get();
-    state.presentation.playback.set(Playback { clock: Clock::Idle, ..playback });
     state.leaderboard.set(Vec::new());
     let first_cursor = {
         let greetings = state.greetings.lock_ref();
         first(&greetings)
     };
-    set_presentation_cursor(&state, first_cursor);
+    let clock = if matches!(first_cursor, Cursor::Greeting(_)) {
+        start(now(), SLIDE_MS)
+    } else {
+        Clock::Idle
+    };
+    state.presentation.playback.set(Playback {
+        cursor: first_cursor,
+        clock,
+    });
     let leaderboard_state = state.clone();
     spawn_local(async move {
         if let Ok(entries) = get_json::<Vec<LeaderboardEntry>>("/api/leaderboard").await {
