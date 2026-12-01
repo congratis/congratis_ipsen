@@ -120,11 +120,18 @@ pub(crate) fn reconcile_campaigns(
         |item, old| item.online_count = old.online_count,
     );
     let selected = selected.map(|current| {
-        items.iter().find(|item| item.id == current.id).cloned()
+        items
+            .iter()
+            .find(|item| item.id == current.id)
+            .cloned()
             .unwrap_or_else(|| current.clone())
     });
-    let changed = previous != items;
-    Reconciled { items, selected, changed }
+    let changed = previous != items.as_slice();
+    Reconciled {
+        items,
+        selected,
+        changed,
+    }
 }
 
 pub(crate) async fn load_campaigns(state: AppState) {
@@ -303,6 +310,7 @@ mod reducer_tests {
         assert!(merged[0].online);
         assert!(!merged[1].online);
     }
+
     fn campaign(id: &str, name: &str, online_count: usize) -> CampaignAdminItem {
         CampaignAdminItem {
             id: id.to_owned(),
@@ -317,11 +325,7 @@ mod reducer_tests {
     #[test]
     fn reconcile_campaigns_preserves_realtime_counts_and_reports_no_change() {
         let previous = vec![campaign("a", "Alpha", 4)];
-        let result = reconcile_campaigns(
-            &previous,
-            vec![campaign("a", "Alpha", 0)],
-            None,
-        );
+        let result = reconcile_campaigns(&previous, vec![campaign("a", "Alpha", 0)], None);
 
         assert_eq!(result.items, previous);
         assert_eq!(result.selected, None);
@@ -347,10 +351,13 @@ mod reducer_tests {
     fn reconcile_campaigns_keeps_selection_when_selected_item_is_absent() {
         let previous = vec![campaign("a", "Alpha", 0)];
         let selected = campaign("removed", "Removed campaign", 0);
-        let result = reconcile_campaigns(&previous, vec![campaign("b", "Beta", 0)], Some(&selected));
+        let result = reconcile_campaigns(
+            &previous,
+            vec![campaign("b", "Beta", 0)],
+            Some(&selected),
+        );
 
         assert_eq!(result.selected, Some(selected));
         assert!(result.changed);
     }
-
 }
