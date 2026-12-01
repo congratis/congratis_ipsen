@@ -357,4 +357,3 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
         callback.forget();
     }
 }
-
