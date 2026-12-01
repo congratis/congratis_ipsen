@@ -225,7 +225,7 @@ mod slide_content_tests {
 
         let removed = [greeting(1), greeting(2), greeting(6)];
         assert_eq!(progress_position(&removed, cursor), (2, 3));
-        assert_eq!(counter_text(&removed, cursor), "Все 3 поздравлений просмотрены");
+        assert_eq!(counter_text(&removed, cursor), "Поздравление 3 из 3");
     }
 
     #[test]
