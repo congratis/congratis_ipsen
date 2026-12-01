@@ -198,7 +198,11 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
         .as_deref()
         .map(CampaignStats::from)
         .unwrap_or_default();
-    let greeting_count = if participants.is_some() { stats.greetings } else { campaign.submitted_count };
+    let greeting_count = if participants.is_some() {
+        stats.greetings
+    } else {
+        campaign.submitted_count
+    };
     let photo_count = stats.photos;
     let likes = stats.likes;
     let dialog_id = format!("delete-campaign-{campaign_id}");
