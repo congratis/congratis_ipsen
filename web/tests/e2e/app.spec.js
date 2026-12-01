@@ -712,7 +712,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
@@ -767,7 +767,7 @@ test("presentation pause freezes progress and resume continues the remaining int
   );
 
   await page.goto("/#invite=valid-invite-token");
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
   let dialog = page.getByRole("dialog", { name: "Анна" });
   const fill = dialog.locator("[data-testid=presentation-progress-fill]").first();
   await page.waitForTimeout(700);
@@ -815,7 +815,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog).toBeVisible();
@@ -897,7 +897,7 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
   });
 
   await page.goto("/#invite=valid-invite-token");
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await dialog.locator("[data-testid=presentation-pause]").click();
@@ -911,10 +911,13 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
   await like.evaluate(element => { window.__likeButton = element; });
   const classBefore = await like.evaluate(element => element.className);
 
-  for (const [pressed, heart, total] of [["true", "♥", "1"], ["false", "♡", "0"]]) {
+  for (const [pressed, iconName, total] of [["true", "heart", "1"], ["false", "heart-outline", "0"]]) {
     await page.keyboard.press("Enter");
     await expect(like).toHaveAttribute("aria-pressed", pressed);
-    await expect(like.locator("[data-testid=presentation-like-heart]")).toHaveText(heart);
+    const heartIcon = like.locator("[data-testid=presentation-like-heart] svg");
+    await expect(heartIcon).toHaveAttribute("data-icon", iconName);
+    await expect(heartIcon).toHaveAttribute("viewBox", "0 0 24 24");
+    await expect(heartIcon.locator("path")).toHaveCount(1);
     await expect(like).toContainText(total);
     expect(await page.evaluate(() =>
       window.__likeButton.isConnected && document.activeElement === window.__likeButton
@@ -929,7 +932,7 @@ test("presentation mode handles an empty campaign without starting audio", async
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Ёлка ждёт добрых слов" });
   await expect(dialog).toBeVisible();

@@ -2,6 +2,7 @@
 
 use super::own_ornament;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::icons::{icon, Icon};
 use crate::prelude::*;
 use crate::presentation::start_presentation;
 use crate::state::AppState;
@@ -34,7 +35,10 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
         .child(html!("button", {
             .attr("type", "button")
             .class(styles::cta_secondary())
-            .text("▶ Презентация")
+            .child(icon(Icon::Play))
+            .child(html!("span", {
+                .text("Презентация")
+            }))
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 start_presentation(state.clone());

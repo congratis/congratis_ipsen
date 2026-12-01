@@ -1,10 +1,11 @@
 //! Диалог поздравления с навигацией назад/вперёд.
 
 use crate::dialog::{open_dialog, restore_dialog_focus};
+use crate::icons::{icon, Icon};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use crate::views::components::{avatar_dom, nav_button};
+use crate::views::components::avatar_dom;
 use futures_signals::signal::Signal;
 
 pub(super) fn greeting_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
@@ -70,9 +71,9 @@ fn dialog(state: &AppState, greeting: &Greeting) -> Dom {
             .child(html!("p", {.class(styles::greeting_message()).text(&greeting.message)}))
             .child(html!("div", {
                 .class(styles::greeting_navigation())
-                .child(nav_button(styles::nav_secondary_dialog(), "← Назад", "Предыдущее поздравление", false, go_to(previous)))
+                .child(nav_icon_button(styles::nav_secondary_dialog(), Icon::Prev, "Назад", "Предыдущее поздравление", go_to(previous)))
                 .child(html!("span", {.class(styles::greeting_counter()).text(&counter)}))
-                .child(nav_button(styles::nav_secondary_dialog(), "Вперёд →", "Следующее поздравление", false, go_to(next)))
+                .child(nav_icon_button(styles::nav_secondary_dialog(), Icon::Next, "Вперёд", "Следующее поздравление", go_to(next)))
             }))
             .child(html!("button", {
                 .class(styles::primary())
@@ -80,6 +81,32 @@ fn dialog(state: &AppState, greeting: &Greeting) -> Dom {
                 .text("Вернуться к ёлке")
                 .event(close)
             }))
+        }))
+    })
+}
+
+/// Кнопка навигации с SVG-иконкой и отдельной текстовой подписью.
+fn nav_icon_button(
+    class: String,
+    kind: Icon,
+    label: &'static str,
+    aria: &'static str,
+    on_click: Option<Box<dyn Fn()>>,
+) -> Dom {
+    let enabled = on_click.is_some();
+    html!("button", {
+        .class(class)
+        .attr("type", "button")
+        .attr("aria-label", aria)
+        .child(icon(kind))
+        .child(html!("span", {
+            .text(label)
+        }))
+        .apply_if(!enabled, |builder| builder.attr("disabled", ""))
+        .apply_if(enabled, |builder| builder.event(move |_: events::Click| {
+            if let Some(handler) = &on_click {
+                handler();
+            }
         }))
     })
 }
