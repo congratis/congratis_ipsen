@@ -40,7 +40,8 @@ pub(crate) struct PresentationState {
 }
 impl PresentationState {
     pub(crate) fn bump_pause_revision(&self) {
-        self.bump_pause_revision();
+        self.pause_revision
+            .set(self.pause_revision.get().wrapping_add(1));
     }
 
     /// Орнамент подсвечивается только во время активной презентации.
