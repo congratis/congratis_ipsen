@@ -878,7 +878,6 @@ test("admin can create and delete a named campaign with exact-name confirmation"
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole("textbox", { name: "Введите название кампании для подтверждения" }).fill("Зимний вечер");
   await deleteDialog.getByRole("button", { name: "Удалить навсегда" }).click();
-  const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Зимний вечер" });
   await expect.poll(() => deleteRequest !== null).toBe(true);
   await expect(campaignCard).toHaveCount(0);
   await expect(page.getByText("Кампания «Зимний вечер» удалена.")).toBeVisible();
