@@ -10,6 +10,25 @@ use crate::styles;
 /// Сколько ссылок видно сразу; остальные доступны в «Копировать все» и CSV.
 const PREVIEW: usize = 5;
 
+/// Локальные состояния диалога сгруппированы по жизненному циклу UI.
+struct LinksDialogState {
+    saved: Mutable<bool>,
+    expanded: Mutable<bool>,
+    copied: Mutable<Option<String>>,
+    notice: Mutable<Option<&'static str>>,
+}
+
+impl LinksDialogState {
+    fn new(total: usize) -> Self {
+        Self {
+            saved: Mutable::new(false),
+            expanded: Mutable::new(total <= PREVIEW),
+            copied: Mutable::new(None),
+            notice: Mutable::new(None),
+        }
+    }
+}
+
 /// CSV со ссылками: BOM для Excel, заголовок, строка на шар.
 pub(crate) fn links_csv(links: &[InvitationLink]) -> String {
     let mut out = String::from("\u{feff}ornament_number,url\n");
@@ -68,11 +87,7 @@ fn copy_button(
     })
 }
 
-fn link_row(
-    copied: &Mutable<Option<String>>,
-    notice: &Mutable<Option<&'static str>>,
-    link: &InvitationLink,
-) -> Dom {
+fn link_row(dialog: &LinksDialogState, link: &InvitationLink) -> Dom {
     let number = link.ornament_number;
     html!("div", {
         .class(styles::adm_link_row())
@@ -90,19 +105,141 @@ fn link_row(
             })
         }))
         .child(copy_button(
-            copied, notice,
-            format!("row-{number}"), "Копировать", link.url.clone(),
+            &dialog.copied,
+            &dialog.notice,
+            format!("row-{number}"),
+            "Копировать",
+            link.url.clone(),
             styles::adm_item_button(),
         ))
     })
 }
 
+fn header(total: usize) -> Dom {
+    html!("div", {
+        .child(html!("div", {.class(styles::kicker_center()).text("INVITATIONS READY")}))
+        .child(html!("h2", {
+            .class(styles::adm_create_title())
+            .attr("id", "admin-links-title")
+            .text("Ссылки готовы")
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .text(&format!("Выдано личных приглашений: {total}. Ссылки показываются только сейчас, после закрытия окна их можно будет лишь перевыпустить."))
+        }))
+    })
+}
+
+fn actions(dialog: &LinksDialogState, links: Rc<Vec<InvitationLink>>) -> Dom {
+    html!("div", {
+        .class(styles::adm_links_actions())
+        .child(copy_button(
+            &dialog.copied,
+            &dialog.notice,
+            "all".to_owned(),
+            "Копировать все",
+            links_lines(&links),
+            styles::adm_item_button(),
+        ))
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .text("Скачать CSV")
+            .event(clone!(links, notice = dialog.notice => move |_: events::Click| {
+                if !download_text("congratis-invitations.csv", &links_csv(&links)) {
+                    notice.set(Some("Не удалось скачать CSV: скопируйте ссылки кнопкой «Копировать все»."));
+                }
+            }))
+        }))
+        .child(copy_button(
+            &dialog.copied,
+            &dialog.notice,
+            "mailing".to_owned(),
+            "Текст для рассылки",
+            mailing_text(&links),
+            styles::adm_item_button(),
+        ))
+    })
+}
+
+fn notice(dialog: &LinksDialogState) -> Dom {
+    html!("div", {
+        .child_signal(dialog.notice.signal().map(|message| {
+            message.map(|message| html!("p", {
+                .class(styles::adm_notice())
+                .attr("role", "status")
+                .text(message)
+            }))
+        }))
+    })
+}
+
+fn links_list(dialog: &LinksDialogState, links: Rc<Vec<InvitationLink>>) -> Dom {
+    html!("div", {
+        .child_signal(dialog.expanded.signal().map(clone!(links, dialog => move |all| {
+            let shown = if all { links.len() } else { PREVIEW.min(links.len()) };
+            Some(html!("div", {
+                .attr("id", "invitation-links-list")
+                .children(links.iter().take(shown).map(|link| link_row(&dialog, link)))
+            }))
+        })))
+        .apply_if(links.len() > PREVIEW, |builder| builder.child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .attr("aria-controls", "invitation-links-list")
+            .attr_signal("aria-expanded", crate::browser::aria_bool(dialog.expanded.signal()))
+            .text_signal(dialog.expanded.signal().map(clone!(links => move |all| {
+                if all {
+                    "Скрыть дополнительные ссылки".to_owned()
+                } else {
+                    format!("Показать ещё {} ссылок", links.len() - PREVIEW)
+                }
+            })))
+            .event(clone!(expanded = dialog.expanded => move |_: events::Click| expanded.set(!expanded.get())))
+        })))
+    })
+}
+
+fn confirm_footer(state: &AppState, dialog: &LinksDialogState) -> Dom {
+    html!("div", {
+        .style("display", "contents")
+        .child(html!("label", {
+            .style("display", "flex")
+            .style("align-items", "flex-start")
+            .style("gap", "10px")
+            .style("margin-top", "18px")
+            .style("color", "var(--cream)")
+            .child(html!("input", {
+                .attr("type", "checkbox")
+                .attr("aria-label", "Я сохранил все ссылки приглашения")
+                .style("width", "auto")
+                .style("margin-top", "2px")
+                .prop("checked", wasm_bindgen::JsValue::from_bool(false))
+                .event(clone!(saved = dialog.saved => move |event: events::Change| {
+                    if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
+                        saved.set(input.checked());
+                    }
+                }))
+            }))
+            .child(html!("span", {.text("Я скопировал и сохранил все ссылки. Понимаю, что позже восстановить их будет нельзя.")}))
+        }))
+        .child(html!("button", {
+            .class(styles::primary_block(18))
+            .attr("type", "button")
+            .prop_signal("disabled", dialog.saved.signal().map(|saved| !saved))
+            .text("Готово")
+            .event(clone!(state, saved = dialog.saved => move |_: events::Click| {
+                if !saved.get() { return; }
+                state.admin.invite_urls.set(Vec::new());
+                close_dialog(&state, "admin-links-dialog");
+            }))
+        }))
+    })
+}
+
 pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom {
     let total = links.len();
-    let saved = Mutable::new(false);
-    let expanded = Mutable::new(total <= PREVIEW);
-    let copied = Mutable::new(None::<String>);
-    let notice = Mutable::new(None::<&'static str>);
+    let dialog = Rc::new(LinksDialogState::new(total));
     let links = Rc::new(links);
     crate::views::components::modal(
         crate::views::components::ModalCfg {
@@ -112,102 +249,15 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
             on_close: None,
             block_escape: true,
         },
-        |_close_button| {
+        move |_close_button| {
             html!("section", {
                 .class(styles::adm_dialog_box())
                 .style("width", "min(100%,640px)")
-                .child(html!("div", {.class(styles::kicker_center()).text("INVITATIONS READY")}))
-                .child(html!("h2", {
-                    .class(styles::adm_create_title())
-                    .attr("id", "admin-links-title")
-                    .text("Ссылки готовы")
-                }))
-                .child(html!("p", {
-                    .class(styles::muted())
-                    .text(&format!("Выдано личных приглашений: {total}. Ссылки показываются только сейчас, после закрытия окна их можно будет лишь перевыпустить."))
-                }))
-                .child(html!("div", {
-                    .class(styles::adm_links_actions())
-                    .child(copy_button(
-                        &copied, &notice,
-                        "all".to_owned(), "Копировать все", links_lines(&links),
-                        styles::adm_item_button(),
-                    ))
-                    .child(html!("button", {
-                        .class(styles::adm_item_button())
-                        .attr("type", "button")
-                        .text("Скачать CSV")
-                        .event(clone!(links, notice => move |_: events::Click| {
-                            if !download_text("congratis-invitations.csv", &links_csv(&links)) {
-                                notice.set(Some("Не удалось скачать CSV: скопируйте ссылки кнопкой «Копировать все»."));
-                            }
-                        }))
-                    }))
-                    .child(copy_button(
-                        &copied, &notice,
-                        "mailing".to_owned(), "Текст для рассылки", mailing_text(&links),
-                        styles::adm_item_button(),
-                    ))
-                }))
-                .child_signal(notice.signal().map(|message| {
-                    message.map(|message| html!("p", {
-                        .class(styles::adm_notice())
-                        .attr("role", "status")
-                        .text(message)
-                    }))
-                }))
-                .child_signal(expanded.signal().map(clone!(links, copied, notice => move |all| {
-                    let shown = if all { links.len() } else { PREVIEW.min(links.len()) };
-                    Some(html!("div", {
-                        .attr("id", "invitation-links-list")
-                        .children(links.iter().take(shown).map(|link| link_row(&copied, &notice, link)))
-                    }))
-                })))
-                .apply_if(total > PREVIEW, |b| b.child(html!("button", {
-                    .class(styles::adm_item_button())
-                    .attr("type", "button")
-                    .attr("aria-controls", "invitation-links-list")
-                    .attr_signal("aria-expanded", crate::browser::aria_bool(expanded.signal()))
-                    .text_signal(expanded.signal().map(clone!(links => move |all| {
-                        if all {
-                            "Скрыть дополнительные ссылки".to_owned()
-                        } else {
-                            format!("Показать ещё {} ссылок", links.len() - PREVIEW)
-                        }
-                    })))
-                    .event(clone!(expanded => move |_: events::Click| expanded.set(!expanded.get())))
-                })))
-                .child(html!("label", {
-                    .style("display", "flex")
-                    .style("align-items", "flex-start")
-                    .style("gap", "10px")
-                    .style("margin-top", "18px")
-                    .style("color", "var(--cream)")
-                    .child(html!("input", {
-                        .attr("type", "checkbox")
-                        .attr("aria-label", "Я сохранил все ссылки приглашения")
-                        .style("width", "auto")
-                        .style("margin-top", "2px")
-                        .prop("checked", wasm_bindgen::JsValue::from_bool(false))
-                        .event(clone!(saved => move |event: events::Change| {
-                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                                saved.set(input.checked());
-                            }
-                        }))
-                    }))
-                    .child(html!("span", {.text("Я скопировал и сохранил все ссылки. Понимаю, что позже восстановить их будет нельзя.")}))
-                }))
-                .child(html!("button", {
-                    .class(styles::primary_block(18))
-                    .attr("type", "button")
-                    .prop_signal("disabled", saved.signal().map(|saved| !saved))
-                    .text("Готово")
-                    .event(clone!(state, saved => move |_: events::Click| {
-                        if !saved.get() { return; }
-                        state.admin.invite_urls.set(Vec::new());
-                        close_dialog(&state, "admin-links-dialog");
-                    }))
-                }))
+                .child(header(total))
+                .child(actions(&dialog, links.clone()))
+                .child(notice(&dialog))
+                .child(links_list(&dialog, links.clone()))
+                .child(confirm_footer(state, &dialog))
             })
         },
     )
