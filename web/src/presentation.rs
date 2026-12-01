@@ -171,12 +171,14 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
             }
         })
         .for_each(clone!(current => move |fired_cursor| {
-            if current.presentation.cursor.get() == fired_cursor {
-                let next = {
-                    let greetings = current.greetings.lock_ref();
-                    next(&greetings, fired_cursor)
-                };
-                set_presentation_cursor(&current, next);
+            if let Some(fired_cursor) = fired_cursor {
+                if current.presentation.cursor.get() == fired_cursor {
+                    let next = {
+                        let greetings = current.greetings.lock_ref();
+                        next(&greetings, fired_cursor)
+                    };
+                    set_presentation_cursor(&current, next);
+                }
             }
             async {}
         })),
