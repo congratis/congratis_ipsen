@@ -670,6 +670,112 @@ test("campaign summary drives the accessible progress indicator", async ({ page 
 
 });
 
+test("presentation keeps its ornament cursor and live progress after an SSE insertion", async ({ page }) => {
+  await mockParticipantSession(page);
+  let publishUpdate = false;
+  let greetingReads = 0;
+  let eventConnections = 0;
+
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() !== "GET") return route.continue();
+    greetingReads += 1;
+    const greetings = publishUpdate
+      ? [
+          { ornament_number: 1, display_name: "Вера", message: "Добра!" },
+          { ornament_number: 2, display_name: "Анна", message: "Счастья!" },
+          { ornament_number: 4, display_name: "Борис", message: "Пусть сбудутся мечты!" },
+          { ornament_number: 6, display_name: "Галина", message: "Радости!" }
+        ]
+      : [
+          { ornament_number: 2, display_name: "Анна", message: "Счастья!" },
+          { ornament_number: 4, display_name: "Борис", message: "Пусть сбудутся мечты!" }
+        ];
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(greetings)
+    });
+  });
+  await page.route("**/api/events", route => {
+    eventConnections += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      headers: { "cache-control": "no-cache" },
+      body: "retry: 250\\n\\n"
+    });
+  });
+  await page.route("**/api/leaderboard", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+
+  await page.goto("/#invite=valid-invite-token");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await page.getByRole("button", { name: "▶ Презентация" }).click();
+
+  let dialog = page.getByRole("dialog", { name: "Анна" });
+  await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
+  await dialog.locator("[data-testid=presentation-navigation]")
+    .getByRole("button", { name: "Следующее поздравление" }).click();
+  dialog = page.getByRole("dialog", { name: "Борис" });
+  await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
+
+  // Pause while the SSE reconnects so the assertion is independent of slide timing.
+  await dialog.locator("[data-testid=presentation-pause]").click();
+  publishUpdate = true;
+  await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
+  await expect(dialog.getByText("Поздравление 3 из 4")).toBeVisible();
+  await expect(dialog.locator("h2")).toHaveText("Борис");
+  await expect(page.locator("[data-testid^=ornament-][data-presenting=true]"))
+    .toHaveAttribute("aria-label", "Шар номер 4 с опубликованным поздравлением");
+  expect(greetingReads).toBeGreaterThanOrEqual(2);
+  await page.locator("[data-testid=presentation-exit]").click();
+});
+
+test("presentation pause freezes progress and resume continues the remaining interval", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/greetings", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        { ornament_number: 1, display_name: "Анна", message: "Счастья!" },
+        { ornament_number: 2, display_name: "Борис", message: "Радости!" }
+      ])
+    })
+  );
+  await page.route("**/api/leaderboard", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  let dialog = page.getByRole("dialog", { name: "Анна" });
+  const fill = dialog.locator("[data-testid=presentation-progress-fill]").first();
+  await page.waitForTimeout(700);
+  await dialog.locator("[data-testid=presentation-pause]").click();
+  await expect(fill).toHaveCSS("animation-play-state", "paused");
+  const pausedTime = await fill.evaluate(element =>
+    element.getAnimations()[0]?.currentTime ?? 0
+  );
+  await page.waitForTimeout(700);
+  const stillPausedTime = await fill.evaluate(element =>
+    element.getAnimations()[0]?.currentTime ?? 0
+  );
+  expect(stillPausedTime).toBe(pausedTime);
+
+  await dialog.locator("[data-testid=presentation-pause]").click();
+  await expect(fill).toHaveCSS("animation-play-state", "running");
+  await expect.poll(async () => fill.evaluate(element =>
+    element.getAnimations()[0]?.currentTime ?? 0
+  )).toBeGreaterThan(pausedTime);
+
+  await expect(page.getByRole("dialog", { name: "Борис" })).toBeVisible({ timeout: 5000 });
+  dialog = page.getByRole("dialog", { name: "Борис" });
+  await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
+  await page.locator("[data-testid=presentation-exit]").click();
+});
+
 test("presentation mode navigates greetings and supports audio controls and silent fallback", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockParticipantSession(page);
