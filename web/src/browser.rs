@@ -150,16 +150,18 @@ pub(crate) fn download_text(filename: &str, content: &str) -> bool {
     let Ok(url) = Url::create_object_url_with_blob(&blob) else {
         return false;
     };
-    let clicked = document
+    let Some(anchor) = document
         .create_element("a")
         .ok()
         .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-        .map(|anchor| {
-            let _ = anchor.set_attribute("href", &url);
-            let _ = anchor.set_attribute("download", filename);
-            anchor.click();
-        })
-        .is_some();
+    else {
+        let _ = Url::revoke_object_url(&url);
+        return false;
+    };
+    let _ = anchor.set_attribute("href", &url);
+    let _ = anchor.set_attribute("download", filename);
+    anchor.click();
+    let clicked = true;
     let _ = Url::revoke_object_url(&url);
     clicked
 }
