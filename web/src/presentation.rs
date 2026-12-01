@@ -60,8 +60,6 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
 
 /// Стабильная идентичность текущего элемента презентации.
 /// End — отдельное состояние финального слайда, не зависящее от длины списка.
-/// Эти примитивы подключаются к runtime в следующих шагах рефакторинга.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cursor {
     Greeting(i16),
@@ -85,7 +83,6 @@ fn less_than(greetings: &[Greeting], number: i16) -> Option<i16> {
 }
 
 /// Следующее поздравление в актуальном порядке; после последнего — финал.
-#[allow(dead_code)]
 pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
         Cursor::Greeting(number) => {
@@ -96,7 +93,6 @@ pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
 }
 
 /// Предыдущее поздравление; перед первым остаёмся на нём.
-#[allow(dead_code)]
 pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
         Cursor::Greeting(number) => less_than(greetings, number).map_or(cursor, Cursor::Greeting),
@@ -110,7 +106,6 @@ pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
 
 /// Позиция для счётчика и прогресса в текущем списке.
 /// Для отсутствующего номера возвращает позицию вставки; End равен длине списка.
-#[allow(dead_code)]
 pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
     match cursor {
         Cursor::Greeting(number) => greetings
@@ -120,11 +115,6 @@ pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
         Cursor::End => greetings.len(),
     }
 }
-/// Возвращает индекс следующего слайда в диапазоне 0..=total.
-pub(crate) fn step(index: usize, total: usize, delta: isize) -> usize {
-    index.saturating_add_signed(delta).min(total)
-}
-
 pub(crate) fn toggle_presentation_fullscreen() {
     if let Some(document) = crate::browser::win().and_then(|window| window.document()) {
         if document.fullscreen_element().is_some() {
@@ -204,20 +194,24 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
     state.presentation.index.set(index);
 }
 pub(crate) fn step_prev(state: &AppState) {
-    let current = state.presentation.index.get();
-    let total = state.greetings.lock_ref().len();
-    let next = step(current, total, -1);
-    if next != current {
-        set_presentation_index(state, next);
+    let cursor = state.presentation.cursor.get();
+    let previous = {
+        let greetings = state.greetings.lock_ref();
+        prev(&greetings, cursor)
+    };
+    if previous != cursor {
+        set_presentation_cursor(state, previous);
     }
 }
 
 pub(crate) fn step_next(state: &AppState) {
-    let current = state.presentation.index.get();
-    let total = state.greetings.lock_ref().len();
-    let next = step(current, total, 1);
-    if next != current {
-        set_presentation_index(state, next);
+    let cursor = state.presentation.cursor.get();
+    let following = {
+        let greetings = state.greetings.lock_ref();
+        next(&greetings, cursor)
+    };
+    if following != cursor {
+        set_presentation_cursor(state, following);
     }
 }
 
@@ -334,7 +328,7 @@ pub(crate) fn exit_presentation(state: AppState) {
 
 #[cfg(test)]
 mod navigation_tests {
-    use super::{key_action, next, position, prev, step, Cursor, KeyAction, Layer};
+    use super::{key_action, next, position, prev, Cursor, KeyAction, Layer};
     use crate::prelude::Greeting;
 
     fn greeting(ornament_number: i16) -> Greeting {
@@ -418,16 +412,6 @@ mod navigation_tests {
             timer_target(true, false, Cursor::Greeting(7)),
             Some(Cursor::Greeting(7))
         );
-    }
-
-    #[test]
-    fn step_clamps_empty_and_boundary_indices() {
-        assert_eq!(step(0, 0, -1), 0);
-        assert_eq!(step(0, 3, -1), 0);
-        assert_eq!(step(2, 3, 1), 3);
-        assert_eq!(step(3, 3, 1), 3);
-        assert_eq!(step(2, 3, -1), 1);
-        assert_eq!(step(5, 3, -1), 3);
     }
 
     #[test]
