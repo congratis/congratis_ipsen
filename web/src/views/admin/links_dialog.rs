@@ -177,6 +177,7 @@ fn notice(dialog: &LinksDialogState) -> Dom {
 
 fn links_list(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom {
     html!("div", {
+        .style("display", "contents")
         .child_signal(dialog.expanded.signal().map(clone!(links, dialog => move |all| {
             let shown = if all { links.len() } else { PREVIEW.min(links.len()) };
             Some(html!("div", {
@@ -196,7 +197,7 @@ fn links_list(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> D
                     format!("Показать ещё {} ссылок", links.len() - PREVIEW)
                 }
             })))
-            .event(clone!(expanded = dialog.expanded => move |_: events::Click| expanded.set(!expanded.get())))
+            .event(clone!(dialog => move |_: events::Click| dialog.expanded.set(!dialog.expanded.get())))
         })))
     })
 }
