@@ -571,7 +571,6 @@ mod navigation_tests {
             Some(KeyAction::ExitPresentation)
         );
     }
-}
     #[test]
     fn clock_transitions_preserve_remaining_duration() {
         use super::{pause, remaining, resume, start, Clock};
@@ -595,4 +594,4 @@ mod navigation_tests {
         assert_eq!(resolve(&greetings, Cursor::Greeting(10)), Cursor::End);
         assert_eq!(resolve(&[], Cursor::Greeting(2)), Cursor::End);
     }
-
+}
