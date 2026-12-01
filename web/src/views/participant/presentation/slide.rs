@@ -188,10 +188,7 @@ mod slide_content_tests {
             Slide::Finale
         ));
         let empty: [Greeting; 0] = [];
-        assert!(matches!(
-            slide_content(&empty, Cursor::End),
-            Slide::Empty
-        ));
+        assert!(matches!(slide_content(&empty, Cursor::End), Slide::Empty));
     }
 }
 
