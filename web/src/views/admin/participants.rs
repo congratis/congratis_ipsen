@@ -794,7 +794,7 @@ mod status_tests {
             Status::Waiting
         );
         assert_eq!(
-            status(&participant(false, true, false, false, false)),
+            status(&participant(true, false, false, false, false)),
             Status::Activated
         );
         assert_eq!(
@@ -858,7 +858,7 @@ mod status_tests {
     fn filters_group_participants_by_status() {
         use crate::state::ParticipantFilter as F;
         let waiting = participant(false, false, false, false, false);
-        let opened = participant(false, true, false, false, false);
+        let opened = participant(true, false, false, false, false);
         let filling = participant(true, false, false, true, true);
         let done = participant(true, true, false, false, false);
         let revoked = participant(false, false, true, false, false);
