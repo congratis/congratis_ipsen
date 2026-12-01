@@ -64,14 +64,20 @@ impl PresentationState {
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
         self.bump_pause_revision();
-        self.playback.set(Playback { cursor: Cursor::End, clock: Clock::Idle });
+        self.playback.set(Playback {
+            cursor: Cursor::End,
+            clock: Clock::Idle,
+        });
         self.music_playing.set(false);
     }
 
     pub(crate) fn new() -> Self {
         Self {
             active: Mutable::new(false),
-            playback: Mutable::new(Playback { cursor: Cursor::End, clock: Clock::Idle }),
+            playback: Mutable::new(Playback {
+                cursor: Cursor::End,
+                clock: Clock::Idle,
+            }),
             pause_revision: Rc::new(Cell::new(0)),
             timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
