@@ -8,6 +8,48 @@ use crate::models::{
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
+use std::collections::{BTreeMap, HashMap};
+
+/// Объединяет серверный снимок и SSE-события, пришедшие во время запроса.
+/// При совпадении ornament_number серверный снимок имеет приоритет.
+pub(crate) fn merge_greetings(fetched: Vec<Greeting>, live: Vec<Greeting>) -> Vec<Greeting> {
+    live.into_iter()
+        .chain(fetched)
+        .map(|greeting| (greeting.ornament_number, greeting))
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
+        .collect()
+}
+
+/// Добавляет или заменяет поздравление и возвращает список в порядке номеров шаров.
+pub(crate) fn upsert(mut all: Vec<Greeting>, greeting: Greeting) -> Vec<Greeting> {
+    all.retain(|item| item.ornament_number != greeting.ornament_number);
+    all.push(greeting);
+    all.sort_by_key(|item| item.ornament_number);
+    all
+}
+
+/// Переносит выбранные realtime-поля со старого снимка на соответствующие свежие записи.
+pub(crate) fn carry_over<T, K>(
+    fresh: Vec<T>,
+    old: &[T],
+    key: impl Fn(&T) -> K,
+    copy: impl Fn(&mut T, &T),
+) -> Vec<T>
+where
+    K: Eq + std::hash::Hash,
+{
+    let old_by_key: HashMap<K, &T> = old.iter().map(|item| (key(item), item)).collect();
+    fresh
+        .into_iter()
+        .map(|mut item| {
+            if let Some(previous) = old_by_key.get(&key(&item)).copied() {
+                copy(&mut item, previous);
+            }
+            item
+        })
+        .collect()
+}
 
 pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) {
     let csrf = state.csrf();
@@ -38,17 +80,10 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
 
 pub(crate) async fn load_greetings(state: AppState) {
     match get_json::<Vec<Greeting>>("/api/greetings").await {
-        Ok(mut items) => {
-            // Preserve committed SSE updates that may arrive while this snapshot is in flight.
-            for greeting in state.greetings.get_cloned() {
-                if !items
-                    .iter()
-                    .any(|item| item.ornament_number == greeting.ornament_number)
-                {
-                    items.push(greeting);
-                }
-            }
-            items.sort_by_key(|greeting| greeting.ornament_number);
+        Ok(items) => {
+            // Preserve committed SSE updates that may arrive while this snapshot is in flight,
+            // while letting the fetched snapshot win for duplicate ornament numbers.
+            let items = merge_greetings(items, state.greetings.get_cloned());
             state.submitted_count.set(items.len());
             // Start image requests before the participant opens a filled ornament.
             preload_avatar_images(&items);
@@ -60,74 +95,110 @@ pub(crate) async fn load_greetings(state: AppState) {
         ),
     }
 }
-pub(crate) async fn load_participants(state: AppState) {
-    match get_json::<Vec<Participant>>("/api/admin/participants").await {
-        Ok(mut items) => {
-            let previous = state.participants.get_cloned().unwrap_or_default();
-            for item in &mut items {
-                if let Some(old) = previous
-                    .iter()
-                    .find(|old| old.ornament_number == item.ornament_number)
-                {
-                    item.online = old.online;
-                    item.filling = old.filling;
-                }
-            }
-            state.participants.set(Some(items));
-        }
-        Err(error) => set_note(&state, format!("Не удалось загрузить участников: {error}")),
-    }
-}
-
 pub(crate) async fn load_campaigns(state: AppState) {
+    // Reconciliation runs after every SSE reconnect. Avoid emitting unchanged error
+    // signals: their subscribers rebuild DOM even when there is no visible state change.
+    if state.admin.campaigns_error.get_cloned().is_some() {
+        state.admin.campaigns_error.set(None);
+    }
+    if state.admin.campaigns_error_hidden.get() {
+        state.admin.campaigns_error_hidden.set(false);
+    }
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
-        Ok(mut items) => {
-            let previous = state.campaigns.get_cloned().unwrap_or_default();
-            for item in &mut items {
-                if let Some(old) = previous.iter().find(|old| old.id == item.id) {
+        Ok(items) => {
+            let first_load = state.admin.campaigns.lock_ref().is_none();
+            let previous = state.admin.campaigns.get_cloned().unwrap_or_default();
+            let items = carry_over(
+                items,
+                &previous,
+                |item| item.id.clone(),
+                |item, old| {
                     item.online_count = old.online_count;
-                }
-            }
-            if let Some(selected) = state.selected_campaign.get_cloned() {
+                },
+            );
+            if let Some(selected) = state.admin.selected_campaign.get_cloned() {
                 if let Some(updated) = items.iter().find(|item| item.id == selected.id) {
-                    state.selected_campaign.set(Some(updated.clone()));
+                    let changed = selected.name != updated.name
+                        || selected.participant_count != updated.participant_count
+                        || selected.submitted_count != updated.submitted_count
+                        || selected.online_count != updated.online_count;
+                    if changed {
+                        state.admin.selected_campaign.set(Some(updated.clone()));
+                    }
                 }
             }
-            state.campaigns.set(Some(items));
+            // SSE reconnects reconcile this endpoint frequently. Do not rebuild the
+            // campaign sidebar when the server returned an identical snapshot: besides
+            // wasting DOM work, replacing cards can invalidate focus and active menus.
+            let campaigns_changed = first_load
+                || previous.len() != items.len()
+                || previous.iter().zip(&items).any(|(old, new)| {
+                    old.id != new.id
+                        || old.name != new.name
+                        || old.participant_count != new.participant_count
+                        || old.submitted_count != new.submitted_count
+                        || old.online_count != new.online_count
+                });
+            let first = items.first().cloned();
+            if campaigns_changed {
+                state.admin.campaigns.set(Some(items));
+            }
+            // Как в макете: при первой загрузке сразу открыта первая кампания (системная — такая же).
+            if first_load && state.admin.selected_campaign.lock_ref().is_none() {
+                if let Some(first) = first {
+                    state.admin.selected_campaign.set(Some(first.clone()));
+                    load_campaign_participants(state.clone(), &first.id).await;
+                }
+            }
         }
         Err(error) => {
-            state.campaigns.set(Some(Vec::new()));
-            set_note(&state, format!("Не удалось загрузить кампании: {error}"));
+            state.admin.campaigns_error.set(Some(error.to_string()));
+            state.admin.campaigns_error_hidden.set(false);
+            set_note(&state, format!("Не удалось обновить кампании: {error}. Показаны последние загруженные данные; они могут быть устаревшими."));
         }
     }
 }
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
+    if state.admin.participants_error.get_cloned().is_some() {
+        state.admin.participants_error.set(None);
+    }
+    if state.admin.participants_error_hidden.get() {
+        state.admin.participants_error_hidden.set(false);
+    }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
-        Ok(mut items) => {
-            let previous = state.campaign_participants.get_cloned().unwrap_or_default();
-            for item in &mut items {
-                if let Some(old) = previous
-                    .iter()
-                    .find(|old| old.ornament_number == item.ornament_number)
-                {
+        Ok(items) => {
+            let previous = state
+                .admin
+                .campaign_participants
+                .get_cloned()
+                .unwrap_or_default();
+            let items = carry_over(
+                items,
+                &previous,
+                |item| item.ornament_number,
+                |item, old| {
                     item.online = old.online;
                     item.filling = old.filling;
-                }
-            }
-            state.campaign_participants.set(Some(items));
+                },
+            );
+            state.admin.campaign_participants.set(Some(items));
         }
-        Err(error) => set_note(
-            &state,
-            format!("Не удалось загрузить участников кампании: {error}"),
-        ),
+        Err(error) => {
+            state.admin.participants_error.set(Some(error.to_string()));
+            state.admin.participants_error_hidden.set(false);
+            set_note(
+                &state,
+                format!("Не удалось обновить участников кампании: {error}. Показаны последние загруженные данные; они могут быть устаревшими."),
+            );
+        }
     }
 }
 
 pub(crate) async fn refresh_admin_participants(state: AppState) {
-    load_participants(state.clone()).await;
     load_campaigns(state.clone()).await;
     if let Some(campaign_id) = state
+        .admin
         .selected_campaign
         .lock_ref()
         .as_ref()
@@ -138,15 +209,112 @@ pub(crate) async fn refresh_admin_participants(state: AppState) {
 }
 
 pub(crate) async fn load_campaign(state: AppState) {
-    match get_json::<CampaignSummary>("/api/campaign").await {
-        Ok(summary) => {
+    if let Some(summary) = crate::util::report(
+        &state,
+        "Не удалось загрузить параметры кампании",
+        get_json::<CampaignSummary>("/api/campaign").await,
+    ) {
+        if state.campaign_count.get() != summary.participant_count {
             state.campaign_count.set(summary.participant_count);
+        }
+        if state.submitted_count.get() != summary.submitted_count {
             state.submitted_count.set(summary.submitted_count);
+        }
+        if state.campaign_title.get_cloned() != summary.campaign_name {
             state.campaign_title.set(summary.campaign_name);
         }
-        Err(error) => set_note(
-            &state,
-            format!("Не удалось загрузить параметры кампании: {error}"),
-        ),
+    }
+}
+
+#[cfg(test)]
+mod reducer_tests {
+    use super::{carry_over, merge_greetings, upsert};
+    use congratis_api_types::greetings::Greeting;
+
+    fn greeting(number: i16, message: &str) -> Greeting {
+        Greeting {
+            ornament_number: number,
+            display_name: format!("Participant {number}"),
+            surname: String::new(),
+            first_name: String::new(),
+            avatar_url: None,
+            message: message.to_owned(),
+            like_count: 0,
+            liked_by_me: false,
+        }
+    }
+
+    #[test]
+    fn merge_greetings_keeps_live_only_items_and_prefers_fetched_duplicates() {
+        let merged = merge_greetings(
+            vec![greeting(2, "snapshot"), greeting(3, "new")],
+            vec![greeting(1, "live"), greeting(2, "stale")],
+        );
+
+        assert_eq!(
+            merged
+                .iter()
+                .map(|item| item.ornament_number)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+        assert_eq!(merged[1].message, "snapshot");
+    }
+
+    #[test]
+    fn upsert_replaces_same_number_and_sorts() {
+        let all = vec![greeting(3, "three"), greeting(1, "one"), greeting(2, "old")];
+        let updated = upsert(all, greeting(2, "new"));
+
+        assert_eq!(
+            updated
+                .iter()
+                .map(|item| item.ornament_number)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+        assert_eq!(updated[1].message, "new");
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Presence {
+        id: u8,
+        online: bool,
+    }
+
+    #[test]
+    fn carry_over_copies_only_matching_realtime_fields() {
+        let old = vec![
+            Presence {
+                id: 1,
+                online: true,
+            },
+            Presence {
+                id: 2,
+                online: true,
+            },
+        ];
+        let fresh = vec![
+            Presence {
+                id: 2,
+                online: false,
+            },
+            Presence {
+                id: 3,
+                online: false,
+            },
+        ];
+
+        let merged = carry_over(
+            fresh,
+            &old,
+            |item| item.id,
+            |item, previous| {
+                item.online = previous.online;
+            },
+        );
+
+        assert!(merged[0].online);
+        assert!(!merged[1].online);
     }
 }

@@ -1,5 +1,8 @@
 # Production deployment — Congratis
 
+> **In-place update with existing production data:** use [Ubuntu 26.04 data-preserving runbook](deploy/UBUNTU-26.md). It removes/recreates the old Compose containers but preserves the RethinkDB volume, avatar files, and Docker images. Do not run the destructive fresh-deployment script for a routine update.
+
+
 - Repository: `congratis/congratis_ipsen` (private).
 - Production branch: `main`.
 - Host OS: Ubuntu 26.04 LTS (Resolute), amd64 or arm64.

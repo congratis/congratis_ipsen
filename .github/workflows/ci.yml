@@ -7,6 +7,7 @@ on:
       - feat/backend-auth
       - feat/dominator-spa
       - feat/rethinkdb-sse
+      - fix/new_frontend
   pull_request:
     branches:
       - main
@@ -33,31 +34,43 @@ jobs:
       infrastructure: ${{ steps.manual.outputs.infrastructure || steps.filter.outputs.infrastructure }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - name: Detect changed paths
         id: filter
         if: github.event_name == 'pull_request' || github.event_name == 'push'
-        uses: dorny/paths-filter@v3
-        with:
-          filters: |
-            frontend:
-              - 'web/**'
-              - 'frontend/**'
-              - '.github/workflows/**'
-            backend:
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'build.rs'
-              - 'src/**'
-              - 'tests/**'
-              - '.github/workflows/**'
-            infrastructure:
-              - 'Dockerfile'
-              - 'docker-compose.yml'
-              - '.dockerignore'
-              - '.env.example'
-              - 'deploy/**'
-              - 'scripts/**'
-              - '.github/workflows/**'
+        shell: bash
+        run: |
+          set -euo pipefail
+          frontend=false
+          backend=false
+          infrastructure=false
+
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            git fetch origin "+refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
+            changed_paths="$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD")"
+          else
+            changed_paths="$(git diff --name-only HEAD^ HEAD)"
+          fi
+
+          while IFS= read -r path; do
+            case "$path" in
+              web/*|frontend/*|.github/workflows/ci.yml)
+                frontend=true
+                ;;
+              Cargo.toml|Cargo.lock|build.rs|src/*|tests/*)
+                backend=true
+                ;;
+              Dockerfile|docker-compose.yml|.dockerignore|.env.example|deploy/*|scripts/*|docs/deploy/*)
+                infrastructure=true
+                ;;
+            esac
+          done <<< "$changed_paths"
+
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "infrastructure=$infrastructure" >> "$GITHUB_OUTPUT"
       - name: Run all component checks for scheduled and manual builds
         id: manual
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
@@ -67,7 +80,7 @@ jobs:
           echo "infrastructure=true" >> "$GITHUB_OUTPUT"
 
   frontend:
-    name: Frontend · Rust/WASM + Rollup + Playwright
+    name: Frontend · Rust/WASM + Rollup
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -83,6 +96,8 @@ jobs:
             web -> web/target
       - name: Compile Dominator frontend
         run: cargo check --manifest-path web/Cargo.toml --locked --target wasm32-unknown-unknown
+      - name: Run frontend unit tests
+        run: cargo test --manifest-path web/Cargo.toml --locked --lib
       - name: Lint Dominator frontend
         run: cargo clippy --manifest-path web/Cargo.toml --locked --target wasm32-unknown-unknown -- -D warnings
       - name: Check WASM formatting
@@ -102,11 +117,21 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium
-      - name: Run frontend browser tests
+      - name: Run Playwright E2E and capture visual review screens
         working-directory: web
         env:
           CI: "true"
-        run: npm run test:e2e
+        run: npx playwright test --workers=1
+      - name: Upload Playwright screenshots, traces and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-visual-review
+          path: |
+            web/test-results/
+            web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload frontend build
         uses: actions/upload-artifact@v4
         with:
@@ -114,21 +139,11 @@ jobs:
           path: web/dist/
           if-no-files-found: error
           retention-days: 7
-      - name: Upload Playwright diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-results
-          path: |
-            web/test-results/
-            web/playwright-report/
-          if-no-files-found: ignore
-          retention-days: 7
 
   backend:
     name: Backend · Rust + RethinkDB
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.infrastructure == 'true'
     runs-on: ubuntu-latest
     services:
       rethinkdb:
@@ -170,7 +185,7 @@ jobs:
   security:
     name: Security · Cargo Audit
     needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.infrastructure == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

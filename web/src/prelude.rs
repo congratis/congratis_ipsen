@@ -1,5 +1,4 @@
 //! Внешние зависимости, общие для всех модулей.
-#![allow(unused_imports)]
 
 pub(crate) use congratis_api_types::{auth::User, greetings::Greeting};
 pub(crate) use dominator::{append_dom, clone, events, html, routing, Dom};

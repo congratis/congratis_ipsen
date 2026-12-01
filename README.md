@@ -56,6 +56,7 @@
 ## Документация
 
 - [Roadmap](Roadmap.md)
-- [Production deployment](docs/DEPLOYMENT.md)
+- [Production deployment — Ubuntu 26.04, in-place update with data preservation](docs/deploy/UBUNTU-26.md)
+- [Full production setup and fresh-deployment reference](docs/DEPLOYMENT.md)
 - [RethinkDB architecture decision](docs/ADR-RETHINKDB-REALTIME.md)
 - [Audio attribution and license](AUDIO_ATTRIBUTION.md)

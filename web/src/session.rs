@@ -1,17 +1,20 @@
 //! Сессия: восстановление, сброс, приглашения.
 
-use crate::api::{fetch_me, post_json};
+use crate::api::{fetch_me, post_empty, post_json, ApiError};
 use crate::avatars::clear_avatar_preloads;
-use crate::data::{load_campaign, load_campaigns, load_greetings, load_participants};
+use crate::data::{load_campaign, load_campaigns, load_greetings};
 use crate::draft::restore_draft;
 use crate::prelude::*;
 use crate::presentation::clear_presentation_timeout;
 use crate::realtime::presence::{connect_presence_events, disconnect_presence_events};
-use crate::realtime::sse::{connect_events, disconnect_events};
+use crate::realtime::sse::connect_events;
 use crate::state::AppState;
 use crate::util::{set_note, trace};
 
-pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> Result<(), String> {
+pub(crate) async fn restore_session(
+    state: &AppState,
+    during_exchange: bool,
+) -> Result<(), ApiError> {
     let still_free = |state: &AppState| {
         (during_exchange || !state.exchanging.get()) && state.user.lock_ref().is_none()
     };
@@ -23,7 +26,7 @@ pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> 
         return Ok(());
     }
 
-    if user.role == "participant" {
+    if user.role.is_participant() {
         restore_draft(state, &user.subject_id);
     }
     load_session_data(state.clone(), &user).await;
@@ -35,14 +38,28 @@ pub(crate) async fn restore_session(state: &AppState, during_exchange: bool) -> 
     Ok(())
 }
 
+/// Выход: серверный logout, затем сброс локального состояния и переход на главную.
+pub(crate) fn logout(state: AppState) {
+    let csrf = state.csrf();
+    spawn_local(async move {
+        match post_empty("/api/auth/logout", &csrf).await {
+            Ok(()) => {
+                reset_session_state(&state);
+                routing::go_to_url("/");
+            }
+            Err(error) => set_note(&state, error),
+        }
+    });
+}
+
 pub(crate) fn reset_session_state(state: &AppState) {
     clear_avatar_preloads();
-    disconnect_events(state);
+    state.realtime.sse_connection.borrow_mut().take();
     disconnect_presence_events(state);
-    if let Some(audio) = state.audio.get_cloned() {
+    if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
-    state.audio.set(None);
+    state.presentation.audio.set(None);
 
     if let Some(dialog) = web_sys::window()
         .and_then(|window| window.document())
@@ -55,33 +72,14 @@ pub(crate) fn reset_session_state(state: &AppState) {
     clear_presentation_timeout(state);
     state.greetings.set(Vec::new());
     state.leaderboard.set(Vec::new());
-    state.participants.set(None);
-    state.campaigns.set(None);
-    state.selected_campaign.set(None);
-    state.campaign_participants.set(None);
-    state.campaign_invite_count.set("5".into());
-    state.campaign_name.set(String::new());
     state.campaign_title.set(String::new());
     state.campaign_count.set(0);
     state.submitted_count.set(0);
-    state.online_count.set(0);
     state.selected.set(None);
-    state.presentation.set(false);
-    state.presentation_paused.set(false);
-    state.music_playing.set(false);
-    state.presentation_index.set(0);
-    state.presentation_ornament.set(None);
-    state.invite_url.set(String::new());
-    state.invite_urls.set(Vec::new());
-    state.name.set(String::new());
-    state.first_name.set(String::new());
-    state.avatar_data_url.set(None);
-    state.message.set(String::new());
-    state.admin_name.set(String::new());
-    state.admin_password.set(String::new());
-    state.campaign_creating.set(false);
-    state.submitting.set(false);
-    state.logging_in.set(false);
+    state.presentation.reset_for_session();
+    state.admin.reset_for_session();
+    state.submission.reset_for_session();
+    state.realtime.reset_for_session();
     state.note.set(String::new());
 }
 
@@ -91,14 +89,25 @@ pub(crate) async fn load_session_data(state: AppState, user: &User) {
     trace("data: campaign loaded");
     load_greetings(state.clone()).await;
     trace("data: greetings loaded");
-    if user.role == "admin" {
-        load_participants(state.clone()).await;
+    if user.role.is_admin() {
         load_campaigns(state.clone()).await;
-        trace("data: participants and campaigns loaded");
+        trace("data: campaigns loaded");
     }
     connect_events(state.clone());
     connect_presence_events(state);
     trace("data: SSE and presence WebSockets connected");
+}
+
+async fn exchange_invitation(token: String) -> Result<User, ApiError> {
+    let body = serde_json::json!({ "token": token });
+    post_json::<User>("/api/auth/participant/exchange", &body, None).await
+}
+
+async fn accept_invitation_session(state: AppState, user: User) {
+    reset_session_state(&state);
+    restore_draft(&state, &user.subject_id);
+    state.user.set(Some(user.clone()));
+    load_session_data(state, &user).await;
 }
 
 pub(crate) fn begin_invitation(state: AppState, token: String) {
@@ -109,8 +118,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
 
     spawn_local(async move {
         trace("invite: exchange started");
-        let body = serde_json::json!({ "token": token });
-        let result = post_json::<User>("/api/auth/participant/exchange", &body, None).await;
+        let result = exchange_invitation(token).await;
 
         // The invitation token is single-use and is no longer needed after the exchange attempt.
         // Always leave the invitation route so a failed exchange cannot be restarted by watch_routes.
@@ -119,13 +127,8 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         match result {
             Ok(user) => {
                 trace("exchange ok");
-                reset_session_state(&state);
-                trace("session reset");
-                restore_draft(&state, &user.subject_id);
-                state.user.set(Some(user.clone()));
-                trace("user set");
-                load_session_data(state.clone(), &user).await;
-                trace("data loaded");
+                accept_invitation_session(state.clone(), user).await;
+                trace("invitation session accepted");
             }
             Err(error) => {
                 trace(&format!("exchange error: {error}"));

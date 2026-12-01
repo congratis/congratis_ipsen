@@ -7,19 +7,23 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("landing page shows the no-invitation artwork and keeps the admin entry point", async ({ page }) => {
+test("guest landing shows the locked tree, validates invitation input and keeps admin entry", async ({ page }) => {
   await page.route("**/api/me", route =>
     route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) })
   );
   await page.goto("/");
 
-  const artwork = page.getByRole("img", { name: "У Вас нет приглашения? Свяжитесь с администратором." });
+  await expect(page.getByRole("heading", { name: "Ёлка добрых пожеланий" })).toBeVisible();
+  const artwork = page.getByRole("img", { name: "Новогодняя ёлка, доступная по персональному приглашению" });
   await expect(artwork).toBeVisible();
-  await expect(artwork).toHaveAttribute("src", "/no-invitation.webp");
-  await expect(page.getByRole("button", { name: "Вход администратора" })).toBeVisible();
-  const response = await page.request.get("/no-invitation.webp");
+  await expect(artwork).toHaveAttribute("src", "/christmas-tree.webp");
+  const response = await page.request.get("/christmas-tree.webp");
   expect(response.ok()).toBeTruthy();
   expect(response.headers()["content-type"]).toContain("image/webp");
+
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await page.getByRole("button", { name: "Открыть приглашение" }).click();
+  await expect(page.getByText("Вставь корректную ссылку или код приглашения")).toBeVisible();
 
   await page.getByRole("button", { name: "Вход администратора" }).click();
   await expect(page).toHaveURL(/#\/admin$/);

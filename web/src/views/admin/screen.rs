@@ -1,139 +1,83 @@
-//! Админка: главный экран.
+//! Админка: рабочая область.
 
-use crate::data::{load_campaigns, load_participants};
 use crate::prelude::*;
 use crate::state::AppState;
-use crate::views::admin::campaigns::{campaigns_panel, create_named_campaign_panel};
-use crate::views::admin::participants::{campaign_participants_panel, participants_grid};
+use crate::styles;
+use crate::views::admin::feedback::empty_state;
+use crate::views::admin::header::admin_header;
+use crate::views::admin::links_dialog::links_dialog;
+use crate::views::admin::participants::campaign_participants_panel;
+use crate::views::admin::sidebar::sidebar;
 
 pub(crate) fn admin_screen(state: AppState) -> Dom {
     html!("main", {
-        .class("shell")
+        .attr("tabindex", "-1")
+        .class(styles::shell(false))
+        .child(admin_header(&state))
         .child(html!("div", {
-            .class("eyebrow")
-            .text("CONGRATIS · CONTROL ROOM")
-        }))
-        .child(html!("h1", {
-            .text("Панель ")
-            .child(html!("span", {.text("администратора")}))
-        }))
-        .child(html!("p", {
-            .class("lead")
-            .text("Управление приглашениями и статусом участников кампании.")
-        }))
-        .child(html!("div", {
-            .class("toolbar")
-            .child(html!("button", {
-                .class("secondary")
-                .text("К ёлке")
-                .event(|_: events::Click| {
-                    routing::go_to_url("/");
-                })
+            .class(styles::adm_workspace())
+            .child(html!("div", {
+                .class_signal(styles::adm_mobile_sidebar_hidden(), state.admin.selected_campaign.signal_ref(|selected| selected.is_some()))
+                .child(sidebar(state.clone()))
             }))
-            .child(html!("button", {
-                .class("secondary")
-                .text("Обновить")
-                .event(clone!(state => move |_: events::Click| {
-                    let current = state.clone();
-                    spawn_local(async move {
-                        load_participants(current.clone()).await;
-                        load_campaigns(current).await;
-                    });
-                }))
-            }))
-        }))
-        .child(create_named_campaign_panel(state.clone()))
-        .child(campaigns_panel(state.clone()))
-        .child(campaign_participants_panel(state.clone()))
-        .child_signal(state.participants.signal_cloned().map(clone!(state => move |participants| {
-            Some(match participants {
-                None => html!("section", {
-                    .class("panel")
-                    .attr("aria-busy", "true")
-                    .child(html!("p", {.class("muted").text("Загружаем участников…")}))
-                }),
-                Some(list) if list.is_empty() => html!("section", {
-                    .class("panel")
-                    .child(html!("p", {
-                        .class("muted")
-                        .text("В системной кампании пока нет участников. Создайте отдельную кампанию в форме выше.")
-                    }))
-                }),
-                Some(list) => {
-                    let refresh: Rc<dyn Fn(AppState)> = Rc::new(|current| {
-                        spawn_local(async move { load_participants(current).await; });
-                    });
-                    participants_grid(
-                        state.clone(),
-                        list,
-                        "/api/admin/invitations".to_owned(),
-                        refresh,
-                        false,
-                    )
-                },
-            })
-        })))
-        .child_signal(state.invite_urls.signal_cloned().map(|links| {
-            if links.is_empty() {
-                None
-            } else {
-                Some(html!("section", {
-                    .class("admin-invite-list")
-                    .child(html!("h2", {.text("Одноразовые ссылки кампании")}))
-                    .child(html!("p", {
-                        .class("muted")
-                        .text("Скопируй и сохрани каждую ссылку сейчас. После закрытия страницы восстановить токены нельзя.")
-                    }))
-                    .children(links.into_iter().map(|invite| {
-                        html!("label", {
-                            .text(&format!("Шар №{}", invite.ornament_number))
+            .child(html!("section", {
+                .class(styles::adm_main())
+                // dedupe: обновления онлайна меняют `selected_campaign`, но панель (и её вкладка) пересобираться не должна.
+                .child_signal(state.admin.selected_campaign.signal_ref(|selected| selected.is_some()).dedupe().map(clone!(state => move |selected| {
+                    Some(if selected {
+                        campaign_participants_panel(state.clone())
+                    } else {
+                        empty_state("Выберите кампанию", "Откройте кампанию в списке слева, чтобы увидеть участников и приглашения.")
+                    })
+                })))
+                .child_signal(state.admin.invite_urls.signal_cloned().map(clone!(state => move |links| {
+                    (!links.is_empty()).then(|| links_dialog(&state, links))
+                })))
+                .child_signal(state.admin.invite_url.signal_cloned().map(|url| {
+                    if url.is_empty() {
+                        None
+                    } else {
+                        Some(html!("div", {
+                            .class(styles::adm_invite())
+                            .child(html!("p", {
+                                .class(styles::adm_invite_text())
+                                .text("Одноразовая ссылка. Нажми на поле, чтобы выделить её, затем скопируй.")
+                            }))
                             .child(html!("input", {
+                                .class(styles::adm_invite_input())
                                 .attr("type", "url")
                                 .attr("readonly", "")
-                                .attr("aria-label", &format!("Ссылка для шара №{}", invite.ornament_number))
-                                .prop("value", &invite.url)
+                                .attr("aria-label", "Одноразовая ссылка-приглашение")
+                                .prop("value", &url)
                                 .event(|event: events::Click| {
                                     if let Some(target) = event.target() {
                                         if let Ok(input) = target.dyn_into::<HtmlInputElement>() { input.select(); }
                                     }
                                 })
                             }))
-                        })
-                    }))
+                        }))
+                    }
                 }))
-            }
-        }))
-        .child_signal(state.invite_url.signal_cloned().map(|url| {
-            if url.is_empty() {
-                None
-            } else {
-                Some(html!("div", {
-                    .class("admin-invite")
-                    .child(html!("p", {
-                        .text("Одноразовая ссылка. Нажми на поле, чтобы выделить её, затем скопируй.")
+                .child_signal(state.note.signal_cloned().map(clone!(state => move |note| {
+                    (!note.is_empty()).then(|| html!("div", {
+                        .class(styles::adm_notice())
+                        .attr("data-testid", "status-note")
+                        .attr("role", "status")
+                        .style("display", "flex")
+                        .style("align-items", "center")
+                        .style("justify-content", "space-between")
+                        .style("gap", "10px")
+                        .child(html!("span", {.text(&note)}))
+                        .child(html!("button", {
+                            .class(styles::adm_item_button())
+                            .attr("type", "button")
+                            .attr("aria-label", "Скрыть уведомление")
+                            .text("Скрыть")
+                            .event(clone!(state => move |_: events::Click| state.note.set(String::new())))
+                        }))
                     }))
-                    .child(html!("input", {
-                        .attr("type", "url")
-                        .attr("readonly", "")
-                        .attr("aria-label", "Одноразовая ссылка-приглашение")
-                        .prop("value", &url)
-                        .event(|event: events::Click| {
-                            if let Some(target) = event.target() {
-                                if let Ok(input) = target.dyn_into::<HtmlInputElement>() {
-                                    input.select();
-                                }
-                            }
-                        })
-                    }))
-                }))
-            }
-        }))
-        .child(html!("div", {
-            .class("note")
-            .text_signal(state.note.signal_cloned())
-        }))
-        .child(html!("footer", {
-            .text("Ссылки-приглашения показываются только один раз. Сохраните их сразу после выпуска.")
+                })))
+            }))
         }))
     })
 }
