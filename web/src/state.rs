@@ -48,7 +48,7 @@ impl PresentationState {
             let active = active.signal(),
             let cursor = cursor.signal(),
             let greetings = greetings.signal_cloned() =>
-                current_ornament(*active, *cursor, &greetings)
+                current_ornament(*active, *cursor, greetings)
         }
         .dedupe()
     }
