@@ -202,8 +202,8 @@ pub(crate) async fn load_campaign(state: AppState) {
 
 #[cfg(test)]
 mod reducer_tests {
-    use super::{carry_over, merge_greetings, upsert};
-    use congratis_api_types::greetings::Greeting;
+    use super::{carry_over, merge_greetings, reconcile_campaigns, upsert};
+    use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
 
     fn greeting(number: i16, message: &str) -> Greeting {
         Greeting {
@@ -291,4 +291,54 @@ mod reducer_tests {
         assert!(merged[0].online);
         assert!(!merged[1].online);
     }
+    fn campaign(id: &str, name: &str, online_count: usize) -> CampaignAdminItem {
+        CampaignAdminItem {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            created_at: 0,
+            participant_count: 10,
+            submitted_count: 2,
+            online_count,
+        }
+    }
+
+    #[test]
+    fn reconcile_campaigns_preserves_realtime_counts_and_reports_no_change() {
+        let previous = vec![campaign("a", "Alpha", 4)];
+        let result = reconcile_campaigns(
+            &previous,
+            vec![campaign("a", "Alpha", 0)],
+            None,
+        );
+
+        assert_eq!(result.items, previous);
+        assert_eq!(result.selected, None);
+        assert!(!result.changed);
+    }
+
+    #[test]
+    fn reconcile_campaigns_updates_selected_campaign_from_fresh_snapshot() {
+        let previous = vec![campaign("a", "Old name", 1)];
+        let selected = previous[0].clone();
+        let result = reconcile_campaigns(
+            &previous,
+            vec![campaign("a", "New name", 3)],
+            Some(&selected),
+        );
+
+        assert_eq!(result.selected, Some(result.items[0].clone()));
+        assert_eq!(result.items[0].online_count, 1);
+        assert!(result.changed);
+    }
+
+    #[test]
+    fn reconcile_campaigns_keeps_selection_when_selected_item_is_absent() {
+        let previous = vec![campaign("a", "Alpha", 0)];
+        let selected = campaign("removed", "Removed campaign", 0);
+        let result = reconcile_campaigns(&previous, vec![campaign("b", "Beta", 0)], Some(&selected));
+
+        assert_eq!(result.selected, Some(selected));
+        assert!(result.changed);
+    }
+
 }
