@@ -794,7 +794,7 @@ mod status_tests {
             Status::Waiting
         );
         assert_eq!(
-            status(&participant(true, false, false, false, false)),
+            status(&participant(false, true, false, false, false)),
             Status::Activated
         );
         assert_eq!(
@@ -825,19 +825,19 @@ mod status_tests {
 
     #[test]
     fn ranking_filters_before_sorting_and_breaks_ties_by_ornament() {
-        let mut low = participant(true, false, false, false, false);
+        let mut low = participant(false, true, false, false, false);
         low.ornament_number = 9;
         low.like_count = 2;
-        let mut high_tie = participant(true, false, false, false, false);
+        let mut high_tie = participant(false, true, false, false, false);
         high_tie.ornament_number = 3;
         high_tie.like_count = 5;
-        let mut high = participant(true, false, false, false, false);
+        let mut high = participant(false, true, false, false, false);
         high.ornament_number = 1;
         high.like_count = 5;
         let mut unsubmitted = participant(false, false, false, false, false);
         unsubmitted.ornament_number = 0;
         unsubmitted.like_count = 100;
-        let mut no_likes = participant(true, false, false, false, false);
+        let mut no_likes = participant(false, true, false, false, false);
         no_likes.ornament_number = 2;
         let ranked = ranking(vec![low, high_tie, unsubmitted, no_likes, high]);
         assert_eq!(
@@ -858,7 +858,7 @@ mod status_tests {
     fn filters_group_participants_by_status() {
         use crate::state::ParticipantFilter as F;
         let waiting = participant(false, false, false, false, false);
-        let opened = participant(true, false, false, false, false);
+        let opened = participant(false, true, false, false, false);
         let filling = participant(true, false, false, true, true);
         let done = participant(true, true, false, false, false);
         let revoked = participant(false, false, true, false, false);
