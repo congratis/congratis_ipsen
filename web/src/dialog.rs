@@ -100,7 +100,8 @@ pub(crate) fn mount_modal(element: HtmlElement) {
 }
 
 fn focus_first_dialog_control(dialog_id: String) {
-    let Some(dialog) = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(&dialog_id) else {
+    let Some(dialog) = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(&dialog_id)
+    else {
         return;
     };
     show_and_focus(&dialog);
