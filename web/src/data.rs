@@ -36,8 +36,7 @@ pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
 pub(crate) fn upsert(list: &mut Vec<Greeting>, new: Greeting) {
     match list.binary_search_by_key(&new.ornament_number, |greeting| greeting.ornament_number) {
         Ok(index) => {
-            let (like_count, liked_by_me) =
-                (list[index].like_count, list[index].liked_by_me);
+            let (like_count, liked_by_me) = (list[index].like_count, list[index].liked_by_me);
             list[index] = Greeting {
                 like_count,
                 liked_by_me,
@@ -111,11 +110,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     .await;
     match report(&state, "Не удалось сохранить лайк", result) {
         Some(response) => {
-            apply_like(
-                &mut state.greetings.lock_mut(),
-                ornament_number,
-                &response,
-            );
+            apply_like(&mut state.greetings.lock_mut(), ornament_number, &response);
             let leaderboard_state = state.clone();
             spawn_local(async move {
                 refresh_leaderboard(leaderboard_state).await;
@@ -401,7 +396,10 @@ mod reducer_tests {
         upsert(&mut items, greeting(3, "last"));
 
         assert_eq!(
-            items.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            items
+                .iter()
+                .map(|item| item.ornament_number)
+                .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
         assert_eq!(items[1].message, "updated");
