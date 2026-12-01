@@ -75,14 +75,13 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
         .apply_if(finale, |b| b.attr("data-testid", "presentation-finale"))
         .child_signal({
             let greetings = state.greetings.clone();
-            let cursor = state.presentation.cursor.clone();
-            let clock = state.presentation.clock.clone();
+            let playback = state.presentation.playback.clone();
             map_ref! {
                 let greetings = greetings.signal_cloned(),
-                let cursor = cursor.signal() => progress_position(greetings, *cursor)
+                let playback = playback.signal() => progress_position(greetings, playback.cursor)
             }
             .dedupe()
-            .map(clone!(clock => move |(index, count)| {
+            .map(clone!(playback => move |(index, count)| {
                 Some(html!("div", {
                     .class(styles::presentation_progress())
                     .attr("aria-label", "Прогресс презентации")
@@ -94,9 +93,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                                 .attr("data-testid", "presentation-progress-fill")
                                 .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
                                 .apply_if(segment < index, |b| b.style("width", "100%"))
-                                .style_signal("animation-play-state", clock.signal().map(|value| is_paused(value).then_some("paused")))
-                                .style_signal("animation-delay", clock.signal().map(|value| {
-                                    format!("-{}ms", SLIDE_MS.saturating_sub(remaining(value, now())))
+                                .style_signal("animation-play-state", playback.signal().map(|value| is_paused(value.clock).then_some("paused")))
+                                .style_signal("animation-delay", playback.signal().map(|value| {
+                                    format!("-{}ms", SLIDE_MS.saturating_sub(remaining(value.clock, now())))
                                 }))
                             }))
                         })
@@ -116,10 +115,10 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             .class(styles::presentation_counter())
             .text_signal({
                 let greetings = state.greetings.clone();
-                let cursor = state.presentation.cursor.clone();
+                let playback = state.presentation.playback.clone();
                 map_ref! {
                     let greetings = greetings.signal_cloned(),
-                    let cursor = cursor.signal() => counter_text(greetings, *cursor)
+                    let playback = playback.signal() => counter_text(greetings, playback.cursor)
                 }
                 .dedupe()
             })
