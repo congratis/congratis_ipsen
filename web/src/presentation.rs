@@ -165,12 +165,11 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
             match cursor {
                 Some(cursor) => {
                     TimeoutFuture::new(SLIDE_MS).await;
-                    Some(cursor)
+                    cursor
                 }
                 None => std::future::pending().await,
             }
         })
-        .filter_map(|fired| fired.flatten())
         .for_each(clone!(current => move |fired_cursor| {
             if current.presentation.cursor.get() == fired_cursor {
                 let next = {
