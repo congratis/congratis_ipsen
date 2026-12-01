@@ -722,8 +722,9 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
 
   // Pause while the SSE reconnects so the assertion is independent of slide timing.
   await dialog.locator("[data-testid=presentation-pause]").click();
+  const previousConnections = eventConnections;
   publishUpdate = true;
-  await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => eventConnections).toBeGreaterThan(previousConnections);
   await expect(dialog.getByText("Поздравление 3 из 4")).toBeVisible();
   await expect(dialog.locator("h2")).toHaveText("Борис");
   await expect(page.locator("[data-testid^=ornament-][data-presenting=true]"))
