@@ -12,6 +12,11 @@ pub(crate) fn win() -> Option<Window> {
     web_sys::window()
 }
 
+/// Возвращает документ браузера, если DOM-контекст доступен.
+pub(crate) fn document() -> Option<web_sys::Document> {
+    win().and_then(|window| window.document())
+}
+
 /// Преобразует boolean-сигнал в строковое значение HTML-атрибута.
 pub(crate) fn aria_bool<S>(signal: S) -> impl Signal<Item = &'static str>
 where
