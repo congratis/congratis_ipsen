@@ -61,6 +61,10 @@ pub(crate) fn reset_session_state(state: &AppState) {
     }
     state.presentation.audio.set(None);
 
+    // Unlike dialogs managed by Dominator/child_signal, the submission dialog
+    // is created imperatively in submission_form.rs and appended with append_dom.
+    // It has no reactive owner to remove it on session changes, so this explicit
+    // removal is safe and prevents a stale form from surviving logout/session swap.
     if let Some(dialog) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.get_element_by_id("submission-dialog"))
