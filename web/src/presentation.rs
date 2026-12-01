@@ -250,6 +250,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
         },
     };
 
+    let pause_revision = state.presentation.pause_revision.get();
     match audio.play() {
         Ok(promise) => {
             let current = state.clone();
@@ -260,10 +261,12 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                     }
                     current.presentation.audio.set(None);
                     current.presentation.music_playing.set(false);
-                    // Keep the first slide visible until the user explicitly resumes
-                    // after the browser's autoplay policy has rejected audio.
-                    current.presentation.paused.set(true);
-                    set_note(&current, "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.");
+                    // A delayed autoplay rejection must not override a newer
+                    // pause/resume action made by the user.
+                    if current.presentation.pause_revision.get() == pause_revision {
+                        current.presentation.paused.set(true);
+                        set_note(&current, "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.");
+                    }
                 } else {
                     current.presentation.music_playing.set(true);
                 }
@@ -281,6 +284,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
 }
 
 pub(crate) fn start_presentation(state: AppState) {
+    state.presentation.pause_revision.set(state.presentation.pause_revision.get().wrapping_add(1));
     start_presentation_timer(&state);
     state.presentation.active.set(true);
     state.presentation.paused.set(false);
@@ -302,6 +306,7 @@ pub(crate) fn start_presentation(state: AppState) {
 }
 
 pub(crate) fn toggle_presentation_pause(state: AppState) {
+    state.presentation.pause_revision.set(state.presentation.pause_revision.get().wrapping_add(1));
     let paused = !state.presentation.paused.get();
     if paused {
         if let Some(deadline) = state.presentation.timer_deadline_ms.get() {
@@ -338,6 +343,7 @@ pub(crate) fn set_music_volume(state: &AppState, volume: f64) {
 }
 
 pub(crate) fn exit_presentation(state: AppState) {
+    state.presentation.pause_revision.set(state.presentation.pause_revision.get().wrapping_add(1));
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
