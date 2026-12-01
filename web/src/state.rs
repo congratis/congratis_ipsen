@@ -4,11 +4,6 @@ use crate::api::ApiError;
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
 
-pub(crate) struct PresenceConnection {
-    pub(crate) socket: WebSocket,
-    pub(crate) _message_handler: Closure<dyn FnMut(MessageEvent)>,
-    pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
-}
 
 macro_rules! session_state {
     ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
