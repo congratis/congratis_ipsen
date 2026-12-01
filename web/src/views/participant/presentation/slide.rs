@@ -3,7 +3,7 @@
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
 use crate::prelude::*;
-use crate::presentation::{next, position, Cursor, SLIDE_MS};
+use crate::presentation::{position, resolve, Cursor, SLIDE_MS};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
@@ -16,16 +16,7 @@ pub(super) enum Slide<'a> {
 
 /// Что показывать на слайде с заданной стабильной идентичностью.
 pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_> {
-    let cursor = match cursor {
-        Cursor::Greeting(number)
-            if !greetings
-                .iter()
-                .any(|greeting| greeting.ornament_number == number) =>
-        {
-            next(greetings, cursor)
-        }
-        cursor => cursor,
-    };
+    let cursor = resolve(greetings, cursor);
 
     match cursor {
         Cursor::Greeting(number) => greetings
@@ -57,7 +48,7 @@ impl Slide<'_> {
 
 /// Позиция и размер прогресса вычисляются из текущего списка, а не снимка слайда.
 fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
-    (position(greetings, cursor), greetings.len())
+    (position(greetings, resolve(greetings, cursor)), greetings.len())
 }
 
 fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
