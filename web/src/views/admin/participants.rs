@@ -34,8 +34,8 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                     .child(campaign_detail(&state, &campaign))
                     .child_signal(map_ref! {
                         let participants = state.admin.campaign_participants.signal_cloned(),
-            let error = state.admin.participants_error.signal_cloned(),
-            let hidden = state.admin.participants_error_hidden.signal() => (participants.clone(), error.clone(), *hidden)
+            let error = state.admin.participants_error.message.signal_cloned(),
+            let hidden = state.admin.participants_error.hidden.signal() => (participants.clone(), error.clone(), *hidden)
         }.map(clone!(state, campaign_id => move |(participants, error, hidden)| {
                         if participants.is_some() {
                             error.map(|error| {
@@ -53,7 +53,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                     load_campaign_participants(current, &id).await;
                 });
                             },
-                                    move || hide_state.admin.participants_error_hidden.set(true),
+                                    move || hide_state.admin.participants_error.hidden.set(true),
                                 )
                             })
                         } else {
@@ -86,8 +86,8 @@ fn participant_list_source(
 ) -> impl futures_signals::signal::Signal<Item = Option<Vec<Participant>>> + 'static {
     map_ref! {
         let participants = state.admin.campaign_participants.signal_cloned(),
-        let error = state.admin.participants_error.signal_cloned(),
-        let hidden = state.admin.participants_error_hidden.signal() => {
+        let error = state.admin.participants_error.message.signal_cloned(),
+        let hidden = state.admin.participants_error.hidden.signal() => {
             let _ = *hidden;
             if participants.is_none() && error.is_some() {
                 Some(Vec::new())
@@ -105,8 +105,8 @@ fn participant_list_empty_state(
     empty_title: &'static str,
     empty_description: &'static str,
 ) -> Dom {
-    if let Some(error) = state.admin.participants_error.get_cloned() {
-        let hidden = state.admin.participants_error_hidden.get();
+    if let Some(error) = state.admin.participants_error.message.get_cloned() {
+        let hidden = state.admin.participants_error.hidden.get();
         let retry_state = state.clone();
         let retry_id = campaign_id;
         let hide_state = state.clone();
@@ -121,7 +121,7 @@ fn participant_list_empty_state(
                     load_campaign_participants(current, &id).await;
                 });
             },
-            move || hide_state.admin.participants_error_hidden.set(true),
+            move || hide_state.admin.participants_error.hidden.set(true),
         )
     } else {
         crate::views::admin::feedback::empty_state(empty_title, empty_description)
