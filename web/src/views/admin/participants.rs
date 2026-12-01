@@ -23,7 +23,7 @@ use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::{
     avatar_dom, choice_group, choice_group_with_label, choice_option_id, remote_list, table_shell,
-    th, th_sr_only, ChoiceLook,
+    th, th_sr_only, ChoiceLook, ChoiceSemantics,
 };
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
@@ -356,6 +356,7 @@ fn tab_bar(active: &Mutable<AdminTab>) -> Dom {
         &ADMIN_TAB_OPTIONS,
         active,
         ChoiceLook::Underline,
+        ChoiceSemantics::Tab { panel_id: "campaign-tabpanel" },
     )
 }
 
@@ -396,6 +397,7 @@ fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[(Participant, Status
         &FILTERS,
         filter,
         ChoiceLook::Chip,
+        ChoiceSemantics::Toggle,
         |value, label| format!("{label} {}", count_matching(items, value)),
     )
 }
