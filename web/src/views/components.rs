@@ -336,9 +336,9 @@ pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) ->
     });
     html!("dialog", {
         .class(styles::overlay())
-        .attr("id", &cfg.id)
+        .attr("id", cfg.id)
         .attr("aria-modal", "true")
-        .attr("aria-labelledby", &cfg.title_id)
+        .attr("aria-labelledby", cfg.title_id)
         .apply_if(cfg.block_escape, |builder| {
             builder.event(|event: events::KeyDown| {
                 if event.key() == "Escape" {
