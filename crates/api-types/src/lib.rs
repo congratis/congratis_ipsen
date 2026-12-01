@@ -107,6 +107,7 @@ pub mod campaigns {
     pub struct CampaignSummary {
         pub participant_count: usize,
         pub submitted_count: usize,
+        #[serde(default)]
         pub campaign_name: String,
     }
 
