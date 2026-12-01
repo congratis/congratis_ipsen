@@ -75,6 +75,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                         }))
                     })))
             })
+            })
         })))
     })
 }
