@@ -2,7 +2,7 @@
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
-use crate::presentation::{resolve, Clock, Cursor};
+use crate::presentation::{resolve, Clock, Cursor, Playback};
 use std::cell::Cell;
 use std::collections::HashSet;
 
@@ -27,11 +27,11 @@ macro_rules! session_state {
 #[derive(Clone)]
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
-    pub(crate) cursor: Mutable<Cursor>,
+
     /// Invalidates delayed audio-playback results after explicit presentation actions.
     pub(crate) pause_revision: Rc<Cell<u64>>,
     /// Единый источник истины для часов презентации.
-    pub(crate) clock: Mutable<Clock>,
+    pub(crate) playback: Mutable<Playback>,
     pub(crate) timer_task_started: Rc<Cell<bool>>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
@@ -50,13 +50,13 @@ impl PresentationState {
         greetings: &Mutable<Vec<Greeting>>,
     ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
         let active = self.active.clone();
-        let cursor = self.cursor.clone();
+        let playback = self.playback.clone();
         let greetings = greetings.clone();
         map_ref! {
             let active = active.signal(),
-            let cursor = cursor.signal(),
+            let playback = playback.signal(),
             let greetings = greetings.signal_cloned() =>
-                current_ornament(*active, *cursor, greetings)
+                current_ornament(*active, playback.cursor, greetings)
         }
         .dedupe()
     }
@@ -64,15 +64,14 @@ impl PresentationState {
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
         self.bump_pause_revision();
-        self.clock.set(Clock::Idle);
-        self.cursor.set(Cursor::End);
+        self.playback.set(Playback { cursor: Cursor::End, clock: Clock::Idle });
         self.music_playing.set(false);
     }
 
     pub(crate) fn new() -> Self {
         Self {
             active: Mutable::new(false),
-            cursor: Mutable::new(Cursor::End),
+            playback: Mutable::new(Playback { cursor: Cursor::End, clock: Clock::Idle }),
             pause_revision: Rc::new(Cell::new(0)),
             clock: Mutable::new(Clock::Idle),
             timer_task_started: Rc::new(Cell::new(false)),
