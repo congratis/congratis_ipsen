@@ -1,7 +1,7 @@
 //! Реалтайм через Server-Sent Events.
 
 use crate::avatars::preload_avatar_images;
-use crate::data::{load_campaign, load_greetings, refresh_admin_participants, upsert};
+use crate::data::{load_campaign, load_greetings, merge_greetings, refresh_leaderboard, refresh_selected};
 use crate::models::{greeting_from_event, RealtimeGreeting};
 use crate::prelude::*;
 use crate::state::AppState;
@@ -66,7 +66,7 @@ fn reconcile(state: AppState) {
             .as_ref()
             .is_some_and(|user| user.role.is_admin())
         {
-            refresh_admin_participants(state).await;
+            refresh_selected(state).await;
         }
     });
 }
@@ -101,7 +101,7 @@ pub(crate) fn connect_events(state: AppState) {
                     // greetings update only their own admin status lists.
                     if !is_admin || campaign_id == congratis_domain::LEGACY_CAMPAIGN_ID {
                         preload_avatar_images(std::slice::from_ref(&greeting));
-                        let all = upsert(greeting_state.greetings.get_cloned(), greeting);
+                        let all = merge_greetings(vec![greeting], greeting_state.greetings.get_cloned());
                         greeting_state.submitted_count.set(all.len());
                         greeting_state.greetings.set(all);
                     }
@@ -109,7 +109,7 @@ pub(crate) fn connect_events(state: AppState) {
                     if is_admin {
                         let state = greeting_state.clone();
                         spawn_local(async move {
-                            refresh_admin_participants(state).await;
+                            refresh_selected(state).await;
                         });
                     }
                 }
