@@ -24,7 +24,10 @@ pub(crate) struct PresentationState {
 }
 impl PresentationState {
     /// Орнамент всегда выводится из индекса и актуального списка поздравлений.
-    pub(crate) fn ornament_signal<'a>(&'a self, greetings: &'a Mutable<Vec<Greeting>>) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'a {
+    pub(crate) fn ornament_signal<'a>(
+        &'a self,
+        greetings: &'a Mutable<Vec<Greeting>>,
+    ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'a {
         map_ref! {
             let index = self.index.signal(),
             let greetings = greetings.signal_cloned() =>
