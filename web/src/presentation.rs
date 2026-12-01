@@ -244,7 +244,6 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
                     }
                 };
                 if following != current_cursor {
-                    current.presentation.clock.set(Clock::Idle);
                     set_presentation_cursor(&current, following);
                 }
             }
@@ -256,10 +255,14 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
 /// Устанавливает стабильную идентичность и обновляет часы одним переходом.
 pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
     if state.presentation.cursor.get() != cursor {
-        let clock = match state.presentation.clock.get() {
-            Clock::Running { .. } => start(now(), SLIDE_MS),
-            Clock::Paused { .. } => Clock::Paused { remaining: SLIDE_MS },
-            Clock::Idle => Clock::Idle,
+        let clock = if !matches!(cursor, Cursor::Greeting(_)) {
+            Clock::Idle
+        } else {
+            match state.presentation.clock.get() {
+                Clock::Running { .. } => start(now(), SLIDE_MS),
+                Clock::Paused { .. } => Clock::Paused { remaining: SLIDE_MS },
+                Clock::Idle => Clock::Idle,
+            }
         };
         state.presentation.clock.set(clock);
     }
