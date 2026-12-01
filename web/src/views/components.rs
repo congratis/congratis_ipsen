@@ -308,16 +308,16 @@ pub(crate) fn nav_button(
 }
 
 /// Параметры общего контейнера модального окна админки.
-pub(crate) struct ModalCfg {
-    pub(crate) id: String,
-    pub(crate) title_id: String,
+pub(crate) struct ModalCfg<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) title_id: &'a str,
     pub(crate) close_label: Option<&'static str>,
-    pub(crate) on_close: Option<Box<dyn Fn()>>,
+    pub(crate) on_close: Option<Box<dyn Fn() + 'a>>,
     pub(crate) block_escape: bool,
 }
 
 /// Общая оболочка диалога. Содержимое и его DOM остаются ответственностью вызывающего view.
-pub(crate) fn modal(cfg: ModalCfg, body: impl FnOnce(Option<Dom>) -> Dom) -> Dom {
+pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) -> Dom {
     let on_close = cfg.on_close;
     let close_button = cfg.close_label.map(|label| {
         html!("button", {
