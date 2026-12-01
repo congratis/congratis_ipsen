@@ -82,8 +82,18 @@ where
         .collect()
 }
 
+fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&mut Greeting)) {
+    if let Some(greeting) = state
+        .greetings
+        .lock_mut()
+        .iter_mut()
+        .find(|greeting| greeting.ornament_number == number)
+    {
+        update(greeting);
+    }
+}
+
 pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) {
-    let csrf = state.csrf();
     let previous = state
         .greetings
         .lock_ref()
@@ -94,15 +104,15 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         return;
     };
 
-    let optimistic = toggled(&previous);
-    if let Some(greeting) = state
-        .greetings
-        .lock_mut()
-        .iter_mut()
-        .find(|greeting| greeting.ornament_number == ornament_number)
-    {
-        *greeting = optimistic;
+    // Only one request per greeting may be in flight; this keeps rollback deterministic.
+    if !state.pending_likes.lock_mut().insert(ornament_number) {
+        return;
     }
+
+    let csrf = state.csrf();
+    update_greeting(&state, ornament_number, |greeting| {
+        *greeting = toggled(&previous);
+    });
 
     let result = post_json::<LikeResponse>(
         &format!("/api/greetings/{ornament_number}/like"),
@@ -112,24 +122,24 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     .await;
     match report(&state, "Не удалось сохранить лайк", result) {
         Some(response) => {
-            apply_like(&mut state.greetings.lock_mut(), ornament_number, &response);
+            update_greeting(&state, ornament_number, |greeting| {
+                greeting.like_count = response.like_count;
+                greeting.liked_by_me = response.liked;
+            });
             let leaderboard_state = state.clone();
             spawn_local(async move {
                 refresh_leaderboard(leaderboard_state).await;
             });
         }
         None => {
-            // Reverse only the optimistic toggle, preserving unrelated realtime changes.
-            if let Some(greeting) = state
-                .greetings
-                .lock_mut()
-                .iter_mut()
-                .find(|greeting| greeting.ornament_number == ornament_number)
-            {
-                *greeting = toggled(greeting);
-            }
+            // Restore the exact pre-request snapshot, not an inversion of current state.
+            update_greeting(&state, ornament_number, |greeting| {
+                greeting.like_count = previous.like_count;
+                greeting.liked_by_me = previous.liked_by_me;
+            });
         }
     }
+    state.pending_likes.lock_mut().remove(&ornament_number);
 }
 
 pub(crate) async fn refresh_leaderboard(state: AppState) {
