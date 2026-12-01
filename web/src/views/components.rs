@@ -109,7 +109,9 @@ pub(crate) fn choice_group<T: Copy + PartialEq + 'static>(
     look: ChoiceLook,
     semantics: ChoiceSemantics,
 ) -> Dom {
-    choice_group_with_label(label, options, selected, look, semantics, |_, text| text.to_owned())
+    choice_group_with_label(label, options, selected, look, semantics, |_, text| {
+        text.to_owned()
+    })
 }
 
 /// Вариант группы выбора с динамической подписью (например, счётчиками фильтров).
