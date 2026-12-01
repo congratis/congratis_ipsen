@@ -356,7 +356,9 @@ fn tab_bar(active: &Mutable<AdminTab>) -> Dom {
         &ADMIN_TAB_OPTIONS,
         active,
         ChoiceLook::Underline,
-        ChoiceSemantics::Tab { panel_id: "campaign-tabpanel" },
+        ChoiceSemantics::Tab {
+            panel_id: "campaign-tabpanel",
+        },
     )
 }
 
@@ -693,9 +695,8 @@ fn unavailable_button(label: &str, reason: &str) -> Dom {
 
 fn ranking(mut participants: Vec<Participant>) -> Vec<Participant> {
     participants.retain(|participant| participant.submitted && participant.like_count > 0);
-    participants.sort_by_key(|participant| {
-        (Reverse(participant.like_count), participant.ornament_number)
-    });
+    participants
+        .sort_by_key(|participant| (Reverse(participant.like_count), participant.ornament_number));
     participants
 }
 
