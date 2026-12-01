@@ -1,5 +1,7 @@
 # ADR: RethinkDB and real-time updates
 
+> **Historical decision — superseded for the target architecture by [ADR 0004: PostgreSQL storage](adr/0004-postgresql-storage.md).** This document describes the current RethinkDB implementation and the reasoning behind it. RethinkDB remains the live repository backend only until PG4; do not use its no-cross-document-transaction or Changefeed assumptions when designing new PostgreSQL features.
+
 Status: CI green on 2026-11-24 (Rust, real RethinkDB integration, Docker, Compose, Nginx HTTP/TLS and reverse-proxy smoke); Ubuntu 26.04 LTS Docker installer and deployment guide added; VPS smoke test pending
 Date: 2026-11-24
 
