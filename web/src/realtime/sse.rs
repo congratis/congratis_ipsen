@@ -1,7 +1,9 @@
 //! Реалтайм через Server-Sent Events.
 
 use crate::avatars::preload_avatar_images;
-use crate::data::{load_campaign, load_greetings, merge_greetings, refresh_leaderboard, refresh_selected};
+use crate::data::{
+    load_campaign, load_greetings, merge_greetings, refresh_leaderboard, refresh_selected,
+};
 use crate::models::{greeting_from_event, RealtimeGreeting};
 use crate::prelude::*;
 use crate::state::AppState;
@@ -101,7 +103,8 @@ pub(crate) fn connect_events(state: AppState) {
                     // greetings update only their own admin status lists.
                     if !is_admin || campaign_id == congratis_domain::LEGACY_CAMPAIGN_ID {
                         preload_avatar_images(std::slice::from_ref(&greeting));
-                        let all = merge_greetings(vec![greeting], greeting_state.greetings.get_cloned());
+                        let all =
+                            merge_greetings(vec![greeting], greeting_state.greetings.get_cloned());
                         greeting_state.submitted_count.set(all.len());
                         greeting_state.greetings.set(all);
                     }
