@@ -1,7 +1,13 @@
 //! Онлайн-присутствие через WebSocket.
 
 use crate::prelude::*;
-use crate::state::{AppState, PresenceConnection};
+use crate::state::AppState;
+
+pub(crate) struct PresenceConnection {
+    pub(crate) socket: WebSocket,
+    pub(crate) _message_handler: Closure<dyn FnMut(MessageEvent)>,
+    pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
+}
 
 pub(crate) fn disconnect_presence_events(state: &AppState) {
     let Some(connection) = state.realtime.presence_connection.borrow_mut().take() else {
