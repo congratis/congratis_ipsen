@@ -74,7 +74,12 @@ pub(crate) fn toggle_presentation_fullscreen() {
 }
 
 /// Возвращает индекс слайда, для которого должен идти таймер.
-pub(crate) fn timer_target(active: bool, paused: bool, index: usize, total: usize) -> Option<usize> {
+pub(crate) fn timer_target(
+    active: bool,
+    paused: bool,
+    index: usize,
+    total: usize,
+) -> Option<usize> {
     (active && !paused && index < total).then_some(index)
 }
 
