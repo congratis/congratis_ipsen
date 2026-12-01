@@ -314,12 +314,24 @@ mod navigation_tests {
             key_action(layer.clone(), "Escape"),
             Some(KeyAction::ExitPresentation)
         );
-        assert_eq!(key_action(layer.clone(), "ArrowLeft"), Some(KeyAction::Prev));
-        assert_eq!(key_action(layer.clone(), "ArrowRight"), Some(KeyAction::Next));
+        assert_eq!(
+            key_action(layer.clone(), "ArrowLeft"),
+            Some(KeyAction::Prev)
+        );
+        assert_eq!(
+            key_action(layer.clone(), "ArrowRight"),
+            Some(KeyAction::Next)
+        );
         assert_eq!(key_action(layer.clone(), " "), Some(KeyAction::TogglePause));
-        assert_eq!(key_action(layer.clone(), "Spacebar"), Some(KeyAction::TogglePause));
+        assert_eq!(
+            key_action(layer.clone(), "Spacebar"),
+            Some(KeyAction::TogglePause)
+        );
         assert_eq!(key_action(layer.clone(), "m"), Some(KeyAction::ToggleMute));
-        assert_eq!(key_action(layer.clone(), "F"), Some(KeyAction::ToggleFullscreen));
+        assert_eq!(
+            key_action(layer.clone(), "F"),
+            Some(KeyAction::ToggleFullscreen)
+        );
         assert_eq!(
             key_action(Layer::Presentation { editing: true }, "ArrowRight"),
             None
