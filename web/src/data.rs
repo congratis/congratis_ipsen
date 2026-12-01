@@ -21,15 +21,17 @@ pub(crate) fn apply_like(list: &mut [Greeting], number: i16, response: &LikeResp
 
 /// Переключает локальный лайк без побочных эффектов; используется для оптимистичного UI.
 pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
-    let mut next = greeting.clone();
-    if next.liked_by_me {
-        next.like_count = next.like_count.saturating_sub(1);
-        next.liked_by_me = false;
+    let liked = !greeting.liked_by_me;
+    let like_count = if liked {
+        greeting.like_count.saturating_add(1)
     } else {
-        next.like_count = next.like_count.saturating_add(1);
-        next.liked_by_me = true;
+        greeting.like_count.saturating_sub(1)
+    };
+    Greeting {
+        liked_by_me: liked,
+        like_count,
+        ..greeting.clone()
     }
-    next
 }
 
 /// Вставляет новое SSE-поздравление или обновляет существующее, сохраняя лайки.
@@ -163,7 +165,7 @@ fn report_remote<T>(
         Ok(data) => Some(data),
         Err(error) => {
             let mut current = remote.lock_mut();
-            let previous = std::mem::replace(&mut *current, Remote::Loading);
+            let previous = std::mem::take(&mut *current);
             *current = previous.with_error(error.to_string());
             set_note(state, format!("{context}: {error}. {STALE_DATA_NOTE}."));
             None
