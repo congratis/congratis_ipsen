@@ -148,7 +148,7 @@ fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom 
             .text("Скачать CSV")
             .event(clone!(links, notice_state => move |_: events::Click| {
                 if !download_text("congratis-invitations.csv", &links_csv(&links)) {
-                    notice.set(Some("Не удалось скачать CSV: скопируйте ссылки кнопкой «Копировать все»."));
+                    notice_state.notice.set(Some("Не удалось скачать CSV: скопируйте ссылки кнопкой «Копировать все»."));
                 }
             }))
         }))
