@@ -69,11 +69,7 @@ pub(crate) fn toggle_presentation_fullscreen() {
 }
 
 pub(crate) fn clear_presentation_timeout(state: &AppState) {
-    if let Some(id) = state.presentation.timeout.borrow_mut().take() {
-        if let Some(window) = web_sys::window() {
-            window.clear_timeout_with_handle(id);
-        }
-    }
+    state.presentation.timer.borrow_mut().take();
 }
 fn schedule_presentation_timeout(state: &AppState) {
     clear_presentation_timeout(state);
@@ -101,7 +97,7 @@ fn schedule_presentation_timeout(state: &AppState) {
             callback.unchecked_ref(),
             SLIDE_MS,
         ) {
-            *state.presentation.timeout.borrow_mut() = Some(id);
+            *state.presentation.timer.borrow_mut() = Some(crate::state::Timer::new(id));
         }
     }
 }
