@@ -42,13 +42,13 @@ impl PresentationState {
         greetings: &Mutable<Vec<Greeting>>,
     ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
         let active = self.active.clone();
-        let index = self.index.clone();
+        let cursor = self.cursor.clone();
         let greetings = greetings.clone();
         map_ref! {
             let active = active.signal(),
-            let index = index.signal(),
+            let cursor = cursor.signal(),
             let greetings = greetings.signal_cloned() =>
-                current_ornament(*active, *index, greetings)
+                current_ornament(*active, *cursor, &greetings)
         }
         .dedupe()
     }
@@ -77,13 +77,21 @@ impl PresentationState {
 }
 
 /// Возвращает орнамент текущего слайда только при активной презентации.
-pub(crate) fn current_ornament(active: bool, index: usize, greetings: &[Greeting]) -> Option<i16> {
-    if active {
-        greetings
-            .get(index)
-            .map(|greeting| greeting.ornament_number)
-    } else {
-        None
+pub(crate) fn current_ornament(
+    active: bool,
+    cursor: Cursor,
+    greetings: &[Greeting],
+) -> Option<i16> {
+    if !active {
+        return None;
+    }
+
+    match cursor {
+        Cursor::Greeting(number) => greetings
+            .iter()
+            .any(|greeting| greeting.ornament_number == number)
+            .then_some(number),
+        Cursor::End => None,
     }
 }
 
@@ -311,6 +319,7 @@ mod tests {
 
     use super::{current_ornament, SubmissionState};
     use crate::prelude::Greeting;
+    use crate::presentation::Cursor;
 
     fn greeting(ornament_number: i16) -> Greeting {
         Greeting {
@@ -326,14 +335,39 @@ mod tests {
     }
 
     #[test]
-    fn ornament_is_not_selected_outside_presentation() {
+    fn ornament_highlight_tracks_cursor_identity_not_list_position() {
         let greetings = [greeting(7), greeting(8)];
-        assert_eq!(current_ornament(false, 0, &greetings), None);
-        assert_eq!(current_ornament(false, 1, &greetings), None);
-        assert_eq!(current_ornament(true, 0, &greetings), Some(7));
-        assert_eq!(current_ornament(true, 1, &greetings), Some(8));
-        assert_eq!(current_ornament(true, 2, &greetings), None);
-        assert_eq!(current_ornament(true, 0, &[]), None);
+        assert_eq!(
+            current_ornament(false, Cursor::Greeting(7), &greetings),
+            None
+        );
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(7), &greetings),
+            Some(7)
+        );
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(8), &greetings),
+            Some(8)
+        );
+        assert_eq!(current_ornament(true, Cursor::End, &greetings), None);
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(9), &greetings),
+            None
+        );
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(7), &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn ornament_highlight_survives_insertions_before_current_greeting() {
+        let mut greetings = vec![greeting(7), greeting(8)];
+        let cursor = Cursor::Greeting(8);
+
+        greetings.insert(0, greeting(3));
+
+        assert_eq!(current_ornament(true, cursor, &greetings), Some(8));
     }
 
     #[test]
