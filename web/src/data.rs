@@ -1,6 +1,6 @@
 //! Загрузка данных с сервера и лайки.
 
-use crate::api::{get_json, post_json};
+use crate::api::{get_json, post_json, ApiError};
 use crate::avatars::preload_avatar_images;
 use crate::models::{CampaignAdminItem, CampaignSummary, LikeResponse, Participant};
 use crate::prelude::*;
@@ -82,6 +82,33 @@ pub(crate) async fn load_greetings(state: AppState) {
         state.greetings.set(items);
     }
 }
+/// Обрабатывает ошибку загрузки удалённого списка, сохраняя последний доступный снимок.
+fn report_remote<T>(
+    state: &AppState,
+    remote: &Mutable<Remote<T>>,
+    context: &str,
+    result: Result<T, ApiError>,
+) -> Option<T> {
+    match result {
+        Ok(data) => Some(data),
+        Err(error) => {
+            let current = remote.get_cloned();
+            remote.set(match current {
+                Remote::Ready { data, .. } => Remote::Ready {
+                    data,
+                    stale_error: Some(error.to_string()),
+                },
+                _ => Remote::Failed(error.to_string()),
+            });
+            set_note(
+                state,
+                format!("{context}: {error}. {STALE_DATA_NOTE}."),
+            );
+            None
+        }
+    }
+}
+
 /// Общая часть уведомления о показе локального снимка после ошибки обновления.
 pub(crate) const STALE_DATA_NOTE: &str =
     "Показаны последние загруженные данные; они могут быть устаревшими";
@@ -125,59 +152,51 @@ pub(crate) async fn load_campaigns(state: AppState) {
     if !matches!(state.admin.campaigns.get_cloned(), Remote::Ready { .. }) {
         state.admin.campaigns.set(Remote::Loading);
     }
-    match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
-        Ok(fetched) => {
-            let (previous, first_load) = match state.admin.campaigns.lock_ref().as_ref() {
-                Remote::Ready { data, .. } => (data.clone(), false),
-                _ => (Vec::new(), true),
-            };
-            let selected = state.admin.selected_campaign.lock_ref().as_ref().cloned();
-            let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
+    let result = get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await;
+    let Some(fetched) = report_remote(
+        &state,
+        &state.admin.campaigns,
+        "Не удалось обновить кампании",
+        result,
+    ) else {
+        return;
+    };
+    let (previous, first_load) = match state.admin.campaigns.lock_ref().as_ref() {
+        Remote::Ready { data, .. } => (data.clone(), false),
+        _ => (Vec::new(), true),
+    };
+    let selected = state.admin.selected_campaign.lock_ref().as_ref().cloned();
+    let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
 
-            state
-                .admin
-                .selected_campaign
-                .set_neq(reconciled.selected.clone());
-            // Не перестраиваем список без изменений: это сохраняет фокус и открытые меню.
-            if first_load
-                || reconciled.changed
-                || matches!(
-                    state.admin.campaigns.lock_ref().as_ref(),
-                    Remote::Ready {
-                        stale_error: Some(_),
-                        ..
-                    }
-                )
-            {
-                state.admin.campaigns.set(Remote::Ready {
-                    data: reconciled.items.clone(),
-                    stale_error: None,
-                });
+    state
+        .admin
+        .selected_campaign
+        .set_neq(reconciled.selected.clone());
+    // Не перестраиваем список без изменений: это сохраняет фокус и открытые меню.
+    if first_load
+        || reconciled.changed
+        || matches!(
+            state.admin.campaigns.lock_ref().as_ref(),
+            Remote::Ready {
+                stale_error: Some(_),
+                ..
             }
-            // Автовыбор первой кампании выполняется только при самой первой загрузке.
-            if first_load && selected.is_none() {
-                if let Some(first) = reconciled.items.first() {
-                    state.admin.selected_campaign.set_neq(Some(first.clone()));
-                    load_campaign_participants(state.clone(), &first.id).await;
-                }
-            }
-        }
-        Err(error) => {
-            let current = state.admin.campaigns.get_cloned();
-            state.admin.campaigns.set(match current {
-                Remote::Ready { data, .. } => Remote::Ready {
-                    data,
-                    stale_error: Some(error.to_string()),
-                },
-                _ => Remote::Failed(error.to_string()),
-            });
-            set_note(
-                &state,
-                format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."),
-            );
+        )
+    {
+        state.admin.campaigns.set(Remote::Ready {
+            data: reconciled.items.clone(),
+            stale_error: None,
+        });
+    }
+    // Автовыбор первой кампании выполняется только при самой первой загрузке.
+    if first_load && selected.is_none() {
+        if let Some(first) = reconciled.items.first() {
+            state.admin.selected_campaign.set_neq(Some(first.clone()));
+            load_campaign_participants(state.clone(), &first.id).await;
         }
     }
 }
+
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
     if !matches!(
         state.admin.campaign_participants.get_cloned(),
@@ -186,41 +205,32 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
         state.admin.campaign_participants.set(Remote::Loading);
     }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
-    match get_json::<Vec<Participant>>(&path).await {
-        Ok(items) => {
-            let previous = match state.admin.campaign_participants.get_cloned() {
-                Remote::Ready { data, .. } => data,
-                _ => Vec::new(),
-            };
-            let items = carry_over(
-                items,
-                &previous,
-                |item| item.ornament_number,
-                |item, old| {
-                    item.online = old.online;
-                    item.filling = old.filling;
-                },
-            );
-            state.admin.campaign_participants.set(Remote::Ready {
-                data: items,
-                stale_error: None,
-            });
-        }
-        Err(error) => {
-            let current = state.admin.campaign_participants.get_cloned();
-            state.admin.campaign_participants.set(match current {
-                Remote::Ready { data, .. } => Remote::Ready {
-                    data,
-                    stale_error: Some(error.to_string()),
-                },
-                _ => Remote::Failed(error.to_string()),
-            });
-            set_note(
-                &state,
-                format!("Не удалось обновить участников кампании: {error}. {STALE_DATA_NOTE}."),
-            );
-        }
-    }
+    let result = get_json::<Vec<Participant>>(&path).await;
+    let Some(items) = report_remote(
+        &state,
+        &state.admin.campaign_participants,
+        "Не удалось обновить участников кампании",
+        result,
+    ) else {
+        return;
+    };
+    let previous = match state.admin.campaign_participants.lock_ref().as_ref() {
+        Remote::Ready { data, .. } => data.clone(),
+        _ => Vec::new(),
+    };
+    let items = carry_over(
+        items,
+        &previous,
+        |item| item.ornament_number,
+        |item, old| {
+            item.online = old.online;
+            item.filling = old.filling;
+        },
+    );
+    state.admin.campaign_participants.set(Remote::Ready {
+        data: items,
+        stale_error: None,
+    });
 }
 
 pub(crate) async fn refresh_selected(state: AppState) {
