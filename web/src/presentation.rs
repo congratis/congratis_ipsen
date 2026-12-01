@@ -196,11 +196,10 @@ pub(crate) fn timer_target(
     active: bool,
     clock: Clock,
     cursor: Cursor,
-    now: f64,
-) -> Option<(Cursor, u32)> {
+) -> Option<(Cursor, f64)> {
     match (active, clock, cursor) {
-        (true, Clock::Running { .. }, Cursor::Greeting(_)) => {
-            Some((cursor, remaining(clock, now).max(1)))
+        (true, Clock::Running { deadline }, Cursor::Greeting(_)) => {
+            Some((cursor, deadline))
         }
         _ => None,
     }
@@ -219,12 +218,13 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
             let clock = state.presentation.clock.signal(),
             let cursor = state.presentation.cursor.signal(),
             let greetings = state.greetings.signal_cloned() =>
-                timer_target(*active, *clock, resolve(greetings, *cursor), now())
+                timer_target(*active, *clock, resolve(greetings, *cursor))
         }
         .dedupe()
         .map_future(|target| async move {
             match target {
-                Some((cursor, remaining_ms)) => {
+                Some((cursor, deadline)) => {
+                    let remaining_ms = (deadline - now()).ceil().max(1.0) as u32;
                     TimeoutFuture::new(remaining_ms).await;
                     cursor
                 }
@@ -499,22 +499,21 @@ mod navigation_tests {
         assert_eq!(position(&greetings, Cursor::End), 2);
     }
     #[test]
-    fn timer_target_tracks_only_a_runnable_slide() {
-        use super::timer_target;
+    fn timer_target_tracks_only_a_running_slide() {
+        use super::{timer_target, Clock};
 
-        assert_eq!(timer_target(false, false, Cursor::Greeting(1)), None);
-        assert_eq!(timer_target(true, true, Cursor::Greeting(1)), None);
-        assert_eq!(timer_target(true, false, Cursor::End), None);
+        let running = Clock::Running { deadline: 4100.0 };
+        assert_eq!(timer_target(false, running, Cursor::Greeting(1)), None);
         assert_eq!(
-            timer_target(true, false, Cursor::Greeting(1)),
-            Some(Cursor::Greeting(1))
+            timer_target(true, Clock::Paused { remaining: 2000 }, Cursor::Greeting(1)),
+            None
         );
+        assert_eq!(timer_target(true, running, Cursor::End), None);
         assert_eq!(
-            timer_target(true, false, Cursor::Greeting(7)),
-            Some(Cursor::Greeting(7))
+            timer_target(true, running, Cursor::Greeting(1)),
+            Some((Cursor::Greeting(1), 4100.0))
         );
     }
-
     #[test]
     fn key_action_maps_greeting_and_submission_dialogs() {
         assert_eq!(
@@ -578,3 +577,27 @@ mod navigation_tests {
         );
     }
 }
+    #[test]
+    fn clock_transitions_preserve_remaining_duration() {
+        use super::{pause, remaining, resume, start, Clock};
+
+        let running = start(100.0, 4000);
+        assert_eq!(running, Clock::Running { deadline: 4100.0 });
+        let paused = pause(running, 1600.0);
+        assert_eq!(paused, Clock::Paused { remaining: 2500 });
+        assert_eq!(remaining(paused, 9000.0), 2500);
+        assert_eq!(resume(paused, 9000.0), Clock::Running { deadline: 11500.0 });
+    }
+
+    #[test]
+    fn resolving_missing_cursor_is_idempotent() {
+        use super::resolve;
+        let greetings = [greeting(1), greeting(4), greeting(9)];
+        let missing = Cursor::Greeting(6);
+        let resolved = resolve(&greetings, missing);
+        assert_eq!(resolved, Cursor::Greeting(9));
+        assert_eq!(resolve(&greetings, resolved), resolved);
+        assert_eq!(resolve(&greetings, Cursor::Greeting(10)), Cursor::End);
+        assert_eq!(resolve(&[], Cursor::Greeting(2)), Cursor::End);
+    }
+
