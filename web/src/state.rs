@@ -73,7 +73,6 @@ impl PresentationState {
             active: Mutable::new(false),
             playback: Mutable::new(Playback { cursor: Cursor::End, clock: Clock::Idle }),
             pause_revision: Rc::new(Cell::new(0)),
-            clock: Mutable::new(Clock::Idle),
             timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
