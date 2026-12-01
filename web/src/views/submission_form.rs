@@ -2,15 +2,32 @@
 
 use crate::api::post_json;
 use crate::data::load_greetings;
-use crate::dialog::{close_dialog, open_dialog, SUBMISSION_DIALOG_ID};
+use crate::dialog::{close_submission, mount_modal, DialogClose, SUBMISSION_DIALOG_ID};
 use crate::draft::clear_draft;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::set_note;
 use crate::views::components::field;
+use futures_signals::signal::Signal;
 
+/// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
 pub(crate) fn show_form(state: AppState) {
+    state.submission.open.set_neq(true);
+}
+
+/// Диалог формы как реактивный потомок: Dominator создаёт узел при `open == true`
+/// и при `false` (в том числе при выходе из сессии) удаляет его вместе со слушателями.
+pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
+    let state = state.clone();
+    state
+        .submission
+        .open
+        .signal()
+        .map(clone!(state => move |open| open.then(|| dialog(&state))))
+}
+
+fn dialog(state: &AppState) -> Dom {
     let form_state = state.clone();
     let subject_id = state
         .user
@@ -18,15 +35,17 @@ pub(crate) fn show_form(state: AppState) {
         .as_ref()
         .map(|user| user.subject_id.clone())
         .unwrap_or_default();
-    let dialog = html!("dialog", {
+    html!("dialog", {
         .class(styles::overlay())
-        .attr("id", "submission-dialog")
+        .attr("id", SUBMISSION_DIALOG_ID)
+        .after_inserted(mount_modal)
+        .event(clone!(state => move |_: DialogClose| state.submission.open.set_neq(false)))
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "submission-title")
         .event(clone!(form_state => move |event: events::KeyDown| {
             if event.key() == "Escape" {
                 event.prevent_default();
-                close_dialog(&form_state, SUBMISSION_DIALOG_ID);
+                close_submission(&form_state);
             }
         }))
         .child(html!("section", {
@@ -119,7 +138,7 @@ pub(crate) fn show_form(state: AppState) {
                                 current.submission.message.set(String::new());
                                 load_greetings(current.clone()).await;
                                 current.submission.submitting.set(false);
-                                close_dialog(&current, SUBMISSION_DIALOG_ID);
+                                close_submission(&current);
                             }
                             Err(error) => {
                                 current.submission.submitting.set(false);
@@ -130,11 +149,5 @@ pub(crate) fn show_form(state: AppState) {
                 }))
             }))
         }))
-    });
-    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
-        if let Some(root) = document.get_element_by_id("app") {
-            append_dom(&root, dialog);
-            open_dialog(SUBMISSION_DIALOG_ID);
-        }
-    }
+    })
 }
