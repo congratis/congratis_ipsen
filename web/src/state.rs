@@ -2,7 +2,7 @@
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
-use crate::presentation::{resolve, Cursor};
+use crate::presentation::{resolve, Clock, Cursor};
 use std::cell::Cell;
 use std::collections::HashSet;
 
@@ -28,13 +28,10 @@ macro_rules! session_state {
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
     pub(crate) cursor: Mutable<Cursor>,
-    pub(crate) paused: Mutable<bool>,
     /// Invalidates delayed audio-playback results after explicit presentation actions.
     pub(crate) pause_revision: Mutable<u64>,
-    /// Оставшееся время текущего слайда; сохраняется при паузе.
-    pub(crate) remaining_ms: Mutable<u32>,
-    /// Монотонная точка завершения активного отсчёта (Date.now, ms).
-    pub(crate) timer_deadline_ms: Mutable<Option<f64>>,
+    /// Единый источник истины для часов презентации.
+    pub(crate) clock: Mutable<Clock>,
     pub(crate) timer_task_started: Rc<Cell<bool>>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
@@ -61,11 +58,9 @@ impl PresentationState {
 
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
-        self.paused.set(false);
         self.pause_revision
             .set(self.pause_revision.get().wrapping_add(1));
-        self.remaining_ms.set(crate::presentation::SLIDE_MS);
-        self.timer_deadline_ms.set(None);
+        self.clock.set(Clock::Idle);
         self.cursor.set(Cursor::End);
         self.music_playing.set(false);
     }
@@ -74,10 +69,8 @@ impl PresentationState {
         Self {
             active: Mutable::new(false),
             cursor: Mutable::new(Cursor::End),
-            paused: Mutable::new(false),
             pause_revision: Mutable::new(0),
-            remaining_ms: Mutable::new(crate::presentation::SLIDE_MS),
-            timer_deadline_ms: Mutable::new(None),
+            clock: Mutable::new(Clock::Idle),
             timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
