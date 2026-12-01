@@ -51,7 +51,9 @@ pub(super) fn slide_key(greetings: &[Greeting], cursor: Cursor) -> SlideKey {
         },
         Slide::Empty => SlideKey {
             heading: "Ёлка ждёт добрых слов".into(),
-            message: "Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания.".into(),
+            message:
+                "Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания."
+                    .into(),
             author: None,
         },
         Slide::Finale => SlideKey {
@@ -249,10 +251,7 @@ mod slide_content_tests {
 
         item.message.push_str(" updated");
         assert_ne!(slide_key(&[item.clone()], Cursor::Greeting(2)), before);
-        assert_ne!(
-            slide_key(&[greeting(6)], Cursor::Greeting(2)),
-            before
-        );
+        assert_ne!(slide_key(&[greeting(6)], Cursor::Greeting(2)), before);
     }
 
     #[test]
