@@ -100,14 +100,12 @@ fn report_remote<T: Clone>(
                 },
                 _ => Remote::Failed(error.to_string()),
             });
-            set_note(
-                state,
-                format!("{context}: {error}. {STALE_DATA_NOTE}."),
-            );
+            set_note(state, format!("{context}: {error}. {STALE_DATA_NOTE}."));
             None
         }
     }
 }
+
 
 /// Общая часть уведомления о показе локального снимка после ошибки обновления.
 pub(crate) const STALE_DATA_NOTE: &str =
@@ -161,10 +159,12 @@ pub(crate) async fn load_campaigns(state: AppState) {
     ) else {
         return;
     };
-    let (previous, first_load) = match state.admin.campaigns.lock_ref().as_ref() {
-        Remote::Ready { data, .. } => (data.clone(), false),
-        _ => (Vec::new(), true),
+    let previous = match state.admin.campaigns.lock_ref().as_ref() {
+        Remote::Ready { data, .. } => Some(data.clone()),
+        _ => None,
     };
+    let first_load = previous.is_none();
+    let previous = previous.unwrap_or_default();
     let selected = state.admin.selected_campaign.lock_ref().as_ref().cloned();
     let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
 
