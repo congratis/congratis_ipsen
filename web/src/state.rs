@@ -354,10 +354,7 @@ mod tests {
             current_ornament(true, Cursor::Greeting(9), &greetings),
             None
         );
-        assert_eq!(
-            current_ornament(true, Cursor::Greeting(7), &[]),
-            None
-        );
+        assert_eq!(current_ornament(true, Cursor::Greeting(7), &[]), None);
     }
 
     #[test]
