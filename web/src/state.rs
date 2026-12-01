@@ -1,5 +1,6 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
+use crate::api::ApiError;
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
 
@@ -107,16 +108,37 @@ pub(crate) enum ParticipantFilter {
     Revoked,
 }
 
+/// Состояние ошибки удалённой загрузки и управления её видимостью.
+#[derive(Clone)]
+pub(crate) struct RemoteError {
+    pub(crate) message: Mutable<Option<String>>,
+    pub(crate) hidden: Mutable<bool>,
+}
+
+impl RemoteError {
+    pub(crate) fn new() -> Self {
+        Self { message: Mutable::new(None), hidden: Mutable::new(false) }
+    }
+
+    pub(crate) fn clear(&self) {
+        self.message.set_neq(None);
+        self.hidden.set_neq(false);
+    }
+
+    pub(crate) fn fail(&self, error: &ApiError) {
+        self.message.set(Some(error.to_string()));
+        self.hidden.set_neq(false);
+    }
+}
+
 /// Вход и управление кампаниями в админке.
 #[derive(Clone)]
 pub(crate) struct AdminState {
     pub(crate) campaigns: Mutable<Option<Vec<CampaignAdminItem>>>,
-    pub(crate) campaigns_error: Mutable<Option<String>>,
-    pub(crate) campaigns_error_hidden: Mutable<bool>,
+    pub(crate) campaigns_error: RemoteError,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
     pub(crate) campaign_participants: Mutable<Option<Vec<Participant>>>,
-    pub(crate) participants_error: Mutable<Option<String>>,
-    pub(crate) participants_error_hidden: Mutable<bool>,
+    pub(crate) participants_error: RemoteError,
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
     pub(crate) campaign_name: Mutable<String>,
@@ -131,12 +153,10 @@ pub(crate) struct AdminState {
 impl AdminState {
     pub(crate) fn reset_for_session(&self) {
         self.campaigns.set(None);
-        self.campaigns_error.set(None);
-        self.campaigns_error_hidden.set(false);
+        self.campaigns_error.clear();
         self.selected_campaign.set(None);
         self.campaign_participants.set(None);
-        self.participants_error.set(None);
-        self.participants_error_hidden.set(false);
+        self.participants_error.clear();
         self.campaign_invite_count.set("5".into());
         self.participant_filter.set(ParticipantFilter::All);
         self.campaign_name.set(String::new());
@@ -152,12 +172,10 @@ impl AdminState {
     pub(crate) fn new() -> Self {
         Self {
             campaigns: Mutable::new(None),
-            campaigns_error: Mutable::new(None),
-            campaigns_error_hidden: Mutable::new(false),
+            campaigns_error: RemoteError::new(),
             selected_campaign: Mutable::new(None),
             campaign_participants: Mutable::new(None),
-            participants_error: Mutable::new(None),
-            participants_error_hidden: Mutable::new(false),
+            participants_error: RemoteError::new(),
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),
             campaign_name: Mutable::new(String::new()),
