@@ -145,25 +145,24 @@ pub(crate) fn open_dialog(dialog_id: impl Into<String>) {
     crate::browser::after_frames(2, move || focus_first_dialog_control(dialog_id));
 }
 
-static DIALOG_FOCUSABLE_SELECTOR: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| {
-        const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true']):not([inert]):not([hidden] *):not([aria-hidden='true'] *):not([inert] *)";
+static DIALOG_FOCUSABLE_SELECTOR: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true']):not([inert]):not([hidden] *):not([aria-hidden='true'] *):not([inert] *)";
 
-        [
-            "button:not([disabled])",
-            "input:not([disabled]):not([type='hidden'])",
-            "select:not([disabled])",
-            "textarea:not([disabled])",
-            "a[href]",
-            "summary",
-            "[contenteditable='true']",
-            "[tabindex]:not([tabindex='-1'])",
-        ]
-        .iter()
-        .map(|selector| format!("{selector}{VISIBLE}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-    });
+    [
+        "button:not([disabled])",
+        "input:not([disabled]):not([type='hidden'])",
+        "select:not([disabled])",
+        "textarea:not([disabled])",
+        "a[href]",
+        "summary",
+        "[contenteditable='true']",
+        "[tabindex]:not([tabindex='-1'])",
+    ]
+    .iter()
+    .map(|selector| format!("{selector}{VISIBLE}"))
+    .collect::<Vec<_>>()
+    .join(", ")
+});
 
 fn dialog_focusable_selector() -> &'static str {
     DIALOG_FOCUSABLE_SELECTOR.as_str()
