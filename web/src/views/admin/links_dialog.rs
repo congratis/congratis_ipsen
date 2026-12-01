@@ -130,7 +130,8 @@ fn header(total: usize) -> Dom {
     })
 }
 
-fn actions(dialog: &LinksDialogState, links: Rc<Vec<InvitationLink>>) -> Dom {
+fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom {
+    let notice_state = dialog.clone();
     html!("div", {
         .class(styles::adm_links_actions())
         .child(copy_button(
@@ -145,7 +146,7 @@ fn actions(dialog: &LinksDialogState, links: Rc<Vec<InvitationLink>>) -> Dom {
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Скачать CSV")
-            .event(clone!(links, notice = dialog.notice => move |_: events::Click| {
+            .event(clone!(links, notice_state => move |_: events::Click| {
                 if !download_text("congratis-invitations.csv", &links_csv(&links)) {
                     notice.set(Some("Не удалось скачать CSV: скопируйте ссылки кнопкой «Копировать все»."));
                 }
@@ -174,7 +175,7 @@ fn notice(dialog: &LinksDialogState) -> Dom {
     })
 }
 
-fn links_list(dialog: &LinksDialogState, links: Rc<Vec<InvitationLink>>) -> Dom {
+fn links_list(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom {
     html!("div", {
         .child_signal(dialog.expanded.signal().map(clone!(links, dialog => move |all| {
             let shown = if all { links.len() } else { PREVIEW.min(links.len()) };
@@ -200,7 +201,7 @@ fn links_list(dialog: &LinksDialogState, links: Rc<Vec<InvitationLink>>) -> Dom 
     })
 }
 
-fn confirm_footer(state: &AppState, dialog: &LinksDialogState) -> Dom {
+fn confirm_footer(state: AppState, dialog: Rc<LinksDialogState>) -> Dom {
     html!("div", {
         .style("display", "contents")
         .child(html!("label", {
@@ -215,9 +216,9 @@ fn confirm_footer(state: &AppState, dialog: &LinksDialogState) -> Dom {
                 .style("width", "auto")
                 .style("margin-top", "2px")
                 .prop("checked", wasm_bindgen::JsValue::from_bool(false))
-                .event(clone!(saved = dialog.saved => move |event: events::Change| {
+                .event(clone!(dialog => move |event: events::Change| {
                     if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                        saved.set(input.checked());
+                        dialog.saved.set(input.checked());
                     }
                 }))
             }))
@@ -228,8 +229,8 @@ fn confirm_footer(state: &AppState, dialog: &LinksDialogState) -> Dom {
             .attr("type", "button")
             .prop_signal("disabled", dialog.saved.signal().map(|saved| !saved))
             .text("Готово")
-            .event(clone!(state, saved = dialog.saved => move |_: events::Click| {
-                if !saved.get() { return; }
+            .event(clone!(state, dialog => move |_: events::Click| {
+                if !dialog.saved.get() { return; }
                 state.admin.invite_urls.set(Vec::new());
                 close_dialog(&state, "admin-links-dialog");
             }))
@@ -240,6 +241,7 @@ fn confirm_footer(state: &AppState, dialog: &LinksDialogState) -> Dom {
 pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom {
     let total = links.len();
     let dialog = Rc::new(LinksDialogState::new(total));
+    let dialog_state = state.clone();
     let links = Rc::new(links);
     crate::views::components::modal(
         crate::views::components::ModalCfg {
@@ -254,10 +256,10 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
                 .class(styles::adm_dialog_box())
                 .style("width", "min(100%,640px)")
                 .child(header(total))
-                .child(actions(&dialog, links.clone()))
+                .child(actions(dialog.clone(), links.clone()))
                 .child(notice(&dialog))
-                .child(links_list(&dialog, links.clone()))
-                .child(confirm_footer(state, &dialog))
+                .child(links_list(dialog.clone(), links.clone()))
+                .child(confirm_footer(dialog_state.clone(), dialog.clone()))
             })
         },
     )
