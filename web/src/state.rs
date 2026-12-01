@@ -103,17 +103,6 @@ pub(crate) enum AdminTab {
     Settings,
 }
 
-impl AdminTab {
-    pub(crate) const fn index(self) -> usize {
-        match self {
-            Self::Participants => 0,
-            Self::Invitations => 1,
-            Self::Leaderboard => 2,
-            Self::Settings => 3,
-        }
-    }
-}
-
 /// Группа участников в таблице админки.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ParticipantFilter {
