@@ -147,6 +147,12 @@ pub(crate) enum Remote<T> {
     Failed(String),
 }
 
+impl<T> Default for Remote<T> {
+    fn default() -> Self {
+        Self::Loading
+    }
+}
+
 impl<T> Remote<T> {
     pub(crate) fn data(&self) -> Option<&T> {
         match self {
