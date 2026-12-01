@@ -144,7 +144,10 @@ pub(crate) async fn load_campaigns(state: AppState) {
             let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
 
             if selected != reconciled.selected {
-                state.admin.selected_campaign.set(reconciled.selected.clone());
+                state
+                    .admin
+                    .selected_campaign
+                    .set(reconciled.selected.clone());
             }
             // Не перестраиваем список без изменений: это сохраняет фокус и открытые меню.
             if first_load || reconciled.changed {
@@ -160,7 +163,10 @@ pub(crate) async fn load_campaigns(state: AppState) {
         }
         Err(error) => {
             state.admin.campaigns_error.fail(&error);
-            set_note(&state, format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."));
+            set_note(
+                &state,
+                format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."),
+            );
         }
     }
 }
@@ -351,11 +357,8 @@ mod reducer_tests {
     fn reconcile_campaigns_keeps_selection_when_selected_item_is_absent() {
         let previous = vec![campaign("a", "Alpha", 0)];
         let selected = campaign("removed", "Removed campaign", 0);
-        let result = reconcile_campaigns(
-            &previous,
-            vec![campaign("b", "Beta", 0)],
-            Some(&selected),
-        );
+        let result =
+            reconcile_campaigns(&previous, vec![campaign("b", "Beta", 0)], Some(&selected));
 
         assert_eq!(result.selected, Some(selected));
         assert!(result.changed);
