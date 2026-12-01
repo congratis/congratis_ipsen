@@ -6,8 +6,8 @@ use crate::prelude::*;
 use crate::presentation::{next, position, Cursor};
 use crate::state::AppState;
 use crate::styles;
-use futures_signals::signal::Signal;
 use crate::views::participant::own_ornament;
+use futures_signals::signal::Signal;
 
 pub(super) enum Slide<'a> {
     Greeting(&'a Greeting),
@@ -56,6 +56,20 @@ impl Slide<'_> {
     }
 }
 
+/// Позиция и размер прогресса вычисляются из текущего списка, а не снимка слайда.
+fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
+    (position(greetings, cursor), greetings.len())
+}
+
+fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
+    let (index, count) = progress_position(greetings, cursor);
+    match slide_content(greetings, cursor) {
+        Slide::Greeting(_) => format!("Поздравление {} из {}", index + 1, count),
+        Slide::Empty => "Пока пусто".to_owned(),
+        Slide::Finale => format!("Все {count} поздравлений просмотрены"),
+    }
+}
+
 pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
     let greetings = state.greetings.get_cloned();
     let content = slide_content(&greetings, cursor);
@@ -76,8 +90,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             map_ref! {
                 let greetings = greetings.signal_cloned(),
                 let cursor = cursor.signal() => {
-                    let count = greetings.len();
-                    let index = position(greetings, *cursor);
+                    let (index, count) = progress_position(greetings, *cursor);
                     Some(html!("div", {
                         .class(styles::presentation_progress())
                         .attr("aria-label", "Прогресс презентации")
@@ -114,13 +127,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 map_ref! {
                     let greetings = greetings.signal_cloned(),
                     let cursor = cursor.signal() => {
-                        let count = greetings.len();
-                        let index = position(greetings, *cursor);
-                        match slide_content(greetings, *cursor) {
-                            Slide::Greeting(_) => format!("Поздравление {} из {}", index + 1, count),
-                            Slide::Empty => "Пока пусто".to_owned(),
-                            Slide::Finale => format!("Все {count} поздравлений просмотрены"),
-                        }
+                        counter_text(greetings, *cursor)
                     }
                 }
             })
@@ -201,6 +208,24 @@ mod slide_content_tests {
             slide_content(&greetings, Cursor::Greeting(7)),
             Slide::Finale
         ));
+    }
+
+    #[test]
+    fn progress_and_counter_recompute_after_list_changes() {
+        use super::{counter_text, progress_position};
+
+        let cursor = Cursor::Greeting(4);
+        let initial = [greeting(2), greeting(4), greeting(6)];
+        assert_eq!(progress_position(&initial, cursor), (1, 3));
+        assert_eq!(counter_text(&initial, cursor), "Поздравление 2 из 3");
+
+        let inserted = [greeting(1), greeting(2), greeting(4), greeting(6)];
+        assert_eq!(progress_position(&inserted, cursor), (2, 4));
+        assert_eq!(counter_text(&inserted, cursor), "Поздравление 3 из 4");
+
+        let removed = [greeting(1), greeting(2), greeting(6)];
+        assert_eq!(progress_position(&removed, cursor), (2, 3));
+        assert_eq!(counter_text(&removed, cursor), "Все 3 поздравлений просмотрены");
     }
 
     #[test]
