@@ -51,7 +51,7 @@ fn dialog(state: &AppState) -> Dom {
             .child_signal(map_ref! {
                 let playback = state.presentation.playback.signal(),
                 let greetings = state.greetings.signal_cloned() =>
-                    (playback.cursor, slide::slide_key(&greetings, playback.cursor))
+                    (playback.cursor, slide::slide_key(greetings, playback.cursor))
             }
             .dedupe_cloned()
             .map(clone!(state => move |(cursor, _slide_key)| {
