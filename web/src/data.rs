@@ -398,6 +398,23 @@ mod reducer_tests {
     }
 
     #[test]
+    fn toggled_handles_inconsistent_liked_zero_count_without_underflow() {
+        let mut inconsistent = greeting(1, "one");
+        inconsistent.liked_by_me = true;
+        inconsistent.like_count = 0;
+
+        let unliked = toggled(&inconsistent);
+        assert!(!unliked.liked_by_me);
+        assert_eq!(unliked.like_count, 0);
+
+        // Saturating arithmetic intentionally does not promise involution for
+        // inconsistent server snapshots (liked=true with count=0).
+        let liked_again = toggled(&unliked);
+        assert!(liked_again.liked_by_me);
+        assert_eq!(liked_again.like_count, 1);
+    }
+
+    #[test]
     fn upsert_preserves_likes_for_existing_greeting_and_sorts_new_items() {
         let mut items = vec![greeting(2, "old")];
         items[0].like_count = 9;
