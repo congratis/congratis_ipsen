@@ -99,10 +99,7 @@ pub(crate) fn current_ornament(
     }
 
     match resolve(greetings, cursor) {
-        Cursor::Greeting(number) => greetings
-            .iter()
-            .any(|greeting| greeting.ornament_number == number)
-            .then_some(number),
+        Cursor::Greeting(number) => Some(number),
         Cursor::End => None,
     }
 }
