@@ -125,6 +125,32 @@ pub(crate) enum Remote<T> {
     Failed(String),
 }
 
+impl<T> Remote<T> {
+    pub(crate) fn data(&self) -> Option<&T> {
+        match self {
+            Self::Ready { data, .. } => Some(data),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn update(&mut self, f: impl FnOnce(&mut T)) {
+        if let Self::Ready { data, .. } = self {
+            f(data);
+        }
+    }
+
+    /// Preserve the last successful snapshot while recording a refresh error.
+    pub(crate) fn with_error(self, error: String) -> Self {
+        match self {
+            Self::Ready { data, .. } => Self::Ready {
+                data,
+                stale_error: Some(error),
+            },
+            _ => Self::Failed(error),
+        }
+    }
+}
+
 // Данные формы входа администратора.
 session_state!(LoginForm {
     admin_name: String = String::new(),
