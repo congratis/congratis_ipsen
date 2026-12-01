@@ -277,12 +277,29 @@ mod tests {
     #[test]
     fn session_reset_closes_submission_dialog_and_clears_form() {
         let form = SubmissionState::new();
+        let open = form.open.clone();
+        let message = form.message.clone();
         form.open.set(true);
         form.message.set("draft".into());
 
         form.reset_for_session();
 
-        assert!(!form.open.get());
-        assert!(form.message.get_cloned().is_empty());
+        assert!(!open.get());
+        assert!(message.get_cloned().is_empty());
+    }
+
+    #[test]
+    fn admin_form_reset_preserves_mutable_handles() {
+        let login = super::LoginForm::new();
+        let login_name = login.admin_name.clone();
+        login_name.set("admin".into());
+        login.reset_for_session();
+        assert!(login.admin_name.get_cloned().is_empty());
+
+        let campaign = super::CampaignForm::new();
+        let size = campaign.campaign_size.clone();
+        size.set(42);
+        campaign.reset_for_session();
+        assert_eq!(size.get(), 20);
     }
 }
