@@ -117,7 +117,10 @@ pub(crate) struct RemoteError {
 
 impl RemoteError {
     pub(crate) fn new() -> Self {
-        Self { message: Mutable::new(None), hidden: Mutable::new(false) }
+        Self {
+            message: Mutable::new(None),
+            hidden: Mutable::new(false),
+        }
     }
 
     pub(crate) fn clear(&self) {
