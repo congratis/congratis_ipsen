@@ -80,9 +80,10 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
 pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
 
 /// Закрывает нативный диалог и возвращает фокус.
-/// Удаление DOM-узла остаётся за владельцем дерева (Dominator/child_signal):
-/// ручной remove() здесь рассинхронизирует реальное DOM-дерево с virtual DOM
-/// и приводит к NotFoundError при следующем обновлении родителя.
+/// Узлом, созданным через `child_signal`, владеет Dominator: ручной `remove()`
+/// не вызывает `discard` его слушателей и футур (утечка) и ломает его собственный
+/// `remove_child` (NotFoundError). Такие диалоги закрываются сменой состояния,
+/// например `close_submission`. Эта функция — для статических диалогов.
 pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
     if let Some(dialog) = crate::browser::win()
         .and_then(|window| window.document())
@@ -97,16 +98,42 @@ pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
     restore_dialog_focus(state);
 }
 
+/// Закрывает форму поздравления: узел удалит `child_signal`, фокус вернётся на кнопку-источник.
+pub(crate) fn close_submission(state: &AppState) {
+    state.submission.open.set_neq(false);
+    restore_dialog_focus(state);
+}
+
+/// Нативное событие `close` у `<dialog>`: в Dominator для него нет готового типа.
+pub(crate) struct DialogClose;
+
+impl dominator::traits::StaticEvent for DialogClose {
+    const EVENT_TYPE: &'static str = "close";
+
+    fn unchecked_from_event(_: web_sys::Event) -> Self {
+        Self
+    }
+}
+
+/// Для `.after_inserted(mount_modal)`: узел уже в DOM, ожидание кадров не нужно.
+pub(crate) fn mount_modal(element: HtmlElement) {
+    if let Ok(dialog) = element.dyn_into::<web_sys::HtmlDialogElement>() {
+        show_and_focus(&dialog);
+    }
+}
+
 fn focus_first_dialog_control(dialog_id: String) {
-    let Some(document) = crate::browser::win().and_then(|window| window.document()) else {
+    let Some(dialog) = crate::browser::document()
+        .and_then(|document| document.get_element_by_id(&dialog_id))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlDialogElement>().ok())
+    else {
         return;
     };
-    let Some(dialog) = document.get_element_by_id(&dialog_id) else {
-        return;
-    };
-    let Ok(dialog) = dialog.dyn_into::<web_sys::HtmlDialogElement>() else {
-        return;
-    };
+    show_and_focus(&dialog);
+}
+
+/// Показывает диалог модально и фокусирует первый контрол.
+fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
     if !dialog.open() {
         let _ = dialog.show_modal();
     }
@@ -236,7 +263,7 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
         }
         KeyAction::CloseSubmission => {
             event.prevent_default();
-            close_dialog(state, SUBMISSION_DIALOG_ID);
+            close_submission(state);
         }
         KeyAction::TrapFocus(dialog_id) => {
             trap_dialog_focus(event, dialog_id);
@@ -325,9 +352,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
             let key = event.key();
             let layer = modal_layer(
                 state.selected.get_cloned().is_some(),
-                callback_document
-                    .get_element_by_id(SUBMISSION_DIALOG_ID)
-                    .is_some(),
+                state.submission.open.get(),
             );
 
             if let Some(layer) = layer {
