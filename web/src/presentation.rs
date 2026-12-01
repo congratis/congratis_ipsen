@@ -100,7 +100,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
                 None => std::future::pending().await,
             }
         })
-        .filter_map(|fired| fired.flatten())
+        .map(Option::flatten)
         .for_each(clone!(current => move |index| {
             if let Some(index) = index {
                 let total = current.greetings.lock_ref().len();
