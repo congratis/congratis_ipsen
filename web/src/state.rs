@@ -280,6 +280,31 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_helpers_read_and_mutate_ready_data_without_replacing_snapshot() {
+        let mut remote = super::Remote::Ready {
+            data: vec![1, 2],
+            stale_error: None,
+        };
+
+        assert_eq!(remote.data(), Some(&vec![1, 2]));
+        remote.update(|items| items.push(3));
+        assert_eq!(remote.data(), Some(&vec![1, 2, 3]));
+
+        let failed = remote.with_error("refresh failed".into());
+        assert_eq!(
+            failed,
+            super::Remote::Ready {
+                data: vec![1, 2, 3],
+                stale_error: Some("refresh failed".into()),
+            }
+        );
+        assert_eq!(
+            super::Remote::<Vec<u8>>::Loading.with_error("initial load failed".into()),
+            super::Remote::Failed("initial load failed".into())
+        );
+    }
+
     use super::{current_ornament, SubmissionState};
     use crate::prelude::Greeting;
 
