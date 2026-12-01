@@ -838,6 +838,9 @@ test("admin can create and delete a named campaign with exact-name confirmation"
     }
     return route.continue();
   });
+  await page.route("**/api/admin/campaigns/new-campaign/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
   await page.route("**/api/admin/campaigns/new-campaign", async route => {
     const request = route.request();
     expect(request.method()).toBe("DELETE");
@@ -866,6 +869,9 @@ test("admin can create and delete a named campaign with exact-name confirmation"
   const legacyCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Системная кампания — удаление запрещено" });
   await expect(legacyCard.getByRole("button", { name: "Удалить кампанию" })).toHaveCount(0);
 
+  const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Зимний вечер" });
+  await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
+  await expect(page.getByRole("heading", { name: "Зимний вечер" })).toBeVisible();
   await page.getByRole("tab", { name: "Настройки" }).click();
   await page.getByRole("button", { name: "Удалить кампанию…" }).click();
   const deleteDialog = page.getByRole("dialog", { name: "Удалить кампанию?" });
