@@ -3,6 +3,7 @@
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
 use crate::prelude::*;
+use crate::presentation::{next, position, Cursor};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
@@ -13,12 +14,27 @@ pub(super) enum Slide<'a> {
     Finale,
 }
 
-/// Что показывать на слайде `index`: поздравление, пустую ёлку или финал.
-pub(super) fn slide_content(greetings: &[Greeting], index: usize) -> Slide<'_> {
-    match greetings.get(index) {
-        Some(greeting) => Slide::Greeting(greeting),
-        None if greetings.is_empty() => Slide::Empty,
-        None => Slide::Finale,
+/// Что показывать на слайде с заданной стабильной идентичностью.
+pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_> {
+    let cursor = match cursor {
+        Cursor::Greeting(number)
+            if !greetings
+                .iter()
+                .any(|greeting| greeting.ornament_number == number) =>
+        {
+            next(greetings, cursor)
+        }
+        cursor => cursor,
+    };
+
+    match cursor {
+        Cursor::Greeting(number) => greetings
+            .iter()
+            .find(|greeting| greeting.ornament_number == number)
+            .map(Slide::Greeting)
+            .unwrap_or(Slide::Finale),
+        Cursor::End if greetings.is_empty() => Slide::Empty,
+        Cursor::End => Slide::Finale,
     }
 }
 
@@ -45,10 +61,11 @@ impl Slide<'_> {
     }
 }
 
-pub(super) fn slide(state: &AppState, index: usize) -> Dom {
+pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
     let greetings = state.greetings.get_cloned();
     let count = greetings.len();
-    let content = slide_content(&greetings, index);
+    let index = position(&greetings, cursor);
+    let content = slide_content(&greetings, cursor);
     let author = match &content {
         Slide::Greeting(greeting) => Some(*greeting),
         _ => None,
@@ -120,6 +137,62 @@ fn greeting_author(greeting: &Greeting) -> Dom {
             })
         })
     })
+}
+
+#[cfg(test)]
+mod slide_content_tests {
+    use super::{slide_content, Slide};
+    use crate::presentation::Cursor;
+    use congratis_api_types::greetings::Greeting;
+
+    fn greeting(number: i16) -> Greeting {
+        Greeting {
+            ornament_number: number,
+            display_name: format!("Guest {number}"),
+            surname: String::new(),
+            first_name: String::new(),
+            avatar_url: None,
+            message: format!("Message {number}"),
+            like_count: 0,
+            liked_by_me: false,
+        }
+    }
+
+    #[test]
+    fn slide_content_uses_ornament_identity_after_insertions() {
+        let greetings = [greeting(2), greeting(4), greeting(6)];
+        match slide_content(&greetings, Cursor::Greeting(4)) {
+            Slide::Greeting(greeting) => assert_eq!(greeting.ornament_number, 4),
+            _ => panic!("expected the greeting identified by ornament number"),
+        }
+    }
+
+    #[test]
+    fn missing_cursor_resolves_to_nearest_greater_greeting_or_finale() {
+        let greetings = [greeting(2), greeting(6)];
+        match slide_content(&greetings, Cursor::Greeting(4)) {
+            Slide::Greeting(greeting) => assert_eq!(greeting.ornament_number, 6),
+            _ => panic!("expected the nearest greater greeting"),
+        }
+        assert!(matches!(
+            slide_content(&greetings, Cursor::Greeting(7)),
+            Slide::Finale
+        ));
+    }
+
+    #[test]
+    fn end_and_empty_list_have_distinct_content() {
+        let greetings = [greeting(2)];
+        assert!(matches!(
+            slide_content(&greetings, Cursor::End),
+            Slide::Finale
+        ));
+        let empty: [Greeting; 0] = [];
+        assert!(matches!(
+            slide_content(&empty, Cursor::End),
+            Slide::Empty
+        ));
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
