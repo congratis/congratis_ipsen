@@ -38,7 +38,7 @@ pub(crate) fn input_value(event: &Input) -> Option<String> {
         })
 }
 
-/// Привязывает текстовый signal к input/textarea без повторения event-target boilerplate.
+/// Извлекает состояние checkbox из события change.\npub(crate) fn checked(event: &dominator::events::Change) -> Option<bool> {\n    event\n        .target()?\n        .dyn_ref::<HtmlInputElement>()\n        .map(HtmlInputElement::checked)\n}\n\n/// Привязывает текстовый signal к input/textarea без повторения event-target boilerplate.
 pub(crate) fn bind(value: &Mutable<String>) -> impl FnMut(Input) + 'static {
     let value = value.clone();
     move |event| {
