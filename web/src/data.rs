@@ -83,7 +83,7 @@ pub(crate) async fn load_greetings(state: AppState) {
     }
 }
 /// Обрабатывает ошибку загрузки удалённого списка, сохраняя последний доступный снимок.
-fn report_remote<T>(
+fn report_remote<T: Clone>(
     state: &AppState,
     remote: &Mutable<Remote<T>>,
     context: &str,
