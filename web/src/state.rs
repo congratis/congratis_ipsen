@@ -374,6 +374,15 @@ mod tests {
     }
 
     #[test]
+    fn missing_ornament_cursor_highlights_the_resolved_greeting() {
+        let greetings = [greeting(8), greeting(11)];
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(7), &greetings),
+            Some(8)
+        );
+    }
+
+    #[test]
     fn ornament_highlight_survives_insertions_before_current_greeting() {
         let mut greetings = vec![greeting(7), greeting(8)];
         let cursor = Cursor::Greeting(8);
