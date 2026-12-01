@@ -31,52 +31,44 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     let Some(element) = state.dialog_return_focus.get_cloned() else {
         return;
     };
-    let Some(window) = crate::browser::win() else {
-        return;
-    };
     let current = state.clone();
+
     // Wait for the closing dialog to be removed and for a newly opened
     // successor dialog to acquire the top layer before restoring focus.
-    let callback = Closure::once_into_js(move || {
-        let Some(window) = crate::browser::win() else {
+    crate::browser::after_frames(2, move || {
+        let Some(document) = crate::browser::document() else {
             return;
         };
-        let callback = Closure::once_into_js(move || {
-            let Some(document) = crate::browser::document() else {
-                return;
-            };
-            if document
-                .query_selector("dialog[open]")
+        if document
+            .query_selector("dialog[open]")
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            return;
+        }
+        let restored = if document.contains(Some(element.as_ref())) {
+            let _ = element.focus();
+            document
+                .active_element()
+                .is_some_and(|active| active.is_same_node(Some(element.as_ref())))
+        } else {
+            false
+        };
+        if !restored {
+            if let Some(fallback) = document
+                .query_selector("main[tabindex='-1']")
                 .ok()
                 .flatten()
-                .is_some()
+                .and_then(|node| node.dyn_into::<HtmlElement>().ok())
             {
-                return;
+                let _ = fallback.focus();
             }
-            let restored = if document.contains(Some(element.as_ref())) {
-                let _ = element.focus();
-                document
-                    .active_element()
-                    .is_some_and(|active| active.is_same_node(Some(element.as_ref())))
-            } else {
-                false
-            };
-            if !restored {
-                if let Some(fallback) = document
-                    .query_selector("main[tabindex='-1']")
-                    .ok()
-                    .flatten()
-                    .and_then(|node| node.dyn_into::<HtmlElement>().ok())
-                {
-                    let _ = fallback.focus();
-                }
-            }
-            current.dialog_return_focus.set(None);
-        });
-        let _ = window.request_animation_frame(callback.unchecked_ref());
+        }
+        current.dialog_return_focus.set(None);
     });
-    let _ = window.request_animation_frame(callback.unchecked_ref());
 }
+
 pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
 
 /// Закрывает нативный диалог и возвращает фокус.
@@ -85,10 +77,7 @@ pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
 /// `remove_child` (NotFoundError). Такие диалоги закрываются сменой состояния,
 /// например `close_submission`. Эта функция — для статических диалогов.
 pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
-    if let Some(dialog) = crate::browser::win()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id(dialog_id))
-    {
+    if let Some(dialog) = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(dialog_id) {
         if let Ok(dialog) = dialog.dyn_into::<web_sys::HtmlDialogElement>() {
             if dialog.open() {
                 dialog.close();
@@ -123,10 +112,7 @@ pub(crate) fn mount_modal(element: HtmlElement) {
 }
 
 fn focus_first_dialog_control(dialog_id: String) {
-    let Some(dialog) = crate::browser::document()
-        .and_then(|document| document.get_element_by_id(&dialog_id))
-        .and_then(|element| element.dyn_into::<web_sys::HtmlDialogElement>().ok())
-    else {
+    let Some(dialog) = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(&dialog_id) else {
         return;
     };
     show_and_focus(&dialog);
@@ -163,21 +149,11 @@ fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
     }
 }
 /// Открывает модально и фокусирует первый контрол диалога после обновления DOM.
-pub(crate) fn open_dialog(dialog_id: &'static str) {
-    let Some(window) = crate::browser::win() else {
-        return;
-    };
+pub(crate) fn open_dialog(dialog_id: impl Into<String>) {
+    let dialog_id = dialog_id.into();
     // child_signal replaces the dialog node asynchronously; wait two frames so
     // focus/showModal run against the final node, not the node being removed.
-    let callback = Closure::once_into_js(move || {
-        let Some(window) = crate::browser::win() else {
-            return;
-        };
-        let callback =
-            Closure::once_into_js(move || focus_first_dialog_control(dialog_id.to_owned()));
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    });
-    let _ = window.request_animation_frame(callback.unchecked_ref());
+    crate::browser::after_frames(2, move || focus_first_dialog_control(dialog_id));
 }
 
 fn dialog_focusable_selector() -> String {
@@ -213,10 +189,7 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
     (event.key() == "Tab").then_some(())?;
 
     let document = crate::browser::document()?;
-    let dialog_element = document.get_element_by_id(dialog_id)?;
-    let dialog = dialog_element
-        .dyn_into::<web_sys::HtmlDialogElement>()
-        .ok()?;
+    let dialog = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(dialog_id)?;
     if !dialog.open() {
         let _ = dialog.show_modal();
     }
@@ -402,17 +375,3 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
     }
 }
 
-/// Открывает диалог с динамическим id (например, для каждой карточки кампании).
-pub(crate) fn open_dialog_owned(dialog_id: String) {
-    let Some(window) = crate::browser::win() else {
-        return;
-    };
-    let callback = Closure::once_into_js(move || {
-        let Some(window) = crate::browser::win() else {
-            return;
-        };
-        let callback = Closure::once_into_js(move || focus_first_dialog_control(dialog_id));
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    });
-    let _ = window.request_animation_frame(callback.unchecked_ref());
-}
