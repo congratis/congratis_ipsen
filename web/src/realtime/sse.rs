@@ -1,9 +1,7 @@
 //! Реалтайм через Server-Sent Events.
 
 use crate::avatars::preload_avatar_images;
-use crate::data::{
-    load_campaign, load_greetings, refresh_leaderboard, refresh_selected, upsert,
-};
+use crate::data::{load_campaign, load_greetings, refresh_leaderboard, refresh_selected, upsert};
 use crate::models::{greeting_from_event, RealtimeGreeting};
 use crate::prelude::*;
 use crate::state::AppState;
