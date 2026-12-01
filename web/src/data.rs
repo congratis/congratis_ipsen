@@ -196,7 +196,13 @@ pub(crate) async fn load_campaigns(state: AppState) {
 }
 
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    if state.admin.campaign_participants.lock_ref().data().is_none() {
+    if state
+        .admin
+        .campaign_participants
+        .lock_ref()
+        .data()
+        .is_none()
+    {
         state.admin.campaign_participants.set(Remote::Loading);
     }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
