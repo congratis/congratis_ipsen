@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use crate::presentation::{
-    exit_presentation, play_presentation_audio, set_music_volume, set_presentation_cursor,
+    exit_presentation, first, play_presentation_audio, set_music_volume, set_presentation_cursor,
     step_next, step_prev, toggle_music_mute, toggle_presentation_pause, Cursor,
 };
 use crate::state::AppState;
@@ -119,12 +119,13 @@ pub(super) fn exit_control(state: &AppState) -> Dom {
 
 pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
-    state
-        .presentation
-        .cursor
-        .signal()
-        .map(clone!(state => move |cursor| {
-            let has_greetings = !state.greetings.lock_ref().is_empty();
+    map_ref! {
+        let cursor = state.presentation.cursor.signal(),
+        let greetings = state.greetings.signal_ref(|items| !items.is_empty()) =>
+            (*cursor, *greetings)
+    }
+        .dedupe()
+        .map(clone!(state => move |(cursor, has_greetings)| {
             (has_greetings && cursor == Cursor::End).then(|| html!("div", {
                 .class(styles::presentation_footer_controls())
                 .child(html!("button", {
@@ -133,12 +134,8 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
                     .attr("data-testid", "presentation-repeat")
                     .text("↻ Повторить презентацию")
                     .event(clone!(state => move |_: events::Click| {
-                        let first = state.greetings.lock_ref().iter()
-                            .map(|greeting| greeting.ornament_number)
-                            .min();
-                        if let Some(number) = first {
-                            set_presentation_cursor(&state, Cursor::Greeting(number));
-                        }
+                        let first_cursor = first(&state.greetings.lock_ref());
+                        set_presentation_cursor(&state, first_cursor);
                         state.presentation.paused.set(false);
                         play_presentation_audio(state.clone());
                     }))
