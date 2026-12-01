@@ -161,7 +161,7 @@ pub(crate) fn connect_presence_events(state: AppState) {
 }
 
 pub(crate) fn send_presence_activity(state: &AppState) {
-    let now = js_sys::Date::now();
+    let now = crate::presentation::now();
     let mut last_sent = state.realtime.presence_activity_at.borrow_mut();
     if now - *last_sent < 2000.0 {
         return;
