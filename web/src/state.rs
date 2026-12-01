@@ -72,6 +72,8 @@ pub(crate) struct SubmissionState {
     pub(crate) avatar_data_url: Mutable<Option<String>>,
     pub(crate) message: Mutable<String>,
     pub(crate) submitting: Mutable<bool>,
+    /// Диалог открыт. Узел диалога принадлежит `child_signal`, а не императивному коду.
+    pub(crate) open: Mutable<bool>,
 }
 impl SubmissionState {
     pub(crate) fn reset_for_session(&self) {
@@ -80,6 +82,7 @@ impl SubmissionState {
         self.avatar_data_url.set(None);
         self.message.set(String::new());
         self.submitting.set(false);
+        self.open.set(false);
     }
 
     pub(crate) fn new() -> Self {
@@ -89,6 +92,7 @@ impl SubmissionState {
             avatar_data_url: Mutable::new(None),
             message: Mutable::new(String::new()),
             submitting: Mutable::new(false),
+            open: Mutable::new(false),
         }
     }
 }
@@ -278,5 +282,23 @@ impl AppState {
             .as_ref()
             .map(|u| u.csrf_token.clone())
             .unwrap_or_default()
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::SubmissionState;
+
+    #[test]
+    fn session_reset_closes_submission_dialog_and_clears_form() {
+        let form = SubmissionState::new();
+        form.open.set(true);
+        form.message.set("draft".into());
+
+        form.reset_for_session();
+
+        assert!(!form.open.get());
+        assert!(form.message.get_cloned().is_empty());
     }
 }
