@@ -62,6 +62,7 @@ pub(crate) fn reset_session_state(state: &AppState) {
 
     state.user.set(None);
     state.greetings.set(Vec::new());
+    state.pending_likes.lock_mut().clear();
     state.leaderboard.set(Vec::new());
     state.campaign_title.set(String::new());
     state.campaign_count.set(0);
