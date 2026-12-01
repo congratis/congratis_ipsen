@@ -27,7 +27,6 @@ pub(crate) fn greeting_from_event(event: RealtimeGreeting) -> Greeting {
     }
 }
 
-
 #[derive(Clone)]
 pub(crate) struct InvitationLink {
     pub(crate) ornament_number: i16,
