@@ -58,6 +58,54 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Clock {
+    Idle,
+    Running { deadline: f64 },
+    Paused { remaining: u32 },
+}
+
+pub(crate) fn start(now: f64, ms: u32) -> Clock {
+    Clock::Running {
+        deadline: now + f64::from(ms.max(1)),
+    }
+}
+
+pub(crate) fn pause(clock: Clock, now: f64) -> Clock {
+    match clock {
+        Clock::Running { deadline } => Clock::Paused {
+            remaining: (deadline - now).ceil().max(0.0) as u32,
+        },
+        clock => clock,
+    }
+}
+
+pub(crate) fn resume(clock: Clock, now: f64) -> Clock {
+    match clock {
+        Clock::Paused { remaining } => start(now, remaining),
+        clock => clock,
+    }
+}
+
+pub(crate) fn remaining(clock: Clock, now: f64) -> u32 {
+    match clock {
+        Clock::Running { deadline } => (deadline - now).ceil().max(0.0) as u32,
+        Clock::Paused { remaining } => remaining,
+        Clock::Idle => 0,
+    }
+}
+
+pub(crate) fn is_paused(clock: Clock) -> bool {
+    matches!(clock, Clock::Paused { .. })
+}
+
+pub(crate) fn now() -> f64 {
+    web_sys::window()
+        .and_then(|window| window.performance())
+        .map(|performance| performance.now())
+        .unwrap_or_else(js_sys::Date::now)
+}
+
 /// Стабильная идентичность текущего элемента презентации.
 /// End — отдельное состояние финального слайда, не зависящее от длины списка.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,48 +191,48 @@ pub(crate) fn toggle_presentation_fullscreen() {
     }
 }
 
-/// Возвращает идентичность слайда, для которого должен идти таймер.
-/// Финальный экран и неактивная/приостановленная презентация не запускают отсчёт.
-pub(crate) fn timer_target(active: bool, paused: bool, cursor: Cursor) -> Option<Cursor> {
-    (active && !paused && matches!(cursor, Cursor::Greeting(_))).then_some(cursor)
+/// Возвращает цель таймера только для активного отсчёта.
+pub(crate) fn timer_target(
+    active: bool,
+    clock: Clock,
+    cursor: Cursor,
+    now: f64,
+) -> Option<(Cursor, u32)> {
+    match (active, clock, cursor) {
+        (true, Clock::Running { .. }, Cursor::Greeting(_)) => {
+            Some((cursor, remaining(clock, now).max(1)))
+        }
+        _ => None,
+    }
 }
 
 /// Таймер привязан к ornament_number, а не к позиции в изменяемом списке.
-/// Вставки и удаления не перезапускают отсчёт текущего слайда.
 pub(crate) fn start_presentation_timer(state: &AppState) {
     if state.presentation.timer_task_started.get() {
         return;
     }
     state.presentation.timer_task_started.set(true);
     let current = state.clone();
-    let deadline = state.presentation.timer_deadline_ms.clone();
     spawn_local(
         map_ref! {
             let active = state.presentation.active.signal(),
-            let paused = state.presentation.paused.signal(),
+            let clock = state.presentation.clock.signal(),
             let cursor = state.presentation.cursor.signal(),
-            let remaining = state.presentation.remaining_ms.signal() =>
-                timer_target(*active, *paused, *cursor)
-                    .map(|cursor| (cursor, *remaining))
+            let greetings = state.greetings.signal_cloned() =>
+                timer_target(*active, *clock, resolve(greetings, *cursor), now())
         }
         .dedupe()
-        .map_future(move |target| {
-            let deadline = deadline.clone();
-            async move {
-                match target {
-                    Some((cursor, remaining_ms)) => {
-                        let remaining_ms = remaining_ms.max(1);
-                        deadline.set(Some(js_sys::Date::now() + f64::from(remaining_ms)));
-                        TimeoutFuture::new(remaining_ms).await;
-                        cursor
-                    }
-                    None => std::future::pending::<Cursor>().await,
+        .map_future(|target| async move {
+            match target {
+                Some((cursor, remaining_ms)) => {
+                    TimeoutFuture::new(remaining_ms).await;
+                    cursor
                 }
+                None => std::future::pending::<Cursor>().await,
             }
         })
         .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
             if let Some(fired_cursor) = fired_cursor {
-                current.presentation.timer_deadline_ms.set(None);
                 let current_cursor = current.presentation.cursor.get();
                 let following = {
                     let greetings = current.greetings.lock_ref();
@@ -196,6 +244,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
                     }
                 };
                 if following != current_cursor {
+                    current.presentation.clock.set(Clock::Idle);
                     set_presentation_cursor(&current, following);
                 }
             }
@@ -204,11 +253,15 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
     );
 }
 
-/// Устанавливает стабильную идентичность слайда и синхронизирует legacy-индекс.
+/// Устанавливает стабильную идентичность и обновляет часы одним переходом.
 pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
     if state.presentation.cursor.get() != cursor {
-        state.presentation.remaining_ms.set(SLIDE_MS);
-        state.presentation.timer_deadline_ms.set(None);
+        let clock = match state.presentation.clock.get() {
+            Clock::Running { .. } => start(now(), SLIDE_MS),
+            Clock::Paused { .. } => Clock::Paused { remaining: SLIDE_MS },
+            Clock::Idle => Clock::Idle,
+        };
+        state.presentation.clock.set(clock);
     }
     state.presentation.cursor.set(cursor);
 }
@@ -267,7 +320,8 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                     // A delayed autoplay rejection must not override a newer
                     // pause/resume action made by the user.
                     if current.presentation.pause_revision.get() == pause_revision {
-                        current.presentation.paused.set(true);
+                        let clock = current.presentation.clock.get();
+                        current.presentation.clock.set(pause(clock, now()));
                         set_note(
                             &current,
                             "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.",
@@ -296,15 +350,16 @@ pub(crate) fn start_presentation(state: AppState) {
         .set(state.presentation.pause_revision.get().wrapping_add(1));
     start_presentation_timer(&state);
     state.presentation.active.set(true);
-    state.presentation.paused.set(false);
-    state.presentation.remaining_ms.set(SLIDE_MS);
-    state.presentation.timer_deadline_ms.set(None);
+    state.presentation.clock.set(Clock::Idle);
     state.leaderboard.set(Vec::new());
     let first_cursor = {
         let greetings = state.greetings.lock_ref();
         first(&greetings)
     };
     set_presentation_cursor(&state, first_cursor);
+    if matches!(first_cursor, Cursor::Greeting(_)) {
+        state.presentation.clock.set(start(now(), SLIDE_MS));
+    }
     let leaderboard_state = state.clone();
     spawn_local(async move {
         if let Ok(entries) = get_json::<Vec<LeaderboardEntry>>("/api/leaderboard").await {
@@ -323,15 +378,14 @@ pub(crate) fn toggle_presentation_pause(state: AppState) {
         .presentation
         .pause_revision
         .set(state.presentation.pause_revision.get().wrapping_add(1));
-    let paused = !state.presentation.paused.get();
-    if paused {
-        if let Some(deadline) = state.presentation.timer_deadline_ms.get() {
-            let remaining = (deadline - js_sys::Date::now()).ceil().max(0.0) as u32;
-            state.presentation.remaining_ms.set(remaining);
-        }
-        state.presentation.timer_deadline_ms.set(None);
-    }
-    state.presentation.paused.set(paused);
+    let clock = state.presentation.clock.get();
+    let paused = !is_paused(clock);
+    let next_clock = if paused {
+        pause(clock, now())
+    } else {
+        resume(clock, now())
+    };
+    state.presentation.clock.set(next_clock);
     if paused {
         if let Some(audio) = state.presentation.audio.get_cloned() {
             let _ = audio.pause();
@@ -369,7 +423,7 @@ pub(crate) fn exit_presentation(state: AppState) {
     state.presentation.audio.set(None);
     state.presentation.music_playing.set(false);
     state.presentation.active.set(false);
-    state.presentation.paused.set(false);
+    state.presentation.clock.set(Clock::Idle);
     restore_dialog_focus(&state);
 }
 
