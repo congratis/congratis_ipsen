@@ -34,9 +34,8 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     html!("section", {
         .class(styles::adm_invite_list())
         .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
-            selected.map({
-                let state = state.clone();
-                move |campaign| {
+            let (state, active_tab) = (state.clone(), active_tab.clone());
+            selected.map(move |campaign| {
                 let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
                 let campaign_ctx = CampaignCtx { state: state.clone(), id: campaign_id.clone() };
                 let campaign_for_tabs = campaign.clone();
@@ -75,8 +74,6 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             })
                         }))
                     })))
-                })
-                }
             })
         })))
     })
