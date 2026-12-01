@@ -90,7 +90,7 @@ pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
         Cursor::Greeting(number) => {
             greater_than(greetings, number).map_or(Cursor::End, Cursor::Greeting)
-        },
+        }
         Cursor::End => Cursor::End,
     }
 }
