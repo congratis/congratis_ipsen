@@ -58,7 +58,7 @@ fn ornament(
         state.greetings.signal_ref(move |list| list.iter().any(|g| g.ornament_number == number)).dedupe()
     });
     let presenting = clone!(state => move || {
-        state.presentation.ornament.signal_cloned().map(move |selected| selected == Some(number)).dedupe()
+        state.presentation.ornament_signal(&state.greetings).map(move |selected| selected == Some(number)).dedupe()
     });
     html!("button", {
         .class(styles::ornament(dense))
@@ -196,7 +196,7 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
                         }).dedupe()
                     });
                     let presenting = clone!(state => move || {
-                        state.presentation.ornament.signal_cloned()
+                        state.presentation.ornament_signal(&state.greetings)
                             .map(move |selected| selected == Some(number))
                             .dedupe()
                     });
