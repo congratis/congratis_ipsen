@@ -41,7 +41,7 @@ pub(crate) fn remote_list_with_loading<T: 'static>(
     })
 }
 
-/// Варианты оформления общей группы выбора.
+/// Визуальное оформление общей группы выбора.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChoiceLook {
     Pill,
@@ -50,10 +50,6 @@ pub(crate) enum ChoiceLook {
 }
 
 impl ChoiceLook {
-    fn is_tab(self) -> bool {
-        matches!(self, Self::Underline)
-    }
-
     fn group_class(self) -> String {
         match self {
             Self::Pill => styles::choice_group_pill(),
@@ -79,6 +75,27 @@ impl ChoiceLook {
     }
 }
 
+/// Семантика группы выбора не зависит от её визуального оформления.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChoiceSemantics {
+    Tab { panel_id: &'static str },
+    Toggle,
+}
+
+/// Возвращает индекс следующей вкладки для клавиш навигации.
+pub(crate) fn next_tab(key: &str, current: usize, len: usize) -> Option<usize> {
+    if len == 0 || current >= len {
+        return None;
+    }
+    match key {
+        "ArrowRight" => Some((current + 1) % len),
+        "ArrowLeft" => Some((current + len - 1) % len),
+        "Home" => Some(0),
+        "End" => Some(len - 1),
+        _ => None,
+    }
+}
+
 /// Стабильный id кнопки группы выбора; используется и для возврата фокуса.
 pub(crate) fn choice_option_id(label: &str, index: usize) -> String {
     format!("choice-{}-{index}", label.replace(' ', "-"))
@@ -90,8 +107,9 @@ pub(crate) fn choice_group<T: Copy + PartialEq + 'static>(
     options: &'static [(T, &'static str)],
     selected: &Mutable<T>,
     look: ChoiceLook,
+    semantics: ChoiceSemantics,
 ) -> Dom {
-    choice_group_with_label(label, options, selected, look, |_, text| text.to_owned())
+    choice_group_with_label(label, options, selected, look, semantics, |_, text| text.to_owned())
 }
 
 /// Вариант группы выбора с динамической подписью (например, счётчиками фильтров).
@@ -100,15 +118,17 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
     options: &'static [(T, &'static str)],
     selected: &Mutable<T>,
     look: ChoiceLook,
+    semantics: ChoiceSemantics,
     display: impl Fn(T, &'static str) -> String,
 ) -> Dom {
     let group_class = look.group_class();
     let button_class = look.button_class();
     let active_class = look.active_class();
+    let is_tab = matches!(semantics, ChoiceSemantics::Tab { .. });
 
     html!("div", {
         .class(group_class)
-        .attr("role", if look.is_tab() { "tablist" } else { "group" })
+        .attr("role", if is_tab { "tablist" } else { "group" })
         .attr("aria-label", label)
         .children(options.iter().enumerate().map(|(index, (value, text))| {
             let value = *value;
@@ -116,19 +136,19 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
             let button_class = button_class.clone();
             let active_class = active_class.clone();
             let display_text = display(value, text);
+            let is_sel = || selected.signal().map(move |current| current == value);
 
             html!("button", {
                 .class(button_class)
-                .class_signal(active_class, selected.signal().map(move |current| current == value))
+                .class_signal(active_class, is_sel())
                 .attr("type", "button")
                 .attr("id", &button_id)
-                .apply_if(look.is_tab(), |builder| {
+                .apply_if(is_tab, |builder| {
+                    let ChoiceSemantics::Tab { panel_id } = semantics else { unreachable!() };
                     builder
                         .attr("role", "tab")
-                        .attr("aria-controls", "campaign-tabpanel")
-                        .attr_signal("aria-selected", selected.signal().map(move |current| {
-                            if current == value { "true" } else { "false" }
-                        }))
+                        .attr("aria-controls", panel_id)
+                        .attr_signal("aria-selected", crate::browser::aria_bool(is_sel()))
                         .attr_signal("tabindex", selected.signal().map(move |current| {
                             if current == value { "0" } else { "-1" }
                         }))
@@ -141,7 +161,7 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                 .text(&display_text)
                 .event(clone!(selected => move |_: events::Click| selected.set(value)))
                 .event(clone!(selected => move |event: events::KeyDown| {
-                    if !look.is_tab() || options.is_empty() {
+                    if !is_tab || options.is_empty() {
                         return;
                     }
                     let current = selected.get();
@@ -149,23 +169,12 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                         .iter()
                         .position(|(candidate, _)| *candidate == current)
                         .unwrap_or(index);
-                    let next_index = match event.key().as_str() {
-                        "ArrowRight" => (current_index + 1) % options.len(),
-                        "ArrowLeft" => (current_index + options.len() - 1) % options.len(),
-                        "Home" => 0,
-                        "End" => options.len() - 1,
-                        _ => return,
+                    let Some(next_index) = next_tab(event.key().as_str(), current_index, options.len()) else {
+                        return;
                     };
                     event.prevent_default();
                     selected.set(options[next_index].0);
-                    let next_id = choice_option_id(label, next_index);
-                    if let Some(element) = web_sys::window()
-                        .and_then(|window| window.document())
-                        .and_then(|document| document.get_element_by_id(&next_id))
-                        .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-                    {
-                        let _ = element.focus();
-                    }
+                    crate::browser::focus_id(&choice_option_id(label, next_index));
                 }))
             })
         }))
@@ -397,4 +406,20 @@ pub(crate) fn admin_field(
             .text_signal(error.signal_cloned().map(|message| message.unwrap_or_default()))
         }))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_tab;
+
+    #[test]
+    fn next_tab_wraps_and_handles_home_end() {
+        assert_eq!(next_tab("ArrowRight", 2, 3), Some(0));
+        assert_eq!(next_tab("ArrowLeft", 0, 3), Some(2));
+        assert_eq!(next_tab("Home", 2, 3), Some(0));
+        assert_eq!(next_tab("End", 0, 3), Some(2));
+        assert_eq!(next_tab("Enter", 1, 3), None);
+        assert_eq!(next_tab("ArrowRight", 0, 0), None);
+        assert_eq!(next_tab("ArrowRight", 3, 3), None);
+    }
 }
