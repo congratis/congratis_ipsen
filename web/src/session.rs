@@ -5,7 +5,6 @@ use crate::avatars::clear_avatar_preloads;
 use crate::data::{load_campaign, load_campaigns, load_greetings};
 use crate::draft::restore_draft;
 use crate::prelude::*;
-use crate::presentation::clear_presentation_timeout;
 use crate::realtime::presence::{connect_presence_events, disconnect_presence_events};
 use crate::realtime::sse::connect_events;
 use crate::state::AppState;
@@ -62,7 +61,6 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.presentation.audio.set(None);
 
     state.user.set(None);
-    clear_presentation_timeout(state);
     state.greetings.set(Vec::new());
     state.leaderboard.set(Vec::new());
     state.campaign_title.set(String::new());
