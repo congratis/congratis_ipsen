@@ -356,18 +356,9 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
 }
 
 fn focus_campaign_heading() {
-    if let Some(window) = web_sys::window() {
-        let callback = Closure::once_into_js(move || {
-            if let Some(element) = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| document.get_element_by_id("campaign-detail-title"))
-                .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-            {
-                let _ = element.focus();
-            }
-        });
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
+    crate::browser::after_frames(1, || {
+        crate::browser::focus_id("campaign-detail-title");
+    });
 }
 
 pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
