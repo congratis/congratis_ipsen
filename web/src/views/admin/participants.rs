@@ -244,10 +244,7 @@ fn leaderboard_tab(ctx: CampaignCtx) -> Dom {
             move |items| {
                 let ranked = ranking(items);
                 if ranked.is_empty() {
-                    crate::views::admin::feedback::empty_state(
-                        "Рейтинг пока пуст",
-                        "Лайки появятся здесь после первых голосов за поздравления.",
-                    )
+                    ranking_empty_state()
                 } else {
                     html!("div", {
                         .class(styles::adm_leaderboard())
@@ -386,14 +383,14 @@ impl ParticipantFilter {
     }
 }
 
-fn count_matching(items: &[Participant], filter: ParticipantFilter) -> usize {
+fn count_matching(items: &[(Participant, Status)], filter: ParticipantFilter) -> usize {
     items
         .iter()
-        .filter(|item| filter.matches(status(item)))
+        .filter(|(_, participant_status)| filter.matches(*participant_status))
         .count()
 }
 
-fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[Participant]) -> Dom {
+fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[(Participant, Status)]) -> Dom {
     choice_group_with_label(
         "Фильтр участников",
         &FILTERS,
@@ -426,7 +423,6 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
             .text("Копировать текст напоминания")
             .event(clone!(state, reminder => move |_: events::Click| {
                 let current = state.clone();
-                let current = current.clone();
                 spawn_local(async move {
                     set_note(
                         &current,
@@ -449,16 +445,27 @@ pub(crate) fn participants_table(
     participants: Vec<Participant>,
     campaign_id: Rc<str>,
 ) -> Dom {
+    let participants = Rc::new(
+        participants
+            .into_iter()
+            .map(|participant| {
+                let participant_status = status(&participant);
+                (participant, participant_status)
+            })
+            .collect::<Vec<_>>(),
+    );
     let total = participants.len();
     let filter = state.admin.participant_filter.clone();
-    let participants = Rc::new(participants);
     html!("section", {
-        .apply_if(participants.iter().all(|item| !item.submitted), |b| b.child(no_greetings_reminder(&state)))
+        .apply_if(
+            participants.iter().all(|(item, _)| !item.submitted),
+            |b| b.child(no_greetings_reminder(&state)),
+        )
         .child(filter_bar(&filter, &participants))
         .child_signal(filter.signal().map(clone!(state, participants, campaign_id => move |active| {
             let rows = participants
                 .iter()
-                .filter(|item| active.matches(status(item)))
+                .filter(|(_, participant_status)| active.matches(*participant_status))
                 .collect::<Vec<_>>();
             let shown = rows.len();
             Some(html!("div", {
@@ -475,8 +482,8 @@ pub(crate) fn participants_table(
                                     .text("В этой группе пока никого нет")
                                 }))
                             })))
-                            .children(rows.into_iter().map(|participant| {
-                                participant_row(&state, participant, &campaign_id)
+                            .children(rows.into_iter().map(|(participant, participant_status)| {
+                                participant_row(&state, participant, participant_status, &campaign_id)
                             }))
                         }),
                 ))
@@ -506,9 +513,13 @@ fn table_head() -> Dom {
     })
 }
 
-fn participant_row(state: &AppState, participant: &Participant, campaign_id: &str) -> Dom {
+fn participant_row(
+    state: &AppState,
+    participant: &Participant,
+    participant_status: Status,
+    campaign_id: &str,
+) -> Dom {
     let number = participant.ornament_number;
-    let participant_status = status(participant);
     let name = participant.display_name().map(str::to_owned);
     let named = participant.surname.is_some() || participant.first_name.is_some();
     let avatar = participant.avatar_url();
@@ -743,7 +754,7 @@ pub(crate) fn status(participant: &Participant) -> Status {
 
 #[cfg(test)]
 mod status_tests {
-    use super::{status, Status};
+    use super::{parse_invite_count, ranking, status, Status};
     use crate::models::Participant;
 
     fn participant(
@@ -839,7 +850,6 @@ mod status_tests {
 
     #[test]
     fn filters_group_participants_by_status() {
-        use super::{parse_invite_count, ranking};
         use crate::state::ParticipantFilter as F;
         let waiting = participant(false, false, false, false, false);
         let opened = participant(true, false, false, false, false);
