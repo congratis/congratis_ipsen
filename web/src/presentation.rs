@@ -11,7 +11,7 @@ use gloo_timers::future::TimeoutFuture;
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
 
 /// Длительность одного слайда: и таймер, и CSS-анимация сегмента берут отсюда.
-pub(crate) const SLIDE_MS: i32 = 4000;
+pub(crate) const SLIDE_MS: u32 = 4000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Layer {
@@ -69,8 +69,13 @@ pub(crate) fn toggle_presentation_fullscreen() {
     }
 }
 
-/// Реактивный таймер запускается один раз; map_future отменяет предыдущий timeout
-/// при изменении active, paused, index или списка поздравлений.
+/// Возвращает индекс слайда, для которого должен идти таймер.
+pub(crate) fn timer_target(active: bool, paused: bool, index: usize, total: usize) -> Option<usize> {
+    (active && !paused && index < total).then_some(index)
+}
+
+/// Таймер запускается один раз; дедупликация не позволяет обновлениям списка
+/// (например, лайкам и SSE) перезапускать отсчёт того же слайда.
 pub(crate) fn start_presentation_timer(state: &AppState) {
     if state.presentation.timer_task_started.get() {
         return;
@@ -83,22 +88,22 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
             let paused = state.presentation.paused.signal(),
             let index = state.presentation.index.signal(),
             let greetings = state.greetings.signal_cloned() =>
-                (*active && !*paused && *index < greetings.len()).then_some(*index)
+                timer_target(*active, *paused, *index, greetings.len())
         }
+        .dedupe()
         .map_future(|index| async move {
             match index {
                 Some(index) => {
-                    TimeoutFuture::new(SLIDE_MS as u32).await;
+                    TimeoutFuture::new(SLIDE_MS).await;
                     Some(index)
                 }
                 None => std::future::pending().await,
             }
         })
-        .for_each(clone!(current => move |fired| {
-            if let Some(Some(index)) = fired {
-                let total = current.greetings.lock_ref().len();
-                set_presentation_index(&current, step(index, total, 1));
-            }
+        .filter_map(|fired| fired.flatten())
+        .for_each(clone!(current => move |index| {
+            let total = current.greetings.lock_ref().len();
+            set_presentation_index(&current, step(index, total, 1));
             async {}
         })),
     );
@@ -241,6 +246,17 @@ pub(crate) fn exit_presentation(state: AppState) {
 mod navigation_tests {
     use super::{key_action, step, KeyAction, Layer};
     use crate::dialog::SUBMISSION_DIALOG_ID;
+
+    #[test]
+    fn timer_target_tracks_only_a_runnable_slide() {
+        use super::timer_target;
+
+        assert_eq!(timer_target(false, false, 0, 3), None);
+        assert_eq!(timer_target(true, true, 0, 3), None);
+        assert_eq!(timer_target(true, false, 3, 3), None);
+        assert_eq!(timer_target(true, false, 0, 3), Some(0));
+        assert_eq!(timer_target(true, false, 2, 3), Some(2));
+    }
 
     #[test]
     fn step_clamps_empty_and_boundary_indices() {
