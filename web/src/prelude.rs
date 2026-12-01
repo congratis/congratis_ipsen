@@ -1,6 +1,6 @@
 //! Внешние зависимости, общие для всех модулей.
 
-pub(crate) use congratis_api_types::{auth::User, greetings::Greeting};
+pub(crate) use congratis_api_types::{auth::User, greetings::Greeting, presence::PresenceMsg};
 pub(crate) use dominator::{append_dom, clone, events, html, routing, Dom};
 pub(crate) use futures_signals::{
     map_ref,
