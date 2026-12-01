@@ -106,6 +106,11 @@ pub(crate) fn connect_events(state: AppState) {
                         greeting_state.greetings.set(all);
                     }
 
+                    let leaderboard_state = greeting_state.clone();
+                    spawn_local(async move {
+                        refresh_leaderboard(leaderboard_state).await;
+                    });
+
                     if is_admin {
                         let state = greeting_state.clone();
                         spawn_local(async move {
