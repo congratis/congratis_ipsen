@@ -133,20 +133,15 @@ pub(crate) enum ParticipantFilter {
 }
 
 /// Состояние удалённой загрузки: первичная загрузка, данные или ошибка.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) enum Remote<T> {
+    #[default]
     Loading,
     Ready {
         data: T,
         stale_error: Option<String>,
     },
     Failed(String),
-}
-
-impl<T> Default for Remote<T> {
-    fn default() -> Self {
-        Self::Loading
-    }
 }
 
 impl<T> Remote<T> {
