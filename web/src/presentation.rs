@@ -13,18 +13,20 @@ const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
 /// Длительность одного слайда: и таймер, и CSS-анимация сегмента берут отсюда.
 pub(crate) const SLIDE_MS: u32 = 4000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Layer {
     Greeting,
     Submission,
+    Dialog(String),
     Presentation { editing: bool },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum KeyAction {
     CloseGreeting,
     CloseSubmission,
-    TrapFocus(&'static str),
+    CloseDialog(String),
+    TrapFocus(String),
     ExitPresentation,
     Prev,
     Next,
@@ -40,9 +42,11 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
 
     match (layer, key) {
         (Greeting, "Escape") => Some(CloseGreeting),
-        (Greeting, "Tab") => Some(TrapFocus("greeting-dialog")),
+        (Greeting, "Tab") => Some(TrapFocus("greeting-dialog".to_owned())),
         (Submission, "Escape") => Some(CloseSubmission),
-        (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID)),
+        (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID.to_owned())),
+        (Dialog(id), "Escape") => Some(CloseDialog(id)),
+        (Dialog(id), "Tab") => Some(TrapFocus(id)),
         (Presentation { .. }, "Escape") => Some(ExitPresentation),
         (Presentation { editing: true }, _) => None,
         (Presentation { .. }, "ArrowLeft") => Some(Prev),
