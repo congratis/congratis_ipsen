@@ -135,12 +135,17 @@ pub(crate) fn reconcile_campaigns(
 }
 
 pub(crate) async fn load_campaigns(state: AppState) {
-    if !matches!(state.admin.campaigns.get_cloned(), Remote::Ready { .. }) { state.admin.campaigns.set(Remote::Loading); }
+    if !matches!(state.admin.campaigns.get_cloned(), Remote::Ready { .. }) {
+        state.admin.campaigns.set(Remote::Loading);
+    }
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(fetched) => {
             let current = state.admin.campaigns.get_cloned();
             let first_load = !matches!(&current, Remote::Ready { .. });
-            let previous = match &current { Remote::Ready { data, .. } => data.clone(), _ => Vec::new() };
+            let previous = match &current {
+                Remote::Ready { data, .. } => data.clone(),
+                _ => Vec::new(),
+            };
             let selected = state.admin.selected_campaign.get_cloned();
             let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
 
@@ -151,8 +156,20 @@ pub(crate) async fn load_campaigns(state: AppState) {
                     .set(reconciled.selected.clone());
             }
             // Не перестраиваем список без изменений: это сохраняет фокус и открытые меню.
-            if first_load || reconciled.changed || matches!(&current, Remote::Ready { stale_error: Some(_), .. }) {
-                state.admin.campaigns.set(Remote::Ready { data: reconciled.items.clone(), stale_error: None });
+            if first_load
+                || reconciled.changed
+                || matches!(
+                    &current,
+                    Remote::Ready {
+                        stale_error: Some(_),
+                        ..
+                    }
+                )
+            {
+                state.admin.campaigns.set(Remote::Ready {
+                    data: reconciled.items.clone(),
+                    stale_error: None,
+                });
             }
             // Автовыбор первой кампании выполняется только при самой первой загрузке.
             if first_load && selected.is_none() {
@@ -164,7 +181,13 @@ pub(crate) async fn load_campaigns(state: AppState) {
         }
         Err(error) => {
             let current = state.admin.campaigns.get_cloned();
-            state.admin.campaigns.set(match current { Remote::Ready { data, .. } => Remote::Ready { data, stale_error: Some(error.to_string()) }, _ => Remote::Failed(error.to_string()) });
+            state.admin.campaigns.set(match current {
+                Remote::Ready { data, .. } => Remote::Ready {
+                    data,
+                    stale_error: Some(error.to_string()),
+                },
+                _ => Remote::Failed(error.to_string()),
+            });
             set_note(
                 &state,
                 format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."),
@@ -173,11 +196,19 @@ pub(crate) async fn load_campaigns(state: AppState) {
     }
 }
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    if !matches!(state.admin.campaign_participants.get_cloned(), Remote::Ready { .. }) { state.admin.campaign_participants.set(Remote::Loading); }
+    if !matches!(
+        state.admin.campaign_participants.get_cloned(),
+        Remote::Ready { .. }
+    ) {
+        state.admin.campaign_participants.set(Remote::Loading);
+    }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
         Ok(items) => {
-            let previous = match state.admin.campaign_participants.get_cloned() { Remote::Ready { data, .. } => data, _ => Vec::new() };
+            let previous = match state.admin.campaign_participants.get_cloned() {
+                Remote::Ready { data, .. } => data,
+                _ => Vec::new(),
+            };
             let items = carry_over(
                 items,
                 &previous,
@@ -187,11 +218,20 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
                     item.filling = old.filling;
                 },
             );
-            state.admin.campaign_participants.set(Remote::Ready { data: items, stale_error: None });
+            state.admin.campaign_participants.set(Remote::Ready {
+                data: items,
+                stale_error: None,
+            });
         }
         Err(error) => {
             let current = state.admin.campaign_participants.get_cloned();
-            state.admin.campaign_participants.set(match current { Remote::Ready { data, .. } => Remote::Ready { data, stale_error: Some(error.to_string()) }, _ => Remote::Failed(error.to_string()) });
+            state.admin.campaign_participants.set(match current {
+                Remote::Ready { data, .. } => Remote::Ready {
+                    data,
+                    stale_error: Some(error.to_string()),
+                },
+                _ => Remote::Failed(error.to_string()),
+            });
             set_note(
                 &state,
                 format!("Не удалось обновить участников кампании: {error}. {STALE_DATA_NOTE}."),
