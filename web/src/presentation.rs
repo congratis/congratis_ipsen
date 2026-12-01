@@ -58,6 +58,63 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
     }
 }
 
+/// Стабильная идентичность текущего элемента презентации.
+/// End — отдельное состояние финального слайда, не зависящее от длины списка.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cursor {
+    Greeting(i16),
+    End,
+}
+
+fn greater_than(greetings: &[Greeting], number: i16) -> Option<i16> {
+    greetings
+        .iter()
+        .map(|greeting| greeting.ornament_number)
+        .filter(|&candidate| candidate > number)
+        .min()
+}
+
+fn less_than(greetings: &[Greeting], number: i16) -> Option<i16> {
+    greetings
+        .iter()
+        .map(|greeting| greeting.ornament_number)
+        .filter(|&candidate| candidate < number)
+        .max()
+}
+
+/// Следующее поздравление в актуальном порядке; после последнего — финал.
+pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+    match cursor {
+        Cursor::Greeting(number) => greater_than(greetings, number)
+            .map_or(Cursor::End, Cursor::Greeting),
+        Cursor::End => Cursor::End,
+    }
+}
+
+/// Предыдущее поздравление; перед первым остаёмся на нём.
+pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+    match cursor {
+        Cursor::Greeting(number) => less_than(greetings, number)
+            .map_or(cursor, Cursor::Greeting),
+        Cursor::End => greetings
+            .iter()
+            .map(|greeting| greeting.ornament_number)
+            .max()
+            .map_or(Cursor::End, Cursor::Greeting),
+    }
+}
+
+/// Позиция для счётчика и прогресса в текущем списке.
+/// Для отсутствующего номера возвращает позицию вставки; End равен длине списка.
+pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
+    match cursor {
+        Cursor::Greeting(number) => greetings
+            .iter()
+            .filter(|greeting| greeting.ornament_number < number)
+            .count(),
+        Cursor::End => greetings.len(),
+    }
+}
 /// Возвращает индекс следующего слайда в диапазоне 0..=total.
 pub(crate) fn step(index: usize, total: usize, delta: isize) -> usize {
     index.saturating_add_signed(delta).min(total)
@@ -255,9 +312,75 @@ pub(crate) fn exit_presentation(state: AppState) {
 
 #[cfg(test)]
 mod navigation_tests {
-    use super::{key_action, step, KeyAction, Layer};
+    use super::{key_action, next, position, prev, step, Cursor, KeyAction, Layer};
+    use crate::prelude::Greeting;
+
+    fn greeting(ornament_number: i16) -> Greeting {
+        Greeting {
+            ornament_number,
+            display_name: "Guest".into(),
+            surname: String::new(),
+            first_name: String::new(),
+            avatar_url: None,
+            message: "Hello".into(),
+            like_count: 0,
+            liked_by_me: false,
+        }
+    }
     use crate::dialog::SUBMISSION_DIALOG_ID;
 
+    #[test]
+    fn cursor_navigation_uses_ornament_identity_and_current_order() {
+        let greetings = [greeting(1), greeting(3), greeting(5)];
+
+        assert_eq!(next(&greetings, Cursor::Greeting(1)), Cursor::Greeting(3));
+        assert_eq!(next(&greetings, Cursor::Greeting(3)), Cursor::Greeting(5));
+        assert_eq!(next(&greetings, Cursor::Greeting(5)), Cursor::End);
+        assert_eq!(next(&greetings, Cursor::End), Cursor::End);
+
+        assert_eq!(prev(&greetings, Cursor::Greeting(1)), Cursor::Greeting(1));
+        assert_eq!(prev(&greetings, Cursor::Greeting(5)), Cursor::Greeting(3));
+        assert_eq!(prev(&greetings, Cursor::End), Cursor::Greeting(5));
+    }
+
+    #[test]
+    fn insertion_before_or_after_cursor_does_not_change_its_identity() {
+        let mut greetings = vec![greeting(2), greeting(4), greeting(6)];
+        let cursor = Cursor::Greeting(4);
+
+        greetings.insert(0, greeting(1));
+        assert_eq!(next(&greetings, cursor), Cursor::Greeting(6));
+        assert_eq!(prev(&greetings, cursor), Cursor::Greeting(2));
+        assert_eq!(position(&greetings, cursor), 2);
+
+        greetings.push(greeting(8));
+        assert_eq!(next(&greetings, cursor), Cursor::Greeting(6));
+        assert_eq!(position(&greetings, cursor), 2);
+    }
+
+    #[test]
+    fn missing_cursor_uses_nearest_greater_for_next_and_insertion_position() {
+        let greetings = [greeting(1), greeting(4), greeting(9)];
+        let missing = Cursor::Greeting(6);
+
+        assert_eq!(next(&greetings, missing), Cursor::Greeting(9));
+        assert_eq!(prev(&greetings, missing), Cursor::Greeting(4));
+        assert_eq!(position(&greetings, missing), 2);
+        assert_eq!(next(&greetings, Cursor::Greeting(9)), Cursor::End);
+    }
+
+    #[test]
+    fn cursor_navigation_handles_empty_lists_and_end() {
+        let empty: [Greeting; 0] = [];
+        assert_eq!(next(&empty, Cursor::Greeting(3)), Cursor::End);
+        assert_eq!(prev(&empty, Cursor::End), Cursor::End);
+        assert_eq!(position(&empty, Cursor::End), 0);
+
+        let greetings = [greeting(2), greeting(7)];
+        assert_eq!(position(&greetings, Cursor::Greeting(2)), 0);
+        assert_eq!(position(&greetings, Cursor::Greeting(7)), 1);
+        assert_eq!(position(&greetings, Cursor::End), 2);
+    }
     #[test]
     fn timer_target_tracks_only_a_runnable_slide() {
         use super::timer_target;
