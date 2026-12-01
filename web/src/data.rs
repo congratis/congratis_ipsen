@@ -123,6 +123,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     .await;
     match report(&state, "Не удалось сохранить лайк", result) {
         Some(response) => {
+            state.pending_likes.lock_mut().remove(&ornament_number);
             update_greeting(&state, ornament_number, |greeting| {
                 greeting.like_count = response.like_count;
                 greeting.liked_by_me = response.liked;
@@ -133,6 +134,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
             });
         }
         None => {
+            state.pending_likes.lock_mut().remove(&ornament_number);
             // Restore the exact pre-request snapshot, not an inversion of current state.
             update_greeting(&state, ornament_number, |greeting| {
                 greeting.like_count = previous.like_count;
@@ -140,7 +142,6 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
             });
         }
     }
-    state.pending_likes.lock_mut().remove(&ornament_number);
 }
 
 pub(crate) async fn refresh_leaderboard(state: AppState) {
