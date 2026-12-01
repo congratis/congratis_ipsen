@@ -10,6 +10,60 @@ use crate::state::AppState;
 use crate::styles;
 use crate::util::run;
 
+fn stepper(value: &Mutable<i16>, min: i16, max: i16, label: &'static str) -> Dom {
+    html!("div", {
+        .style("display", "flex")
+        .style("align-items", "center")
+        .style("gap", "10px")
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .attr("aria-label", &format!("Уменьшить {label}"))
+            .prop_signal("disabled", value.signal().map(move |current| current <= min))
+            .text("−")
+            .event(clone!(value => move |_: events::Click| {
+                value.set((value.get() - 1).clamp(min, max));
+            }))
+        }))
+        .child(html!("output", {
+            .style("min-width", "64px")
+            .style("text-align", "center")
+            .style("font-size", "22px")
+            .style("font-weight", "700")
+            .attr("aria-live", "polite")
+            .text_signal(value.signal().map(|current| current.to_string()))
+        }))
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .attr("aria-label", &format!("Увеличить {label}"))
+            .prop_signal("disabled", value.signal().map(move |current| current >= max))
+            .text("+")
+            .event(clone!(value => move |_: events::Click| {
+                value.set((value.get() + 1).clamp(min, max));
+            }))
+        }))
+        .child(html!("span", {
+            .class(styles::muted())
+            .text(&format!("от {min} до {max}"))
+        }))
+    })
+}
+
+fn ornament_dots(count: usize) -> Dom {
+    html!("div", {
+        .style("display", "flex")
+        .style("flex-wrap", "wrap")
+        .style("gap", "6px")
+        .children((0..count).map(|_| html!("span", {
+            .style("width", "12px")
+            .style("height", "12px")
+            .style("border-radius", "50%")
+            .style("background", "radial-gradient(circle at 30% 25%,#fff2c2,#e8bd65 48%,#a87328)")
+        })))
+    })
+}
+
 pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     let name_error = Mutable::new(None::<String>);
     let size_error = Mutable::new(None::<String>);
@@ -22,8 +76,8 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
         }))
         .child(crate::views::components::modal(
             crate::views::components::ModalCfg {
-                id: "admin-create-campaign-dialog".to_owned(),
-                title_id: "admin-create-campaign-title".to_owned(),
+                id: "admin-create-campaign-dialog",
+                title_id: "admin-create-campaign-title",
                 close_label: Some("Закрыть создание кампании"),
                 on_close: Some(Box::new(clone!(state => move || {
                     close_dialog(&state, "admin-create-campaign-dialog");
@@ -32,9 +86,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
             },
             |close_button| html!("section", {
                 .class(styles::adm_dialog_box())
-                .apply_if(close_button.is_some(), |section| {
-                    section.child(close_button.unwrap())
-                })
+                .children(close_button)
                 .child(html!("div", {.class(styles::kicker_center()).text("НОВАЯ КАМПАНИЯ")}))
                 .child(html!("h2", {
                     .class(styles::adm_create_title())
@@ -59,42 +111,12 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                 .child(html!("div", {
                     .class(styles::adm_list_label())
                     .child(html!("span", {.text("Количество участников")}))
-                    .child(html!("div", {
-                        .style("display", "flex")
-                        .style("align-items", "center")
-                        .style("gap", "10px")
-                        .child(html!("button", {
-                            .class(styles::adm_item_button())
-                            .attr("type", "button")
-                            .attr("aria-label", "Уменьшить количество участников")
-                            .prop_signal("disabled", state.admin.campaign_size.signal_cloned().map(|value| value.parse::<i16>().unwrap_or(20) <= 1))
-                            .text("−")
-                            .event(clone!(state => move |_: events::Click| {
-                                let current = state.admin.campaign_size.get_cloned().parse::<i16>().unwrap_or(20);
-                                state.admin.campaign_size.set(current.saturating_sub(1).max(1).to_string());
-                            }))
-                        }))
-                        .child(html!("output", {
-                            .style("min-width", "64px")
-                            .style("text-align", "center")
-                            .style("font-size", "22px")
-                            .style("font-weight", "700")
-                            .attr("aria-live", "polite")
-                            .text_signal(state.admin.campaign_size.signal_cloned())
-                        }))
-                        .child(html!("button", {
-                            .class(styles::adm_item_button())
-                            .attr("type", "button")
-                            .attr("aria-label", "Увеличить количество участников")
-                            .prop_signal("disabled", state.admin.campaign_size.signal_cloned().map(|value| value.parse::<i16>().unwrap_or(20) >= congratis_domain::MAX_CAMPAIGN_PARTICIPANTS))
-                            .text("+")
-                            .event(clone!(state => move |_: events::Click| {
-                                let current = state.admin.campaign_size.get_cloned().parse::<i16>().unwrap_or(20);
-                                state.admin.campaign_size.set(current.saturating_add(1).min(congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).to_string());
-                            }))
-                        }))
-                        .child(html!("span", {.class(styles::muted()).text(&format!("от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS))}))
-                    }))
+                    .child(stepper(
+                        &state.admin.campaign_size,
+                        congratis_domain::MIN_CAMPAIGN_PARTICIPANTS,
+                        congratis_domain::MAX_CAMPAIGN_PARTICIPANTS,
+                        "количество участников",
+                    ))
                     .child_signal(size_error.signal_cloned().map(|error| error.map(|message| html!("span", {
                         .class(styles::adm_notice())
                         .style("display", "block")
@@ -106,23 +128,12 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                     .style("margin-top", "4px")
                     .child(html!("p", {
                         .class(styles::muted())
-                        .text_signal(state.admin.campaign_size.signal_cloned().map(|value| {
-                            format!("Так будет выглядеть ёлка: {value} шаров")
+                        .text_signal(state.admin.campaign_size.signal().map(|count| {
+                            format!("Так будет выглядеть ёлка: {count} шаров")
                         }))
                     }))
-                    .child_signal(state.admin.campaign_size.signal_cloned().map(|value| {
-                        let count = value.parse::<usize>().unwrap_or(20).clamp(congratis_domain::MIN_CAMPAIGN_PARTICIPANTS as usize, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize);
-                        Some(html!("div", {
-                            .style("display", "flex")
-                            .style("flex-wrap", "wrap")
-                            .style("gap", "6px")
-                            .children((0..count).map(|_| html!("span", {
-                                .style("width", "12px")
-                                .style("height", "12px")
-                                .style("border-radius", "50%")
-                                .style("background", "radial-gradient(circle at 30% 25%,#fff2c2,#e8bd65 48%,#a87328)")
-                            })))
-                        }))
+                    .child_signal(state.admin.campaign_size.signal().map(|count| {
+                        Some(ornament_dots(count as usize))
                     }))
                 }))
                 .child(html!("p", {
@@ -157,13 +168,11 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                                 name_error.set(Some("Введите название: от 1 до 100 символов".into()));
                                 return;
                             }
-                            let count = match state.admin.campaign_size.get_cloned().parse::<i16>() {
-                                Ok(count) if (congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).contains(&count) => count,
-                                _ => {
-                                    size_error.set(Some(format!("Укажите число от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)));
-                                    return;
-                                }
-                            };
+                            let count = state.admin.campaign_size.get();
+                            if !(congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).contains(&count) {
+                                size_error.set(Some(format!("Укажите число от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)));
+                                return;
+                            }
                             state.admin.campaign_creating.set(true);
                             let csrf = state.csrf();
                             run(&state, move |current| async move {
@@ -218,8 +227,8 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
         }))
         .child(crate::views::components::modal(
             crate::views::components::ModalCfg {
-                id: dialog_id.clone(),
-                title_id: title_id.clone(),
+                id: &dialog_id,
+                title_id: &title_id,
                 close_label: Some("Закрыть удаление кампании"),
                 on_close: Some(Box::new(clone!(state, dialog_id => move || {
                     close_dialog(&state, &dialog_id);
@@ -228,9 +237,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
             },
             |close_button| html!("section", {
                 .class(styles::adm_dialog_box())
-                .apply_if(close_button.is_some(), |section| {
-                    section.child(close_button.unwrap())
-                })
+                .children(close_button)
                 .child(html!("div", {.class(styles::kicker_center()).text("ОПАСНАЯ ЗОНА")}))
                 .child(html!("h2", {
                     .class(styles::adm_create_title())
