@@ -67,6 +67,45 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::PresenceMsg;
+
+    #[test]
+    fn presence_protocol_deserializes_both_message_variants() {
+        let count: PresenceMsg =
+            serde_json::from_str(r#"{"kind":"count","online_count":7}"#).unwrap();
+        assert_eq!(count, PresenceMsg::Count { online_count: 7 });
+
+        let presence: PresenceMsg = serde_json::from_str(
+            r#"{"kind":"presence","campaign_id":"campaign-a","ornament_number":12,"online":true,"online_count":3}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            presence,
+            PresenceMsg::Presence {
+                campaign_id: "campaign-a".into(),
+                ornament_number: 12,
+                online: true,
+                filling: false,
+                online_count: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn presence_protocol_rejects_missing_required_fields_and_unknown_kinds() {
+        assert!(serde_json::from_str::<PresenceMsg>(
+            r#"{"kind":"presence","campaign_id":"campaign-a","ornament_number":12,"online_count":3}"#
+        )
+        .is_err());
+        assert!(serde_json::from_str::<PresenceMsg>(
+            r#"{"kind":"unexpected","online_count":3}"#
+        )
+        .is_err());
+    }
+}
+
 pub(crate) fn connect_presence_events(state: AppState) {
     disconnect_presence_events(&state);
     let Some(window) = web_sys::window() else {
