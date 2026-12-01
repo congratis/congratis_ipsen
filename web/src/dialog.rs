@@ -325,7 +325,9 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
             let key = event.key();
             let layer = modal_layer(
                 state.selected.get_cloned().is_some(),
-                callback_document.get_element_by_id(SUBMISSION_DIALOG_ID).is_some(),
+                callback_document
+                    .get_element_by_id(SUBMISSION_DIALOG_ID)
+                    .is_some(),
             );
 
             if let Some(layer) = layer {
