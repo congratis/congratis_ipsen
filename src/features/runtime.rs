@@ -146,7 +146,14 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
             }
             event = receiver.recv() => {
                 if let Ok(update) = event {
-                    if is_admin || update.campaign_id == campaign_id {
+                    let belongs_to_campaign = match &update {
+                        PresenceMsg::Presence {
+                            campaign_id: update_campaign_id,
+                            ..
+                        } => update_campaign_id == &campaign_id,
+                        PresenceMsg::Count { .. } => false,
+                    };
+                    if is_admin || belongs_to_campaign {
                         let outgoing = if is_admin {
                             presence_message(&update)
                         } else {
