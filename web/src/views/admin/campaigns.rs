@@ -11,13 +11,7 @@ use crate::styles;
 use crate::util::run;
 use crate::views::components::{admin_field, modal, FieldAttrs, ModalCfg};
 
-fn step_button(
-    value: &Mutable<i16>,
-    delta: i16,
-    min: i16,
-    max: i16,
-    label: &str,
-) -> Dom {
+fn step_button(value: &Mutable<i16>, delta: i16, min: i16, max: i16, label: &str) -> Dom {
     let symbol = if delta < 0 { "−" } else { "+" };
     let aria_label = label.to_owned();
     html!("button", {
