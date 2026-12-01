@@ -48,7 +48,10 @@ impl Slide<'_> {
 
 /// Позиция и размер прогресса вычисляются из текущего списка, а не снимка слайда.
 fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
-    (position(greetings, resolve(greetings, cursor)), greetings.len())
+    (
+        position(greetings, resolve(greetings, cursor)),
+        greetings.len(),
+    )
 }
 
 fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
