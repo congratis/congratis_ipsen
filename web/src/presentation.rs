@@ -185,11 +185,17 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
         .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
             if let Some(fired_cursor) = fired_cursor {
                 current.presentation.timer_deadline_ms.set(None);
-                if current.presentation.cursor.get() == fired_cursor {
-                    let following = {
-                        let greetings = current.greetings.lock_ref();
-                        next(&greetings, fired_cursor)
-                    };
+                let current_cursor = current.presentation.cursor.get();
+                let following = {
+                    let greetings = current.greetings.lock_ref();
+                    let resolved = resolve(&greetings, current_cursor);
+                    if resolved == fired_cursor {
+                        next(&greetings, resolved)
+                    } else {
+                        current_cursor
+                    }
+                };
+                if following != current_cursor {
                     set_presentation_cursor(&current, following);
                 }
             }
@@ -206,26 +212,23 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
     }
     state.presentation.cursor.set(cursor);
 }
-pub(crate) fn step_prev(state: &AppState) {
+fn step_with(state: &AppState, step: fn(&[Greeting], Cursor) -> Cursor) {
     let cursor = state.presentation.cursor.get();
-    let previous = {
+    let target = {
         let greetings = state.greetings.lock_ref();
-        prev(&greetings, resolve(&greetings, cursor))
+        step(&greetings, resolve(&greetings, cursor))
     };
-    if previous != cursor {
-        set_presentation_cursor(state, previous);
+    if target != cursor {
+        set_presentation_cursor(state, target);
     }
 }
 
+pub(crate) fn step_prev(state: &AppState) {
+    step_with(state, prev);
+}
+
 pub(crate) fn step_next(state: &AppState) {
-    let cursor = state.presentation.cursor.get();
-    let following = {
-        let greetings = state.greetings.lock_ref();
-        next(&greetings, resolve(&greetings, cursor))
-    };
-    if following != cursor {
-        set_presentation_cursor(state, following);
-    }
+    step_with(state, next);
 }
 
 pub(crate) fn play_presentation_audio(state: AppState) {
