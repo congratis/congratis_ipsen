@@ -157,9 +157,7 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
 fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
-    let list_source = participant_list_source(&state);
-    let empty_state = state.clone();
-    let empty_campaign_id = campaign_id.clone();
+    let hidden = Mutable::new(false);
     let ready_state = state.clone();
     let ready_campaign_id = campaign_id.clone();
     html!("section", {
@@ -201,15 +199,27 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
             }))
         }))
         .child_signal(remote_list(
-            list_source,
+            state.admin.campaign_participants.signal_cloned(),
             "Загружаем приглашения…",
-            move || participant_list_empty_state(
-                empty_state.clone(),
-                empty_campaign_id.clone(),
-                "Не удалось загрузить приглашения",
-                "Приглашений пока нет",
-                "Добавьте приглашения, чтобы выдать участникам личные ссылки.",
-            ),
+            {
+                let state = state.clone();
+                let campaign_id = campaign_id.clone();
+                move |error| crate::views::admin::feedback::remote_notice(
+                    &crate::state::Remote::<Vec<Participant>>::Failed(error),
+                    "Не удалось загрузить приглашения",
+                    &hidden,
+                    {
+                        let state = state.clone();
+                        let campaign_id = campaign_id.clone();
+                        move || {
+                            let current = state.clone();
+                            let id = campaign_id.clone();
+                            spawn_local(async move { load_campaign_participants(current, &id).await; });
+                        }
+                    },
+                ).unwrap()
+            },
+            || crate::views::admin::feedback::empty_state("Приглашений пока нет", "Добавьте приглашения, чтобы выдать участникам личные ссылки."),
             move |items| invitations_list(&ready_state, items, ready_campaign_id.clone()),
         ))
     })
@@ -307,26 +317,28 @@ fn invitation_issued_date(timestamp: i64) -> String {
 
 fn leaderboard_tab(state: &AppState) -> Dom {
     let state = state.clone();
-    let list_source = participant_list_source(&state);
-    let campaign_id = state
-        .admin
-        .selected_campaign
-        .get_cloned()
-        .map(|campaign| campaign.id)
-        .unwrap_or_default();
-    let empty_state = state.clone();
+    let hidden = Mutable::new(false);
+    let retry_state = state.clone();
 
     html!("div", {
         .child_signal(remote_list(
-            list_source,
+            state.admin.campaign_participants.signal_cloned(),
             "Загружаем рейтинг…",
-            move || participant_list_empty_state(
-                empty_state.clone(),
-                campaign_id.clone(),
+            move |error| crate::views::admin::feedback::remote_notice(
+                &crate::state::Remote::<Vec<Participant>>::Failed(error),
                 "Не удалось загрузить рейтинг",
-                "Рейтинг пока пуст",
-                "Лайки появятся здесь после первых голосов за поздравления.",
-            ),
+                &hidden,
+                {
+                    let state = retry_state.clone();
+                    let campaign_id = state.admin.selected_campaign.get_cloned().map(|campaign| campaign.id).unwrap_or_default();
+                    move || {
+                        let current = state.clone();
+                        let id = campaign_id.clone();
+                        spawn_local(async move { load_campaign_participants(current, &id).await; });
+                    }
+                },
+            ).unwrap(),
+            || crate::views::admin::feedback::empty_state("Рейтинг пока пуст", "Лайки появятся здесь после первых голосов за поздравления."),
             move |mut items| {
                 items.sort_by(|a, b| {
                     b.like_count
