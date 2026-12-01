@@ -61,15 +61,15 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     .await
     {
         Ok(result) => {
-            state
+            if let Some(greeting) = state
                 .greetings
                 .lock_mut()
                 .iter_mut()
-                .filter(|item| item.ornament_number == ornament_number)
-                .for_each(|item| {
-                    item.like_count = result.like_count;
-                    item.liked_by_me = result.liked;
-                });
+                .find(|greeting| greeting.ornament_number == ornament_number)
+            {
+                greeting.like_count = result.like_count;
+                greeting.liked_by_me = result.liked;
+            }
             if let Ok(entries) = get_json::<Vec<LeaderboardEntry>>("/api/leaderboard").await {
                 state.leaderboard.set(entries);
             }
