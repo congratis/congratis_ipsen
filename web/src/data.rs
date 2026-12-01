@@ -87,7 +87,7 @@ pub(crate) async fn load_greetings(state: AppState) {
 }
 
 /// Обрабатывает ошибку загрузки удалённого списка, сохраняя последний доступный снимок.
-fn report_remote<T: Clone>(
+fn report_remote<T>(
     state: &AppState,
     remote: &Mutable<Remote<T>>,
     context: &str,
@@ -96,14 +96,9 @@ fn report_remote<T: Clone>(
     match result {
         Ok(data) => Some(data),
         Err(error) => {
-            let current = remote.get_cloned();
-            remote.set(match current {
-                Remote::Ready { data, .. } => Remote::Ready {
-                    data,
-                    stale_error: Some(error.to_string()),
-                },
-                _ => Remote::Failed(error.to_string()),
-            });
+            let mut current = remote.lock_mut();
+            let previous = std::mem::replace(&mut *current, Remote::Loading);
+            *current = previous.with_error(error.to_string());
             set_note(state, format!("{context}: {error}. {STALE_DATA_NOTE}."));
             None
         }
@@ -162,10 +157,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
     ) else {
         return;
     };
-    let previous = match &*state.admin.campaigns.lock_ref() {
-        Remote::Ready { data, .. } => Some(data.clone()),
-        _ => None,
-    };
+    let previous = state.admin.campaigns.lock_ref().data().cloned();
     let first_load = previous.is_none();
     let previous = previous.unwrap_or_default();
     let selected = {
@@ -220,10 +212,13 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
     ) else {
         return;
     };
-    let previous = match &*state.admin.campaign_participants.lock_ref() {
-        Remote::Ready { data, .. } => data.clone(),
-        _ => Vec::new(),
-    };
+    let previous = state
+        .admin
+        .campaign_participants
+        .lock_ref()
+        .data()
+        .cloned()
+        .unwrap_or_default();
     let items = carry_over(
         items,
         &previous,
