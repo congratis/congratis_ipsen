@@ -259,7 +259,14 @@ mod like_tests {
 
     #[test]
     fn restored_record_enables_button_with_actual_state() {
-        let [gone, back] = [None, Some(LikeView { liked: true, count: 3 })].map(like_ui);
+        let [gone, back] = [
+            None,
+            Some(LikeView {
+                liked: true,
+                count: 3,
+            }),
+        ]
+        .map(like_ui);
 
         assert!(gone.disabled);
         assert_eq!(
