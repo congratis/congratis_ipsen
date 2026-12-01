@@ -1,7 +1,7 @@
 //! Режим презентации: слайды, таймеры, музыка.
 
 use crate::api::get_json;
-use crate::dialog::restore_dialog_focus;
+use crate::dialog::{restore_dialog_focus, SUBMISSION_DIALOG_ID};
 use crate::models::LeaderboardEntry;
 use crate::prelude::*;
 use crate::state::AppState;
@@ -41,7 +41,7 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
         (Greeting, "Escape") => Some(CloseGreeting),
         (Greeting, "Tab") => Some(TrapFocus("greeting-dialog")),
         (Submission, "Escape") => Some(CloseSubmission),
-        (Submission, "Tab") => Some(TrapFocus("submission-dialog")),
+        (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID)),
         (Presentation { .. }, "Escape") => Some(ExitPresentation),
         (Presentation { editing: true }, _) => None,
         (Presentation { .. }, "ArrowLeft") => Some(Prev),
@@ -249,6 +249,7 @@ pub(crate) fn exit_presentation(state: AppState) {
 #[cfg(test)]
 mod navigation_tests {
     use super::{key_action, step, KeyAction, Layer};
+    use crate::dialog::SUBMISSION_DIALOG_ID;
 
     #[test]
     fn step_clamps_empty_and_boundary_indices() {
@@ -276,7 +277,7 @@ mod navigation_tests {
         );
         assert_eq!(
             key_action(Layer::Submission, "Tab"),
-            Some(KeyAction::TrapFocus("submission-dialog"))
+            Some(KeyAction::TrapFocus(SUBMISSION_DIALOG_ID))
         );
     }
 
