@@ -9,6 +9,13 @@ use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
+use std::rc::Rc;
+
+#[derive(Clone)]
+struct CampaignCtx {
+    state: AppState,
+    id: Rc<str>,
+}
 
 /// Перезагружает список участников и агрегаты кампании после admin-мутации.
 async fn refresh_campaign(state: AppState, campaign_id: String) {
@@ -28,7 +35,8 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
         .class(styles::adm_invite_list())
         .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
             selected.map(|campaign| {
-                let campaign_id = campaign.id.clone();
+                let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
+                let campaign_ctx = CampaignCtx { state: state.clone(), id: campaign_id.clone() };
                 let campaign_for_tabs = campaign.clone();
                 let notice_hidden = Mutable::new(false);
                 let notice_state = state.clone();
@@ -51,16 +59,16 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                         )
                     })))
                     .child(tab_bar(&active_tab))
-                    .child_signal(active_tab.signal_cloned().map(clone!(state, campaign_id, campaign_for_tabs => move |tab| {
+                    .child_signal(active_tab.signal_cloned().map(clone!(campaign_ctx, campaign_for_tabs => move |tab| {
                         Some(html!("div", {
                             .attr("id", "campaign-tabpanel")
                             .attr("role", "tabpanel")
                             .attr("tabindex", "0")
                             .attr("aria-labelledby", &choice_option_id("Разделы кампании", tab.index()))
                             .child(match tab {
-                                AdminTab::Participants => participants_tab(&state, &campaign_id),
-                                AdminTab::Invitations => invitations_tab(&state, &campaign_id),
-                                AdminTab::Leaderboard => leaderboard_tab(&state),
+                                AdminTab::Participants => participants_tab(campaign_ctx.clone()),
+                                AdminTab::Invitations => invitations_tab(campaign_ctx.clone()),
+                                AdminTab::Leaderboard => leaderboard_tab(campaign_ctx.clone()),
                                 AdminTab::Settings => settings_tab(&state, &campaign_for_tabs),
                             })
                         }))
@@ -71,26 +79,21 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     })
 }
 
-fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
-    let state = state.clone();
-    let campaign_id = campaign_id.to_owned();
-    let ready_state = state.clone();
+fn participants_tab(ctx: CampaignCtx) -> Dom {
+    let ready_ctx = ctx.clone();
     html!("div", {
         .child_signal(remote_list(
-            state.admin.campaign_participants.signal_cloned(),
+            ctx.state.admin.campaign_participants.signal_cloned(),
             "Загружаем участников…",
             |_| crate::views::admin::feedback::empty_state("Не удалось загрузить участников", "Повторите загрузку с помощью кнопки выше."),
             || crate::views::admin::feedback::empty_state("Участников пока нет", "После активации приглашений участники появятся здесь."),
-            move |items| participants_table(ready_state.clone(), items, campaign_id.clone()),
+            move |items| participants_table(ready_ctx.state.clone(), items, ready_ctx.id.clone()),
         ))
     })
 }
 
-fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
-    let state = state.clone();
-    let campaign_id = campaign_id.to_owned();
-    let ready_state = state.clone();
-    let ready_campaign_id = campaign_id.clone();
+fn invitations_tab(ctx: CampaignCtx) -> Dom {
+    let ready_ctx = ctx.clone();
     html!("section", {
         .class(styles::adm_invitation_tools())
         .child(html!("label", {
@@ -100,22 +103,22 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
                 .class(styles::adm_list_input())
                 .attr("type", "number").attr("min", &congratis_domain::MIN_CAMPAIGN_PARTICIPANTS.to_string()).attr("max", &congratis_domain::MAX_CAMPAIGN_PARTICIPANTS.to_string()).attr("step", "1")
                 .attr("aria-label", "Количество новых приглашений")
-                .prop("value", &state.admin.campaign_invite_count.get_cloned())
-                .event(bind(&state.admin.campaign_invite_count))
+                .prop("value", &ctx.state.admin.campaign_invite_count.get_cloned())
+                .event(bind(&ctx.state.admin.campaign_invite_count))
             }))
         }))
         .child(html!("button", {
             .class(styles::primary())
             .text("Добавить приглашения")
-            .event(clone!(state, campaign_id => move |event: events::Click| {
-                remember_dialog_trigger(&state, &event);
-                let count = match state.admin.campaign_invite_count.get_cloned().parse::<i16>() {
+            .event(clone!(ctx => move |event: events::Click| {
+                remember_dialog_trigger(&ctx.state, &event);
+                let count = match ctx.state.admin.campaign_invite_count.get_cloned().parse::<i16>() {
                     Ok(value) if (congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS).contains(&value) => value,
-                    _ => { set_note(&state, format!("Количество новых приглашений должно быть от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)); return; }
+                    _ => { set_note(&ctx.state, format!("Количество новых приглашений должно быть от {} до {}", congratis_domain::MIN_CAMPAIGN_PARTICIPANTS, congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)); return; }
                 };
-                let csrf = state.csrf();
-                let campaign_id = campaign_id.clone();
-                run(&state, move |current| async move {
+                let csrf = ctx.state.csrf();
+                let campaign_id = ctx.id.clone();
+                run(&ctx.state, move |current| async move {
                     let created = admin_api::add_invitations(&campaign_id, count, &csrf).await?;
                     let links = created.into_iter().map(|invitation| InvitationLink {
                         ornament_number: invitation.ornament_number,
@@ -130,17 +133,17 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
             }))
         }))
         .child_signal(remote_list(
-            state.admin.campaign_participants.signal_cloned(),
+            ctx.state.admin.campaign_participants.signal_cloned(),
             "Загружаем приглашения…",
             |_| crate::views::admin::feedback::empty_state("Не удалось загрузить приглашения", "Повторите загрузку с помощью кнопки выше."),
             || crate::views::admin::feedback::empty_state("Приглашений пока нет", "Добавьте приглашения, чтобы выдать участникам личные ссылки."),
-            move |items| invitations_list(&ready_state, items, ready_campaign_id.clone()),
+            move |items| invitations_list(&ready_ctx.state, items, ready_ctx.id.clone()),
         ))
     })
 }
 
 /// Отдельный список приглашений: статус, дата выдачи и действия по каждому шару.
-fn invitations_list(state: &AppState, mut items: Vec<Participant>, campaign_id: String) -> Dom {
+fn invitations_list(state: &AppState, mut items: Vec<Participant>, campaign_id: Rc<str>) -> Dom {
     items.sort_by_key(|item| item.ornament_number);
     let total = items.len();
     html!("section", {
@@ -229,8 +232,8 @@ fn invitation_issued_date(timestamp: i64) -> String {
     format!("выдана {} {month}", date.get_date())
 }
 
-fn leaderboard_tab(state: &AppState) -> Dom {
-    let state = state.clone();
+fn leaderboard_tab(ctx: CampaignCtx) -> Dom {
+    let state = ctx.state.clone();
     html!("div", {
         .child_signal(remote_list(
             state.admin.campaign_participants.signal_cloned(),
@@ -453,7 +456,7 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
 pub(crate) fn participants_table(
     state: AppState,
     participants: Vec<Participant>,
-    campaign_id: String,
+    campaign_id: Rc<str>,
 ) -> Dom {
     let total = participants.len();
     let filter = state.admin.participant_filter.clone();
