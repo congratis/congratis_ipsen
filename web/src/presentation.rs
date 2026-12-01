@@ -139,32 +139,39 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
     }
     state.presentation.timer_task_started.set(true);
     let current = state.clone();
+    let deadline = state.presentation.timer_deadline_ms.clone();
     spawn_local(
         map_ref! {
             let active = state.presentation.active.signal(),
             let paused = state.presentation.paused.signal(),
-            let cursor = state.presentation.cursor.signal() =>
+            let cursor = state.presentation.cursor.signal(),
+            let remaining = state.presentation.remaining_ms.signal() =>
                 timer_target(*active, *paused, *cursor)
+                    .map(|cursor| (cursor, *remaining))
         }
         .dedupe()
-        .map_future(|cursor| async move {
-            match cursor {
-                Some(cursor) => {
-                    TimeoutFuture::new(SLIDE_MS).await;
-                    cursor
+        .map_future(move |target| {
+            let deadline = deadline.clone();
+            async move {
+                match target {
+                    Some((cursor, remaining_ms)) => {
+                        let remaining_ms = remaining_ms.max(1);
+                        deadline.set(Some(js_sys::Date::now() + f64::from(remaining_ms)));
+                        TimeoutFuture::new(remaining_ms).await;
+                        cursor
+                    }
+                    None => std::future::pending::<Cursor>().await,
                 }
-                None => std::future::pending().await,
             }
         })
         .for_each(clone!(current => move |fired_cursor| {
-            if let Some(fired_cursor) = fired_cursor {
-                if current.presentation.cursor.get() == fired_cursor {
-                    let next = {
-                        let greetings = current.greetings.lock_ref();
-                        next(&greetings, fired_cursor)
-                    };
-                    set_presentation_cursor(&current, next);
-                }
+            current.presentation.timer_deadline_ms.set(None);
+            if current.presentation.cursor.get() == fired_cursor {
+                let following = {
+                    let greetings = current.greetings.lock_ref();
+                    next(&greetings, fired_cursor)
+                };
+                set_presentation_cursor(&current, following);
             }
             async {}
         })),
@@ -186,6 +193,10 @@ pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
 
 /// Устанавливает стабильную идентичность слайда и синхронизирует legacy-индекс.
 pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
+    if state.presentation.cursor.get() != cursor {
+        state.presentation.remaining_ms.set(SLIDE_MS);
+        state.presentation.timer_deadline_ms.set(None);
+    }
     let index = {
         let greetings = state.greetings.lock_ref();
         position(&greetings, cursor)
@@ -271,6 +282,8 @@ pub(crate) fn start_presentation(state: AppState) {
     start_presentation_timer(&state);
     state.presentation.active.set(true);
     state.presentation.paused.set(false);
+    state.presentation.remaining_ms.set(SLIDE_MS);
+    state.presentation.timer_deadline_ms.set(None);
     state.leaderboard.set(Vec::new());
     set_presentation_index(&state, 0);
     let leaderboard_state = state.clone();
@@ -288,6 +301,13 @@ pub(crate) fn start_presentation(state: AppState) {
 
 pub(crate) fn toggle_presentation_pause(state: AppState) {
     let paused = !state.presentation.paused.get();
+    if paused {
+        if let Some(deadline) = state.presentation.timer_deadline_ms.get() {
+            let remaining = (deadline - js_sys::Date::now()).ceil().max(0.0) as u32;
+            state.presentation.remaining_ms.set(remaining);
+        }
+        state.presentation.timer_deadline_ms.set(None);
+    }
     state.presentation.paused.set(paused);
     if paused {
         if let Some(audio) = state.presentation.audio.get_cloned() {
