@@ -9,6 +9,7 @@ use crate::util::{report, set_note};
 use std::collections::{BTreeMap, HashMap};
 
 /// Обновляет лайк в локальном списке по ответу API.
+#[cfg(test)]
 pub(crate) fn apply_like(list: &mut [Greeting], number: i16, response: &LikeResponse) {
     if let Some(greeting) = list
         .iter_mut()
