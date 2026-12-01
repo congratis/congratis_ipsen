@@ -3,42 +3,24 @@
 use crate::draft::persist_draft;
 use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
-use crate::state::AppState;
+use crate::state::{AppState, Remote};
 use crate::styles;
 use futures_signals::signal::Signal;
 
-/// Отображает удалённый список в трёх состояниях: загрузка, пустой список и данные.
+/// Отображает список, явно различая загрузку, ошибку, пустые данные и данные.
 pub(crate) fn remote_list<T: 'static>(
-    source: impl Signal<Item = Option<Vec<T>>> + 'static,
+    source: impl Signal<Item = Remote<Vec<T>>> + 'static,
     loading: &'static str,
+    failed: impl Fn(String) -> Dom + 'static,
     empty: impl Fn() -> Dom + 'static,
     ready: impl Fn(Vec<T>) -> Dom + 'static,
 ) -> impl Signal<Item = Option<Dom>> {
-    remote_list_with_loading(
-        source,
-        move || {
-            html!("p", {
-                .class(styles::muted())
-                .text(loading)
-            })
-        },
-        empty,
-        ready,
-    )
-}
-
-/// Вариант remote_list с пользовательским DOM для состояния загрузки.
-pub(crate) fn remote_list_with_loading<T: 'static>(
-    source: impl Signal<Item = Option<Vec<T>>> + 'static,
-    loading: impl Fn() -> Dom + 'static,
-    empty: impl Fn() -> Dom + 'static,
-    ready: impl Fn(Vec<T>) -> Dom + 'static,
-) -> impl Signal<Item = Option<Dom>> {
-    source.map(move |data| {
-        Some(match data {
-            None => loading(),
-            Some(items) if items.is_empty() => empty(),
-            Some(items) => ready(items),
+    source.map(move |remote| {
+        Some(match remote {
+            Remote::Loading => html!("p", {.class(styles::muted()).text(loading)}),
+            Remote::Failed(error) => failed(error),
+            Remote::Ready { data, .. } if data.is_empty() => empty(),
+            Remote::Ready { data, .. } => ready(data),
         })
     })
 }
