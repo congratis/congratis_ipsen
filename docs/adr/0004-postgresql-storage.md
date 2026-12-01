@@ -28,6 +28,7 @@
 - `ornaments`: primary key, secondary index `token_hash`, secondary index `campaign_id`.
 - `campaigns`, `auth_sessions`, `greeting_likes`: используются primary keys; отдельные secondary indexes не создаются.
 - `Store::initialize` создаёт database/collections/indexes при старте и ждёт готовности двух secondary indexes.
+- Expired/revoked auth sessions удаляются периодической cleanup-задачей; приложение запускает её раз в час, а просроченная сессия дополнительно отклоняется при аутентификации.
 - Startup также выполняет additive legacy migration: присваивает старым invitations campaign `legacy-default`, связывает подходящие participant sessions и проверяет ссылки.
 - Отдельные CLI/probe/reset binaries и CI service зависят от RethinkDB.
 
@@ -50,7 +51,7 @@ PostgreSQL schema не должна создаваться произвольн�
 
 Использовать **PostgreSQL 18.x** как единственную постоянную БД Congratis и SQLx как Rust database toolkit.
 
-PostgreSQL 18 выбран как зрелая поддерживаемая major-версия с исправлениями и security updates до ноября 2030 года. PostgreSQL 19 вышел 19 ноября 2026 года; не берём только что выпущенную major-версию как production baseline до отдельной оценки после первых minor releases. Всегда использовать актуальный minor release выбранной major-ветки. См. [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/) и [PostgreSQL 19 release announcement](https://www.postgresql.org/about/news/postgresql-19-released-3189/).
+PostgreSQL 18 выбран как зрелая поддерживаемая major-версия с исправлениями и security updates до ноября 2030 года. PostgreSQL 19 вышел 19 ноября 2026 года; не берём только что выпущенную major-версию как production baseline до отдельной оценки после первых minor releases. Всегда использовать актуальный minor release выбранной major-ветки. См. [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/) и [PostgreSQL 19 release announcement](https://www.postgresql.org/about/news/postgresql-19-released-3449/).
 
 RethinkDB остаётся текущей БД до PG4. После cutover RethinkDB полностью удаляется из runtime, CI и deployment configuration. Не оставлять dual-write, shadow database или fallback backend.
 
