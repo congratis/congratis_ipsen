@@ -404,10 +404,7 @@ pub(crate) fn set_music_volume(state: &AppState, volume: f64) {
 }
 
 pub(crate) fn exit_presentation(state: AppState) {
-    state
-        .presentation
-        .pause_revision
-        .set(state.presentation.pause_revision.get().wrapping_add(1));
+    state.presentation.bump_pause_revision();
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
