@@ -29,6 +29,8 @@ pub(crate) struct PresentationState {
     pub(crate) index: Mutable<usize>,
     pub(crate) cursor: Mutable<Cursor>,
     pub(crate) paused: Mutable<bool>,
+    /// Invalidates delayed audio-playback results after explicit presentation actions.
+    pub(crate) pause_revision: Mutable<u64>,
     /// Оставшееся время текущего слайда; сохраняется при паузе.
     pub(crate) remaining_ms: Mutable<u32>,
     /// Монотонная точка завершения активного отсчёта (Date.now, ms).
@@ -60,6 +62,7 @@ impl PresentationState {
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
         self.paused.set(false);
+        self.pause_revision.set(self.pause_revision.get().wrapping_add(1));
         self.remaining_ms.set(crate::presentation::SLIDE_MS);
         self.timer_deadline_ms.set(None);
         self.index.set(0);
@@ -73,6 +76,7 @@ impl PresentationState {
             index: Mutable::new(0),
             cursor: Mutable::new(Cursor::End),
             paused: Mutable::new(false),
+            pause_revision: Mutable::new(0),
             remaining_ms: Mutable::new(crate::presentation::SLIDE_MS),
             timer_deadline_ms: Mutable::new(None),
             timer_task_started: Rc::new(Cell::new(false)),
