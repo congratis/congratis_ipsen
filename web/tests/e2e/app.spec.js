@@ -670,6 +670,130 @@ test("campaign summary drives the accessible progress indicator", async ({ page 
 
 });
 
+test("presentation keeps its ornament cursor and live progress after an SSE insertion", async ({ page }) => {
+  await mockParticipantSession(page);
+  let publishUpdate = false;
+  let greetingReads = 0;
+  let eventConnections = 0;
+
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() !== "GET") return route.continue();
+    greetingReads += 1;
+    const greetings = publishUpdate
+      ? [
+          { ornament_number: 1, display_name: "Вера", message: "Добра!" },
+          { ornament_number: 2, display_name: "Анна", message: "Счастья!" },
+          { ornament_number: 4, display_name: "Борис", message: "Пусть сбудутся мечты!" },
+          { ornament_number: 6, display_name: "Галина", message: "Радости!" }
+        ]
+      : [
+          { ornament_number: 2, display_name: "Анна", message: "Счастья!" },
+          { ornament_number: 4, display_name: "Борис", message: "Пусть сбудутся мечты!" }
+        ];
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "cache-control": "no-store" },
+      body: JSON.stringify(greetings)
+    });
+  });
+  await page.route("**/api/events", route => {
+    eventConnections += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      headers: { "cache-control": "no-cache" },
+      body: "retry: 250\\n\\n"
+    });
+  });
+  await page.route("**/api/leaderboard", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+
+  await page.goto("/#invite=valid-invite-token");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await page.getByRole("button", { name: "▶ Презентация" }).click();
+
+  let dialog = page.getByRole("dialog", { name: "Анна" });
+  await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
+  await dialog.locator("[data-testid=presentation-navigation]")
+    .getByRole("button", { name: "Следующее поздравление" }).click();
+  dialog = page.getByRole("dialog", { name: "Борис" });
+  await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
+
+  // Pause while the SSE reconnects so the assertion is independent of slide timing.
+  await dialog.locator("[data-testid=presentation-pause]").click();
+  const previousConnections = eventConnections;
+  publishUpdate = true;
+  await expect.poll(() => eventConnections).toBeGreaterThan(previousConnections);
+  await expect(dialog.getByText("Поздравление 3 из 4")).toBeVisible();
+  await expect(dialog.locator("h2")).toHaveText("Борис");
+  await expect(page.locator("[data-testid^=ornament-][data-presenting=true]"))
+    .toHaveAttribute("aria-label", "Шар номер 4 с опубликованным поздравлением");
+  expect(greetingReads).toBeGreaterThanOrEqual(2);
+  await page.locator("[data-testid=presentation-exit]").click();
+});
+
+test("presentation pause freezes progress and resume continues the remaining interval", async ({ page }) => {
+  // Simulate a delayed autoplay rejection after the user has already resumed.
+  await page.addInitScript(() => {
+    let playCalls = 0;
+    HTMLMediaElement.prototype.play = function () {
+      playCalls += 1;
+      if (playCalls === 1) {
+        return new Promise((_, reject) => {
+          window.setTimeout(
+            () => reject(new DOMException("Autoplay blocked", "NotAllowedError")),
+            2500
+          );
+        });
+      }
+      return Promise.resolve();
+    };
+  });
+  await mockParticipantSession(page);
+  await page.route("**/api/greetings", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        { ornament_number: 1, display_name: "Анна", message: "Счастья!" },
+        { ornament_number: 2, display_name: "Борис", message: "Радости!" }
+      ])
+    })
+  );
+  await page.route("**/api/leaderboard", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  let dialog = page.getByRole("dialog", { name: "Анна" });
+  const fill = dialog.locator("[data-testid=presentation-progress-fill]").first();
+  await page.waitForTimeout(700);
+  await dialog.locator("[data-testid=presentation-pause]").click();
+  await expect(fill).toHaveCSS("animation-play-state", "paused");
+  const pausedTime = await fill.evaluate(element =>
+    element.getAnimations()[0]?.currentTime ?? 0
+  );
+  await page.waitForTimeout(700);
+  const stillPausedTime = await fill.evaluate(element =>
+    element.getAnimations()[0]?.currentTime ?? 0
+  );
+  expect(stillPausedTime).toBeCloseTo(pausedTime, 0);
+
+  await dialog.locator("[data-testid=presentation-pause]").click();
+  await expect(fill).toHaveCSS("animation-play-state", "running");
+  await expect.poll(async () => fill.evaluate(element =>
+    element.getAnimations()[0]?.currentTime ?? 0
+  )).toBeGreaterThan(pausedTime);
+
+  await expect(page.getByRole("dialog", { name: "Борис" })).toBeVisible({ timeout: 5000 });
+  dialog = page.getByRole("dialog", { name: "Борис" });
+  await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
+  await page.locator("[data-testid=presentation-exit]").click();
+});
+
 test("presentation mode navigates greetings and supports audio controls and silent fallback", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockParticipantSession(page);
@@ -734,6 +858,67 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await page.locator("[data-testid=presentation-exit]").click();
   await expect(page.locator("[data-testid=presentation-overlay]")).toHaveCount(0);
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
+});
+
+test("presentation like button keeps the same focused DOM node and toggles aria-pressed", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockParticipantSession(page);
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" },
+          { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" }
+        ])
+      });
+    }
+    return route.continue();
+  });
+  await page.route("**/api/leaderboard", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+
+  let liked = false;
+  let count = 0;
+  await page.route("**/api/greetings/2/like", route => {
+    liked = !liked;
+    count += liked ? 1 : -1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ liked, like_count: count })
+    });
+  });
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByRole("button", { name: "▶ Презентация" }).click();
+
+  let dialog = page.getByRole("dialog", { name: "Анна" });
+  await dialog.locator("[data-testid=presentation-pause]").click();
+  await dialog.locator("[data-testid=presentation-navigation]")
+    .getByRole("button", { name: "Следующее поздравление" }).click();
+  dialog = page.getByRole("dialog", { name: "Борис" });
+
+  const like = dialog.locator("[data-testid=presentation-like]");
+  await expect(like).toHaveAttribute("aria-pressed", "false");
+  await like.focus();
+  await like.evaluate(element => { window.__likeButton = element; });
+  const classBefore = await like.evaluate(element => element.className);
+
+  for (const [pressed, heart, total] of [["true", "♥", "1"], ["false", "♡", "0"]]) {
+    await page.keyboard.press("Enter");
+    await expect(like).toHaveAttribute("aria-pressed", pressed);
+    await expect(like.locator("[data-testid=presentation-like-heart]")).toHaveText(heart);
+    await expect(like).toContainText(total);
+    expect(await page.evaluate(() =>
+      window.__likeButton.isConnected && document.activeElement === window.__likeButton
+    )).toBe(true);
+    expect(await like.evaluate(element => element.classList.length)).toBe(1);
+  }
+
+  expect(await like.evaluate(element => element.className)).toBe(classBefore);
 });
 
 test("presentation mode handles an empty campaign without starting audio", async ({ page }) => {

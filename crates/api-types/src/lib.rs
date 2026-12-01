@@ -179,3 +179,24 @@ pub mod leaderboard {
         pub like_count: usize,
     }
 }
+
+/// WebSocket presence messages shared by the backend and browser.
+pub mod presence {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+    pub enum PresenceMsg {
+        Count {
+            online_count: usize,
+        },
+        Presence {
+            campaign_id: String,
+            ornament_number: i16,
+            online: bool,
+            #[serde(default)]
+            filling: bool,
+            online_count: usize,
+        },
+    }
+}

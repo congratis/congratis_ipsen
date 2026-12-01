@@ -2,8 +2,8 @@
 
 use crate::prelude::*;
 use crate::presentation::{
-    exit_presentation, play_presentation_audio, set_music_volume, set_presentation_index,
-    step_next, step_prev, toggle_music_mute, toggle_presentation_pause,
+    exit_presentation, play_presentation_audio, set_music_volume, set_presentation_cursor,
+    step_next, step_prev, toggle_music_mute, toggle_presentation_pause, Cursor,
 };
 use crate::state::AppState;
 use crate::styles;
@@ -121,11 +121,11 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
     let state = state.clone();
     state
         .presentation
-        .index
+        .cursor
         .signal()
-        .map(clone!(state => move |index| {
-            let count = state.greetings.lock_ref().len();
-            (count > 0 && index >= count).then(|| html!("div", {
+        .map(clone!(state => move |cursor| {
+            let has_greetings = !state.greetings.lock_ref().is_empty();
+            (has_greetings && cursor == Cursor::End).then(|| html!("div", {
                 .class(styles::presentation_footer_controls())
                 .child(html!("button", {
                     .class(styles::presentation_repeat_control())
@@ -133,7 +133,12 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
                     .attr("data-testid", "presentation-repeat")
                     .text("↻ Повторить презентацию")
                     .event(clone!(state => move |_: events::Click| {
-                        set_presentation_index(&state, 0);
+                        let first = state.greetings.lock_ref().iter()
+                            .map(|greeting| greeting.ornament_number)
+                            .min();
+                        if let Some(number) = first {
+                            set_presentation_cursor(&state, Cursor::Greeting(number));
+                        }
                         state.presentation.paused.set(false);
                         play_presentation_audio(state.clone());
                     }))

@@ -58,11 +58,63 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
     }
 }
 
-/// Возвращает индекс следующего слайда в диапазоне 0..=total.
-pub(crate) fn step(index: usize, total: usize, delta: isize) -> usize {
-    index.saturating_add_signed(delta).min(total)
+/// Стабильная идентичность текущего элемента презентации.
+/// End — отдельное состояние финального слайда, не зависящее от длины списка.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cursor {
+    Greeting(i16),
+    End,
 }
 
+fn greater_than(greetings: &[Greeting], number: i16) -> Option<i16> {
+    greetings
+        .iter()
+        .map(|greeting| greeting.ornament_number)
+        .filter(|&candidate| candidate > number)
+        .min()
+}
+
+fn less_than(greetings: &[Greeting], number: i16) -> Option<i16> {
+    greetings
+        .iter()
+        .map(|greeting| greeting.ornament_number)
+        .filter(|&candidate| candidate < number)
+        .max()
+}
+
+/// Следующее поздравление в актуальном порядке; после последнего — финал.
+pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+    match cursor {
+        Cursor::Greeting(number) => {
+            greater_than(greetings, number).map_or(Cursor::End, Cursor::Greeting)
+        }
+        Cursor::End => Cursor::End,
+    }
+}
+
+/// Предыдущее поздравление; перед первым остаёмся на нём.
+pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+    match cursor {
+        Cursor::Greeting(number) => less_than(greetings, number).map_or(cursor, Cursor::Greeting),
+        Cursor::End => greetings
+            .iter()
+            .map(|greeting| greeting.ornament_number)
+            .max()
+            .map_or(Cursor::End, Cursor::Greeting),
+    }
+}
+
+/// Позиция для счётчика и прогресса в текущем списке.
+/// Для отсутствующего номера возвращает позицию вставки; End равен длине списка.
+pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
+    match cursor {
+        Cursor::Greeting(number) => greetings
+            .iter()
+            .filter(|greeting| greeting.ornament_number < number)
+            .count(),
+        Cursor::End => greetings.len(),
+    }
+}
 pub(crate) fn toggle_presentation_fullscreen() {
     if let Some(document) = crate::browser::win().and_then(|window| window.document()) {
         if document.fullscreen_element().is_some() {
@@ -73,72 +125,106 @@ pub(crate) fn toggle_presentation_fullscreen() {
     }
 }
 
-/// Возвращает индекс слайда, для которого должен идти таймер.
-pub(crate) fn timer_target(
-    active: bool,
-    paused: bool,
-    index: usize,
-    total: usize,
-) -> Option<usize> {
-    (active && !paused && index < total).then_some(index)
+/// Возвращает идентичность слайда, для которого должен идти таймер.
+/// Финальный экран и неактивная/приостановленная презентация не запускают отсчёт.
+pub(crate) fn timer_target(active: bool, paused: bool, cursor: Cursor) -> Option<Cursor> {
+    (active && !paused && matches!(cursor, Cursor::Greeting(_))).then_some(cursor)
 }
 
-/// Таймер запускается один раз; дедупликация не позволяет обновлениям списка
-/// (например, лайкам и SSE) перезапускать отсчёт того же слайда.
+/// Таймер привязан к ornament_number, а не к позиции в изменяемом списке.
+/// Вставки и удаления не перезапускают отсчёт текущего слайда.
 pub(crate) fn start_presentation_timer(state: &AppState) {
     if state.presentation.timer_task_started.get() {
         return;
     }
     state.presentation.timer_task_started.set(true);
     let current = state.clone();
+    let deadline = state.presentation.timer_deadline_ms.clone();
     spawn_local(
         map_ref! {
             let active = state.presentation.active.signal(),
             let paused = state.presentation.paused.signal(),
-            let index = state.presentation.index.signal(),
-            let greetings = state.greetings.signal_cloned() =>
-                timer_target(*active, *paused, *index, greetings.len())
+            let cursor = state.presentation.cursor.signal(),
+            let remaining = state.presentation.remaining_ms.signal() =>
+                timer_target(*active, *paused, *cursor)
+                    .map(|cursor| (cursor, *remaining))
         }
         .dedupe()
-        .map_future(|index| async move {
-            match index {
-                Some(index) => {
-                    TimeoutFuture::new(SLIDE_MS).await;
-                    Some(index)
+        .map_future(move |target| {
+            let deadline = deadline.clone();
+            async move {
+                match target {
+                    Some((cursor, remaining_ms)) => {
+                        let remaining_ms = remaining_ms.max(1);
+                        deadline.set(Some(js_sys::Date::now() + f64::from(remaining_ms)));
+                        TimeoutFuture::new(remaining_ms).await;
+                        cursor
+                    }
+                    None => std::future::pending::<Cursor>().await,
                 }
-                None => std::future::pending().await,
             }
         })
-        .filter_map(|fired| fired.flatten())
-        .for_each(clone!(current => move |index| {
-            if let Some(index) = index {
-                let total = current.greetings.lock_ref().len();
-                set_presentation_index(&current, step(index, total, 1));
+        .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
+            if let Some(fired_cursor) = fired_cursor {
+                current.presentation.timer_deadline_ms.set(None);
+                if current.presentation.cursor.get() == fired_cursor {
+                    let following = {
+                        let greetings = current.greetings.lock_ref();
+                        next(&greetings, fired_cursor)
+                    };
+                    set_presentation_cursor(&current, following);
+                }
             }
             async {}
         })),
     );
 }
 
+/// Совместимый setter для индексных контролов на переходном этапе.
+/// Cursor остаётся источником идентичности для таймера.
 pub(crate) fn set_presentation_index(state: &AppState, index: usize) {
-    let total = state.greetings.lock_ref().len();
-    state.presentation.index.set(index.min(total));
+    let cursor = {
+        let greetings = state.greetings.lock_ref();
+        greetings
+            .get(index)
+            .map(|greeting| Cursor::Greeting(greeting.ornament_number))
+            .unwrap_or(Cursor::End)
+    };
+    set_presentation_cursor(state, cursor);
+}
+
+/// Устанавливает стабильную идентичность слайда и синхронизирует legacy-индекс.
+pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
+    if state.presentation.cursor.get() != cursor {
+        state.presentation.remaining_ms.set(SLIDE_MS);
+        state.presentation.timer_deadline_ms.set(None);
+    }
+    let index = {
+        let greetings = state.greetings.lock_ref();
+        position(&greetings, cursor)
+    };
+    state.presentation.cursor.set(cursor);
+    state.presentation.index.set(index);
 }
 pub(crate) fn step_prev(state: &AppState) {
-    let current = state.presentation.index.get();
-    let total = state.greetings.lock_ref().len();
-    let next = step(current, total, -1);
-    if next != current {
-        set_presentation_index(state, next);
+    let cursor = state.presentation.cursor.get();
+    let previous = {
+        let greetings = state.greetings.lock_ref();
+        prev(&greetings, cursor)
+    };
+    if previous != cursor {
+        set_presentation_cursor(state, previous);
     }
 }
 
 pub(crate) fn step_next(state: &AppState) {
-    let current = state.presentation.index.get();
-    let total = state.greetings.lock_ref().len();
-    let next = step(current, total, 1);
-    if next != current {
-        set_presentation_index(state, next);
+    let cursor = state.presentation.cursor.get();
+    let following = {
+        let greetings = state.greetings.lock_ref();
+        next(&greetings, cursor)
+    };
+    if following != cursor {
+        set_presentation_cursor(state, following);
     }
 }
 
@@ -164,6 +250,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
         },
     };
 
+    let pause_revision = state.presentation.pause_revision.get();
     match audio.play() {
         Ok(promise) => {
             let current = state.clone();
@@ -174,10 +261,15 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                     }
                     current.presentation.audio.set(None);
                     current.presentation.music_playing.set(false);
-                    // Keep the first slide visible until the user explicitly resumes
-                    // after the browser's autoplay policy has rejected audio.
-                    current.presentation.paused.set(true);
-                    set_note(&current, "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.");
+                    // A delayed autoplay rejection must not override a newer
+                    // pause/resume action made by the user.
+                    if current.presentation.pause_revision.get() == pause_revision {
+                        current.presentation.paused.set(true);
+                        set_note(
+                            &current,
+                            "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.",
+                        );
+                    }
                 } else {
                     current.presentation.music_playing.set(true);
                 }
@@ -195,9 +287,15 @@ pub(crate) fn play_presentation_audio(state: AppState) {
 }
 
 pub(crate) fn start_presentation(state: AppState) {
+    state
+        .presentation
+        .pause_revision
+        .set(state.presentation.pause_revision.get().wrapping_add(1));
     start_presentation_timer(&state);
     state.presentation.active.set(true);
     state.presentation.paused.set(false);
+    state.presentation.remaining_ms.set(SLIDE_MS);
+    state.presentation.timer_deadline_ms.set(None);
     state.leaderboard.set(Vec::new());
     set_presentation_index(&state, 0);
     let leaderboard_state = state.clone();
@@ -214,7 +312,18 @@ pub(crate) fn start_presentation(state: AppState) {
 }
 
 pub(crate) fn toggle_presentation_pause(state: AppState) {
+    state
+        .presentation
+        .pause_revision
+        .set(state.presentation.pause_revision.get().wrapping_add(1));
     let paused = !state.presentation.paused.get();
+    if paused {
+        if let Some(deadline) = state.presentation.timer_deadline_ms.get() {
+            let remaining = (deadline - js_sys::Date::now()).ceil().max(0.0) as u32;
+            state.presentation.remaining_ms.set(remaining);
+        }
+        state.presentation.timer_deadline_ms.set(None);
+    }
     state.presentation.paused.set(paused);
     if paused {
         if let Some(audio) = state.presentation.audio.get_cloned() {
@@ -243,6 +352,10 @@ pub(crate) fn set_music_volume(state: &AppState, volume: f64) {
 }
 
 pub(crate) fn exit_presentation(state: AppState) {
+    state
+        .presentation
+        .pause_revision
+        .set(state.presentation.pause_revision.get().wrapping_add(1));
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
@@ -255,28 +368,90 @@ pub(crate) fn exit_presentation(state: AppState) {
 
 #[cfg(test)]
 mod navigation_tests {
-    use super::{key_action, step, KeyAction, Layer};
+    use super::{key_action, next, position, prev, Cursor, KeyAction, Layer};
+    use crate::prelude::Greeting;
+
+    fn greeting(ornament_number: i16) -> Greeting {
+        Greeting {
+            ornament_number,
+            display_name: "Guest".into(),
+            surname: String::new(),
+            first_name: String::new(),
+            avatar_url: None,
+            message: "Hello".into(),
+            like_count: 0,
+            liked_by_me: false,
+        }
+    }
     use crate::dialog::SUBMISSION_DIALOG_ID;
 
+    #[test]
+    fn cursor_navigation_uses_ornament_identity_and_current_order() {
+        let greetings = [greeting(1), greeting(3), greeting(5)];
+
+        assert_eq!(next(&greetings, Cursor::Greeting(1)), Cursor::Greeting(3));
+        assert_eq!(next(&greetings, Cursor::Greeting(3)), Cursor::Greeting(5));
+        assert_eq!(next(&greetings, Cursor::Greeting(5)), Cursor::End);
+        assert_eq!(next(&greetings, Cursor::End), Cursor::End);
+
+        assert_eq!(prev(&greetings, Cursor::Greeting(1)), Cursor::Greeting(1));
+        assert_eq!(prev(&greetings, Cursor::Greeting(5)), Cursor::Greeting(3));
+        assert_eq!(prev(&greetings, Cursor::End), Cursor::Greeting(5));
+    }
+
+    #[test]
+    fn insertion_before_or_after_cursor_does_not_change_its_identity() {
+        let mut greetings = vec![greeting(2), greeting(4), greeting(6)];
+        let cursor = Cursor::Greeting(4);
+
+        greetings.insert(0, greeting(1));
+        assert_eq!(next(&greetings, cursor), Cursor::Greeting(6));
+        assert_eq!(prev(&greetings, cursor), Cursor::Greeting(2));
+        assert_eq!(position(&greetings, cursor), 2);
+
+        greetings.push(greeting(8));
+        assert_eq!(next(&greetings, cursor), Cursor::Greeting(6));
+        assert_eq!(position(&greetings, cursor), 2);
+    }
+
+    #[test]
+    fn missing_cursor_uses_nearest_greater_for_next_and_insertion_position() {
+        let greetings = [greeting(1), greeting(4), greeting(9)];
+        let missing = Cursor::Greeting(6);
+
+        assert_eq!(next(&greetings, missing), Cursor::Greeting(9));
+        assert_eq!(prev(&greetings, missing), Cursor::Greeting(4));
+        assert_eq!(position(&greetings, missing), 2);
+        assert_eq!(next(&greetings, Cursor::Greeting(9)), Cursor::End);
+    }
+
+    #[test]
+    fn cursor_navigation_handles_empty_lists_and_end() {
+        let empty: [Greeting; 0] = [];
+        assert_eq!(next(&empty, Cursor::Greeting(3)), Cursor::End);
+        assert_eq!(prev(&empty, Cursor::End), Cursor::End);
+        assert_eq!(position(&empty, Cursor::End), 0);
+
+        let greetings = [greeting(2), greeting(7)];
+        assert_eq!(position(&greetings, Cursor::Greeting(2)), 0);
+        assert_eq!(position(&greetings, Cursor::Greeting(7)), 1);
+        assert_eq!(position(&greetings, Cursor::End), 2);
+    }
     #[test]
     fn timer_target_tracks_only_a_runnable_slide() {
         use super::timer_target;
 
-        assert_eq!(timer_target(false, false, 0, 3), None);
-        assert_eq!(timer_target(true, true, 0, 3), None);
-        assert_eq!(timer_target(true, false, 3, 3), None);
-        assert_eq!(timer_target(true, false, 0, 3), Some(0));
-        assert_eq!(timer_target(true, false, 2, 3), Some(2));
-    }
-
-    #[test]
-    fn step_clamps_empty_and_boundary_indices() {
-        assert_eq!(step(0, 0, -1), 0);
-        assert_eq!(step(0, 3, -1), 0);
-        assert_eq!(step(2, 3, 1), 3);
-        assert_eq!(step(3, 3, 1), 3);
-        assert_eq!(step(2, 3, -1), 1);
-        assert_eq!(step(5, 3, -1), 3);
+        assert_eq!(timer_target(false, false, Cursor::Greeting(1)), None);
+        assert_eq!(timer_target(true, true, Cursor::Greeting(1)), None);
+        assert_eq!(timer_target(true, false, Cursor::End), None);
+        assert_eq!(
+            timer_target(true, false, Cursor::Greeting(1)),
+            Some(Cursor::Greeting(1))
+        );
+        assert_eq!(
+            timer_target(true, false, Cursor::Greeting(7)),
+            Some(Cursor::Greeting(7))
+        );
     }
 
     #[test]

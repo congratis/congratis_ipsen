@@ -2,6 +2,7 @@
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
+use crate::presentation::Cursor;
 use std::cell::Cell;
 
 macro_rules! session_state {
@@ -26,7 +27,14 @@ macro_rules! session_state {
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
     pub(crate) index: Mutable<usize>,
+    pub(crate) cursor: Mutable<Cursor>,
     pub(crate) paused: Mutable<bool>,
+    /// Invalidates delayed audio-playback results after explicit presentation actions.
+    pub(crate) pause_revision: Mutable<u64>,
+    /// Оставшееся время текущего слайда; сохраняется при паузе.
+    pub(crate) remaining_ms: Mutable<u32>,
+    /// Монотонная точка завершения активного отсчёта (Date.now, ms).
+    pub(crate) timer_deadline_ms: Mutable<Option<f64>>,
     pub(crate) timer_task_started: Rc<Cell<bool>>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
@@ -40,13 +48,13 @@ impl PresentationState {
         greetings: &Mutable<Vec<Greeting>>,
     ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
         let active = self.active.clone();
-        let index = self.index.clone();
+        let cursor = self.cursor.clone();
         let greetings = greetings.clone();
         map_ref! {
             let active = active.signal(),
-            let index = index.signal(),
+            let cursor = cursor.signal(),
             let greetings = greetings.signal_cloned() =>
-                current_ornament(*active, *index, greetings)
+                current_ornament(*active, *cursor, greetings)
         }
         .dedupe()
     }
@@ -54,7 +62,12 @@ impl PresentationState {
     pub(crate) fn reset_for_session(&self) {
         self.active.set(false);
         self.paused.set(false);
+        self.pause_revision
+            .set(self.pause_revision.get().wrapping_add(1));
+        self.remaining_ms.set(crate::presentation::SLIDE_MS);
+        self.timer_deadline_ms.set(None);
         self.index.set(0);
+        self.cursor.set(Cursor::End);
         self.music_playing.set(false);
     }
 
@@ -62,7 +75,11 @@ impl PresentationState {
         Self {
             active: Mutable::new(false),
             index: Mutable::new(0),
+            cursor: Mutable::new(Cursor::End),
             paused: Mutable::new(false),
+            pause_revision: Mutable::new(0),
+            remaining_ms: Mutable::new(crate::presentation::SLIDE_MS),
+            timer_deadline_ms: Mutable::new(None),
             timer_task_started: Rc::new(Cell::new(false)),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
@@ -73,13 +90,21 @@ impl PresentationState {
 }
 
 /// Возвращает орнамент текущего слайда только при активной презентации.
-pub(crate) fn current_ornament(active: bool, index: usize, greetings: &[Greeting]) -> Option<i16> {
-    if active {
-        greetings
-            .get(index)
-            .map(|greeting| greeting.ornament_number)
-    } else {
-        None
+pub(crate) fn current_ornament(
+    active: bool,
+    cursor: Cursor,
+    greetings: &[Greeting],
+) -> Option<i16> {
+    if !active {
+        return None;
+    }
+
+    match cursor {
+        Cursor::Greeting(number) => greetings
+            .iter()
+            .any(|greeting| greeting.ornament_number == number)
+            .then_some(number),
+        Cursor::End => None,
     }
 }
 
@@ -123,6 +148,32 @@ pub(crate) enum Remote<T> {
         stale_error: Option<String>,
     },
     Failed(String),
+}
+
+impl<T> Remote<T> {
+    pub(crate) fn data(&self) -> Option<&T> {
+        match self {
+            Self::Ready { data, .. } => Some(data),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn update(&mut self, f: impl FnOnce(&mut T)) {
+        if let Self::Ready { data, .. } = self {
+            f(data);
+        }
+    }
+
+    /// Preserve the last successful snapshot while recording a refresh error.
+    pub(crate) fn with_error(self, error: String) -> Self {
+        match self {
+            Self::Ready { data, .. } => Self::Ready {
+                data,
+                stale_error: Some(error),
+            },
+            _ => Self::Failed(error),
+        }
+    }
 }
 
 // Данные формы входа администратора.
@@ -254,8 +305,34 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_helpers_read_and_mutate_ready_data_without_replacing_snapshot() {
+        let mut remote = super::Remote::Ready {
+            data: vec![1, 2],
+            stale_error: None,
+        };
+
+        assert_eq!(remote.data(), Some(&vec![1, 2]));
+        remote.update(|items| items.push(3));
+        assert_eq!(remote.data(), Some(&vec![1, 2, 3]));
+
+        let failed = remote.with_error("refresh failed".into());
+        assert_eq!(
+            failed,
+            super::Remote::Ready {
+                data: vec![1, 2, 3],
+                stale_error: Some("refresh failed".into()),
+            }
+        );
+        assert_eq!(
+            super::Remote::<Vec<u8>>::Loading.with_error("initial load failed".into()),
+            super::Remote::Failed("initial load failed".into())
+        );
+    }
+
     use super::{current_ornament, SubmissionState};
     use crate::prelude::Greeting;
+    use crate::presentation::Cursor;
 
     fn greeting(ornament_number: i16) -> Greeting {
         Greeting {
@@ -271,14 +348,36 @@ mod tests {
     }
 
     #[test]
-    fn ornament_is_not_selected_outside_presentation() {
+    fn ornament_highlight_tracks_cursor_identity_not_list_position() {
         let greetings = [greeting(7), greeting(8)];
-        assert_eq!(current_ornament(false, 0, &greetings), None);
-        assert_eq!(current_ornament(false, 1, &greetings), None);
-        assert_eq!(current_ornament(true, 0, &greetings), Some(7));
-        assert_eq!(current_ornament(true, 1, &greetings), Some(8));
-        assert_eq!(current_ornament(true, 2, &greetings), None);
-        assert_eq!(current_ornament(true, 0, &[]), None);
+        assert_eq!(
+            current_ornament(false, Cursor::Greeting(7), &greetings),
+            None
+        );
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(7), &greetings),
+            Some(7)
+        );
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(8), &greetings),
+            Some(8)
+        );
+        assert_eq!(current_ornament(true, Cursor::End, &greetings), None);
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(9), &greetings),
+            None
+        );
+        assert_eq!(current_ornament(true, Cursor::Greeting(7), &[]), None);
+    }
+
+    #[test]
+    fn ornament_highlight_survives_insertions_before_current_greeting() {
+        let mut greetings = vec![greeting(7), greeting(8)];
+        let cursor = Cursor::Greeting(8);
+
+        greetings.insert(0, greeting(3));
+
+        assert_eq!(current_ornament(true, cursor, &greetings), Some(8));
     }
 
     #[test]
