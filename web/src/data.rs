@@ -8,6 +8,46 @@ use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
 use std::collections::{BTreeMap, HashMap};
 
+/// Обновляет лайк в локальном списке по ответу API.
+pub(crate) fn apply_like(list: &mut [Greeting], number: i16, response: &LikeResponse) {
+    if let Some(greeting) = list
+        .iter_mut()
+        .find(|greeting| greeting.ornament_number == number)
+    {
+        greeting.like_count = response.like_count;
+        greeting.liked_by_me = response.liked;
+    }
+}
+
+/// Переключает локальный лайк без побочных эффектов; используется для оптимистичного UI.
+pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
+    let mut next = greeting.clone();
+    if next.liked_by_me {
+        next.like_count = next.like_count.saturating_sub(1);
+        next.liked_by_me = false;
+    } else {
+        next.like_count = next.like_count.saturating_add(1);
+        next.liked_by_me = true;
+    }
+    next
+}
+
+/// Вставляет новое SSE-поздравление или обновляет существующее, сохраняя лайки.
+pub(crate) fn upsert(list: &mut Vec<Greeting>, new: Greeting) {
+    match list.binary_search_by_key(&new.ornament_number, |greeting| greeting.ornament_number) {
+        Ok(index) => {
+            let (like_count, liked_by_me) =
+                (list[index].like_count, list[index].liked_by_me);
+            list[index] = Greeting {
+                like_count,
+                liked_by_me,
+                ..new
+            };
+        }
+        Err(index) => list.insert(index, new),
+    }
+}
+
 /// Объединяет серверный снимок и SSE-события, пришедшие во время запроса.
 /// При совпадении ornament_number серверный снимок имеет приоритет.
 pub(crate) fn merge_greetings(fetched: Vec<Greeting>, live: Vec<Greeting>) -> Vec<Greeting> {
@@ -43,24 +83,55 @@ where
 
 pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) {
     let csrf = state.csrf();
+    let previous = state
+        .greetings
+        .lock_ref()
+        .iter()
+        .find(|greeting| greeting.ornament_number == ornament_number)
+        .cloned();
+    let Some(previous) = previous else {
+        return;
+    };
+
+    let optimistic = toggled(&previous);
+    if let Some(greeting) = state
+        .greetings
+        .lock_mut()
+        .iter_mut()
+        .find(|greeting| greeting.ornament_number == ornament_number)
+    {
+        *greeting = optimistic;
+    }
+
     let result = post_json::<LikeResponse>(
         &format!("/api/greetings/{ornament_number}/like"),
         &serde_json::json!({}),
         Some(&csrf),
     )
     .await;
-    if let Some(result) = report(&state, "Не удалось сохранить лайк", result)
-    {
-        if let Some(greeting) = state
-            .greetings
-            .lock_mut()
-            .iter_mut()
-            .find(|greeting| greeting.ornament_number == ornament_number)
-        {
-            greeting.like_count = result.like_count;
-            greeting.liked_by_me = result.liked;
+    match report(&state, "Не удалось сохранить лайк", result) {
+        Some(response) => {
+            apply_like(
+                &mut state.greetings.lock_mut(),
+                ornament_number,
+                &response,
+            );
+            let leaderboard_state = state.clone();
+            spawn_local(async move {
+                refresh_leaderboard(leaderboard_state).await;
+            });
         }
-        refresh_leaderboard(state).await;
+        None => {
+            // Reverse only the optimistic toggle, preserving unrelated realtime changes.
+            if let Some(greeting) = state
+                .greetings
+                .lock_mut()
+                .iter_mut()
+                .find(|greeting| greeting.ornament_number == ornament_number)
+            {
+                *greeting = toggled(greeting);
+            }
+        }
     }
 }
 
@@ -261,7 +332,7 @@ pub(crate) async fn load_campaign(state: AppState) {
 
 #[cfg(test)]
 mod reducer_tests {
-    use super::{carry_over, merge_greetings, reconcile_campaigns};
+    use super::{apply_like, carry_over, merge_greetings, reconcile_campaigns, toggled, upsert};
     use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
 
     fn greeting(number: i16, message: &str) -> Greeting {
@@ -292,6 +363,50 @@ mod reducer_tests {
             vec![1, 2, 3]
         );
         assert_eq!(merged[1].message, "snapshot");
+    }
+
+    #[test]
+    fn apply_like_updates_only_the_matching_greeting() {
+        let mut items = vec![greeting(1, "one"), greeting(2, "two")];
+        let response = congratis_api_types::greetings::LikeResponse {
+            liked: true,
+            like_count: 4,
+        };
+
+        apply_like(&mut items, 2, &response);
+
+        assert_eq!(items[0].like_count, 0);
+        assert!(!items[0].liked_by_me);
+        assert_eq!(items[1].like_count, 4);
+        assert!(items[1].liked_by_me);
+    }
+
+    #[test]
+    fn toggled_changes_like_state_and_count_reversibly() {
+        let original = greeting(1, "one");
+        let liked = toggled(&original);
+        assert_eq!(liked.like_count, 1);
+        assert!(liked.liked_by_me);
+        assert_eq!(toggled(&liked), original);
+    }
+
+    #[test]
+    fn upsert_preserves_likes_for_existing_greeting_and_sorts_new_items() {
+        let mut items = vec![greeting(2, "old")];
+        items[0].like_count = 9;
+        items[0].liked_by_me = true;
+
+        upsert(&mut items, greeting(2, "updated"));
+        upsert(&mut items, greeting(1, "first"));
+        upsert(&mut items, greeting(3, "last"));
+
+        assert_eq!(
+            items.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+        assert_eq!(items[1].message, "updated");
+        assert_eq!(items[1].like_count, 9);
+        assert!(items[1].liked_by_me);
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
