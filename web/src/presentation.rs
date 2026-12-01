@@ -71,7 +71,7 @@ pub(crate) fn toggle_presentation_fullscreen() {
 
 /// Реактивный таймер запускается один раз; map_future отменяет предыдущий timeout
 /// при изменении active, paused, index или списка поздравлений.
-fn start_presentation_timer(state: &AppState) {
+pub(crate) fn start_presentation_timer(state: &AppState) {
     if state.presentation.timer_task_started.get() {
         return;
     }
@@ -95,7 +95,7 @@ fn start_presentation_timer(state: &AppState) {
             }
         })
         .for_each(clone!(current => move |fired| {
-            if let Some(index) = fired {
+            if let Some(Some(index)) = fired {
                 let total = current.greetings.lock_ref().len();
                 set_presentation_index(&current, step(index, total, 1));
             }
