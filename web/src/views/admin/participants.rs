@@ -24,14 +24,14 @@ use crate::views::components::{
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     let active_tab = Mutable::new(AdminTab::Participants);
-    let notice_hidden = Mutable::new(false);
-    let notice_state = state.clone();
     html!("section", {
         .class(styles::adm_invite_list())
-        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab, notice_hidden, notice_state => move |selected| {
+        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
             selected.map(|campaign| {
                 let campaign_id = campaign.id.clone();
                 let campaign_for_tabs = campaign.clone();
+                let notice_hidden = Mutable::new(false);
+                let notice_state = state.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
                     .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id => move |remote| {
@@ -89,7 +89,6 @@ fn participants_tab(state: &AppState, campaign_id: &str) -> Dom {
 fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
-    let hidden = Mutable::new(false);
     let ready_state = state.clone();
     let ready_campaign_id = campaign_id.clone();
     html!("section", {
@@ -133,24 +132,7 @@ fn invitations_tab(state: &AppState, campaign_id: &str) -> Dom {
         .child_signal(remote_list(
             state.admin.campaign_participants.signal_cloned(),
             "Загружаем приглашения…",
-            {
-                let state = state.clone();
-                let campaign_id = campaign_id.clone();
-                move |error| crate::views::admin::feedback::remote_notice(
-                    &crate::state::Remote::<Vec<Participant>>::Failed(error),
-                    "Не удалось загрузить приглашения",
-                    &hidden,
-                    {
-                        let state = state.clone();
-                        let campaign_id = campaign_id.clone();
-                        move || {
-                            let current = state.clone();
-                            let id = campaign_id.clone();
-                            spawn_local(async move { load_campaign_participants(current, &id).await; });
-                        }
-                    },
-                ).unwrap()
-            },
+            |_| crate::views::admin::feedback::empty_state("Не удалось загрузить приглашения", "Повторите загрузку с помощью кнопки выше."),
             || crate::views::admin::feedback::empty_state("Приглашений пока нет", "Добавьте приглашения, чтобы выдать участникам личные ссылки."),
             move |items| invitations_list(&ready_state, items, ready_campaign_id.clone()),
         ))
@@ -249,27 +231,11 @@ fn invitation_issued_date(timestamp: i64) -> String {
 
 fn leaderboard_tab(state: &AppState) -> Dom {
     let state = state.clone();
-    let hidden = Mutable::new(false);
-    let retry_state = state.clone();
-
     html!("div", {
         .child_signal(remote_list(
             state.admin.campaign_participants.signal_cloned(),
             "Загружаем рейтинг…",
-            move |error| crate::views::admin::feedback::remote_notice(
-                &crate::state::Remote::<Vec<Participant>>::Failed(error),
-                "Не удалось загрузить рейтинг",
-                &hidden,
-                {
-                    let state = retry_state.clone();
-                    let campaign_id = state.admin.selected_campaign.get_cloned().map(|campaign| campaign.id).unwrap_or_default();
-                    move || {
-                        let current = state.clone();
-                        let id = campaign_id.clone();
-                        spawn_local(async move { load_campaign_participants(current, &id).await; });
-                    }
-                },
-            ).unwrap(),
+            |_| crate::views::admin::feedback::empty_state("Не удалось загрузить рейтинг", "Повторите загрузку с помощью кнопки выше."),
             || crate::views::admin::feedback::empty_state("Рейтинг пока пуст", "Лайки появятся здесь после первых голосов за поздравления."),
             move |mut items| {
                 items.sort_by(|a, b| {
