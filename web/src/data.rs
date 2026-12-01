@@ -49,7 +49,8 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         Some(&csrf),
     )
     .await;
-    if let Some(result) = report(&state, "Не удалось сохранить лайк", result) {
+    if let Some(result) = report(&state, "Не удалось сохранить лайк", result)
+    {
         if let Some(greeting) = state
             .greetings
             .lock_mut()
@@ -65,14 +66,16 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
 
 pub(crate) async fn refresh_leaderboard(state: AppState) {
     let result = get_json::<Vec<crate::models::LeaderboardEntry>>("/api/leaderboard").await;
-    if let Some(entries) = report(&state, "Не удалось обновить рейтинг", result) {
+    if let Some(entries) = report(&state, "Не удалось обновить рейтинг", result)
+    {
         state.leaderboard.set(entries);
     }
 }
 
 pub(crate) async fn load_greetings(state: AppState) {
     let result = get_json::<Vec<Greeting>>("/api/greetings").await;
-    if let Some(items) = report(&state, "Не удалось загрузить поздравления", result) {
+    if let Some(items) = report(&state, "Не удалось загрузить поздравления", result)
+    {
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
         let items = merge_greetings(items, state.greetings.get_cloned());
@@ -82,6 +85,7 @@ pub(crate) async fn load_greetings(state: AppState) {
         state.greetings.set(items);
     }
 }
+
 /// Обрабатывает ошибку загрузки удалённого списка, сохраняя последний доступный снимок.
 fn report_remote<T: Clone>(
     state: &AppState,
@@ -105,7 +109,6 @@ fn report_remote<T: Clone>(
         }
     }
 }
-
 
 /// Общая часть уведомления о показе локального снимка после ошибки обновления.
 pub(crate) const STALE_DATA_NOTE: &str =
