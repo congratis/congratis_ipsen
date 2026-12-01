@@ -190,10 +190,7 @@ fn like_button(state: &AppState, number: i16) -> Dom {
         .class_signal(styles::presentation_like(false), pressed().map(|liked| !liked))
         .class_signal(styles::presentation_like(true), pressed())
         .prop_signal("disabled", ui.signal().map(|view| view.disabled))
-        .attr_signal(
-            "aria-pressed",
-            pressed().map(|liked| Some(if liked { "true" } else { "false" })),
-        )
+        .attr_signal("aria-pressed", pressed().map(|liked| Some(if liked { "true" } else { "false" })))
         .attr("data-testid", "presentation-like")
         .attr("type", "button")
         .attr("aria-label", "Нравится")
