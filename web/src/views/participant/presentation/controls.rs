@@ -33,14 +33,14 @@ pub(super) fn nav_controls(state: &AppState) -> Dom {
             .class(styles::presentation_round_control())
             .attr("type", "button")
             .attr("data-testid", "presentation-pause")
-            .attr_signal("aria-label", state.presentation.clock.signal().map(|clock| { let paused = is_paused(clock);
+            .attr_signal("aria-label", state.presentation.playback.signal().map(|playback| { let paused = is_paused(playback.clock);
                 if paused { "Продолжить презентацию" } else { "Поставить презентацию на паузу" }
             }))
-            .attr_signal("aria-pressed", state.presentation.clock.signal().map(|clock| {
-                if is_paused(clock) { "true" } else { "false" }
+            .attr_signal("aria-pressed", state.presentation.playback.signal().map(|playback| {
+                if is_paused(playback.clock) { "true" } else { "false" }
             }))
-            .text_signal(state.presentation.clock.signal().map(|clock| {
-                if is_paused(clock) { "▶" } else { "Ⅱ" }
+            .text_signal(state.presentation.playback.signal().map(|playback| {
+                if is_paused(playback.clock) { "▶" } else { "Ⅱ" }
             }))
             .event(clone!(state => move |_: events::Click| {
                 toggle_presentation_pause(state.clone());
@@ -120,9 +120,9 @@ pub(super) fn exit_control(state: &AppState) -> Dom {
 pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
     map_ref! {
-        let cursor = state.presentation.cursor.signal(),
+        let playback = state.presentation.playback.signal(),
         let greetings = state.greetings.signal_cloned() =>
-            (resolve(greetings, *cursor) == Cursor::End, !greetings.is_empty())
+            (resolve(greetings, playback.cursor) == Cursor::End, !greetings.is_empty())
     }
         .dedupe()
         .map(clone!(state => move |(at_end, has_greetings)| {
