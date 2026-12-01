@@ -95,57 +95,70 @@ pub(crate) async fn load_greetings(state: AppState) {
         ),
     }
 }
+/// Общая часть уведомления о показе локального снимка после ошибки обновления.
+pub(crate) const STALE_DATA_NOTE: &str =
+    "Показаны последние загруженные данные; они могут быть устаревшими";
+
+/// Результат сверки свежего списка кампаний с локальным снимком.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Reconciled {
+    pub(crate) items: Vec<CampaignAdminItem>,
+    pub(crate) selected: Option<CampaignAdminItem>,
+    pub(crate) changed: bool,
+}
+
+/// Сверяет серверный снимок с локальным состоянием без обращения к браузеру.
+pub(crate) fn reconcile_campaigns(
+    previous: &[CampaignAdminItem],
+    fetched: Vec<CampaignAdminItem>,
+    selected: Option<&CampaignAdminItem>,
+) -> Reconciled {
+    let items = carry_over(
+        fetched,
+        previous,
+        |item| item.id.clone(),
+        |item, old| item.online_count = old.online_count,
+    );
+    let selected = selected.map(|current| {
+        items.iter().find(|item| item.id == current.id).cloned()
+            .unwrap_or_else(|| current.clone())
+    });
+    let changed = previous != items;
+    Reconciled { items, selected, changed }
+}
+
 pub(crate) async fn load_campaigns(state: AppState) {
-    // Reconciliation runs after every SSE reconnect. Avoid emitting unchanged error
-    // signals: their subscribers rebuild DOM even when there is no visible state change.
-    state.admin.campaigns_error.set_neq(None);
-    state.admin.campaigns_error_hidden.set_neq(false);
+    state.admin.campaigns_error.clear();
     match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
-        Ok(items) => {
+        Ok(fetched) => {
             let first_load = state.admin.campaigns.lock_ref().is_none();
             let previous = state.admin.campaigns.get_cloned().unwrap_or_default();
-            let items = carry_over(
-                items,
-                &previous,
-                |item| item.id.clone(),
-                |item, old| {
-                    item.online_count = old.online_count;
-                },
-            );
-            if let Some(selected) = state.admin.selected_campaign.get_cloned() {
-                if let Some(updated) = items.iter().find(|item| item.id == selected.id) {
-                    if &selected != updated {
-                        state.admin.selected_campaign.set(Some(updated.clone()));
-                    }
-                }
+            let selected = state.admin.selected_campaign.get_cloned();
+            let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
+
+            if selected != reconciled.selected {
+                state.admin.selected_campaign.set(reconciled.selected.clone());
             }
-            // SSE reconnects reconcile this endpoint frequently. Do not rebuild the
-            // campaign sidebar when the server returned an identical snapshot: besides
-            // wasting DOM work, replacing cards can invalidate focus and active menus.
-            let campaigns_changed =
-                first_load || previous.len() != items.len() || previous != items;
-            let first = items.first().cloned();
-            if campaigns_changed {
-                state.admin.campaigns.set(Some(items));
+            // Не перестраиваем список без изменений: это сохраняет фокус и открытые меню.
+            if first_load || reconciled.changed {
+                state.admin.campaigns.set(Some(reconciled.items.clone()));
             }
-            // Как в макете: при первой загрузке сразу открыта первая кампания (системная — такая же).
-            if first_load && state.admin.selected_campaign.lock_ref().is_none() {
-                if let Some(first) = first {
+            // Автовыбор первой кампании выполняется только при самой первой загрузке.
+            if first_load && selected.is_none() {
+                if let Some(first) = reconciled.items.first() {
                     state.admin.selected_campaign.set(Some(first.clone()));
                     load_campaign_participants(state.clone(), &first.id).await;
                 }
             }
         }
         Err(error) => {
-            state.admin.campaigns_error.set(Some(error.to_string()));
-            state.admin.campaigns_error_hidden.set(false);
-            set_note(&state, format!("Не удалось обновить кампании: {error}. Показаны последние загруженные данные; они могут быть устаревшими."));
+            state.admin.campaigns_error.fail(&error);
+            set_note(&state, format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."));
         }
     }
 }
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    state.admin.participants_error.set_neq(None);
-    state.admin.participants_error_hidden.set_neq(false);
+    state.admin.participants_error.clear();
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     match get_json::<Vec<Participant>>(&path).await {
         Ok(items) => {
@@ -166,11 +179,10 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             state.admin.campaign_participants.set(Some(items));
         }
         Err(error) => {
-            state.admin.participants_error.set(Some(error.to_string()));
-            state.admin.participants_error_hidden.set(false);
+            state.admin.participants_error.fail(&error);
             set_note(
                 &state,
-                format!("Не удалось обновить участников кампании: {error}. Показаны последние загруженные данные; они могут быть устаревшими."),
+                format!("Не удалось обновить участников кампании: {error}. {STALE_DATA_NOTE}."),
             );
         }
     }
