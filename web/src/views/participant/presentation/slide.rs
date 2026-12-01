@@ -120,7 +120,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                     let greetings = greetings.signal_cloned(),
                     let playback = playback.signal() => counter_text(greetings, playback.cursor)
                 }
-                .dedupe()
+                .dedupe_cloned()
             })
         }))
         .apply(|b| match author {
@@ -300,7 +300,7 @@ fn like_button(state: &AppState, number: i16) -> Dom {
         .class_signal(styles::presentation_like(true), pressed())
         .prop_signal("disabled", map_ref! {
             let view = ui.signal(),
-            let pending = state.pending_likes.signal() => view.disabled || pending.contains(&number)
+            let pending = state.pending_likes.signal_cloned() => view.disabled || pending.contains(&number)
         })
         .attr_signal("aria-pressed", pressed().map(|liked| Some(if liked { "true" } else { "false" })))
         .attr("data-testid", "presentation-like")
