@@ -88,8 +88,9 @@ fn less_than(greetings: &[Greeting], number: i16) -> Option<i16> {
 #[allow(dead_code)]
 pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
-        Cursor::Greeting(number) => greater_than(greetings, number)
-            .map_or(Cursor::End, Cursor::Greeting),
+        Cursor::Greeting(number) => {
+            greater_than(greetings, number).map_or(Cursor::End, Cursor::Greeting)
+        },
         Cursor::End => Cursor::End,
     }
 }
@@ -98,8 +99,7 @@ pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
 #[allow(dead_code)]
 pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
-        Cursor::Greeting(number) => less_than(greetings, number)
-            .map_or(cursor, Cursor::Greeting),
+        Cursor::Greeting(number) => less_than(greetings, number).map_or(cursor, Cursor::Greeting),
         Cursor::End => greetings
             .iter()
             .map(|greeting| greeting.ornament_number)
