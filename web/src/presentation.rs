@@ -223,10 +223,9 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
     spawn_local(
         map_ref! {
             let active = state.presentation.active.signal(),
-            let clock = state.presentation.clock.signal(),
-            let cursor = state.presentation.cursor.signal(),
+            let playback = state.presentation.playback.signal(),
             let greetings = state.greetings.signal_cloned() =>
-                timer_target(*active, *clock, resolve(greetings, *cursor))
+                timer_target(*active, playback.clock, resolve(greetings, playback.cursor))
         }
         .dedupe()
         .map_future(|target| async move {
@@ -241,7 +240,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
         })
         .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
             if let Some(fired_cursor) = fired_cursor {
-                let current_cursor = current.presentation.cursor.get();
+                let current_cursor = current.presentation.playback.get().cursor;
                 let following = {
                     let greetings = current.greetings.lock_ref();
                     let resolved = resolve(&greetings, current_cursor);
@@ -262,23 +261,24 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
 
 /// Устанавливает стабильную идентичность и обновляет часы одним переходом.
 pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
-    if state.presentation.cursor.get() != cursor {
-        let clock = if !matches!(cursor, Cursor::Greeting(_)) {
-            Clock::Idle
-        } else {
-            match state.presentation.clock.get() {
-                Clock::Running { .. } => start(now(), SLIDE_MS),
-                Clock::Paused { .. } => Clock::Paused { remaining: SLIDE_MS },
-                Clock::Idle if state.presentation.active.get() => start(now(), SLIDE_MS),
-                Clock::Idle => Clock::Idle,
-            }
-        };
-        state.presentation.clock.set(clock);
+    let playback = state.presentation.playback.get();
+    if playback.cursor == cursor {
+        return;
     }
-    state.presentation.cursor.set(cursor);
+    let clock = if !matches!(cursor, Cursor::Greeting(_)) {
+        Clock::Idle
+    } else {
+        match playback.clock {
+            Clock::Running { .. } => start(now(), SLIDE_MS),
+            Clock::Paused { .. } => Clock::Paused { remaining: SLIDE_MS },
+            Clock::Idle if state.presentation.active.get() => start(now(), SLIDE_MS),
+            Clock::Idle => Clock::Idle,
+        }
+    };
+    state.presentation.playback.set(Playback { cursor, clock });
 }
 fn step_with(state: &AppState, step: fn(&[Greeting], Cursor) -> Cursor) {
-    let cursor = state.presentation.cursor.get();
+    let cursor = state.presentation.playback.get().cursor;
     let target = {
         let greetings = state.greetings.lock_ref();
         step(&greetings, resolve(&greetings, cursor))
@@ -326,8 +326,11 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                     // A delayed autoplay rejection must not override a newer
                     // pause/resume action made by the user.
                     if current.presentation.pause_revision.get() == pause_revision {
-                        let clock = current.presentation.clock.get();
-                        current.presentation.clock.set(pause(clock, now()));
+                        let playback = current.presentation.playback.get();
+                        current.presentation.playback.set(Playback {
+                            clock: pause(playback.clock, now()),
+                            ..playback
+                        });
                         set_note(
                             &current,
                             "Браузер заблокировал автозапуск музыки. Нажми ▶ в панели музыки — презентация продолжится.",
@@ -353,7 +356,8 @@ pub(crate) fn start_presentation(state: AppState) {
     state.presentation.bump_pause_revision();
     start_presentation_timer(&state);
     state.presentation.active.set(true);
-    state.presentation.clock.set(Clock::Idle);
+    let playback = state.presentation.playback.get();
+    state.presentation.playback.set(Playback { clock: Clock::Idle, ..playback });
     state.leaderboard.set(Vec::new());
     let first_cursor = {
         let greetings = state.greetings.lock_ref();
@@ -375,14 +379,17 @@ pub(crate) fn start_presentation(state: AppState) {
 
 pub(crate) fn toggle_presentation_pause(state: AppState) {
     state.presentation.bump_pause_revision();
-    let clock = state.presentation.clock.get();
-    let paused = !is_paused(clock);
+    let playback = state.presentation.playback.get();
+    let paused = !is_paused(playback.clock);
     let next_clock = if paused {
-        pause(clock, now())
+        pause(playback.clock, now())
     } else {
-        resume(clock, now())
+        resume(playback.clock, now())
     };
-    state.presentation.clock.set(next_clock);
+    state.presentation.playback.set(Playback {
+        clock: next_clock,
+        ..playback
+    });
     if paused {
         if let Some(audio) = state.presentation.audio.get_cloned() {
             let _ = audio.pause();
@@ -417,7 +424,8 @@ pub(crate) fn exit_presentation(state: AppState) {
     state.presentation.audio.set(None);
     state.presentation.music_playing.set(false);
     state.presentation.active.set(false);
-    state.presentation.clock.set(Clock::Idle);
+    let playback = state.presentation.playback.get();
+    state.presentation.playback.set(Playback { clock: Clock::Idle, ..playback });
     restore_dialog_focus(&state);
 }
 
