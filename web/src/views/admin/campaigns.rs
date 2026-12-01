@@ -9,22 +9,36 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::run;
+use crate::views::components::{admin_field, modal, FieldAttrs, ModalCfg};
+
+fn step_button(
+    value: &Mutable<i16>,
+    delta: i16,
+    min: i16,
+    max: i16,
+    label: &'static str,
+) -> Dom {
+    let symbol = if delta < 0 { "−" } else { "+" };
+    html!("button", {
+        .class(styles::adm_item_button())
+        .attr("type", "button")
+        .attr("aria-label", label)
+        .prop_signal("disabled", value.signal().map(move |current| {
+            if delta < 0 { current <= min } else { current >= max }
+        }))
+        .text(symbol)
+        .event(clone!(value => move |_: events::Click| {
+            value.set((value.get() + delta).clamp(min, max));
+        }))
+    })
+}
 
 fn stepper(value: &Mutable<i16>, min: i16, max: i16, label: &'static str) -> Dom {
     html!("div", {
         .style("display", "flex")
         .style("align-items", "center")
         .style("gap", "10px")
-        .child(html!("button", {
-            .class(styles::adm_item_button())
-            .attr("type", "button")
-            .attr("aria-label", &format!("Уменьшить {label}"))
-            .prop_signal("disabled", value.signal().map(move |current| current <= min))
-            .text("−")
-            .event(clone!(value => move |_: events::Click| {
-                value.set((value.get() - 1).clamp(min, max));
-            }))
-        }))
+        .child(step_button(value, -1, min, max, &format!("Уменьшить {label}").leak()))
         .child(html!("output", {
             .style("min-width", "64px")
             .style("text-align", "center")
@@ -33,16 +47,7 @@ fn stepper(value: &Mutable<i16>, min: i16, max: i16, label: &'static str) -> Dom
             .attr("aria-live", "polite")
             .text_signal(value.signal().map(|current| current.to_string()))
         }))
-        .child(html!("button", {
-            .class(styles::adm_item_button())
-            .attr("type", "button")
-            .attr("aria-label", &format!("Увеличить {label}"))
-            .prop_signal("disabled", value.signal().map(move |current| current >= max))
-            .text("+")
-            .event(clone!(value => move |_: events::Click| {
-                value.set((value.get() + 1).clamp(min, max));
-            }))
-        }))
+        .child(step_button(value, 1, min, max, &format!("Увеличить {label}").leak()))
         .child(html!("span", {
             .class(styles::muted())
             .text(&format!("от {min} до {max}"))
@@ -73,8 +78,8 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
             .text("+ Новая кампания")
             .event(clone!(state => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog("admin-create-campaign-dialog"); }))
         }))
-        .child(crate::views::components::modal(
-            crate::views::components::ModalCfg {
+        .child(modal(
+            ModalCfg {
                 id: "admin-create-campaign-dialog",
                 title_id: "admin-create-campaign-title",
                 close_label: Some("Закрыть создание кампании"),
@@ -96,12 +101,12 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                     .class(styles::muted())
                     .text("Каждому участнику будет выдана личная ссылка.")
                 }))
-                .child(crate::views::components::admin_field(
+                .child(admin_field(
                     "Название кампании",
                     "admin-campaign-name",
                     &state.admin.campaign_form.campaign_name,
                     &name_error,
-                    crate::views::components::FieldAttrs {
+                    FieldAttrs {
                         input_type: "text",
                         max_length: Some("100"),
                         autocomplete: Some("off"),
