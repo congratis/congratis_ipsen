@@ -3,7 +3,7 @@
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
 use crate::prelude::*;
-use crate::presentation::{is_paused, now, position, remaining, resolve, Clock, Cursor, SLIDE_MS};
+use crate::presentation::{is_paused, now, position, remaining, resolve, Cursor, SLIDE_MS};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
@@ -87,8 +87,6 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                     .class(styles::presentation_progress())
                     .attr("aria-label", "Прогресс презентации")
                     .children((0..count).map(|segment| {
-                        let paused = paused.clone();
-                        let remaining = remaining.clone();
                         html!("div", {
                             .class(styles::progress_segment())
                             .child(html!("span", {
