@@ -9,8 +9,7 @@ use crate::util::set_note;
 use gloo_timers::future::TimeoutFuture;
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
-const MUSIC_UNAVAILABLE_NOTE: &str =
-    "Музыка недоступна — презентация продолжится без звука";
+const MUSIC_UNAVAILABLE_NOTE: &str = "Музыка недоступна — презентация продолжится без звука";
 
 /// Длительность одного слайда: и таймер, и CSS-анимация сегмента берут отсюда.
 pub(crate) const SLIDE_MS: u32 = 4000;
@@ -142,7 +141,9 @@ fn less_than(greetings: &[Greeting], number: i16) -> Option<i16> {
 pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     match cursor {
         Cursor::Greeting(number)
-            if !greetings.iter().any(|greeting| greeting.ornament_number == number) =>
+            if !greetings
+                .iter()
+                .any(|greeting| greeting.ornament_number == number) =>
         {
             next(greetings, cursor)
         }
@@ -152,8 +153,11 @@ pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
 
 /// Первый слайд в порядке ornament_number, независимо от порядка списка.
 pub(crate) fn first(greetings: &[Greeting]) -> Cursor {
-    greetings.iter().map(|greeting| greeting.ornament_number)
-        .min().map_or(Cursor::End, Cursor::Greeting)
+    greetings
+        .iter()
+        .map(|greeting| greeting.ornament_number)
+        .min()
+        .map_or(Cursor::End, Cursor::Greeting)
 }
 
 /// Следующее поздравление в актуальном порядке; после последнего — финал.
@@ -200,15 +204,9 @@ pub(crate) fn toggle_presentation_fullscreen() {
 }
 
 /// Возвращает цель таймера только для активного отсчёта.
-pub(crate) fn timer_target(
-    active: bool,
-    clock: Clock,
-    cursor: Cursor,
-) -> Option<(Cursor, f64)> {
+pub(crate) fn timer_target(active: bool, clock: Clock, cursor: Cursor) -> Option<(Cursor, f64)> {
     match (active, clock, cursor) {
-        (true, Clock::Running { deadline }, Cursor::Greeting(_)) => {
-            Some((cursor, deadline))
-        }
+        (true, Clock::Running { deadline }, Cursor::Greeting(_)) => Some((cursor, deadline)),
         _ => None,
     }
 }
@@ -270,7 +268,9 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
     } else {
         match playback.clock {
             Clock::Running { .. } => start(now(), SLIDE_MS),
-            Clock::Paused { .. } => Clock::Paused { remaining: SLIDE_MS },
+            Clock::Paused { .. } => Clock::Paused {
+                remaining: SLIDE_MS,
+            },
             Clock::Idle if state.presentation.active.get() => start(now(), SLIDE_MS),
             Clock::Idle => Clock::Idle,
         }
@@ -344,10 +344,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
         Err(_) => {
             state.presentation.audio.set(None);
             state.presentation.music_playing.set(false);
-            set_note(
-                &state,
-                MUSIC_UNAVAILABLE_NOTE,
-            );
+            set_note(&state, MUSIC_UNAVAILABLE_NOTE);
         }
     }
 }
@@ -431,7 +428,10 @@ pub(crate) fn exit_presentation(state: AppState) {
     state.presentation.music_playing.set(false);
     state.presentation.active.set(false);
     let playback = state.presentation.playback.get();
-    state.presentation.playback.set(Playback { clock: Clock::Idle, ..playback });
+    state.presentation.playback.set(Playback {
+        clock: Clock::Idle,
+        ..playback
+    });
     restore_dialog_focus(&state);
 }
 
@@ -497,7 +497,10 @@ mod navigation_tests {
     #[test]
     fn first_cursor_uses_lowest_ornament_number_not_vector_order() {
         use super::first;
-        assert_eq!(first(&[greeting(9), greeting(2), greeting(5)]), Cursor::Greeting(2));
+        assert_eq!(
+            first(&[greeting(9), greeting(2), greeting(5)]),
+            Cursor::Greeting(2)
+        );
         assert_eq!(first(&[]), Cursor::End);
     }
 
