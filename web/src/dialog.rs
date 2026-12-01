@@ -190,7 +190,7 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
 
     let items = html_elements(
         &dialog
-            .query_selector_all(&dialog_focusable_selector())
+            .query_selector_all(dialog_focusable_selector())
             .ok()?,
     );
     let outside = !dialog.contains(Some(active.as_ref()));
