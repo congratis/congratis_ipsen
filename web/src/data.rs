@@ -145,7 +145,7 @@ pub(crate) fn reconcile_campaigns(
 }
 
 pub(crate) async fn load_campaigns(state: AppState) {
-    if !matches!(state.admin.campaigns.get_cloned(), Remote::Ready { .. }) {
+    if state.admin.campaigns.lock_ref().data().is_none() {
         state.admin.campaigns.set(Remote::Loading);
     }
     let result = get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await;
@@ -196,10 +196,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
 }
 
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    if !matches!(
-        state.admin.campaign_participants.get_cloned(),
-        Remote::Ready { .. }
-    ) {
+    if state.admin.campaign_participants.lock_ref().data().is_none() {
         state.admin.campaign_participants.set(Remote::Loading);
     }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
