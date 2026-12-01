@@ -3,7 +3,7 @@
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
 use crate::prelude::*;
-use crate::presentation::{next, position, Cursor};
+use crate::presentation::{next, position, Cursor, SLIDE_MS};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::participant::own_ornament;
@@ -86,6 +86,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             let greetings = state.greetings.clone();
             let cursor = state.presentation.cursor.clone();
             let paused = state.presentation.paused.clone();
+            let remaining = state.presentation.remaining_ms.clone();
             map_ref! {
                 let greetings = greetings.signal_cloned(),
                 let cursor = cursor.signal() => {
@@ -95,6 +96,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                         .attr("aria-label", "Прогресс презентации")
                         .children((0..count).map(|segment| {
                             let paused = paused.clone();
+                            let remaining = remaining.clone();
                             html!("div", {
                                 .class(styles::progress_segment())
                                 .child(html!("span", {
@@ -103,6 +105,10 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                                     .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
                                     .apply_if(segment < index, |b| b.style("width", "100%"))
                                     .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
+                                    // Negative delay restores the elapsed portion when the progress DOM is rebuilt.
+                                    .style_signal("animation-delay", remaining.signal().map(|ms| {
+                                        format!("-{}ms", SLIDE_MS.saturating_sub(ms))
+                                    }))
                                 }))
                             })
                         }))
