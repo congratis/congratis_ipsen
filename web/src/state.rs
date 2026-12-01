@@ -85,7 +85,7 @@ pub(crate) fn current_ornament(
     }
 }
 
-/// Форма поздравления участника.
+// Форма поздравления участника.
 session_state!(SubmissionState {
     name: String = String::new(),
     first_name: String = String::new(),
@@ -135,14 +135,14 @@ pub(crate) enum Remote<T> {
     Failed(String),
 }
 
-/// Данные формы входа администратора.
+// Данные формы входа администратора.
 session_state!(LoginForm {
     admin_name: String = String::new(),
     admin_password: String = String::new(),
     logging_in: bool = false,
 });
 
-/// Данные формы создания кампании.
+// Данные формы создания кампании.
 session_state!(CampaignForm {
     campaign_name: String = String::new(),
     campaign_size: i16 = 20,
