@@ -1,7 +1,7 @@
 //! Онлайн-присутствие через WebSocket.
 
 use crate::prelude::*;
-use crate::state::{AppState, Remote};
+use crate::state::AppState;
 
 pub(crate) struct PresenceConnection {
     pub(crate) socket: WebSocket,
