@@ -6,6 +6,7 @@ use crate::prelude::*;
 use crate::presentation::{next, position, Cursor};
 use crate::state::AppState;
 use crate::styles;
+use futures_signals::signal::Signal;
 use crate::views::participant::own_ornament;
 
 pub(super) enum Slide<'a> {
@@ -39,23 +40,17 @@ pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_>
 }
 
 impl Slide<'_> {
-    /// (заголовок, текст, счётчик)
-    fn texts(&self, index: usize, count: usize) -> (String, String, String) {
+    /// Заголовок и текст содержимого слайда.
+    fn texts(&self) -> (String, String) {
         match self {
-            Slide::Greeting(g) => (
-                g.display_name.clone(),
-                g.message.clone(),
-                format!("Поздравление {} из {}", index + 1, count),
-            ),
+            Slide::Greeting(g) => (g.display_name.clone(), g.message.clone()),
             Slide::Empty => (
                 "Ёлка ждёт добрых слов".into(),
                 "Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания.".into(),
-                "Пока пусто".into(),
             ),
             Slide::Finale => (
                 "С Новым годом!".into(),
                 "Спасибо, что поделились теплом и сделали этот год чуточку светлее.".into(),
-                format!("Все {count} поздравлений просмотрены"),
             ),
         }
     }
@@ -63,36 +58,46 @@ impl Slide<'_> {
 
 pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
     let greetings = state.greetings.get_cloned();
-    let count = greetings.len();
-    let index = position(&greetings, cursor);
     let content = slide_content(&greetings, cursor);
     let author = match &content {
         Slide::Greeting(greeting) => Some(*greeting),
         _ => None,
     };
     let finale = matches!(content, Slide::Finale);
-    let (title, message, counter) = content.texts(index, count);
-    let paused = state.presentation.paused.clone();
+    let (title, message) = content.texts();
 
     html!("div", {
         .class(styles::presentation_content(finale))
         .apply_if(finale, |b| b.attr("data-testid", "presentation-finale"))
-        .child(html!("div", {
-            .class(styles::presentation_progress())
-            .attr("aria-label", "Прогресс презентации")
-            .children((0..count).map(|segment| {
-                html!("div", {
-                    .class(styles::progress_segment())
-                    .child(html!("span", {
-                        .class(styles::progress_fill())
-                        .attr("data-testid", "presentation-progress-fill")
-                        .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
-                        .apply_if(segment < index, |b| b.style("width", "100%"))
-                        .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
+        .child_signal({
+            let greetings = state.greetings.clone();
+            let cursor = state.presentation.cursor.clone();
+            let paused = state.presentation.paused.clone();
+            map_ref! {
+                let greetings = greetings.signal_cloned(),
+                let cursor = cursor.signal() => {
+                    let count = greetings.len();
+                    let index = position(greetings, *cursor);
+                    Some(html!("div", {
+                        .class(styles::presentation_progress())
+                        .attr("aria-label", "Прогресс презентации")
+                        .children((0..count).map(|segment| {
+                            let paused = paused.clone();
+                            html!("div", {
+                                .class(styles::progress_segment())
+                                .child(html!("span", {
+                                    .class(styles::progress_fill())
+                                    .attr("data-testid", "presentation-progress-fill")
+                                    .apply_if(segment == index, |b| b.class(styles::progress_fill_running()))
+                                    .apply_if(segment < index, |b| b.style("width", "100%"))
+                                    .style_signal("animation-play-state", paused.signal().map(|p| p.then_some("paused")))
+                                }))
+                            })
+                        }))
                     }))
-                })
-            }))
-        }))
+                }
+            }
+        })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
         .apply_if(author.is_some(), |b| b.child(greeting_author(author.unwrap())))
         .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text(&title)}))
@@ -101,7 +106,25 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             .apply_if(author.is_some(), |b| b.class(styles::presentation_quote()))
             .text(&message)
         }))
-        .child(html!("div", {.class(styles::presentation_counter()).text(&counter)}))
+        .child(html!("div", {
+            .class(styles::presentation_counter())
+            .text_signal({
+                let greetings = state.greetings.clone();
+                let cursor = state.presentation.cursor.clone();
+                map_ref! {
+                    let greetings = greetings.signal_cloned(),
+                    let cursor = cursor.signal() => {
+                        let count = greetings.len();
+                        let index = position(greetings, *cursor);
+                        match slide_content(greetings, *cursor) {
+                            Slide::Greeting(_) => format!("Поздравление {} из {}", index + 1, count),
+                            Slide::Empty => "Пока пусто".to_owned(),
+                            Slide::Finale => format!("Все {count} поздравлений просмотрены"),
+                        }
+                    }
+                }
+            })
+        }))
         .apply(|b| match author {
             Some(greeting) => b.child(like_slot(state, greeting.ornament_number)),
             None => b,
