@@ -287,7 +287,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                                 admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await?;
                                 if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
                                     current.admin.selected_campaign.set(None);
-                                    current.admin.campaign_participants.set(None);
+                                    current.admin.campaign_participants.set(crate::state::Remote::Loading);
                                 }
                                 load_campaigns(current.clone()).await;
                                 close_dialog(&current, &dialog_id);
@@ -370,33 +370,24 @@ fn focus_campaign_heading() {
 }
 
 pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
+    let notice_hidden = Mutable::new(false);
+    let notice_state = state.clone();
     html!("section", {
         .class(styles::adm_campaign_list())
         .child(html!("h2", {.class(styles::adm_list_title()).text("Кампании")}))
-        .child_signal(map_ref! {
-            let campaigns = state.admin.campaigns.signal_cloned(),
-            let error = state.admin.campaigns_error.message.signal_cloned(),
-            let hidden = state.admin.campaigns_error.hidden.signal() => (campaigns.clone(), error.clone(), *hidden)
-        }.map(clone!(state => move |(campaigns, error, hidden)| {
-            if campaigns.is_some() {
-                error.as_ref().map(|error| {
-                    let error = error.clone();
-                    let retry_state = state.clone();
-                    let hide_state = state.clone();
-                    crate::views::admin::feedback::stale_data_notice(
-                        "Не удалось обновить кампании",
-                        error,
-                        hidden,
-                        move || {
-                            let current = retry_state.clone();
-                            spawn_local(async move { load_campaigns(current).await; });
-                        },
-                        move || hide_state.admin.campaigns_error.hidden.set(true),
-                    )
-                })
-            } else {
-                None
-            }
+        .child_signal(state.admin.campaigns.signal_cloned().map(clone!(notice_hidden, notice_state => move |remote| {
+            crate::views::admin::feedback::remote_notice(
+                &remote,
+                "Не удалось загрузить кампании",
+                &notice_hidden,
+                {
+                    let state = notice_state.clone();
+                    move || {
+                        let current = state.clone();
+                        spawn_local(async move { load_campaigns(current).await; });
+                    }
+                },
+            )
         })))
         .child(html!("input", {
             .class(styles::adm_search_input())
@@ -411,32 +402,16 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
             }))
         }))
         .child_signal(map_ref! {
-            let campaigns = state.admin.campaigns.signal_cloned(),
-            let query = search.signal_cloned(),
-            let error = state.admin.campaigns_error.message.signal_cloned(),
-            let hidden = state.admin.campaigns_error.hidden.signal() => (campaigns.clone(), query.clone(), error.clone(), *hidden)
-        }.map(clone!(state => move |(campaigns, query, error, hidden)| {
-            Some(match campaigns {
-                None => {
-                    if let Some(error) = error.as_ref() {
-                        let error = error.clone();
-                        let retry_state = state.clone();
-                        let hide_state = state.clone();
-                        crate::views::admin::feedback::load_error(
-                            "Не удалось загрузить кампании",
-                            error,
-                            hidden,
-                            move || {
-                            let current = retry_state.clone();
-                            spawn_local(async move { load_campaigns(current).await; });
-                        },
-                            move || hide_state.admin.campaigns_error.hidden.set(true),
-                        )
-                    } else {
-                        html!("p", {.class(styles::muted()).text("Загружаем кампании…")})
-                    }
-                },
-                Some(items) if items.is_empty() => html!("section", {
+            let remote = state.admin.campaigns.signal_cloned(),
+            let query = search.signal_cloned() => (remote.clone(), query.clone())
+        }.map(clone!(state => move |(remote, query)| {
+            Some(match remote {
+                crate::state::Remote::Loading => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
+                crate::state::Remote::Failed(_) => crate::views::admin::feedback::empty_state(
+                    "Не удалось загрузить кампании",
+                    "Повторите загрузку с помощью кнопки выше.",
+                ),
+                crate::state::Remote::Ready { data: items, .. } if items.is_empty() => html!("section", {
                     .class(styles::adm_empty_state())
                     .child(html!("strong", {.text("Пока нет кампаний")}))
                     .child(html!("p", {.text("Создай новую кампанию, чтобы выпустить персональные приглашения.")}))
@@ -450,18 +425,13 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                         }))
                     }))
                 }),
-                Some(items) => {
+                crate::state::Remote::Ready { data: items, .. } => {
                     let filtered = filter_campaigns(&items, &query);
                     if filtered.is_empty() {
                         crate::views::admin::feedback::empty_state("Ничего не найдено", "Измени поисковый запрос или очисти поле поиска.")
                     } else {
-                        let cards = filtered.into_iter()
-                            .map(|campaign| campaign_card(state.clone(), campaign))
-                            .collect::<Vec<_>>();
-                        html!("div", {
-                            .class(styles::adm_campaign_grid())
-                            .children(cards)
-                        })
+                        let cards = filtered.into_iter().map(|campaign| campaign_card(state.clone(), campaign)).collect::<Vec<_>>();
+                        html!("div", {.class(styles::adm_campaign_grid()).children(cards)})
                     }
                 }
             })
