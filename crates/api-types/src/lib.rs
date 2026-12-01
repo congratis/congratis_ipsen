@@ -185,7 +185,7 @@ pub mod presence {
     use serde::{Deserialize, Serialize};
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-    #[serde(tag = "kind", rename_all = "lowercase")]
+    #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
     pub enum PresenceMsg {
         Count {
             online_count: usize,
