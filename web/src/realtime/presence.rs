@@ -99,10 +99,10 @@ mod tests {
             r#"{"kind":"presence","campaign_id":"campaign-a","ornament_number":12,"online_count":3}"#
         )
         .is_err());
-        assert!(serde_json::from_str::<PresenceMsg>(
-            r#"{"kind":"unexpected","online_count":3}"#
-        )
-        .is_err());
+        assert!(
+            serde_json::from_str::<PresenceMsg>(r#"{"kind":"unexpected","online_count":3}"#)
+                .is_err()
+        );
         assert!(serde_json::from_str::<PresenceMsg>(
             r#"{"kind":"presence","campaign_id":"campaign-a","ornament_number":12,"online":true,"fillingg":true,"online_count":3}"#
         )
