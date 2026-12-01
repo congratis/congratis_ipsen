@@ -48,7 +48,13 @@ fn dialog(state: &AppState) -> Dom {
             .style("--slide-ms", &format!("{SLIDE_MS}ms"))
             .child(controls::tap_zone(true, "Предыдущее поздравление", state, step_prev))
             .child(controls::tap_zone(false, "Следующее поздравление", state, step_next))
-            .child_signal(state.presentation.playback.signal().map(|playback| playback.cursor).dedupe().map(clone!(state => move |cursor| {
+            .child_signal(map_ref! {
+                let playback = state.presentation.playback.signal(),
+                let greetings = state.greetings.signal_cloned() =>
+                    (playback.cursor, slide::slide_key(&greetings, playback.cursor))
+            }
+            .dedupe_cloned()
+            .map(clone!(state => move |(cursor, _slide_key)| {
                 let heading_was_focused = web_sys::window()
                     .and_then(|window| window.document())
                     .and_then(|document| document.active_element())
