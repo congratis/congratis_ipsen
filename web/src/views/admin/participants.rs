@@ -428,6 +428,7 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
             .text("Копировать текст напоминания")
             .event(clone!(state, reminder => move |_: events::Click| {
                 let current = state.clone();
+                let reminder = reminder.clone();
                 spawn_local(async move {
                     set_note(
                         &current,
