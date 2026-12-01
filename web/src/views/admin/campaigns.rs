@@ -190,16 +190,15 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
     let campaign_id = campaign.id.clone();
     let campaign_name = campaign.name.clone();
     let invitation_count = campaign.participant_count;
-    let participants = state.admin.campaign_participants.get_cloned();
+    let participants = match state.admin.campaign_participants.get_cloned() {
+        crate::state::Remote::Ready { data, .. } => Some(data),
+        _ => None,
+    };
     let stats = participants
         .as_deref()
         .map(CampaignStats::from)
         .unwrap_or_default();
-    let greeting_count = if participants.is_some() {
-        stats.greetings
-    } else {
-        campaign.submitted_count
-    };
+    let greeting_count = if participants.is_some() { stats.greetings } else { campaign.submitted_count };
     let photo_count = stats.photos;
     let likes = stats.likes;
     let dialog_id = format!("delete-campaign-{campaign_id}");
