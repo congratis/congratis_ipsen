@@ -241,7 +241,7 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
 
     sqlx::query(
         "INSERT INTO event_outbox (campaign_id, event_type, payload)
-         VALUES ('pg1-schema-probe', 'probe', '{}'::jsonb)",
+         VALUES ('pg1-schema-probe', 'probe', '{\"campaign_id\":\"pg1-schema-probe\"}'::jsonb)",
     )
     .execute(&mut *tx)
     .await?;
@@ -301,12 +301,22 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
             (SELECT count(*) FROM greetings WHERE campaign_id = 'pg1-schema-probe'),
             (SELECT count(*) FROM greeting_likes WHERE campaign_id = 'pg1-schema-probe'),
             (SELECT count(*) FROM auth_sessions WHERE id = repeat('5', 64)),
-            (SELECT count(*) FROM event_outbox WHERE campaign_id = 'pg1-schema-probe')",
+            (SELECT count(*) FROM event_outbox WHERE campaign_id = 'pg1-schema-probe' AND payload->>'campaign_id' = 'pg1-schema-probe')",
     )
     .fetch_one(&mut *tx)
     .await?;
-    if campaign_cascade_counts != (0, 0, 0, 0, 0) {
-        bail!("campaign cascade failed to remove dependent rows: {campaign_cascade_counts:?}");
+    if campaign_cascade_counts != (0, 0, 0, 0, 1) {
+        bail!("campaign cascade did not clean dependent rows while preserving the outbox event: {campaign_cascade_counts:?}");
+    }
+
+    let preserved_outbox_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM event_outbox
+         WHERE campaign_id IS NULL AND payload->>'campaign_id' = 'pg1-schema-probe'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if preserved_outbox_count != 1 {
+        bail!("campaign deletion discarded a durable outbox event");
     }
 
     let admin_session_after_campaign_delete: i64 =
