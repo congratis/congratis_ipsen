@@ -34,6 +34,17 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
         .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
             let (state, active_tab) = (state.clone(), active_tab.clone());
             selected.map(move |campaign| {
+                let default_tab = match campaign.phase {
+                    congratis_api_types::campaigns::CampaignPhase::Writing => AdminTab::Participants,
+                    congratis_api_types::campaigns::CampaignPhase::Voting => AdminTab::PhaseOverview,
+                    congratis_api_types::campaigns::CampaignPhase::Presentation => AdminTab::Leaderboard,
+                };
+                let allowed_tab = match campaign.phase {
+                    congratis_api_types::campaigns::CampaignPhase::Writing => matches!(active_tab.get(), AdminTab::Participants | AdminTab::Invitations | AdminTab::Settings),
+                    congratis_api_types::campaigns::CampaignPhase::Voting => matches!(active_tab.get(), AdminTab::PhaseOverview | AdminTab::Settings),
+                    congratis_api_types::campaigns::CampaignPhase::Presentation => matches!(active_tab.get(), AdminTab::Leaderboard | AdminTab::Settings),
+                };
+                if !allowed_tab { active_tab.set(default_tab); }
                 let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
                 let campaign_ctx = CampaignCtx { state: state.clone(), id: campaign_id.clone() };
                 let campaign_for_tabs = campaign.clone();
@@ -63,11 +74,12 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             .attr("id", "campaign-tabpanel")
                             .attr("role", "tabpanel")
                             .attr("tabindex", "0")
-                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab)))
+                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab, campaign_for_tabs.phase)))
                             .child(match tab {
                                 AdminTab::Participants => participants_tab(campaign_ctx.clone()),
                                 AdminTab::Invitations => invitations_tab(campaign_ctx.clone()),
-                                AdminTab::Leaderboard => leaderboard_tab(campaign_ctx.clone()),
+                                AdminTab::PhaseOverview => voting_phase_tab(&campaign_for_tabs),
+                                AdminTab::Leaderboard => presentation_results_tab(&campaign_for_tabs),
                                 AdminTab::Settings => settings_tab(&state, &campaign_for_tabs),
                             })
                         }))
@@ -234,60 +246,65 @@ fn invitation_issued_date(timestamp: i64) -> String {
     format!("выдана {} {month}", date.get_date())
 }
 
-fn leaderboard_tab(ctx: CampaignCtx) -> Dom {
-    let state = ctx.state.clone();
-    html!("div", {
-        .child_signal(remote_list(
-            state.admin.campaign_participants.signal_cloned(),
-            "Загружаем рейтинг…",
-            |_| crate::views::admin::feedback::empty_state("Не удалось загрузить рейтинг", "Повторите загрузку с помощью кнопки выше."),
-            ranking_empty_state,
-            move |items| {
-                let ranked = ranking(items);
-                if ranked.is_empty() {
-                    ranking_empty_state()
-                } else {
-                    html!("div", {
-                        .class(styles::adm_leaderboard())
-                        .children(ranked.into_iter().enumerate().map(|(index, participant)| {
-                            let name = participant
-                                .display_name()
-                                .map(str::to_owned)
-                                .unwrap_or_else(|| format!("Шар №{}", participant.ornament_number));
-                            let avatar = participant.avatar_url();
-                            html!("article", {
-                                .class(styles::adm_leaderboard_row())
-                                .child(html!("span", {
-                                    .class(styles::adm_leaderboard_rank())
-                                    .text(&(index + 1).to_string())
-                                }))
-                                .child(avatar_dom(
-                                    participant.surname.as_deref().unwrap_or(""),
-                                    participant.first_name.as_deref().unwrap_or(""),
-                                    avatar,
-                                ))
-                                .child(html!("strong", {
-                                    .class(styles::adm_leaderboard_name())
-                                    .text(&name)
-                                }))
-                                .child(html!("b", {
-                                    .class(styles::adm_like_count())
-                                    .child(html!("span", {
-                                    .style("display", "inline-flex")
-                                    .style("align-items", "center")
-                                    .style("gap", "5px")
-                                    .child(icon(Icon::Heart))
-                                    .child(html!("span", {
-                                        .text(&participant.like_count.to_string())
-                                    }))
-                                }))
-                                }))
-                            })
-                        }))
-                    })
-                }
-            },
-        ))
+fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
+    html!("section", {
+        .class(styles::adm_empty_state())
+        .attr("data-testid", "admin-voting-phase-panel")
+        .attr("data-phase", "voting")
+        .child(html!("div", {
+            .class(styles::eyebrow())
+            .text("ЭТАП 2 ИЗ 3 · VOTING")
+        }))
+        .child(html!("h2", {
+            .style("margin", "0")
+            .text("Анонимное голосование")
+        }))
+        .child(html!("p", {
+            .style("margin", "0")
+            .text(&format!(
+                "В кампании отправлено поздравлений: {} из {}.",
+                campaign.submitted_count, campaign.participant_count
+            ))
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .text("Список участников и приглашения скрыты на время голосования. Администратор не может сопоставлять анонимные карточки с их авторами или видеть распределение голосов.")
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .text("Административный мониторинг бюджета голосов и хода голосования пока не поддержан отдельным API.")
+        }))
+    })
+}
+
+fn presentation_results_tab(campaign: &CampaignAdminItem) -> Dom {
+    html!("section", {
+        .class(styles::adm_empty_state())
+        .attr("data-testid", "admin-presentation-results-panel")
+        .attr("data-phase", "presentation")
+        .child(html!("div", {
+            .class(styles::eyebrow())
+            .text("ЭТАП 3 ИЗ 3 · PRESENTATION")
+        }))
+        .child(html!("h2", {
+            .style("margin", "0")
+            .text("Итоги кампании")
+        }))
+        .child(html!("p", {
+            .style("margin", "0")
+            .text(&format!(
+                "Отправлено поздравлений: {} из {}.",
+                campaign.submitted_count, campaign.participant_count
+            ))
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .text("Итоговый рейтинг появится здесь после реализации административного API результатов. Сейчас доступный leaderboard привязан к сессии участника и не может безопасно использоваться для произвольной выбранной кампании.")
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .text("Данные о лайках не подменяются нулями и не рассчитываются по неполной административной проекции.")
+        }))
     })
 }
 
@@ -345,11 +362,16 @@ fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) 
     })
 }
 
-fn admin_tab_index(tab: AdminTab) -> usize {
-    ADMIN_TAB_OPTIONS
-        .iter()
-        .position(|(option, _)| *option == tab)
-        .unwrap_or_default()
+fn admin_tab_index(
+    tab: AdminTab,
+    phase: congratis_api_types::campaigns::CampaignPhase,
+) -> usize {
+    let options: &[(AdminTab, &str)] = match phase {
+        congratis_api_types::campaigns::CampaignPhase::Writing => &ADMIN_WRITING_TAB_OPTIONS,
+        congratis_api_types::campaigns::CampaignPhase::Voting => &ADMIN_VOTING_TAB_OPTIONS,
+        congratis_api_types::campaigns::CampaignPhase::Presentation => &ADMIN_PRESENTATION_TAB_OPTIONS,
+    };
+    options.iter().position(|(option, _)| *option == tab).unwrap_or_default()
 }
 
 const ADMIN_TAB_OPTIONS: [(AdminTab, &str); 4] = [
@@ -365,16 +387,25 @@ const ADMIN_WRITING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
     (AdminTab::Settings, "Настройки"),
 ];
 
+const ADMIN_VOTING_TAB_OPTIONS: [(AdminTab, &str); 2] = [
+    (AdminTab::PhaseOverview, "Голосование"),
+    (AdminTab::Settings, "Настройки"),
+];
+
+const ADMIN_PRESENTATION_TAB_OPTIONS: [(AdminTab, &str); 2] = [
+    (AdminTab::Leaderboard, "Результаты"),
+    (AdminTab::Settings, "Настройки"),
+];
+
 fn tab_bar(
     active: &Mutable<AdminTab>,
     phase: congratis_api_types::campaigns::CampaignPhase,
 ) -> Dom {
-    let options: &[(AdminTab, &str)] =
-        if phase == congratis_api_types::campaigns::CampaignPhase::Writing {
-            &ADMIN_WRITING_TAB_OPTIONS
-        } else {
-            &ADMIN_TAB_OPTIONS
-        };
+    let options: &[(AdminTab, &str)] = match phase {
+        congratis_api_types::campaigns::CampaignPhase::Writing => &ADMIN_WRITING_TAB_OPTIONS,
+        congratis_api_types::campaigns::CampaignPhase::Voting => &ADMIN_VOTING_TAB_OPTIONS,
+        congratis_api_types::campaigns::CampaignPhase::Presentation => &ADMIN_PRESENTATION_TAB_OPTIONS,
+    };
     choice_group(
         "Разделы кампании",
         options,
