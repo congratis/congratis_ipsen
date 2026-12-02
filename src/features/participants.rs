@@ -60,12 +60,23 @@ pub(crate) async fn admin_campaign_participants(
     if session.role != "admin" {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
-    let campaign = state.store.get_campaign(&campaign_id).await.map_err(|error| {
-        tracing::error!(?error, campaign_id = %campaign_id, "participant campaign phase lookup failed");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить кампанию")
-    })?.ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
+    let campaign = state
+        .store
+        .get_campaign(&campaign_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "participant campaign phase lookup failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить кампанию",
+            )
+        })?
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
     if campaign.phase == "voting" {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Список участников скрыт во время голосования"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Список участников скрыт во время голосования",
+        ));
     }
     let participants = services::admin::list_campaign_participants(&state.store, &campaign_id)
         .await
