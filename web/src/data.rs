@@ -3,6 +3,7 @@
 use crate::api::{get_json, post_json, ApiError};
 use crate::avatars::preload_avatar_images;
 use crate::models::{CampaignAdminItem, CampaignSummary, LikeResponse, Participant};
+use congratis_api_types::greetings::GreetingsResponse;
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
@@ -116,7 +117,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     });
 
     let result = post_json::<LikeResponse>(
-        &format!("/api/greetings/{ornament_number}/like"),
+        &format!("/api/greetings/{}/like", previous.id),
         &serde_json::json!({}),
         Some(&csrf),
     )
@@ -153,9 +154,10 @@ pub(crate) async fn refresh_leaderboard(state: AppState) {
 }
 
 pub(crate) async fn load_greetings(state: AppState) {
-    let result = get_json::<Vec<Greeting>>("/api/greetings").await;
-    if let Some(items) = report(&state, "Не удалось загрузить поздравления", result)
+    let result = get_json::<GreetingsResponse>("/api/greetings").await;
+    if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
+        let items = response.items;
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
         let items = merge_greetings(items, state.greetings.get_cloned());
@@ -346,6 +348,7 @@ mod reducer_tests {
 
     fn greeting(number: i16, message: &str) -> Greeting {
         Greeting {
+            id: format!("test-greeting-{number}"),
             ornament_number: number,
             display_name: format!("Participant {number}"),
             surname: String::new(),
@@ -354,6 +357,7 @@ mod reducer_tests {
             message: message.to_owned(),
             like_count: 0,
             liked_by_me: false,
+            is_mine: false,
         }
     }
 
