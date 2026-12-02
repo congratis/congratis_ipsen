@@ -531,7 +531,13 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
                     .and_then(serde_json::Value::as_str)
                     != Some("Surname 1 First 1")
             {
-                bail!("dispatched outbox event did not preserve the committed greeting payload");
+                bail!(
+                    "dispatched outbox event mismatch: id={} notified_id={} type={} payload={}",
+                    event.id,
+                    notified_id,
+                    event.event_type,
+                    event.payload
+                );
             }
             let dispatched_at: Option<chrono::DateTime<Utc>> =
                 sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
