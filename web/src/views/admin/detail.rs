@@ -15,6 +15,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
     let title = campaign.name.clone();
     let participants_state = state.clone();
     let system = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
+    let phase = campaign.phase;
     html!("section", {
         .attr("data-phase", campaign.phase.as_str())
         .class(styles::adm_detail())
@@ -64,11 +65,13 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                 .child(html!("button", {
                     .class(styles::adm_header_button())
                     .text("Обновить")
-                    .event(clone!(participants_state, campaign_id => move |_: events::Click| {
+                    .event(clone!(participants_state, campaign_id, phase => move |_: events::Click| {
                         let current = participants_state.clone();
                         let id = campaign_id.clone();
                         spawn_local(async move {
-                            load_campaign_participants(current.clone(), &id).await;
+                            if phase != CampaignPhase::Voting {
+                                load_campaign_participants(current.clone(), &id).await;
+                            }
                             load_campaigns(current).await;
                         });
                     }))
@@ -82,28 +85,27 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                 campaign.participant_count,
             ))
         })
+        .apply_if(campaign.phase == CampaignPhase::Voting, |builder| {
+            builder.child(voting_phase_panel(campaign.submitted_count, campaign.participant_count))
+        })
+        .apply_if(campaign.phase == CampaignPhase::Presentation, |builder| {
+            builder.child(presentation_phase_panel(campaign.submitted_count, campaign.participant_count))
+        })
         .child(html!("div", {
             .class(styles::adm_kpis())
             .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
-            .child_signal(remote_list_with_loading(
-                state.admin.campaign_participants.signal_cloned(),
-                || kpi("Открыли ссылку", "—"),
-                || kpi("Открыли ссылку", "0"),
-                |items| {
-                    let stats = CampaignStats::from(items.as_slice());
-                    kpi("Открыли ссылку", &stats.activated.to_string())
-                },
-            ))
-            .child(kpi("Онлайн", &campaign.online_count.to_string()))
-            .child_signal(remote_list_with_loading(
-                state.admin.campaign_participants.signal_cloned(),
-                || kpi("Всего лайков", "—"),
-                || kpi("Всего лайков", "0"),
-                |items| {
-                    let stats = CampaignStats::from(items.as_slice());
-                    kpi("Всего лайков", &stats.likes.to_string())
-                },
-            ))
+            .apply_if(campaign.phase == CampaignPhase::Writing, |builder| {
+                builder.child_signal(remote_list_with_loading(
+                    state.admin.campaign_participants.signal_cloned(),
+                    || kpi("Открыли ссылку", "—"),
+                    || kpi("Открыли ссылку", "0"),
+                    |items| {
+                        let stats = CampaignStats::from(items.as_slice());
+                        kpi("Открыли ссылку", &stats.activated.to_string())
+                    },
+                ))
+            })
+
         }))
     })
 }
@@ -113,6 +115,56 @@ const MIN_GREETINGS_FOR_VOTING: usize = 3;
 fn writing_readiness(submitted: usize, total: usize) -> (usize, usize, bool) {
     let submitted = submitted.min(total);
     (submitted, total, submitted >= MIN_GREETINGS_FOR_VOTING)
+}
+
+fn voting_phase_panel(submitted: usize, total: usize) -> Dom {
+    html!("section", {
+        .class(styles::adm_kpi())
+        .attr("data-testid", "admin-voting-phase-summary")
+        .attr("data-phase", "voting")
+        .style("display", "grid")
+        .style("gap", "10px")
+        .style("margin-bottom", "18px")
+        .style("padding", "18px")
+        .style("text-align", "left")
+        .child(html!("div", {.class(styles::eyebrow()).text("ЭТАП 2 ИЗ 3 · VOTING")}))
+        .child(html!("h2", {.style("margin", "0").text("Идёт анонимное голосование")}))
+        .child(html!("p", {
+            .class(styles::muted())
+            .style("margin", "0")
+            .text(&format!("В голосовании участвуют {} поздравлений.", submitted.min(total)))
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .style("margin", "0")
+            .text("Имена, список участников и распределение лайков не доступны администратору — это сохраняет анонимность.")
+        }))
+    })
+}
+
+fn presentation_phase_panel(submitted: usize, total: usize) -> Dom {
+    html!("section", {
+        .class(styles::adm_kpi())
+        .attr("data-testid", "admin-presentation-phase-summary")
+        .attr("data-phase", "presentation")
+        .style("display", "grid")
+        .style("gap", "10px")
+        .style("margin-bottom", "18px")
+        .style("padding", "18px")
+        .style("text-align", "left")
+        .child(html!("div", {.class(styles::eyebrow()).text("ЭТАП 3 ИЗ 3 · PRESENTATION")}))
+        .child(html!("h2", {.style("margin", "0").text("Презентация итогов")}))
+        .child(html!("p", {
+            .class(styles::muted())
+            .style("margin", "0")
+            .text(&format!("В кампании отправлено поздравлений: {} из {}.", submitted.min(total), total))
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .style("margin", "0")
+            .text("Административный API итогового рейтинга пока отсутствует; отображение результатов не подменяется неполными данными.")
+        }))
+    })
 }
 
 fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
