@@ -110,7 +110,7 @@ test("writing phase shows the participant's own greeting without the team feed o
   await page.route("**/api/campaign", route => route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 1, campaign_name: "Зимняя кампания" })
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 7, campaign_name: "Зимняя кампания" })
   }));
   await page.route("**/api/greetings", route => route.fulfill({
     status: 200,
@@ -130,7 +130,7 @@ test("writing phase shows the participant's own greeting without the team feed o
   await expect(page.locator("[data-testid=writing-greeting]")).toContainText("Пусть новый год принесёт радость!");
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
-  await expect(page.locator("[data-testid=writing-progress]")).toContainText("1 из 20");
+  await expect(page.locator("[data-testid=writing-progress]")).toContainText("7 из 20");
 });
 
 test("writing phase lets a participant open the greeting form while their ornament is empty", async ({ page }) => {
