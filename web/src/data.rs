@@ -63,6 +63,20 @@ pub(crate) fn merge_greetings(fetched: Vec<Greeting>, live: Vec<Greeting>) -> Ve
         .collect()
 }
 
+/// Не переносит live-элементы между разными фазами: номера шаров в Voting
+/// синтетические, а в Presentation соответствуют настоящим участникам.
+fn merge_phase_greetings(
+    fetched: Vec<Greeting>,
+    live: Vec<Greeting>,
+    same_phase: bool,
+) -> Vec<Greeting> {
+    if same_phase {
+        merge_greetings(fetched, live)
+    } else {
+        fetched
+    }
+}
+
 /// Переносит выбранные realtime-поля со старого снимка на соответствующие свежие записи.
 pub(crate) fn carry_over<T, K>(
     fresh: Vec<T>,
@@ -154,6 +168,11 @@ pub(crate) async fn load_greetings(state: AppState) {
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
     if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
+        let previous_phase = state
+            .greetings_projection
+            .get_cloned()
+            .map(|previous| previous.phase());
+        let same_phase = previous_phase == Some(response.phase());
         state.greetings_projection.set_neq(Some(response.clone()));
         let is_presentation = matches!(&response, GreetingsResponse::Presentation { .. });
         let items: Vec<Greeting> = match response {
@@ -208,7 +227,7 @@ pub(crate) async fn load_greetings(state: AppState) {
         };
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
-        let items = merge_greetings(items, state.greetings.get_cloned());
+        let items = merge_phase_greetings(items, state.greetings.get_cloned(), same_phase);
         // Campaign summary is authoritative for the total. In writing, the greeting
         // projection intentionally contains only this participant's own greeting.
         // Start image requests before the participant opens a filled ornament.
@@ -395,7 +414,10 @@ pub(crate) async fn load_campaign(state: AppState) {
 
 #[cfg(test)]
 mod reducer_tests {
-    use super::{apply_like, carry_over, merge_greetings, reconcile_campaigns, toggled, upsert};
+    use super::{
+        apply_like, carry_over, merge_greetings, merge_phase_greetings, reconcile_campaigns,
+        toggled, upsert,
+    };
     use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
 
     fn greeting(number: i16, message: &str) -> Greeting {
@@ -429,6 +451,22 @@ mod reducer_tests {
             vec![1, 2, 3]
         );
         assert_eq!(merged[1].message, "snapshot");
+    }
+
+    #[test]
+    fn phase_transition_discards_live_items_from_the_previous_projection() {
+        let fetched = vec![greeting(1, "presentation")];
+        let stale_voting = vec![greeting(1, "anonymous"), greeting(2, "old extra")];
+
+        let merged = merge_phase_greetings(fetched.clone(), stale_voting.clone(), false);
+        assert_eq!(merged, fetched);
+
+        let same_phase = merge_phase_greetings(fetched, stale_voting, true);
+        assert_eq!(
+            same_phase.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(same_phase[0].message, "presentation");
     }
 
     #[test]
