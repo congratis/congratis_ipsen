@@ -181,7 +181,6 @@ impl PgOutboxDispatcher {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{enqueue_outbox_event, OUTBOX_CHANNEL};
@@ -241,9 +240,12 @@ mod tests {
                 .await
                 .expect("check rolled back outbox row");
         assert_eq!(rolled_back_count, 0);
-        assert!(tokio::time::timeout(Duration::from_millis(150), listener.recv())
-            .await
-            .is_err(), "rollback must not publish a notification");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), listener.recv())
+                .await
+                .is_err(),
+            "rollback must not publish a notification"
+        );
 
         let mut committed = pool.begin().await.expect("begin commit transaction");
         let committed_id = enqueue_outbox_event(
