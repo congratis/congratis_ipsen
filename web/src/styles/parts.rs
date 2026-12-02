@@ -391,6 +391,8 @@ pub(crate) fn progress_fill_running() -> String {
         )],
     )
 }
+/// Reserved for the phase-specific voting/presentation templates.
+#[allow(dead_code)]
 pub(crate) fn presentation_like(liked: bool) -> String {
     let base = "display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:12px auto 0;min-width:76px;padding:10px 18px;border:1px solid #e8c77b88;border-radius:999px;background:#09251edb;color:var(--cream);font-size:18px;font-weight:700;box-shadow:0 5px 18px #0004";
     let media = [Ext::Media("(max-width:760px)", "margin-top:8px")];
@@ -404,6 +406,8 @@ pub(crate) fn presentation_like(liked: bool) -> String {
     }
 }
 
+/// Reserved for the phase-specific voting/presentation templates.
+#[allow(dead_code)]
 pub(crate) fn presentation_like_heart() -> String {
     sx("font-size:36px;line-height:1")
 }
@@ -1027,6 +1031,8 @@ pub(crate) fn feed_like_button() -> String {
 pub(crate) fn feed_like_icon() -> String {
     sx("font-size:20px")
 }
+/// Reserved for the anonymous voting feed.
+#[allow(dead_code)]
 pub(crate) fn feed_like_count() -> String {
     sx("font-size:11px")
 }
