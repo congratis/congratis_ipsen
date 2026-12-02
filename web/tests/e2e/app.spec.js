@@ -1016,7 +1016,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "Презентация" }).click();
+  await page.getByRole("button", { name: "Начать презентацию" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
@@ -1071,7 +1071,7 @@ test("presentation pause freezes progress and resume continues the remaining int
   );
 
   await page.goto("/#invite=valid-invite-token");
-  await page.getByRole("button", { name: "Презентация" }).click();
+  await page.getByRole("button", { name: "Начать презентацию" }).click();
   let dialog = page.getByRole("dialog", { name: "Анна" });
   const fill = dialog.locator("[data-testid=presentation-progress-fill]").first();
   await page.waitForTimeout(700);
@@ -1119,7 +1119,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "Презентация" }).click();
+  await page.getByRole("button", { name: "Начать презентацию" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog).toBeVisible();
@@ -1182,7 +1182,7 @@ test("presentation phase shows results without exposing voting controls", async 
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=presentation-panel]")).toBeVisible();
-  await expect(page.locator("[data-testid=greeting-feed]")).toHaveCount(0);
+  await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
   await page.getByRole("button", { name: "Начать презентацию" }).click();
   const dialog = page.getByRole("dialog", { name: "Анна" });
@@ -1201,7 +1201,7 @@ test("presentation mode handles an empty campaign without starting audio", async
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "Презентация" }).click();
+  await page.getByRole("button", { name: "Начать презентацию" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Ёлка ждёт добрых слов" });
   await expect(dialog).toBeVisible();
