@@ -115,7 +115,7 @@ CREATE INDEX greeting_likes_campaign_voter_idx
 
 CREATE TABLE event_outbox (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    campaign_id TEXT REFERENCES campaigns(id) ON DELETE SET NULL,
     event_type TEXT NOT NULL CHECK (event_type <> ''),
     payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
