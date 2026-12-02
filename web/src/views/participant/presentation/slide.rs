@@ -1,12 +1,10 @@
 //! Содержимое слайда: прогресс-сегменты, текст, лайк, финал.
 
 use super::leaderboard::leaderboard;
-use crate::data::toggle_greeting_like;
 use crate::prelude::*;
 use crate::presentation::{is_paused, now, position, remaining, resolve, Cursor, SLIDE_MS};
 use crate::state::AppState;
 use crate::styles;
-use crate::views::participant::own_ornament;
 
 pub(super) enum Slide<'a> {
     Greeting(&'a Greeting),
@@ -161,10 +159,6 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 .dedupe_cloned()
             })
         }))
-        .apply(|b| match author {
-            Some(greeting) => b.child(like_slot(state, greeting.ornament_number)),
-            None => b,
-        })
         .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(state)))
     })
 }
@@ -286,163 +280,6 @@ mod slide_content_tests {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct LikeView {
-    liked: bool,
-    count: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct LikeUi {
-    disabled: bool,
-    pressed: bool,
-    count: Option<usize>,
-}
-
-/// Извлекает состояние лайка по стабильному номеру поздравления.
-fn like_view_of(items: &[Greeting], number: i16) -> Option<LikeView> {
-    items
-        .iter()
-        .find(|greeting| greeting.ornament_number == number)
-        .map(|greeting| LikeView {
-            liked: greeting.liked_by_me,
-            count: greeting.like_count,
-        })
-}
-
-/// Преобразует состояние данных в полное состояние кнопки.
-fn like_ui(view: Option<LikeView>) -> LikeUi {
-    match view {
-        Some(view) => LikeUi {
-            disabled: false,
-            pressed: view.liked,
-            count: Some(view.count),
-        },
-        None => LikeUi {
-            disabled: true,
-            pressed: false,
-            count: None,
-        },
-    }
-}
-
-/// Лайк под слайдом (или пометка «Это твоё поздравление»).
-fn like_slot(state: &AppState, number: i16) -> Dom {
-    let own = state.user.lock_ref().as_ref().and_then(own_ornament) == Some(number);
-    if own {
-        html!("p", {
-            .class(styles::muted())
-            .text("Это твоё поздравление")
-        })
-    } else {
-        like_button(state, number)
-    }
-}
-
-/// Кнопка создаётся один раз; её состояние обновляется реактивно без замены DOM-узла.
-fn like_button(state: &AppState, number: i16) -> Dom {
-    let ui = state
-        .greetings
-        .signal_ref(move |items| like_view_of(items, number))
-        .map(like_ui)
-        .dedupe()
-        .broadcast();
-
-    let pressed = || ui.signal().map(|view| view.pressed);
-
-    html!("button", {
-        .class_signal(styles::presentation_like(false), pressed().map(|liked| !liked))
-        .class_signal(styles::presentation_like(true), pressed())
-        .prop_signal("disabled", ui.signal().map(|view| view.disabled))
-        .attr_signal("aria-pressed", pressed().map(|liked| Some(if liked { "true" } else { "false" })))
-        .attr("data-testid", "presentation-like")
-        .attr("type", "button")
-        .attr("aria-label", "Нравится")
-        .attr("title", "Поставить или убрать лайк")
-        .child(html!("span", {
-            .class(styles::presentation_like_heart())
-            .attr("data-testid", "presentation-like-heart")
-            .attr("aria-hidden", "true")
-            .text_signal(pressed().map(|liked| if liked { "♥" } else { "♡" }))
-        }))
-        .child(html!("span", {
-            .text_signal(ui.signal().map(|view| {
-                view.count.map(|count| count.to_string()).unwrap_or_default()
-            }))
-        }))
-        .event(clone!(state => move |_: events::Click| {
-            let state = state.clone();
-            spawn_local(async move { toggle_greeting_like(state, number).await; });
-        }))
-    })
-}
-
-#[cfg(test)]
-mod like_tests {
-    use super::{like_ui, like_view_of, LikeUi, LikeView};
-    use congratis_api_types::greetings::Greeting;
-
-    fn greeting(number: i16, liked: bool, count: usize) -> Greeting {
-        Greeting {
-            ornament_number: number,
-            display_name: "x".into(),
-            surname: String::new(),
-            first_name: String::new(),
-            avatar_url: None,
-            message: "m".into(),
-            like_count: count,
-            liked_by_me: liked,
-        }
-    }
-
-    #[test]
-    fn view_follows_ornament_number_not_position() {
-        let mut list = vec![greeting(1, false, 0), greeting(2, true, 5)];
-        let expected = Some(LikeView {
-            liked: true,
-            count: 5,
-        });
-        assert_eq!(like_view_of(&list, 2), expected);
-
-        list.insert(0, greeting(0, false, 9));
-
-        assert_eq!(like_view_of(&list, 2), expected);
-    }
-
-    #[test]
-    fn missing_record_disables_button_and_clears_count() {
-        assert_eq!(
-            like_ui(None),
-            LikeUi {
-                disabled: true,
-                pressed: false,
-                count: None,
-            }
-        );
-    }
-
-    #[test]
-    fn restored_record_enables_button_with_actual_state() {
-        let [gone, back] = [
-            None,
-            Some(LikeView {
-                liked: true,
-                count: 3,
-            }),
-        ]
-        .map(like_ui);
-
-        assert!(gone.disabled);
-        assert_eq!(
-            back,
-            LikeUi {
-                disabled: false,
-                pressed: true,
-                count: Some(3),
-            }
-        );
-    }
-}
 
 fn confetti() -> Dom {
     const COLORS: [&str; 5] = ["#e8c77b", "#e5546b", "#fff5dc", "#76b99a", "#c69a4c"];
