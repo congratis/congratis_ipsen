@@ -108,7 +108,11 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
 
 fn writing_readiness(submitted: usize, total: usize) -> (usize, usize, bool) {
     let submitted = submitted.min(total);
-    (submitted, total, submitted >= congratis_domain::MIN_GREETINGS_FOR_VOTING)
+    (
+        submitted,
+        total,
+        submitted >= congratis_domain::MIN_GREETINGS_FOR_VOTING,
+    )
 }
 
 fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
