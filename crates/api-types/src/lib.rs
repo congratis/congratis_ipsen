@@ -85,19 +85,6 @@ pub mod greetings {
         pub like_count: usize,
     }
 
-    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-    pub struct RealtimeGreeting {
-        pub campaign_id: String,
-        pub ornament_number: i16,
-        pub display_name: String,
-        #[serde(default)]
-        pub surname: Option<String>,
-        #[serde(default)]
-        pub first_name: Option<String>,
-        #[serde(default)]
-        pub avatar_filename: Option<String>,
-        pub message: String,
-    }
 }
 
 pub mod campaigns {
