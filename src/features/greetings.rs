@@ -92,7 +92,7 @@ pub(crate) async fn list_greetings(
                     Greeting {
                         id: item.id,
                         ornament_number: ordinal,
-                        display_name: format!("Поздравление {ordinal}"),
+                        display_name: String::new(),
                         surname: String::new(),
                         first_name: String::new(),
                         avatar_url: None,
