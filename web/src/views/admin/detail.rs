@@ -48,20 +48,24 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     }))
                 }))
                 .child(open_tree_button(system))
-                .child(html!("button", {
-                    .class(styles::adm_unavailable_button())
-                    .attr("type", "button")
-                    .attr("disabled", "")
-                    .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
-                    .text("Скачать ссылки CSV")
-                }))
-                .child(html!("button", {
-                    .class(styles::adm_unavailable_button())
-                    .attr("type", "button")
-                    .attr("disabled", "")
-                    .attr("title", "Презентация именованной кампании от лица администратора пока не поддерживается.")
-                    .text("Запустить презентацию")
-                }))
+                .apply_if(phase == CampaignPhase::Writing, |builder| {
+                    builder.child(html!("button", {
+                        .class(styles::adm_unavailable_button())
+                        .attr("type", "button")
+                        .attr("disabled", "")
+                        .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
+                        .text("Скачать ссылки CSV")
+                    }))
+                })
+                .apply_if(phase == CampaignPhase::Presentation, |builder| {
+                    builder.child(html!("button", {
+                        .class(styles::adm_unavailable_button())
+                        .attr("type", "button")
+                        .attr("disabled", "")
+                        .attr("title", "Презентация именованной кампании от лица администратора пока не поддерживается.")
+                        .text("Запустить презентацию")
+                    }))
+                })
                 .child(html!("button", {
                     .class(styles::adm_header_button())
                     .text("Обновить")
