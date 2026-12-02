@@ -11,7 +11,21 @@ use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::submission_form::show_form;
 
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
-    let own = own_ornament(user);
+    let fallback_own = own_ornament(user);
+    let projection = state.greetings_projection.clone();
+    let own = state.greetings.signal_ref(move |items| {
+        if matches!(
+            projection.get_cloned(),
+            Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. })
+        ) {
+            items
+                .iter()
+                .find(|greeting| greeting.is_mine)
+                .map(|greeting| greeting.ornament_number)
+        } else {
+            fallback_own
+        }
+    });
     html!("div", {
         .class(styles::tree_frame())
         .attr("data-testid", "scene")
@@ -22,7 +36,10 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
                 .attr("src", "/christmas-tree.webp")
                 .attr("alt", "Иллюстрированная новогодняя ёлка")
             }))
-            .child_signal(state.campaign_count.signal().map(clone!(state => move |count| {
+            .child_signal(map_ref! {
+                let count = state.campaign_count.signal(),
+                let own = own => (*count, *own)
+            }.map(clone!(state => move |(count, own)| {
                 Some(hotspots(&state, own, count))
             })))
         }))
