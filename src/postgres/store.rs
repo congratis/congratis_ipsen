@@ -320,12 +320,11 @@ impl PgStore {
             .await?;
             false
         } else {
-            let submitted_authors: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM greetings WHERE campaign_id = $1",
-            )
-            .bind(campaign_id)
-            .fetch_one(&mut *tx)
-            .await?;
+            let submitted_authors: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM greetings WHERE campaign_id = $1")
+                    .bind(campaign_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
             let like_budget = submitted_authors.saturating_sub(1).min(5);
             let current_likes: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM greeting_likes \
