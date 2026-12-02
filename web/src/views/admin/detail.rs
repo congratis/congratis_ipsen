@@ -122,10 +122,15 @@ fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
         submitted.saturating_mul(100) / total
     };
     let remaining = MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
+    let remaining_word = match remaining {
+        1 => "поздравление",
+        2..=4 => "поздравления",
+        _ => "поздравлений",
+    };
     let readiness_text = if ready {
         "Минимум для перехода к голосованию достигнут: 3 поздравления.".to_owned()
     } else {
-        format!("Для перехода к голосованию нужно ещё {remaining} поздравления (минимум — 3).")
+        format!("Для перехода к голосованию нужно ещё {remaining} {remaining_word} (минимум — 3).")
     };
     let readiness_color = if ready { "#bfe0c5" } else { "#f2d98f" };
     html!("section", {
@@ -149,7 +154,7 @@ fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
         .child(html!("p", {
             .class(styles::muted())
             .style("margin", "0")
-            .text(&format!("{submitted} из {total} участников уже отправили поздравление"))
+            .text(&format!("Отправлено поздравлений: {submitted} из {total}"))
         }))
         .child(html!("div", {
             .attr("role", "progressbar")
