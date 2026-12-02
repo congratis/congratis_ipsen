@@ -92,6 +92,7 @@ pub mod greetings {
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct LikeResponse {
         pub liked: bool,
+        #[serde(default)]
         pub like_count: usize,
     }
 }
