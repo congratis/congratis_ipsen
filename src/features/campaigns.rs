@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use christmas_greetings::store::AuthSession;
+use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
 use congratis_domain::validate_campaign_size;
 use serde::{Deserialize, Serialize};
 
@@ -61,7 +61,7 @@ pub(crate) async fn campaign_summary(
     let campaign_id = session
         .campaign_id
         .as_deref()
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
+        .unwrap_or(LEGACY_CAMPAIGN_ID);
     let summary = crate::services::admin::campaign_summary(&state.store, campaign_id)
         .await
         .map_err(|error| {

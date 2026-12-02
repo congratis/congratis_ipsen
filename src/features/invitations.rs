@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use christmas_greetings::store::AuthSession;
+use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
