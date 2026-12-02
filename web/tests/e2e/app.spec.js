@@ -315,7 +315,10 @@ test("voting enforces the personal like budget and still allows unliking", async
       { id: "20000000-0000-4000-8000-000000000001", ornament_number: 1, message: "Моё пожелание", is_mine: true, liked_by_me: false, can_like: false },
       { id: "20000000-0000-4000-8000-000000000002", ornament_number: 2, message: "Первое", is_mine: false, liked_by_me: true, can_like: true },
       { id: "20000000-0000-4000-8000-000000000003", ornament_number: 3, message: "Второе", is_mine: false, liked_by_me: true, can_like: true },
-      { id: "20000000-0000-4000-8000-000000000004", ornament_number: 4, message: "Третье", is_mine: false, liked_by_me: false, can_like: true }
+      { id: "20000000-0000-4000-8000-000000000004", ornament_number: 4, message: "Третье", is_mine: false, liked_by_me: true, can_like: true },
+      { id: "20000000-0000-4000-8000-000000000005", ornament_number: 5, message: "Четвёртое", is_mine: false, liked_by_me: true, can_like: true },
+      { id: "20000000-0000-4000-8000-000000000006", ornament_number: 6, message: "Пятое", is_mine: false, liked_by_me: false, can_like: true },
+      { id: "20000000-0000-4000-8000-000000000007", ornament_number: 7, message: "Шестое", is_mine: false, liked_by_me: false, can_like: true }
     ]))
   }));
 
@@ -336,21 +339,21 @@ test("voting enforces the personal like budget and still allows unliking", async
   const cards = page.locator("[data-testid=voting-card]");
   const ownHeart = cards.nth(0).getByTestId("voting-like");
   await expect(ownHeart).toHaveCount(0);
-  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 2 из 3. Осталось: 1");
+  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 4 из 5. Осталось: 1");
 
-  const thirdHeart = cards.nth(3).getByTestId("voting-like");
-  await expect(thirdHeart).toBeEnabled();
-  await thirdHeart.click();
-  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 3 из 3. Осталось: 0");
-  await expect(thirdHeart).toBeDisabled();
+  const fifthHeart = cards.nth(5).getByTestId("voting-like");
+  await expect(fifthHeart).toBeEnabled();
+  await fifthHeart.click();
+  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 5 из 5. Осталось: 0");
+  await expect(cards.nth(6).getByTestId("voting-like")).toBeDisabled();
 
   const firstLikedHeart = cards.nth(1).getByTestId("voting-like");
   await expect(firstLikedHeart).toBeEnabled();
   await firstLikedHeart.click();
-  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 2 из 3. Осталось: 1");
+  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 4 из 5. Осталось: 1");
   expect(likeRequests).toHaveLength(2);
   expect(likeRequests[0].method).toBe("POST");
-  expect(likeRequests[0].url).toContain("20000000-0000-4000-8000-000000000004");
+  expect(likeRequests[0].url).toContain("20000000-0000-4000-8000-000000000006");
   expect(likeRequests[1].method).toBe("POST");
   expect(likeRequests[1].url).toContain("20000000-0000-4000-8000-000000000002");
 });
