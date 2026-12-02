@@ -533,6 +533,14 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         bail!("PG2 campaign summary did not include the additional participant: {campaign:?}");
     }
 
+    if store
+        .toggle_greeting_like(&campaign_id, 1, 2)
+        .await?
+        .is_some()
+    {
+        bail!("PG2 accepted a like before the voting phase");
+    }
+
     sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
         .bind(&campaign_id)
         .execute(pool)
@@ -569,6 +577,14 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     .await?;
     if persisted_likes != 5 {
         bail!("PG2 concurrent voting persisted {persisted_likes} likes; expected exactly 5");
+    }
+    let projected_greetings = store.list_campaign_greetings(&campaign_id, Some(1)).await?;
+    let liked_by_voter = projected_greetings
+        .iter()
+        .filter(|greeting| greeting.liked_by_me)
+        .count();
+    if liked_by_voter != 5 {
+        bail!("PG2 greeting projection reported {liked_by_voter} likes by voter 1; expected exactly 5");
     }
 
     let admin_created_at = Utc::now();
