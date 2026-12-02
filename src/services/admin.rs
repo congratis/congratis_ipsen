@@ -4,23 +4,20 @@
 //! codes, cookies, or response envelopes. Feature handlers remain the transport
 //! boundary and translate service failures into the public API contract.
 
-use christmas_greetings::store::{Campaign, Ornament, ParticipantSummary, Store};
+use christmas_greetings::postgres::store::{PgStore, ParticipantSummary, LEGACY_CAMPAIGN_ID};
 use rand::{rngs::OsRng, RngCore};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
+use std::{collections::HashSet, path::Path};
 
 /// Return all participants for the legacy administrator overview.
-pub(crate) async fn list_participants(store: &Store) -> anyhow::Result<Vec<ParticipantSummary>> {
+pub(crate) async fn list_participants(store: &PgStore) -> anyhow::Result<Vec<ParticipantSummary>> {
     store.list_participants().await
 }
 
 /// Return participants belonging to a specific campaign.
 pub(crate) async fn list_campaign_participants(
-    store: &Store,
+    store: &PgStore,
     campaign_id: &str,
 ) -> anyhow::Result<Vec<ParticipantSummary>> {
     store.list_campaign_participants(campaign_id).await
@@ -41,47 +38,25 @@ pub(crate) struct CampaignSummary {
     pub(crate) campaign_name: String,
 }
 
-fn campaign_counts(ornaments: &[Ornament]) -> HashMap<String, (usize, usize)> {
-    let mut counts = HashMap::<String, (usize, usize)>::new();
-    for ornament in ornaments {
-        let id = ornament
-            .campaign_id
-            .as_deref()
-            .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID)
-            .to_owned();
-        let entry = counts.entry(id).or_default();
-        entry.0 += 1;
-        if ornament.used {
-            entry.1 += 1;
-        }
-    }
-    counts
-}
-
-/// Build the administrator campaign list using one bounded ornaments read.
-pub(crate) async fn list_campaigns(store: &Store) -> anyhow::Result<Vec<CampaignListItem>> {
-    let campaigns: Vec<Campaign> = store.list_campaigns().await?;
-    let ornaments = store.list_ornaments().await?;
-    let counts = campaign_counts(&ornaments);
-    Ok(campaigns
+/// Build the administrator campaign list from PostgreSQL's normalized read model.
+pub(crate) async fn list_campaigns(store: &PgStore) -> anyhow::Result<Vec<CampaignListItem>> {
+    Ok(store
+        .list_campaigns()
+        .await?
         .into_iter()
-        .map(|campaign| {
-            let (participant_count, submitted_count) =
-                counts.get(&campaign.id).copied().unwrap_or_default();
-            CampaignListItem {
-                id: campaign.id,
-                name: campaign.name,
-                created_at: campaign.created_at,
-                participant_count,
-                submitted_count,
-            }
+        .map(|campaign| CampaignListItem {
+            id: campaign.id,
+            name: campaign.name,
+            created_at: campaign.created_at.timestamp(),
+            participant_count: usize::try_from(campaign.participant_count).unwrap_or(usize::MAX),
+            submitted_count: usize::try_from(campaign.submitted_count).unwrap_or(usize::MAX),
         })
         .collect())
 }
 
 /// Build the participant-facing campaign summary read model.
 pub(crate) async fn campaign_summary(
-    store: &Store,
+    store: &PgStore,
     campaign_id: &str,
 ) -> anyhow::Result<CampaignSummary> {
     let participants = store.list_campaign_participants(campaign_id).await?;
@@ -117,7 +92,7 @@ pub(crate) struct CreatedInvitation {
 
 /// Create invitations for the legacy campaign and persist only token digests.
 pub(crate) async fn create_legacy_campaign(
-    store: &Store,
+    store: &PgStore,
     count: i16,
 ) -> anyhow::Result<Vec<CreatedInvitation>> {
     if !(1..=35).contains(&count) {
@@ -133,7 +108,7 @@ pub(crate) async fn create_legacy_campaign(
             token,
         });
     }
-    store.insert_invitations(&hashes).await?;
+    store.create_legacy_campaign_with_invitations(&hashes).await?;
     Ok(invitations)
 }
 
@@ -155,22 +130,17 @@ pub(crate) enum CreateNamedCampaignError {
 /// Create a named campaign and its invitation batch. If invitation insertion
 /// fails, attempt to remove the newly-created campaign and any partial rows.
 pub(crate) async fn create_named_campaign(
-    store: &Store,
+    store: &PgStore,
     name: &str,
     count: i16,
 ) -> Result<CreatedNamedCampaign, CreateNamedCampaignError> {
     if !(1..=35).contains(&count) {
-        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!(
-            "campaign size must be between 1 and 35"
-        )));
+        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!("campaign size must be between 1 and 35")));
     }
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 {
-        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!(
-            "campaign name must contain 1 to 100 characters"
-        )));
+        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!("campaign name must contain 1 to 100 characters")));
     }
-
     let mut id_bytes = [0u8; 16];
     OsRng.fill_bytes(&mut id_bytes);
     id_bytes[6] = (id_bytes[6] & 0x0f) | 0x40;
@@ -181,58 +151,22 @@ pub(crate) async fn create_named_campaign(
         id_bytes[6], id_bytes[7], id_bytes[8], id_bytes[9], id_bytes[10], id_bytes[11],
         id_bytes[12], id_bytes[13], id_bytes[14], id_bytes[15]
     );
-
-    let campaign = store
-        .create_campaign(&campaign_id, name)
-        .await
-        .map_err(CreateNamedCampaignError::Create)?;
-
     let mut hashes = Vec::with_capacity(count as usize);
     let mut invitations = Vec::with_capacity(count as usize);
     for number in 1..=count {
         let token = random_secret();
         hashes.push((number, digest(&token)));
-        invitations.push(CreatedInvitation {
-            ornament_number: number,
-            token,
-        });
+        invitations.push(CreatedInvitation { ornament_number: number, token });
     }
-
-    if let Err(source) = store
-        .insert_campaign_invitations(&campaign_id, &hashes)
-        .await
-    {
-        // No invitation token has been returned to a caller yet, so this newly
-        // created campaign should have no participant avatars. The store cleanup
-        // still snapshots and checks that invariant before deleting the record.
-        let cleanup_error = match store.prepare_campaign_deletion(&campaign_id, name).await {
-            Ok(Some(avatar_filenames)) if avatar_filenames.is_empty() => {
-                match store.finalize_campaign_deletion(&campaign_id).await {
-                    Ok(true) => None,
-                    Ok(false) => Some(anyhow::anyhow!(
-                        "campaign disappeared before cleanup finalization"
-                    )),
-                    Err(error) => Some(error),
-                }
-            }
-            Ok(Some(_)) => Some(anyhow::anyhow!(
-                "unexpected avatar files found during new campaign rollback"
-            )),
-            Ok(None) => Some(anyhow::anyhow!(
-                "campaign disappeared before cleanup could start"
-            )),
-            Err(error) => Some(error),
-        };
-        return Err(CreateNamedCampaignError::Invitations {
-            source,
-            cleanup_error,
-        });
-    }
-
+    store.create_campaign_with_invitations(&campaign_id, name, &hashes).await
+        .map_err(CreateNamedCampaignError::Create)?;
+    let campaign = store.get_campaign(&campaign_id).await
+        .map_err(CreateNamedCampaignError::Create)?
+        .ok_or_else(|| CreateNamedCampaignError::Create(anyhow::anyhow!("created campaign disappeared after commit")))?;
     Ok(CreatedNamedCampaign {
         id: campaign.id,
         name: campaign.name,
-        created_at: campaign.created_at,
+        created_at: campaign.created_at.timestamp(),
         invitations,
     })
 }
@@ -245,7 +179,7 @@ pub(crate) enum AddCampaignInvitationsError {
 
 /// Select free slots, issue credentials, and persist the batch as one service operation.
 pub(crate) async fn add_campaign_invitations(
-    store: &Store,
+    store: &PgStore,
     campaign_id: &str,
     count: i16,
 ) -> Result<Vec<CreatedInvitation>, AddCampaignInvitationsError> {
@@ -253,10 +187,10 @@ pub(crate) async fn add_campaign_invitations(
         return Err(AddCampaignInvitationsError::InsufficientSlots);
     }
     let existing = store
-        .list_campaign_ornaments(campaign_id)
+        .list_campaign_slots(campaign_id)
         .await
         .map_err(AddCampaignInvitationsError::Lookup)?;
-    let occupied: HashSet<i16> = existing.iter().map(|item| item.ornament_number).collect();
+    let occupied: HashSet<i16> = existing.into_iter().collect();
     let available: Vec<i16> = (1..=35)
         .filter(|number| !occupied.contains(number))
         .take(count as usize)
@@ -284,33 +218,27 @@ pub(crate) async fn add_campaign_invitations(
 
 /// Reissue a legacy or campaign-scoped invitation and return its one-time token.
 pub(crate) async fn reissue_invitation(
-    store: &Store,
+    store: &PgStore,
     campaign_id: Option<&str>,
     number: i16,
 ) -> anyhow::Result<Option<String>> {
     let token = random_secret();
     let token_hash = digest(&token);
-    let changed = match campaign_id {
-        Some(campaign_id) => {
-            store
-                .reissue_campaign_invitation(campaign_id, number, &token_hash)
-                .await?
-        }
-        None => store.reissue_invitation(number, &token_hash).await?,
-    };
+    let changed = store
+        .reissue_invitation(campaign_id.unwrap_or(LEGACY_CAMPAIGN_ID), number, &token_hash)
+        .await?;
     Ok(changed.then_some(token))
 }
 
 /// Revoke a legacy or campaign-scoped invitation.
 pub(crate) async fn revoke_invitation(
-    store: &Store,
+    store: &PgStore,
     campaign_id: Option<&str>,
     number: i16,
 ) -> anyhow::Result<bool> {
-    match campaign_id {
-        Some(campaign_id) => store.revoke_campaign_invitation(campaign_id, number).await,
-        None => store.revoke_invitation(number).await,
-    }
+    store
+        .revoke_invitation(campaign_id.unwrap_or(LEGACY_CAMPAIGN_ID), number)
+        .await
 }
 
 /// Errors produced while deleting a named campaign and its filesystem assets.
@@ -356,7 +284,7 @@ pub(crate) async fn remove_campaign_avatar_files(
 
 /// Coordinate retry-safe campaign deletion, including persisted avatar cleanup.
 pub(crate) async fn delete_campaign(
-    store: &Store,
+    store: &PgStore,
     campaign_id: &str,
     confirmation: &str,
     avatar_directory: &Path,
