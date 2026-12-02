@@ -5,7 +5,10 @@ use axum::{
 };
 use christmas_greetings::postgres::{store::PgStore, PgPoolConfig};
 use serde_json::{json, Value};
-use std::{time::{SystemTime, UNIX_EPOCH}, fs};
+use std::{
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tower::ServiceExt;
 
 fn unique_suffix() -> String {
@@ -21,7 +24,15 @@ fn cookie_header(response: &axum::response::Response) -> String {
         .headers()
         .get_all(header::SET_COOKIE)
         .iter()
-        .map(|value| value.to_str().expect("valid Set-Cookie header").split(';').next().unwrap().to_owned())
+        .map(|value| {
+            value
+                .to_str()
+                .expect("valid Set-Cookie header")
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
         .collect::<Vec<_>>()
         .join("; ")
 }
@@ -49,8 +60,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     let store = PgStore::new(pool.clone());
     let suffix = unique_suffix();
     let campaign_id = format!("pg4-http-{suffix}");
-    let avatar_dir = std::env::temp_dir()
-        .join(format!("congratis-pg4-avatars-{suffix}"));
+    let avatar_dir = std::env::temp_dir().join(format!("congratis-pg4-avatars-{suffix}"));
     let avatar_dir_string = avatar_dir.to_string_lossy().into_owned();
     let config = Config {
         host: "127.0.0.1".to_owned(),
