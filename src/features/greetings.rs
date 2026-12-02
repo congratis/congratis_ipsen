@@ -8,7 +8,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
-use congratis_api_types::greetings::Greeting;
+use congratis_api_types::greetings::{Greeting, GreetingsResponse};
 use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
 use std::env;
@@ -25,12 +25,22 @@ pub(crate) struct SubmitGreeting {
 pub(crate) async fn list_greetings(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
-) -> Result<Json<Vec<Greeting>>, ApiError> {
+) -> Result<Json<GreetingsResponse>, ApiError> {
     let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign = state
+        .store
+        .get_campaign(campaign_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "failed to load campaign phase");
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить кампанию")
+        })?
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
+    let phase = campaign.phase;
     let viewer_number = (session.role == "participant")
         .then(|| session.subject_id.parse::<i16>().ok())
         .flatten();
-    let greetings = state
+    let mut greetings = state
         .store
         .list_campaign_greetings(campaign_id, viewer_number)
         .await
@@ -41,21 +51,82 @@ pub(crate) async fn list_greetings(
                 "Не удалось загрузить поздравления",
             )
         })?;
-    Ok(Json(
-        greetings
+
+    let items = match phase.as_str() {
+        "writing" => {
+            // During writing, participants can read only their own submission.
+            // Administrators receive no greeting text through this endpoint.
+            greetings
+                .drain(..)
+                .filter(|item| viewer_number == Some(item.slot_number))
+                .map(|item| Greeting {
+                    id: item.id,
+                    ornament_number: item.slot_number,
+                    display_name: String::new(),
+                    surname: String::new(),
+                    first_name: String::new(),
+                    avatar_url: None,
+                    message: item.message,
+                    like_count: 0,
+                    liked_by_me: false,
+                    is_mine: true,
+                })
+                .collect()
+        }
+        "voting" => {
+            // A session-specific deterministic permutation prevents the public
+            // card order and synthetic ordinal from revealing participant slots.
+            use std::hash::{Hash, Hasher};
+            greetings.sort_by_key(|item| {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                session.id.hash(&mut hasher);
+                item.id.hash(&mut hasher);
+                hasher.finish()
+            });
+            greetings
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    let ordinal = i16::try_from(index + 1).unwrap_or(i16::MAX);
+                    Greeting {
+                        id: item.id,
+                        ornament_number: ordinal,
+                        display_name: format!("Поздравление {ordinal}"),
+                        surname: String::new(),
+                        first_name: String::new(),
+                        avatar_url: None,
+                        message: item.message,
+                        like_count: 0,
+                        liked_by_me: viewer_number.is_some() && item.liked_by_me,
+                        is_mine: viewer_number == Some(item.slot_number),
+                    }
+                })
+                .collect()
+        }
+        "presentation" => greetings
             .into_iter()
-            .map(|item| Greeting {
-                ornament_number: item.slot_number,
+            .enumerate()
+            .map(|(index, item)| Greeting {
+                id: item.id,
+                ornament_number: i16::try_from(index + 1).unwrap_or(i16::MAX),
                 display_name: format!("{} {}", item.surname, item.first_name),
                 surname: item.surname,
                 first_name: item.first_name,
                 avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
                 message: item.message,
-                like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
-                liked_by_me: item.liked_by_me,
+                like_count: 0,
+                liked_by_me: false,
+                is_mine: viewer_number == Some(item.slot_number),
             })
             .collect(),
-    ))
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Неизвестная фаза кампании",
+            ));
+        }
+    };
+    Ok(Json(GreetingsResponse { phase, items }))
 }
 
 pub(crate) async fn toggle_greeting_like(
