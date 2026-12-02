@@ -1438,3 +1438,44 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await expect.poll(() => calls.revoke).toBe(1);
   await expect.poll(() => calls.list).toBeGreaterThan(1);
 });
+
+test("admin Writing phase shows collection progress and hides the premature leaderboard", async ({ page }) => {
+  const campaign = {
+    id: "writing-campaign",
+    phase: "writing",
+    name: "Сбор поздравлений",
+    created_at: 1,
+    participant_count: 8,
+    submitted_count: 2,
+    online_count: 1
+  };
+
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([campaign]) })
+  );
+  await page.route("**/api/admin/campaigns/writing-campaign/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+
+  await page.goto("/#/admin");
+  const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Сбор поздравлений" });
+  await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
+
+  const phasePanel = page.getByTestId("admin-writing-phase-panel");
+  await expect(phasePanel).toBeVisible();
+  await expect(phasePanel).toContainText("2 из 8 участников");
+  await expect(page.getByTestId("admin-writing-readiness"))
+    .toContainText("нужно ещё 1 поздравления");
+  await expect(page.getByRole("progressbar", { name: "Прогресс сбора поздравлений" }))
+    .toHaveAttribute("aria-valuenow", "2");
+  await expect(page.getByRole("tab", { name: "Участники" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Приглашения" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Лидерборд" })).toHaveCount(0);
+});
