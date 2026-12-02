@@ -2,7 +2,7 @@
 
 **Current implementation branch:** `main`  
 **Frontend stack:** Rust, Dominator, WebAssembly, Rollup  
-**Backend stack (target):** Rust, Axum, PostgreSQL 15+, SQLx, Docker Compose, Nginx  
+**Backend stack (target):** Rust, Axum, PostgreSQL 18.x, SQLx, Docker Compose, Nginx  
 **Current storage (temporary):** RethinkDB 2.4.4; scheduled for removal after PostgreSQL cutover  
 **Deployment target:** Ubuntu 26.04 LTS (Resolute)  
 **Production domain:** `congratis.online`
@@ -129,20 +129,20 @@ Congratis is an interactive New Year greeting experience. An organizer creates a
 
 ## PostgreSQL migration — approved target architecture
 
-**Decision:** replace RethinkDB with PostgreSQL as the application's sole persistent database. PostgreSQL 15+ is the minimum target; use SQLx with checked migrations and compile-time/offline query validation where practical. The migration is a prerequisite to implementing the campaign phase workflow.
+**Decision:** replace RethinkDB with PostgreSQL as the application's sole persistent database. PostgreSQL 18.x is the selected target; use SQLx with checked migrations and compile-time/offline query validation where practical. The migration is a prerequisite to implementing the campaign phase workflow.
 
 There are no legacy campaigns or user data that need to be preserved. This is therefore a clean storage-engine replacement, not a live data migration. Do not introduce a dual-write period or keep RethinkDB as a fallback after cutover: both create consistency and operational complexity without a legacy-data requirement.
 
 ### Migration stages
 
-- [ ] **PG0 — inventory and design (documentation-only).**
-  - Inventory every RethinkDB table/collection, index, query, changefeed, TTL/cleanup behavior and transaction assumption.
-  - Map current Store methods and domain entities to PostgreSQL tables, constraints and repository operations.
-  - Define ownership, foreign keys, uniqueness constraints, deletion behavior and indexes.
-  - Decide how ephemeral presence is represented and how SSE reconnects recover from missed notifications.
-  - Record the target schema and migration decisions in an ADR; explicitly supersede the RethinkDB-specific transition/CAS assumptions in ADR 0001 with PostgreSQL transaction and locking semantics before phase implementation. No application behavior or production infrastructure changes.
+- [x] **PG0 — inventory and design (documentation-only).** Completed in [ADR 0004](docs/adr/0004-postgresql-storage.md), [architecture](docs/ARCHITECTURE.md), [module map](docs/MODULES.md) and [testing strategy](docs/TESTING.md).
+  - Inventory all four RethinkDB collections, their keys/indexes, startup initialization, Store operations and legacy assignment.
+  - Map current entities to campaigns, invitations, greetings, auth_sessions, greeting_likes and event_outbox.
+  - Define composite campaign-scoped keys, unique token hashes, foreign keys, checks, indexes and SQL transaction boundaries.
+  - Keep avatar files outside PostgreSQL; keep presence in process memory for the single-app-replica deployment; use transactional outbox + LISTEN/NOTIFY wake-up for SSE fan-out.
+  - Select PostgreSQL 18.x and document migration ownership. Update ADR 0001 to use row locks and one transaction for phase advance. No application behavior or production infrastructure changes.
 
-- [ ] **PG1 — PostgreSQL foundation.**
+- [x] **PG1 — PostgreSQL foundation.**
   - Add SQLx and PostgreSQL connection/configuration handling.
   - Add versioned SQL migrations and a reproducible local/test database setup.
   - Add readiness/health checks that verify the database connection and schema version.
@@ -150,19 +150,20 @@ There are no legacy campaigns or user data that need to be preserved. This is th
   - Add CI service-container coverage and fresh-database migration validation.
   - Do not yet switch production or remove the existing RethinkDB runtime.
 
-- [ ] **PG2 — schema and repository implementation.**
-  - Implement relational schema for campaigns, participants/sessions, invitations, greetings and likes.
-  - Enforce invariants in PostgreSQL with foreign keys, unique constraints and appropriate check constraints.
-  - Port Store operations behind the existing application-facing boundary; preserve API behavior during this stage.
-  - Use transactions for multi-row operations and explicit row locking/conditional updates for concurrency-sensitive paths.
-  - Add repository integration tests against real PostgreSQL, including isolation, deletion and concurrent requests.
-  - Avoid broad frontend changes and avoid changing public API contracts in this stage.
+- [x] **PG2 — PostgreSQL repository implementation.**
+  - Relational schema and database invariants were established in PG1: campaigns, invitations/participant slots, greetings, auth_sessions, greeting_likes and event_outbox; a separate participants table is not required.
+  - Implemented the PostgreSQL repository surface in `PgStore`: campaign create/list/get and summary projections; invitation create/add/list/reissue/revoke/exchange; greeting submit/list; participant and like projections; voting likes; administrator and participant session persistence/revocation/pruning; and retryable campaign deletion with a persisted avatar-file snapshot.
+  - Completed the Store-contract comparison. PostgreSQL intentionally combines RethinkDB's separate `activate_invitation` + `create_auth_session` into atomic `exchange_invitation`; `claim_greeting` maps to `submit_greeting`; legacy invitation bootstrap maps to atomic campaign-plus-invitations creation; ornament reads map to typed invitation/participant/greeting projections; and multi-step campaign cleanup maps to `prepare_campaign_deletion` + `finalize_campaign_deletion`. These are semantic replacements, not missing operations.
+  - Multi-row operations use transactions. Campaign rows are locked before invitation rows; voter invitation rows serialize each participant's like budget. Greeting submission and invitation exchange commit all related rows atomically. Conditional updates and constraints protect one-time invitations, one greeting per participant, unique likes and session scope.
+  - PostgreSQL 18 probe covers campaign/read projections, invitation single-use and batch extension, duplicate greeting rejection, session lifecycle/pruning, voting-phase enforcement, concurrent revoke-vs-exchange (exactly one winner), token reissue, parallel likes from one voter (exactly five accepted), retryable deletion/avatar snapshot, and phase-update serialization behind an in-flight campaign `FOR SHARE` lock.
+  - The HTTP handlers and `AppState` deliberately continue to use the existing RethinkDB `Store`. Introducing a generic runtime adapter now would move the application cutover into PG2; the adapter/wiring and RethinkDB removal remain PG4, where all runtime paths can switch atomically. No dual-write or production changes are introduced.
+  - PG2 is complete. Preserve the existing API contracts; phase-transition business logic and outbox delivery remain later stages.
 
 - [ ] **PG3 — realtime, presence and event delivery.**
   - Replace RethinkDB changefeeds with a PostgreSQL-backed event design.
   - Persist domain events in a transactional outbox in the same transaction as the state change; publish to SSE clients only after commit.
   - Treat PostgreSQL LISTEN/NOTIFY as a wake-up signal, not the durable event log; reconnecting clients must reconcile from authoritative API snapshots.
-  - Define presence as ephemeral, expiring state with heartbeat/TTL cleanup; stale presence rows must not survive indefinitely.
+  - Preserve current process-local presence for one app replica; if multiple replicas become a requirement, design shared expiring presence separately rather than writing every heartbeat to PostgreSQL.
   - Keep event payloads minimal and privacy-safe. Do not add Redis unless a measured multi-instance requirement demonstrates PostgreSQL is insufficient.
   - Test reconnects, missed notifications, duplicate delivery, process restart and stale-presence expiry.
 
@@ -193,7 +194,7 @@ There are no legacy campaigns or user data that need to be preserved. This is th
 
 ## Campaign phases: writing → voting → presentation
 
-The campaign phase model is a separate product workflow and does not replace the existing campaign lifecycle status (`active/deleting`). New campaigns start in `writing`; phase transitions are admin-only, forward-only and guarded by an atomic expected-phase compare-and-set. The writing → voting transition requires at least three submitted greetings; campaign creation remains valid for 1–35 participants.
+The campaign phase model is a separate product workflow and does not replace the existing campaign lifecycle status (`active/deleting`). New campaigns start in `writing`; phase transitions are admin-only, forward-only and guarded by an expected-phase check under a PostgreSQL campaign-row lock and transaction. The writing → voting transition requires at least three submitted greetings; campaign creation remains valid for 1–35 participants.
 
 - [ ] Stage 0 — document phase contracts, ADR and implementation roadmap.
 - [ ] Phase implementation starts only after the PostgreSQL migration stages below are complete and merged.

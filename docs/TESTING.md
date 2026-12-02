@@ -14,15 +14,18 @@
 - допустимые переходы invitation/session;
 - правила одной отправки на участника.
 
-### Store/integration (RethinkDB)
-Проверять реальные запросы и границы данных:
+### Store/integration (current: RethinkDB; target: PostgreSQL)
+До PG4 существующие тесты продолжают проверять текущую RethinkDB реализацию. В PG1–PG5 тестовая инфраструктура переводится на disposable PostgreSQL и каждый перенесённый сценарий проверяется на реальной PostgreSQL instance.
+
+PostgreSQL integration coverage must include:
 - campaign isolation для campaigns, invitations, participants, greetings и likes;
 - одноразовая активация invitation;
 - reissue/revoke только разрешённых приглашений;
 - session expiry/revocation cleanup без удаления активных sessions;
 - legacy migration идемпотентна и additive;
 - delete campaign очищает только относящиеся к ней данные и файлы;
-- Changefeed корректно публикует изменения.
+- До PG3: Changefeed корректно публикует изменения.
+- PostgreSQL: migrations применяются на пустую БД; constraints/foreign keys; invitation activation + session creation rollback/commit; concurrent duplicate greeting submission; concurrent likes under one voter lock; campaign phase double-advance; transactional outbox never exposes rolled-back writes; dispatcher recovers after restart and missed NOTIFY; campaign delete cascades only within campaign.
 
 ### HTTP/API
 Проверять:
@@ -49,7 +52,7 @@
 Перед merge:
 1. `cargo fmt --check`;
 2. backend compile, tests и Clippy;
-3. RethinkDB integration tests;
+3. Store integration tests against the active backend (RethinkDB before PG4; PostgreSQL after PG4);
 4. WASM/frontend build и Rollup;
 5. Playwright E2E для затронутого UI;
 6. production Docker Compose/Nginx config validation и API smoke;
@@ -63,4 +66,4 @@
 
 ## Безопасность окружений
 
-Тесты используют disposable RethinkDB/credentials. Никаких production credentials, production DB mutations, deploy или `docker compose down -v` на production в рамках тестов.
+До PG4 текущие integration tests используют disposable RethinkDB. После PG4 — disposable PostgreSQL service containers и изолированные database names. Никаких production credentials, production DB mutations, deploy или `docker compose down -v` на production в рамках тестов.
