@@ -380,13 +380,18 @@ mod tests {
             "delivered event must be marked dispatched"
         );
 
-        assert!(
-            !dispatcher
-                .dispatch_pending_once(&sender)
-                .await
-                .expect("check dispatcher queue after delivery"),
-            "an already dispatched event must not be published again"
-        );
+        // Other PostgreSQL integration tests may have independent pending events
+        // in the shared CI database. Only assert that this event ID is not replayed.
+        let _ = dispatcher
+            .dispatch_pending_once(&sender)
+            .await
+            .expect("dispatch any other pending outbox event");
+        while let Ok(event) = receiver.try_recv() {
+            assert_ne!(
+                event.id, event_id,
+                "an already dispatched event must not be published again"
+            );
+        }
 
         sqlx::query("DELETE FROM event_outbox WHERE id = $1")
             .bind(event_id)
