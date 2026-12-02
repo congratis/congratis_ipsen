@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
     }])
   }));
   page.route("**/api/admin/campaigns/*/participants", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", items: [] }) }));
   page.route("**/api/campaign", route => route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -70,7 +70,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
   );
   await page.route("**/api/greetings", route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", items: [] }) });
     }
     return route.continue();
   });
