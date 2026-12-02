@@ -2,12 +2,13 @@
 
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::restore_dialog_focus;
-use congratis_api_types::campaigns::CampaignPhase;
 use crate::models::{CampaignAdminItem, CampaignStats};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::components::remote_list_with_loading;
+
+use congratis_api_types::campaigns::CampaignPhase;
 
 pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
     let campaign_id = campaign.id.clone();
