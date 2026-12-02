@@ -137,6 +137,7 @@ jobs:
           COOKIE_SECURE=false
           EOF
           docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml build app migrate nginx
           rm .env
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
