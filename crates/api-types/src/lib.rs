@@ -341,10 +341,7 @@ mod campaign_phase_tests {
             CampaignPhase::Writing.stage_label(),
             "ЭТАП 1 ИЗ 3 · WRITING"
         );
-        assert_eq!(
-            CampaignPhase::Voting.stage_label(),
-            "ЭТАП 2 ИЗ 3 · VOTING"
-        );
+        assert_eq!(CampaignPhase::Voting.stage_label(), "ЭТАП 2 ИЗ 3 · VOTING");
         assert_eq!(
             CampaignPhase::Presentation.stage_label(),
             "ЭТАП 3 ИЗ 3 · PRESENTATION"
