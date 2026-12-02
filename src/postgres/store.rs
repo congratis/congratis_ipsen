@@ -2,6 +2,8 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
+use christmas_greetings::store::LEGACY_CAMPAIGN_ID;
+
 /// PostgreSQL repository used by the PG2 storage implementation.
 ///
 /// The application continues using the RethinkDB Store until the separately
@@ -10,6 +12,42 @@ use sqlx::PgPool;
 #[derive(Clone)]
 pub struct PgStore {
     pool: PgPool,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct CampaignListItem {
+    pub id: String,
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+    pub participant_count: i64,
+    pub submitted_count: i64,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct GreetingRecord {
+    pub slot_number: i16,
+    pub surname: String,
+    pub first_name: String,
+    pub message: String,
+    pub avatar_filename: Option<String>,
+    pub submitted_at: DateTime<Utc>,
+    pub like_count: i64,
+    pub liked_by_me: bool,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ParticipantRecord {
+    pub slot_number: i16,
+    pub activated: bool,
+    pub submitted: bool,
+    pub revoked: bool,
+    pub deactivated: bool,
+    pub surname: Option<String>,
+    pub first_name: Option<String>,
+    pub avatar_filename: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub used_at: Option<DateTime<Utc>>,
+    pub like_count: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -53,6 +91,141 @@ impl PgStore {
             .await
             .context("connecting PG2 repository")?;
         Ok(Self::new(pool))
+    }
+
+    pub async fn list_campaigns(&self) -> Result<Vec<CampaignListItem>> {
+        sqlx::query_as(
+            "SELECT c.id, c.name, c.created_at, \
+                    (SELECT count(*) FROM invitations i WHERE i.campaign_id = c.id) AS participant_count, \
+                    (SELECT count(*) FROM greetings g WHERE g.campaign_id = c.id) AS submitted_count \
+             FROM campaigns c ORDER BY c.created_at DESC, c.name ASC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("listing campaigns")
+    }
+
+    pub async fn get_campaign(&self, campaign_id: &str) -> Result<Option<CampaignListItem>> {
+        sqlx::query_as(
+            "SELECT c.id, c.name, c.created_at, \
+                    (SELECT count(*) FROM invitations i WHERE i.campaign_id = c.id) AS participant_count, \
+                    (SELECT count(*) FROM greetings g WHERE g.campaign_id = c.id) AS submitted_count \
+             FROM campaigns c WHERE c.id = $1",
+        )
+        .bind(campaign_id)
+        .fetch_optional(&self.pool)
+        .await
+        .context("loading campaign")
+    }
+
+    pub async fn list_campaign_greetings(
+        &self,
+        campaign_id: &str,
+        viewer_number: Option<i16>,
+    ) -> Result<Vec<GreetingRecord>> {
+        sqlx::query_as(
+            "SELECT g.slot_number, g.surname, g.first_name, g.message, g.avatar_filename, \
+                    g.submitted_at, count(gl.voter_number)::bigint AS like_count, \
+                    COALESCE(bool_or(gl.voter_number = $2), false) AS liked_by_me \
+             FROM greetings g \
+             LEFT JOIN greeting_likes gl \
+               ON gl.campaign_id = g.campaign_id AND gl.target_number = g.slot_number \
+             WHERE g.campaign_id = $1 \
+             GROUP BY g.campaign_id, g.slot_number \
+             ORDER BY g.slot_number",
+        )
+        .bind(campaign_id)
+        .bind(viewer_number)
+        .fetch_all(&self.pool)
+        .await
+        .context("listing campaign greetings")
+    }
+
+    pub async fn list_campaign_participants(
+        &self,
+        campaign_id: &str,
+    ) -> Result<Vec<ParticipantRecord>> {
+        sqlx::query_as(
+            "SELECT i.slot_number, (i.activated_at IS NOT NULL) AS activated, \
+                    (g.slot_number IS NOT NULL) AS submitted, \
+                    (i.revoked_at IS NOT NULL) AS revoked, \
+                    (i.deactivated_at IS NOT NULL) AS deactivated, \
+                    g.surname, g.first_name, g.avatar_filename, i.created_at, \
+                    g.submitted_at AS used_at, \
+                    (SELECT count(*) FROM greeting_likes gl \
+                     WHERE gl.campaign_id = i.campaign_id AND gl.target_number = i.slot_number) AS like_count \
+             FROM invitations i \
+             LEFT JOIN greetings g ON g.campaign_id = i.campaign_id AND g.slot_number = i.slot_number \
+             WHERE i.campaign_id = $1 ORDER BY i.slot_number",
+        )
+        .bind(campaign_id)
+        .fetch_all(&self.pool)
+        .await
+        .context("listing campaign participants")
+    }
+
+    /// Marks a campaign as deleting and snapshots avatar files before any cascade.
+    /// Filesystem cleanup is performed by the caller; finalization is retryable.
+    pub async fn prepare_campaign_deletion(
+        &self,
+        campaign_id: &str,
+        confirmation: &str,
+    ) -> Result<Option<Vec<String>>> {
+        if campaign_id == LEGACY_CAMPAIGN_ID {
+            anyhow::bail!("the legacy default campaign cannot be deleted");
+        }
+        let mut tx = self.pool.begin().await?;
+        let campaign: Option<(String, String, Option<Vec<String>>)> = sqlx::query_as(
+            "SELECT name, status, deletion_avatar_filenames FROM campaigns WHERE id = $1 FOR UPDATE",
+        )
+        .bind(campaign_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((name, status, saved_filenames)) = campaign else {
+            tx.rollback().await?;
+            return Ok(None);
+        };
+        if name != confirmation {
+            anyhow::bail!("campaign deletion confirmation does not match its name");
+        }
+
+        let filenames = if status == "deleting" {
+            saved_filenames.unwrap_or_default()
+        } else {
+            let filenames: Vec<String> = sqlx::query_scalar(
+                "SELECT avatar_filename FROM greetings \
+                 WHERE campaign_id = $1 AND avatar_filename IS NOT NULL ORDER BY slot_number",
+            )
+            .bind(campaign_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE campaigns SET status = 'deleting', updated_at = now(), \
+                 deletion_avatar_filenames = $2 WHERE id = $1",
+            )
+            .bind(campaign_id)
+            .bind(&filenames)
+            .execute(&mut *tx)
+            .await?;
+            filenames
+        };
+
+        tx.commit().await?;
+        Ok(Some(filenames))
+    }
+
+    pub async fn finalize_campaign_deletion(&self, campaign_id: &str) -> Result<bool> {
+        if campaign_id == LEGACY_CAMPAIGN_ID {
+            anyhow::bail!("the legacy default campaign cannot be deleted");
+        }
+        let deleted: Option<String> = sqlx::query_scalar(
+            "DELETE FROM campaigns WHERE id = $1 AND status = 'deleting' RETURNING id",
+        )
+        .bind(campaign_id)
+        .fetch_optional(&self.pool)
+        .await
+        .context("finalizing campaign deletion")?;
+        Ok(deleted.is_some())
     }
 
     /// Creates an administrator session without campaign scope.
