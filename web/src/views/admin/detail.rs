@@ -15,6 +15,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
     let title = campaign.name.clone();
     let participants_state = state.clone();
     let system = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
+    let phase = campaign.phase;
     html!("section", {
         .attr("data-phase", campaign.phase.as_str())
         .class(styles::adm_detail())
@@ -64,11 +65,11 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                 .child(html!("button", {
                     .class(styles::adm_header_button())
                     .text("Обновить")
-                    .event(clone!(participants_state, campaign_id => move |_: events::Click| {
+                    .event(clone!(participants_state, campaign_id, phase => move |_: events::Click| {
                         let current = participants_state.clone();
                         let id = campaign_id.clone();
                         spawn_local(async move {
-                            if campaign.phase != CampaignPhase::Voting {
+                            if phase != CampaignPhase::Voting {
                                 load_campaign_participants(current.clone(), &id).await;
                             }
                             load_campaigns(current).await;
