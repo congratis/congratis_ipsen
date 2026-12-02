@@ -58,21 +58,24 @@ pub mod greetings {
         #[serde(default)]
         pub id: String,
         pub ornament_number: i16,
+        #[serde(skip_serializing_if = "String::is_empty")]
         pub display_name: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         pub surname: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         pub first_name: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub avatar_url: Option<String>,
         pub message: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub like_count: usize,
         #[serde(default)]
         pub liked_by_me: bool,
         #[serde(default)]
         pub is_mine: bool,
     }
+
+    fn is_zero(value: &usize) -> bool { *value == 0 }
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct GreetingsResponse {
@@ -92,9 +95,11 @@ pub mod greetings {
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct LikeResponse {
         pub liked: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub like_count: usize,
     }
+
+    fn is_zero(value: &usize) -> bool { *value == 0 }
 }
 
 pub mod campaigns {
