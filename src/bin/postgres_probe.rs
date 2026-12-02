@@ -557,8 +557,9 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         created_at: race_created_at,
         expires_at: race_created_at + Duration::days(30),
     };
+    let race_token_hash = format!("{:064x}", 109);
     let (race_exchange, race_revoke) = tokio::join!(
-        store.exchange_invitation(&format!("{:064x}", 109), &race_session),
+        store.exchange_invitation(&race_token_hash, &race_session),
         store.revoke_invitation(&campaign_id, 9),
     );
     let race_exchange = race_exchange?;
