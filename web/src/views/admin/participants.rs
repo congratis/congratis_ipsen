@@ -4,7 +4,6 @@ use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns, refresh_selected};
 use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
-use crate::icons::{icon, Icon};
 use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
@@ -57,7 +56,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                         if phase == congratis_api_types::campaigns::CampaignPhase::Voting {
                             None
                         } else {
-                            Some(crate::views::admin::feedback::remote_notice(
+                            crate::views::admin::feedback::remote_notice(
                                 &remote,
                                 "Не удалось загрузить участников",
                                 &notice_hidden,
@@ -70,7 +69,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                                         spawn_local(async move { load_campaign_participants(current, &id).await; });
                                     }
                                 },
-                            ))
+                            )
                         }
                     })))
                     .child(tab_bar(&active_tab, campaign.phase))
