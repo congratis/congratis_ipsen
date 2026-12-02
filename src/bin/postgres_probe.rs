@@ -9,8 +9,9 @@ async fn main() -> Result<()> {
         .await
         .context("failed to connect to PostgreSQL through SQLx")?;
 
-    let version_num: i32 = sqlx::query_scalar("SELECT current_setting('server_version_num')::integer")
-        .fetch_one(&pool)
+    let version_num: i32 =
+        sqlx::query_scalar("SELECT current_setting('server_version_num')::integer")
+            .fetch_one(&pool)
         .await
         .context("failed to query PostgreSQL server version")?;
 
