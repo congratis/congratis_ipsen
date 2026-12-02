@@ -47,6 +47,14 @@ jobs:
           backend=false
           infrastructure=false
 
+          # Every merge to main is a release candidate: run the complete
+          # component matrix even when the merge only touches one area.
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            frontend=true
+            backend=true
+            infrastructure=true
+          fi
+
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             git fetch origin "+refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
             changed_paths="$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD")"
