@@ -7,7 +7,7 @@ use axum::{
     Json,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use christmas_greetings::store::AuthSession;
+use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
 use congratis_api_types::greetings::Greeting;
 use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
@@ -29,37 +29,33 @@ pub(crate) async fn list_greetings(
     let campaign_id = session
         .campaign_id
         .as_deref()
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
-    let ornaments = state
+        .unwrap_or(LEGACY_CAMPAIGN_ID);
+    let viewer_number = (session.role == "participant")
+        .then(|| session.subject_id.parse::<i16>().ok())
+        .flatten();
+    let greetings = state
         .store
-        .list_campaign_greetings(campaign_id)
+        .list_campaign_greetings(campaign_id, viewer_number)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "failed to load greetings");
+        .map_err(|error| {
+            tracing::error!(?error, "failed to load greetings");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось загрузить поздравления",
             )
         })?;
     Ok(Json(
-        ornaments
+        greetings
             .into_iter()
-            .filter_map(|o| {
-                Some(Greeting {
-                    ornament_number: o.ornament_number,
-                    display_name: o.display_name?,
-                    surname: o.surname.unwrap_or_default(),
-                    first_name: o.first_name.unwrap_or_default(),
-                    avatar_url: o.avatar_filename.map(|name| format!("/avatars/{name}")),
-                    message: o.message?,
-                    like_count: o.liked_by.len(),
-                    liked_by_me: session.role == "participant"
-                        && session
-                            .subject_id
-                            .parse::<i16>()
-                            .ok()
-                            .is_some_and(|number| o.liked_by.contains(&number)),
-                })
+            .map(|item| Greeting {
+                ornament_number: item.slot_number,
+                display_name: format!("{} {}", item.surname, item.first_name),
+                surname: item.surname,
+                first_name: item.first_name,
+                avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
+                message: item.message,
+                like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
+                liked_by_me: item.liked_by_me,
             })
             .collect(),
     ))
@@ -240,13 +236,13 @@ pub(crate) async fn submit(
         .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
     let claimed = match state
         .store
-        .claim_greeting(
+        .submit_greeting(
             campaign_id,
             ornament,
             surname,
             first_name,
-            avatar_filename.as_deref(),
             message,
+            avatar_filename.as_deref(),
         )
         .await
     {
