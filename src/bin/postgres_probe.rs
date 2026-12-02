@@ -414,12 +414,11 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
 
 async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     let store = PgStore::new(pool.clone());
-    let campaign_id = format!(
-        "pg2-repository-probe-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    );
+    store.ping().await?;
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let campaign_id = format!("pg2-repository-probe-{nonce}");
     let invitations: Vec<(i16, String)> = (1..=7)
         .map(|slot| (slot, format!("{:064x}", 100 + slot)))
         .collect();
@@ -663,9 +662,9 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
 
     let admin_created_at = Utc::now();
     let admin_session = NewAdminSession {
-        id: format!("{:064x}", 9_999),
+        id: format!("{:064x}", nonce + 9_999),
         admin_subject: "pg2-probe-admin".to_owned(),
-        csrf_hash: format!("{:064x}", 8_888),
+        csrf_hash: format!("{:064x}", nonce + 8_888),
         created_at: admin_created_at,
         expires_at: admin_created_at + Duration::hours(8),
     };
