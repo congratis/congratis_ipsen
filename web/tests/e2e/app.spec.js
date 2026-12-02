@@ -912,6 +912,9 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
   const classBefore = await like.evaluate(element => element.className);
 
   for (const [pressed, heart, total] of [["true", "♥", "1"], ["false", "♡", "0"]]) {
+    const likeResponse = page.waitForResponse(response =>
+      response.url().endsWith("/api/greetings/2/like") && response.status() === 200
+    );
     await page.keyboard.press("Enter");
     await expect(like).toHaveAttribute("aria-pressed", pressed);
     await expect(like.locator("[data-testid=presentation-like-heart]")).toHaveText(heart);
@@ -920,6 +923,8 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
       window.__likeButton.isConnected && document.activeElement === window.__likeButton
     )).toBe(true);
     expect(await like.evaluate(element => element.classList.length)).toBe(1);
+    // Do not send the next toggle while the previous request is still pending.
+    await likeResponse;
   }
 
   expect(await like.evaluate(element => element.className)).toBe(classBefore);
