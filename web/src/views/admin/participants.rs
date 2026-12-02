@@ -9,9 +9,9 @@ use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
-use std::ops::RangeInclusive;
 #[cfg(test)]
 use std::cmp::Reverse;
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -367,16 +367,18 @@ fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) 
     })
 }
 
-fn admin_tab_index(
-    tab: AdminTab,
-    phase: congratis_api_types::campaigns::CampaignPhase,
-) -> usize {
+fn admin_tab_index(tab: AdminTab, phase: congratis_api_types::campaigns::CampaignPhase) -> usize {
     let options: &[(AdminTab, &str)] = match phase {
         congratis_api_types::campaigns::CampaignPhase::Writing => &ADMIN_WRITING_TAB_OPTIONS,
         congratis_api_types::campaigns::CampaignPhase::Voting => &ADMIN_VOTING_TAB_OPTIONS,
-        congratis_api_types::campaigns::CampaignPhase::Presentation => &ADMIN_PRESENTATION_TAB_OPTIONS,
+        congratis_api_types::campaigns::CampaignPhase::Presentation => {
+            &ADMIN_PRESENTATION_TAB_OPTIONS
+        }
     };
-    options.iter().position(|(option, _)| *option == tab).unwrap_or_default()
+    options
+        .iter()
+        .position(|(option, _)| *option == tab)
+        .unwrap_or_default()
 }
 
 const ADMIN_WRITING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
@@ -402,7 +404,9 @@ fn tab_bar(
     let options: &[(AdminTab, &str)] = match phase {
         congratis_api_types::campaigns::CampaignPhase::Writing => &ADMIN_WRITING_TAB_OPTIONS,
         congratis_api_types::campaigns::CampaignPhase::Voting => &ADMIN_VOTING_TAB_OPTIONS,
-        congratis_api_types::campaigns::CampaignPhase::Presentation => &ADMIN_PRESENTATION_TAB_OPTIONS,
+        congratis_api_types::campaigns::CampaignPhase::Presentation => {
+            &ADMIN_PRESENTATION_TAB_OPTIONS
+        }
     };
     choice_group(
         "Разделы кампании",
