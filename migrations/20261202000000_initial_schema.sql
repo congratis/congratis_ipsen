@@ -23,6 +23,14 @@ CREATE TABLE invitations (
     activated_at TIMESTAMPTZ,
     revoked_at TIMESTAMPTZ,
     deactivated_at TIMESTAMPTZ,
+    CONSTRAINT invitations_revoked_before_activation_check
+        CHECK (revoked_at IS NULL OR activated_at IS NULL),
+    CONSTRAINT invitations_state_timestamps_check
+        CHECK (
+            (activated_at IS NULL OR activated_at >= created_at)
+            AND (revoked_at IS NULL OR revoked_at >= created_at)
+            AND (deactivated_at IS NULL OR deactivated_at >= created_at)
+        ),
     PRIMARY KEY (campaign_id, slot_number),
     CONSTRAINT invitations_token_hash_unique UNIQUE (token_hash)
 );
@@ -55,6 +63,8 @@ CREATE TABLE auth_sessions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at TIMESTAMPTZ NOT NULL,
     revoked_at TIMESTAMPTZ,
+    CONSTRAINT auth_sessions_time_order_check
+        CHECK (expires_at > created_at AND (revoked_at IS NULL OR revoked_at >= created_at)),
     CONSTRAINT auth_sessions_scope_check CHECK (
         (role = 'admin'
             AND admin_subject IS NOT NULL
