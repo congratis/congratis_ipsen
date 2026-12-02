@@ -5,20 +5,32 @@ use sqlx::{Postgres, Transaction};
 async fn expect_sqlstate(
     tx: &mut Transaction<'_, Postgres>,
     savepoint: &str,
-    statement: &str,
+    statement: &'static str,
     expected_code: &str,
 ) -> Result<()> {
     sqlx::query(&format!("SAVEPOINT {savepoint}"))
         .execute(&mut **tx)
         .await?;
 
-    let error = sqlx::query(statement)
-        .execute(&mut **tx)
-        .await
-        .context("statement unexpectedly succeeded")?
-        .rows_affected();
+    let result = sqlx::query(statement).execute(&mut **tx).await;
+    match result {
+        Ok(_) => bail!("{savepoint}: statement unexpectedly succeeded"),
+        Err(error) => {
+            let actual_code = error
+                .as_database_error()
+                .and_then(|database_error| database_error.code());
+            if actual_code.as_deref() != Some(expected_code) {
+                bail!(
+                    "{savepoint}: expected SQLSTATE {expected_code}, got {actual_code:?}: {error}"
+                );
+            }
+        }
+    }
 
-    bail!("statement unexpectedly succeeded ({error} rows affected)");
+    sqlx::query(&format!("ROLLBACK TO SAVEPOINT {savepoint}"))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
@@ -46,64 +58,44 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     .execute(&mut *tx)
     .await?;
 
-    let duplicate_token = sqlx::query(
+    expect_sqlstate(
+        &mut tx,
+        "duplicate_token",
         "INSERT INTO invitations (campaign_id, slot_number, token_hash)
          VALUES ('pg1-schema-probe', 3, repeat('a', 64))",
+        "23505",
     )
-    .execute(&mut *tx)
-    .await
-    .expect_err("duplicate invitation token hash must be rejected");
-    if duplicate_token
-        .as_database_error()
-        .and_then(|error| error.code())
-        .as_deref()
-        != Some("23505")
-    {
-        bail!("duplicate invitation token failed for an unexpected reason: {duplicate_token}");
-    }
+    .await?;
 
-    sqlx::query(
+    expect_sqlstate(
+        &mut tx,
+        "self_like",
         "INSERT INTO greeting_likes (campaign_id, target_number, voter_number)
          VALUES ('pg1-schema-probe', 1, 1)",
+        "23514",
     )
-    .execute(&mut *tx)
-    .await
-    .expect_err("self-likes must be rejected");
+    .await?;
 
-    let invalid_session = sqlx::query(
+    expect_sqlstate(
+        &mut tx,
+        "incomplete_session",
         "INSERT INTO auth_sessions
             (id, role, campaign_id, participant_number, csrf_hash, expires_at)
          VALUES
             (repeat('c', 64), 'participant', 'pg1-schema-probe', NULL,
              repeat('d', 64), now() + interval '1 hour')",
+        "23514",
     )
-    .execute(&mut *tx)
-    .await
-    .expect_err("participant sessions without a participant number must be rejected");
-    if invalid_session
-        .as_database_error()
-        .and_then(|error| error.code())
-        .as_deref()
-        != Some("23514")
-    {
-        bail!("invalid participant session failed for an unexpected reason: {invalid_session}");
-    }
+    .await?;
 
-    let missing_invitation = sqlx::query(
+    expect_sqlstate(
+        &mut tx,
+        "orphan_greeting",
         "INSERT INTO greetings (campaign_id, slot_number, message)
          VALUES ('pg1-schema-probe', 3, 'orphan')",
+        "23503",
     )
-    .execute(&mut *tx)
-    .await
-    .expect_err("greetings without an invitation must be rejected");
-    if missing_invitation
-        .as_database_error()
-        .and_then(|error| error.code())
-        .as_deref()
-        != Some("23503")
-    {
-        bail!("orphan greeting failed for an unexpected reason: {missing_invitation}");
-    }
+    .await?;
 
     sqlx::query(
         "INSERT INTO greeting_likes (campaign_id, target_number, voter_number)
