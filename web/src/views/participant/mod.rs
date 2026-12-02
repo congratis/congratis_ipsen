@@ -121,10 +121,7 @@ mod sidebar_view_tests {
 
     #[test]
     fn participant_sidebar_has_one_view_for_each_projection_state() {
-        assert_eq!(
-            sidebar_view(Role::Participant, &None),
-            SidebarView::Loading
-        );
+        assert_eq!(sidebar_view(Role::Participant, &None), SidebarView::Loading);
         assert_eq!(
             sidebar_view(
                 Role::Participant,
