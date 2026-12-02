@@ -13,6 +13,28 @@ pub struct PgStore {
 }
 
 #[derive(Debug, Clone)]
+pub struct NewAdminSession {
+    pub id: String,
+    pub admin_subject: String,
+    pub csrf_hash: String,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AuthSessionRecord {
+    pub id: String,
+    pub role: String,
+    pub admin_subject: Option<String>,
+    pub campaign_id: Option<String>,
+    pub participant_number: Option<i16>,
+    pub csrf_hash: String,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
 pub struct NewParticipantSession {
     pub id: String,
     pub csrf_hash: String,
@@ -31,6 +53,118 @@ impl PgStore {
             .await
             .context("connecting PG2 repository")?;
         Ok(Self::new(pool))
+    }
+
+    /// Creates an administrator session without campaign scope.
+    pub async fn create_admin_session(&self, session: &NewAdminSession) -> Result<()> {
+        if session.admin_subject.trim().is_empty() || session.expires_at <= session.created_at {
+            anyhow::bail!("administrator session subject and expiry are invalid");
+        }
+        sqlx::query(
+            "INSERT INTO auth_sessions \
+             (id, role, admin_subject, csrf_hash, created_at, expires_at) \
+             VALUES ($1, 'admin', $2, $3, $4, $5)",
+        )
+        .bind(&session.id)
+        .bind(session.admin_subject.trim())
+        .bind(&session.csrf_hash)
+        .bind(session.created_at)
+        .bind(session.expires_at)
+        .execute(&self.pool)
+        .await
+        .context("inserting administrator session")?;
+        Ok(())
+    }
+
+    pub async fn get_auth_session(&self, id: &str) -> Result<Option<AuthSessionRecord>> {
+        sqlx::query_as(
+            "SELECT id, role, admin_subject, campaign_id, participant_number, csrf_hash, \
+                    created_at, expires_at, revoked_at \
+             FROM auth_sessions WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .context("loading authentication session")
+    }
+
+    pub async fn revoke_auth_session(&self, id: &str) -> Result<bool> {
+        let revoked: Option<String> = sqlx::query_scalar(
+            "UPDATE auth_sessions SET revoked_at = COALESCE(revoked_at, now()) \
+             WHERE id = $1 RETURNING id",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .context("revoking authentication session")?;
+        Ok(revoked.is_some())
+    }
+
+    /// Uses separate statements so each deletion matches its dedicated partial index.
+    pub async fn prune_auth_sessions(&self, now: DateTime<Utc>) -> Result<u64> {
+        let mut tx = self.pool.begin().await?;
+        let revoked = sqlx::query("DELETE FROM auth_sessions WHERE revoked_at IS NOT NULL")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        let expired = sqlx::query(
+            "DELETE FROM auth_sessions WHERE revoked_at IS NULL AND expires_at <= $1",
+        )
+        .bind(now)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(revoked + expired)
+    }
+
+    /// Adds invitation slots to an existing campaign as one atomic batch.
+    pub async fn add_invitations(
+        &self,
+        campaign_id: &str,
+        invitations: &[(i16, String)],
+    ) -> Result<()> {
+        if invitations.is_empty() {
+            anyhow::bail!("at least one invitation is required");
+        }
+        let mut slots = std::collections::HashSet::new();
+        let mut hashes = std::collections::HashSet::new();
+        for (slot, token_hash) in invitations {
+            if !(1..=35).contains(slot) || !slots.insert(*slot) {
+                anyhow::bail!("invitation slots must be unique values between 1 and 35");
+            }
+            if !hashes.insert(token_hash) {
+                anyhow::bail!("invitation token hashes must be unique");
+            }
+        }
+
+        let mut tx = self.pool.begin().await?;
+        let campaign: Option<(String, String)> =
+            sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR SHARE")
+                .bind(campaign_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if !matches!(campaign, Some((ref status, ref phase)) if status == "active" && phase == "writing")
+        {
+            tx.rollback().await?;
+            return Ok(());
+        }
+
+        for (slot, token_hash) in invitations {
+            sqlx::query(
+                "INSERT INTO invitations (campaign_id, slot_number, token_hash) \
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(campaign_id)
+            .bind(slot)
+            .bind(token_hash)
+            .execute(&mut *tx)
+            .await
+            .context("adding campaign invitation")?;
+        }
+
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Creates a campaign and its initial invitation slots atomically.
