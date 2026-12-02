@@ -37,9 +37,7 @@ async fn expect_sqlstate(
 async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     let mut tx = pool.begin().await?;
 
-    sqlx::query(
-        "INSERT INTO campaigns (id, name) VALUES ('pg1-schema-probe', 'PG1 schema probe')",
-    )
+    sqlx::query("INSERT INTO campaigns (id, name) VALUES ('pg1-schema-probe', 'PG1 schema probe')")
     .execute(&mut *tx)
     .await?;
 
@@ -132,9 +130,7 @@ async fn main() -> Result<()> {
         .await
         .context("PostgreSQL transactional constraint probe failed")?;
 
-    println!(
-        "SQLx connected to PostgreSQL 18+; schema and transactional constraints verified"
-    );
+    println!("SQLx connected to PostgreSQL 18+; schema and transactional constraints verified");
     pool.close().await;
     Ok(())
 }

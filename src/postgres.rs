@@ -30,8 +30,7 @@ impl PgPoolConfig {
         }
 
         let max_connections = parse_bounded_env("DATABASE_MAX_CONNECTIONS", 10, 1, 50)?;
-        let acquire_timeout_secs =
-            parse_bounded_env("DATABASE_ACQUIRE_TIMEOUT_SECS", 10, 1, 120)?;
+        let acquire_timeout_secs = parse_bounded_env("DATABASE_ACQUIRE_TIMEOUT_SECS", 10, 1, 120)?;
 
         Ok(Self {
             database_url,
