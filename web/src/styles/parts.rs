@@ -475,8 +475,6 @@ pub(crate) fn adm_item_note() -> String {
     sx("display:block;color:var(--muted);margin:5px 0 10px")
 }
 
-
-
 pub(crate) fn adm_item_button() -> String {
     sx(&format!(
         "{PILL};font-size:12px;padding:7px 10px;margin:2px"
@@ -1084,7 +1082,6 @@ pub(crate) fn adm_invitation_identity() -> String {
 pub(crate) fn adm_invitation_menu() -> String {
     sx("flex-basis:100%")
 }
-
 
 /// Базовый SVG масштабируется по размеру шрифта родительского контрола.
 pub(crate) fn icon() -> String {
