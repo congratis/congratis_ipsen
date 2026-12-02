@@ -262,12 +262,15 @@ test("voting enforces the personal like budget and still allows unliking", async
   }));
 
   const likeRequests = [];
+  let nextLiked = true;
   await page.route("**/api/greetings/*/like", route => {
     likeRequests.push({ method: route.request().method(), url: route.request().url() });
+    const liked = nextLiked;
+    nextLiked = !nextLiked;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ liked: route.request().method() === "POST" ? true : false })
+      body: JSON.stringify({ liked })
     });
   });
   await page.goto("/#invite=valid-invite-token");
@@ -287,10 +290,11 @@ test("voting enforces the personal like budget and still allows unliking", async
   await expect(firstLikedHeart).toBeEnabled();
   await firstLikedHeart.click();
   await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 2 из 3. Осталось: 1");
-  expect(likeRequests).toEqual([
-    { method: "POST", url: expect.stringContaining("20000000-0000-4000-8000-000000000004") },
-    { method: "POST", url: expect.stringContaining("20000000-0000-4000-8000-000000000002") }
-  ]);
+  expect(likeRequests).toHaveLength(2);
+  expect(likeRequests[0].method).toBe("POST");
+  expect(likeRequests[0].url).toContain("20000000-0000-4000-8000-000000000004");
+  expect(likeRequests[1].method).toBe("POST");
+  expect(likeRequests[1].url).toContain("20000000-0000-4000-8000-000000000002");
 });
 
 test("successful invite exchange opens the tree and clears the token from the address", async ({ page }) => {
