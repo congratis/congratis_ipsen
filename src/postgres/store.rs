@@ -597,6 +597,19 @@ impl PgStore {
         .await
         .context("inserting participant greeting")?;
 
+        if inserted.is_some() {
+            let payload = serde_json::json!({
+                "campaign_id": campaign_id,
+                "ornament_number": slot_number,
+                "display_name": format!("{surname} {first_name}"),
+                "surname": surname,
+                "first_name": first_name,
+                "avatar_filename": avatar_filename,
+                "message": message,
+            });
+            super::outbox::enqueue_outbox_event(&mut tx, campaign_id, "greeting", payload).await?;
+        }
+
         tx.commit().await?;
         Ok(inserted.is_some())
     }
