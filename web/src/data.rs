@@ -6,6 +6,7 @@ use crate::models::{CampaignAdminItem, CampaignSummary, LikeResponse, Participan
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
+use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::GreetingsResponse;
 use std::collections::{BTreeMap, HashMap};
 
@@ -371,6 +372,29 @@ pub(crate) async fn load_campaigns(state: AppState) {
 }
 
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
+    let selected_phase = {
+        let selected = state.admin.selected_campaign.lock_ref();
+        selected
+            .as_ref()
+            .filter(|campaign| campaign.id == campaign_id)
+            .map(|campaign| campaign.phase)
+    };
+    let listed_phase = {
+        let campaigns = state.admin.campaigns.lock_ref();
+        campaigns
+            .data()
+            .and_then(|items| items.iter().find(|campaign| campaign.id == campaign_id))
+            .map(|campaign| campaign.phase)
+    };
+    if selected_phase.or(listed_phase) == Some(CampaignPhase::Voting) {
+        // The backend deliberately rejects roster access during anonymous voting.
+        // Clear any previous phase snapshot and avoid generating an expected 409.
+        state.admin.campaign_participants.set(Remote::Ready {
+            data: Vec::new(),
+            stale_error: None,
+        });
+        return;
+    }
     if state
         .admin
         .campaign_participants
