@@ -621,7 +621,7 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         }
 
         let outbox_count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM event_outbox WHERE campaign_id = $1 AND event_type = 'greeting'",
+            "SELECT count(*) FROM event_outbox WHERE campaign_id = $1 AND event_type = 'greeting_submitted'",
         )
         .bind(&campaign_id)
         .fetch_one(pool)
@@ -639,7 +639,7 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
                 bail!("outbox dispatcher missed a later committed greeting");
             }
             let event = outbox_receiver.recv().await?;
-            if event.event_type != "greeting"
+            if event.event_type != "greeting_submitted"
                 || event
                     .payload
                     .get("ornament_number")
@@ -713,7 +713,7 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         bail!("outbox dispatcher missed the greeting for the added invitation");
     }
     let extra_event = outbox_receiver.recv().await?;
-    if extra_event.event_type != "greeting"
+    if extra_event.event_type != "greeting_submitted"
         || extra_event
             .payload
             .get("ornament_number")
