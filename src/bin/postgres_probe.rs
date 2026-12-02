@@ -507,9 +507,12 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             .context("timed out waiting for local outbox broadcast")??;
             if event.id != notified_id
                 || event.event_type != "greeting"
-                || event.payload["campaign_id"] != campaign_id
-                || event.payload["ornament_number"] != *slot
-                || event.payload["display_name"] != "Surname 1 First 1"
+                || event.payload.get("campaign_id").and_then(serde_json::Value::as_str)
+                    != Some(campaign_id.as_str())
+                || event.payload.get("ornament_number").and_then(serde_json::Value::as_i64)
+                    != Some(i64::from(*slot))
+                || event.payload.get("display_name").and_then(serde_json::Value::as_str)
+                    != Some("Surname 1 First 1")
             {
                 bail!("dispatched outbox event did not preserve the committed greeting payload");
             }
@@ -546,7 +549,8 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             .context("polling dispatcher failed to recover an event without NOTIFY")??;
             polling_task.abort();
             if recovered.event_type != "probe_missed_notify"
-                || recovered.payload["campaign_id"] != campaign_id
+                || recovered.payload.get("campaign_id").and_then(serde_json::Value::as_str)
+                    != Some(campaign_id.as_str())
             {
                 bail!("polling fallback did not recover the missed-notification event");
             }
