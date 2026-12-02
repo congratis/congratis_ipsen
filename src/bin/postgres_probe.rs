@@ -514,22 +514,12 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
                 bail!("outbox event campaign scope is incorrect");
             }
             if event.id != notified_id
-                || event.event_type != "greeting"
-                || event
-                    .payload
-                    .get("campaign_id")
-                    .and_then(serde_json::Value::as_str)
-                    != Some(campaign_id.as_str())
-                || event
-                    .payload
-                    .get("ornament_number")
-                    .and_then(serde_json::Value::as_i64)
-                    != Some(i64::from(*slot))
-                || event
-                    .payload
-                    .get("display_name")
-                    .and_then(serde_json::Value::as_str)
-                    != Some("Surname 1 First 1")
+                || event.event_type != "greeting_submitted"
+                || event.payload
+                    != serde_json::json!({
+                        "campaign_id": campaign_id,
+                        "ornament_number": *slot,
+                    })
             {
                 bail!(
                     "dispatched outbox event mismatch: id={} notified_id={} type={} payload={}",
