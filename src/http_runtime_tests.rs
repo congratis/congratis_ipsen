@@ -397,7 +397,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/api/greetings/1/like")
+                .uri(&format!("/api/greetings/{target_id}/like"))
                 .header(header::COOKIE, &cookies_two)
                 .header("x-csrf-token", &csrf_two)
                 .body(Body::empty())
@@ -426,7 +426,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/api/greetings/1/like")
+                .uri(&format!("/api/greetings/{target_id}/like"))
                 .header(header::COOKIE, &cookies)
                 .header("x-csrf-token", &csrf)
                 .body(Body::empty())
@@ -461,7 +461,21 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     assert!(liked_target.get("surname").is_none());
     assert!(liked_target.get("first_name").is_none());
     assert!(liked_target.get("avatar_url").is_none());
-    assert_ne!(liked_target["ornament_number"], 1);
+    assert!(liked_target["id"].as_str().unwrap().len() == 36);
+    assert!(liked_target.get("slot_number").is_none());
+
+    let leaderboard_during_voting = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/leaderboard")
+                .header(header::COOKIE, &cookies_two)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(leaderboard_during_voting.status(), StatusCode::CONFLICT);
 
     sqlx::query("UPDATE campaigns SET phase = 'presentation' WHERE id = $1")
         .bind(&campaign_id)
@@ -474,7 +488,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/api/greetings/1/like")
+                .uri(&format!("/api/greetings/{target_id}/like"))
                 .header(header::COOKIE, &cookies_two)
                 .header("x-csrf-token", &csrf_two)
                 .body(Body::empty())
