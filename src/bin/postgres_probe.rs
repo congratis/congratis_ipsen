@@ -551,7 +551,9 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .get_auth_session(&admin_session.id)
         .await?
         .context("PG2 administrator session was not persisted")?;
-    if loaded_admin.role != "admin" || loaded_admin.admin_subject.as_deref() != Some("pg2-probe-admin") {
+    if loaded_admin.role != "admin"
+        || loaded_admin.admin_subject.as_deref() != Some("pg2-probe-admin")
+    {
         bail!("PG2 administrator session was not loaded with its correct scope");
     }
     if !store.revoke_auth_session(&admin_session.id).await? {
