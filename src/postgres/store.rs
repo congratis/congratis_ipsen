@@ -38,7 +38,12 @@ pub struct ParticipantSummary {
     pub avatar_filename: Option<String>,
     pub created_at: i64,
     pub used_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub like_count: usize,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
