@@ -84,36 +84,6 @@ fn parse_bounded_value(
     Ok(value)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::parse_bounded_value;
-
-    #[test]
-    fn bounded_config_uses_default_when_unset() {
-        assert_eq!(parse_bounded_value("POOL", None, 10, 1, 50).unwrap(), 10);
-    }
-
-    #[test]
-    fn bounded_config_accepts_inclusive_limits() {
-        assert_eq!(parse_bounded_value("POOL", Some("1"), 10, 1, 50).unwrap(), 1);
-        assert_eq!(parse_bounded_value("POOL", Some("50"), 10, 1, 50).unwrap(), 50);
-    }
-
-    #[test]
-    fn bounded_config_rejects_non_integer_values() {
-        let error = parse_bounded_value("POOL", Some("many"), 10, 1, 50).unwrap_err();
-        assert!(error.to_string().contains("POOL must be an integer"));
-    }
-
-    #[test]
-    fn bounded_config_rejects_values_outside_limits() {
-        for value in ["0", "51"] {
-            let error = parse_bounded_value("POOL", Some(value), 10, 1, 50).unwrap_err();
-            assert!(error.to_string().contains("POOL must be between 1 and 50"));
-        }
-    }
-}
-
 pub async fn verify_schema(pool: &PgPool) -> Result<()> {
     let version_num: i32 =
         sqlx::query_scalar("SELECT current_setting('server_version_num')::integer")
@@ -164,4 +134,34 @@ pub async fn verify_schema(pool: &PgPool) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_bounded_value;
+
+    #[test]
+    fn bounded_config_uses_default_when_unset() {
+        assert_eq!(parse_bounded_value("POOL", None, 10, 1, 50).unwrap(), 10);
+    }
+
+    #[test]
+    fn bounded_config_accepts_inclusive_limits() {
+        assert_eq!(parse_bounded_value("POOL", Some("1"), 10, 1, 50).unwrap(), 1);
+        assert_eq!(parse_bounded_value("POOL", Some("50"), 10, 1, 50).unwrap(), 50);
+    }
+
+    #[test]
+    fn bounded_config_rejects_non_integer_values() {
+        let error = parse_bounded_value("POOL", Some("many"), 10, 1, 50).unwrap_err();
+        assert!(error.to_string().contains("POOL must be an integer"));
+    }
+
+    #[test]
+    fn bounded_config_rejects_values_outside_limits() {
+        for value in ["0", "51"] {
+            let error = parse_bounded_value("POOL", Some(value), 10, 1, 50).unwrap_err();
+            assert!(error.to_string().contains("POOL must be between 1 and 50"));
+        }
+    }
 }
