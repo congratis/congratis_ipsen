@@ -214,6 +214,21 @@ impl PgStore {
         .context("listing campaign greetings")
     }
 
+    pub async fn greeting_slot_by_public_id(
+        &self,
+        campaign_id: &str,
+        public_id: &str,
+    ) -> Result<Option<i16>> {
+        sqlx::query_scalar(
+            "SELECT slot_number FROM greetings WHERE campaign_id = $1 AND id::text = $2",
+        )
+        .bind(campaign_id)
+        .bind(public_id)
+        .fetch_optional(&self.pool)
+        .await
+        .context("resolving public greeting identifier")
+    }
+
     pub async fn list_campaign_invitations(
         &self,
         campaign_id: &str,
