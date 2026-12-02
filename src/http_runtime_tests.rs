@@ -84,6 +84,8 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .expect("create isolated campaign");
     let token_three = format!("{:0<64}", hex::encode(format!("{suffix}-3").as_bytes()));
     let token_three_hash = crate::features::auth::digest(&token_three);
+    let token_four = format!("{:0<64}", hex::encode(format!("{suffix}-4").as_bytes()));
+    let token_four_hash = crate::features::auth::digest(&token_four);
     let other_campaign_id = format!("pg4-http-other-{suffix}");
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
         .bind(&other_campaign_id)
@@ -92,11 +94,12 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .await
         .expect("create second isolated campaign");
     sqlx::query(
-        "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, 1, $2), ($1, 2, $3)",
+        "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, 1, $2), ($1, 2, $3), ($1, 3, $4)",
     )
     .bind(&campaign_id)
     .bind(&token_hash)
     .bind(&token_two_hash)
+    .bind(&token_four_hash)
     .execute(&pool)
     .await
     .expect("create one-time invitations");
@@ -310,6 +313,71 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .await
         .expect("advance isolated campaign to voting phase");
 
+    let like_during_writing = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings/1/like")
+                .header(header::COOKIE, &cookies_two)
+                .header("x-csrf-token", &csrf_two)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(like_during_writing.status(), StatusCode::CONFLICT);
+
+    let exchange_four = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token_four}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(exchange_four.status(), StatusCode::OK);
+    let cookies_four = cookie_header(&exchange_four);
+    let exchange_four_body = response_json(exchange_four).await;
+    assert_eq!(exchange_four_body["subject_id"], "3");
+    let csrf_four = exchange_four_body["csrf_token"]
+        .as_str()
+        .expect("third participant CSRF token")
+        .to_owned();
+
+    sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(&pool)
+        .await
+        .expect("advance isolated campaign to voting phase");
+
+    let submit_during_voting = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies_four)
+                .header("x-csrf-token", &csrf_four)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "surname": "Козлов",
+                        "first_name": "Козьма",
+                        "message": "Опоздавшее поздравление"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(submit_during_voting.status(), StatusCode::CONFLICT);
+
     let like = router
         .clone()
         .oneshot(
@@ -359,6 +427,42 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     let liked_body = response_json(liked_greetings).await;
     assert_eq!(liked_body[0]["liked_by_me"], true);
     assert_eq!(liked_body[0]["like_count"], 1);
+
+    sqlx::query("UPDATE campaigns SET phase = 'presentation' WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(&pool)
+        .await
+        .expect("advance isolated campaign to presentation phase");
+
+    let like_during_presentation = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings/1/like")
+                .header(header::COOKIE, &cookies_two)
+                .header("x-csrf-token", &csrf_two)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(like_during_presentation.status(), StatusCode::CONFLICT);
+
+    let presentation_greetings = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies_two)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(presentation_greetings.status(), StatusCode::OK);
+    let presentation_body = response_json(presentation_greetings).await;
+    assert_eq!(presentation_body[0]["like_count"], 1);
 
     // Reuse slot 1 in a second campaign and prove the HTTP read model stays scoped.
     sqlx::query(
