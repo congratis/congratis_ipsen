@@ -4,13 +4,56 @@ mod controls;
 mod leaderboard;
 mod slide;
 
+use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
-use crate::presentation::{step_next, step_prev, SLIDE_MS};
+use crate::presentation::{start_presentation, step_next, step_prev, SLIDE_MS};
 use crate::state::AppState;
 use crate::styles;
 use futures_signals::signal::Signal;
 
 const CONTROLS_HIDE_MS: i32 = 3000;
+
+/// Стартовый экран участника в фазе Presentation.
+pub(super) fn presentation_panel(state: &AppState) -> Dom {
+    let count = state
+        .greetings
+        .signal_ref(|items| items.len())
+        .map(|count| format!("{count} поздравлений готовы к просмотру"));
+
+    html!("section", {
+        .class(styles::feed_section())
+        .attr("aria-label", "Финальная презентация")
+        .attr("data-testid", "presentation-panel")
+        .child(html!("div", {
+            .class(styles::eyebrow())
+            .text("ВРЕМЯ ВСПОМНИТЬ ДОБРОЕ")
+        }))
+        .child(html!("h2", {
+            .class(styles::dialog_title())
+            .text("Истории нашей команды")
+        }))
+        .child(html!("p", {
+            .class(styles::lead())
+            .text("Все пожелания собраны. Теперь можно увидеть поздравления целиком, узнать их авторов и вместе завершить нашу новогоднюю историю.")
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .attr("data-testid", "presentation-ready-count")
+            .text_signal(count)
+        }))
+        .child(html!("button", {
+            .attr("type", "button")
+            .attr("data-testid", "presentation-start")
+            .class(styles::cta_primary())
+            .text("Начать презентацию")
+            .event(clone!(state => move |event: events::Click| {
+                remember_dialog_trigger(&state, &event);
+                start_presentation(state.clone());
+                open_dialog("presentation-dialog");
+            }))
+        }))
+    })
+}
 
 pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();

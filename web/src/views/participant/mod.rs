@@ -52,7 +52,16 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                         && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Writing { .. }));
                     let voting_phase = user.role.is_participant()
                         && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }));
-                    Some(sidebar_content(&state, &user, projection.is_some(), writing_phase, voting_phase))
+                    let presentation_phase = user.role.is_participant()
+                        && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Presentation { .. }));
+                    Some(sidebar_content(
+                        &state,
+                        &user,
+                        projection.is_some(),
+                        writing_phase,
+                        voting_phase,
+                        presentation_phase,
+                    ))
                 })))
             }))
         }))
@@ -68,7 +77,9 @@ fn sidebar_content(
     phase_ready: bool,
     writing_phase: bool,
     voting_phase: bool,
+    presentation_phase: bool,
 ) -> Dom {
+    let default_phase = phase_ready && !writing_phase && !voting_phase && !presentation_phase;
     html!("div", {
         .children(hero::hero(state))
         .child(toolbar::toolbar(state, user))
@@ -78,7 +89,10 @@ fn sidebar_content(
         .apply_if(voting_phase, |builder| {
             builder.child(voting::voting_panel(state))
         })
-        .apply_if(phase_ready && !writing_phase && !voting_phase, |builder| {
+        .apply_if(presentation_phase, |builder| {
+            builder.child(presentation::presentation_panel(state))
+        })
+        .apply_if(default_phase, |builder| {
             builder
                 .child(feed::greeting_feed(state, user))
                 .child(cta::cta_panel(state, user))
