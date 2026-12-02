@@ -88,6 +88,11 @@ CREATE INDEX auth_sessions_active_expiry_idx
     ON auth_sessions (expires_at)
     WHERE revoked_at IS NULL;
 
+-- Lets cleanup workers efficiently remove explicitly revoked sessions.
+CREATE INDEX auth_sessions_revoked_idx
+    ON auth_sessions (revoked_at)
+    WHERE revoked_at IS NOT NULL;
+
 -- PostgreSQL does not automatically index the referencing side of a foreign key.
 -- This index keeps invitation/campaign cascades from scanning the full session table.
 CREATE INDEX auth_sessions_campaign_participant_idx
