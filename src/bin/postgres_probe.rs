@@ -668,24 +668,31 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .bind(&campaign_id)
         .fetch_one(&mut *phase_guard)
         .await?;
-    let phase_pool = pool.clone();
-    let phase_campaign_id = campaign_id.clone();
-    let mut phase_update = tokio::spawn(async move {
-        sqlx::query("UPDATE campaigns SET phase = 'presentation' WHERE id = $1")
-            .bind(&phase_campaign_id)
-            .execute(&phase_pool)
-            .await
-    });
-    if tokio::time::timeout(std::time::Duration::from_millis(50), &mut phase_update)
-        .await
-        .is_ok()
-    {
-        bail!("PG2 phase update bypassed an in-flight campaign FOR SHARE lock");
+    let mut phase_writer = pool.begin().await?;
+    sqlx::query("SET LOCAL lock_timeout = '100ms'")
+        .execute(&mut *phase_writer)
+        .await?;
+    let blocked_update = sqlx::query(
+        "UPDATE campaigns SET phase = 'presentation' WHERE id = $1",
+    )
+    .bind(&campaign_id)
+    .execute(&mut *phase_writer)
+    .await;
+    let blocked_code = blocked_update
+        .as_ref()
+        .err()
+        .and_then(|error| error.as_database_error())
+        .and_then(|error| error.code());
+    if blocked_code.as_deref() != Some("55P03") {
+        phase_writer.rollback().await?;
+        bail!("PG2 phase update did not wait on the campaign FOR SHARE lock: {blocked_update:?}");
     }
+    phase_writer.rollback().await?;
     phase_guard.commit().await?;
-    phase_update
-        .await?
-        .context("PG2 phase update failed after releasing the campaign lock")?;
+    sqlx::query("UPDATE campaigns SET phase = 'presentation' WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(pool)
+        .await?;
     let serialized_phase: String =
         sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
             .bind(&campaign_id)
