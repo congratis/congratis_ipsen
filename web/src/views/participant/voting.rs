@@ -35,7 +35,7 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
                 .child(html!("p", {
                     .class(styles::muted())
                     .attr("data-testid", "voting-budget")
-                    .text(progress)
+                    .text(&progress)
                 }))
                 .apply_if(items.is_empty(), |builder| {
                     builder.child(html!("p", {
