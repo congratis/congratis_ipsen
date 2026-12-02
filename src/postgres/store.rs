@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
-use christmas_greetings::store::LEGACY_CAMPAIGN_ID;
+use crate::store::LEGACY_CAMPAIGN_ID;
 
 /// PostgreSQL repository used by the PG2 storage implementation.
 ///
