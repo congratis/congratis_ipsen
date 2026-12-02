@@ -524,6 +524,32 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             if outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
                 bail!("outbox dispatcher redelivered an event already marked dispatched");
             }
+
+            // Simulate a missed NOTIFY or a process restart: the polling fallback
+            // must discover a committed pending row without any notification.
+            let (poll_sender, mut poll_receiver) = broadcast::channel(4);
+            let polling_dispatcher = PgOutboxDispatcher::new(pool.clone())
+                .with_poll_interval(std::time::Duration::from_millis(50));
+            let polling_task = tokio::spawn(polling_dispatcher.run(poll_sender));
+            sqlx::query(
+                "INSERT INTO event_outbox (campaign_id, event_type, payload) \
+                 VALUES ($1, 'probe_missed_notify', jsonb_build_object('campaign_id', $1))",
+            )
+            .bind(&campaign_id)
+            .execute(pool)
+            .await?;
+            let recovered = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                poll_receiver.recv(),
+            )
+            .await
+            .context("polling dispatcher failed to recover an event without NOTIFY")??;
+            polling_task.abort();
+            if recovered.event_type != "probe_missed_notify"
+                || recovered.payload["campaign_id"] != campaign_id
+            {
+                bail!("polling fallback did not recover the missed-notification event");
+            }
         }
         if store
             .submit_greeting(
