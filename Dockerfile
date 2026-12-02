@@ -6,6 +6,7 @@ COPY Cargo.toml ./
 COPY Cargo.lock ./
 COPY crates ./crates
 COPY src ./src
+COPY migrations ./migrations
 RUN cargo build --release --bins --locked
 COPY frontend ./frontend
 COPY web ./web
