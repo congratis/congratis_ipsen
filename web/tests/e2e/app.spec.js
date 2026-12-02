@@ -1515,7 +1515,7 @@ test("admin Voting phase preserves anonymity and hides roster and invitation man
   await expect(campaignCard.locator('[data-phase="voting"]')).toHaveText("Голосование");
   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
 
-  await expect(page.getByTestId("admin-voting-phase-summary")).toContainText("6 поздравлений");
+  await expect(page.getByTestId("admin-voting-phase-summary")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Голосование" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Участники" })).toHaveCount(0);
@@ -1525,6 +1525,7 @@ test("admin Voting phase preserves anonymity and hides roster and invitation man
   const votingPanel = page.getByTestId("admin-voting-phase-panel");
   await expect(votingPanel).toBeVisible();
   await expect(votingPanel).toContainText("Анонимное голосование");
+  await expect(votingPanel).toContainText("6 из 8");
   await expect(votingPanel).toContainText("не может сопоставлять анонимные карточки");
   await expect(page.getByText("Список участников скрыт во время голосования")).toHaveCount(0);
   await expect(page.getByText("Всего лайков")).toHaveCount(0);
@@ -1574,7 +1575,7 @@ test("admin Presentation phase shows results placeholder without inventing a lea
   await expect(campaignCard.locator('[data-phase="presentation"]')).toHaveText("Презентация");
   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
 
-  await expect(page.getByTestId("admin-presentation-phase-summary")).toContainText("7 из 8");
+  await expect(page.getByTestId("admin-presentation-phase-summary")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Результаты" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Участники" })).toHaveCount(0);
@@ -1583,6 +1584,7 @@ test("admin Presentation phase shows results placeholder without inventing a lea
   const resultsPanel = page.getByTestId("admin-presentation-results-panel");
   await expect(resultsPanel).toBeVisible();
   await expect(resultsPanel).toContainText("Итоговый рейтинг появится здесь");
+  await expect(resultsPanel).toContainText("7 из 8");
   await expect(resultsPanel).toContainText("не подменяются нулями");
   await expect(page.getByText("Участник", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Всего лайков")).toHaveCount(0);
