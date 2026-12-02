@@ -77,6 +77,22 @@ fn merge_phase_greetings(
     }
 }
 
+/// Фазы монотонны: поздно завершившийся запрос предыдущей фазы не должен
+/// перезаписывать более новый projection.
+fn should_apply_phase_response(
+    incoming: congratis_api_types::campaigns::CampaignPhase,
+    current: Option<congratis_api_types::campaigns::CampaignPhase>,
+) -> bool {
+    use congratis_api_types::campaigns::CampaignPhase;
+
+    let rank = |phase| match phase {
+        CampaignPhase::Writing => 0,
+        CampaignPhase::Voting => 1,
+        CampaignPhase::Presentation => 2,
+    };
+    current.is_none_or(|current| rank(incoming) >= rank(current))
+}
+
 /// Переносит выбранные realtime-поля со старого снимка на соответствующие свежие записи.
 pub(crate) fn carry_over<T, K>(
     fresh: Vec<T>,
@@ -172,6 +188,9 @@ pub(crate) async fn load_greetings(state: AppState) {
             .greetings_projection
             .get_cloned()
             .map(|previous| previous.phase());
+        if !should_apply_phase_response(response.phase(), previous_phase) {
+            return;
+        }
         let same_phase = previous_phase == Some(response.phase());
         state.greetings_projection.set_neq(Some(response.clone()));
         let is_presentation = matches!(&response, GreetingsResponse::Presentation { .. });
@@ -415,8 +434,8 @@ pub(crate) async fn load_campaign(state: AppState) {
 #[cfg(test)]
 mod reducer_tests {
     use super::{
-        apply_like, carry_over, merge_greetings, merge_phase_greetings, reconcile_campaigns,
-        toggled, upsert,
+        apply_like, carry_over, merge_greetings, merge_phase_greetings,
+        reconcile_campaigns, should_apply_phase_response, toggled, upsert,
     };
     use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
 
@@ -467,6 +486,18 @@ mod reducer_tests {
             vec![1, 2]
         );
         assert_eq!(same_phase[0].message, "presentation");
+    }
+
+    #[test]
+    fn late_response_from_an_earlier_phase_is_ignored() {
+        use congratis_api_types::campaigns::CampaignPhase::{Presentation, Voting, Writing};
+
+        assert!(should_apply_phase_response(Writing, None));
+        assert!(should_apply_phase_response(Voting, Some(Writing)));
+        assert!(should_apply_phase_response(Presentation, Some(Voting)));
+        assert!(should_apply_phase_response(Presentation, Some(Presentation)));
+        assert!(!should_apply_phase_response(Voting, Some(Presentation)));
+        assert!(!should_apply_phase_response(Writing, Some(Voting)));
     }
 
     #[test]
