@@ -88,6 +88,11 @@ CREATE INDEX auth_sessions_active_expiry_idx
     ON auth_sessions (expires_at)
     WHERE revoked_at IS NULL;
 
+-- PostgreSQL does not automatically index the referencing side of a foreign key.
+-- This index keeps invitation/campaign cascades from scanning the full session table.
+CREATE INDEX auth_sessions_campaign_participant_idx
+    ON auth_sessions (campaign_id, participant_number);
+
 CREATE TABLE greeting_likes (
     campaign_id TEXT NOT NULL,
     target_number SMALLINT NOT NULL,
@@ -120,3 +125,7 @@ CREATE TABLE event_outbox (
 CREATE INDEX event_outbox_pending_idx
     ON event_outbox (id)
     WHERE dispatched_at IS NULL;
+
+-- Supports campaign deletion and its ON DELETE CASCADE on outbox rows.
+CREATE INDEX event_outbox_campaign_idx
+    ON event_outbox (campaign_id);
