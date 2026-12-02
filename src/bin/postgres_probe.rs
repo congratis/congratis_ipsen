@@ -38,8 +38,8 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     let mut tx = pool.begin().await?;
 
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ('pg1-schema-probe', 'PG1 schema probe')")
-    .execute(&mut *tx)
-    .await?;
+        .execute(&mut *tx)
+        .await?;
 
     sqlx::query(
         "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES
