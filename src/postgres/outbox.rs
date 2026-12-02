@@ -270,7 +270,10 @@ mod tests {
 
         let notification = tokio::time::timeout(Duration::from_secs(3), async {
             loop {
-                let notification = listener.recv().await.expect("receive PostgreSQL notification");
+                let notification = listener
+                    .recv()
+                    .await
+                    .expect("receive PostgreSQL notification");
                 if notification.payload() == committed_id.to_string() {
                     break notification;
                 }
