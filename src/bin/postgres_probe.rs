@@ -12,8 +12,8 @@ async fn main() -> Result<()> {
     let version_num: i32 =
         sqlx::query_scalar("SELECT current_setting('server_version_num')::integer")
             .fetch_one(&pool)
-        .await
-        .context("failed to query PostgreSQL server version")?;
+            .await
+            .context("failed to query PostgreSQL server version")?;
 
     if version_num < 180_000 {
         bail!("PostgreSQL 18 or newer is required; server_version_num={version_num}");
