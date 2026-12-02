@@ -84,7 +84,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .expect("create isolated campaign");
     let token_three = format!(
         "{:0<64}",
-        hex::encode(format!("{suffix}-other-campaign").as_bytes())
+        hex::encode(format!("{suffix}-3").as_bytes())
     );
     let token_three_hash = crate::features::auth::digest(&token_three);
     let other_campaign_id = format!("pg4-http-other-{suffix}");
