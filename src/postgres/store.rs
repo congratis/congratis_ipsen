@@ -118,6 +118,22 @@ impl PgStore {
         Ok(())
     }
 
+    pub async fn ping(&self) -> Result<()> {
+        let _: i32 = sqlx::query_scalar("SELECT 1")
+            .fetch_one(&self.pool)
+            .await
+            .context("checking PostgreSQL connectivity")?;
+        Ok(())
+    }
+
+    pub async fn list_greetings(&self) -> Result<Vec<GreetingRecord>> {
+        self.list_campaign_greetings(LEGACY_CAMPAIGN_ID, None).await
+    }
+
+    pub async fn list_participants(&self) -> Result<Vec<ParticipantRecord>> {
+        self.list_campaign_participants(LEGACY_CAMPAIGN_ID).await
+    }
+
     pub async fn list_campaigns(&self) -> Result<Vec<CampaignListItem>> {
         sqlx::query_as(
             "SELECT c.id, c.name, c.status, c.phase, c.created_at, \
