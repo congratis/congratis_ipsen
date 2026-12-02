@@ -218,9 +218,9 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
     status: 200,
     contentType: "application/json",
     body: JSON.stringify(votingResponse([
-      { id: "10000000-0000-4000-8000-000000000001", ornament_number: 1, message: "Пусть сбудутся мечты!", is_mine: true, liked_by_me: false, can_like: false },
-      { id: "10000000-0000-4000-8000-000000000002", ornament_number: 2, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
-      { id: "10000000-0000-4000-8000-000000000003", ornament_number: 3, message: "Больше радостных встреч!", is_mine: false, liked_by_me: false, can_like: true },
+      { id: "10000000-0000-4000-8000-000000000002", ornament_number: 1, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
+      { id: "10000000-0000-4000-8000-000000000003", ornament_number: 2, message: "Больше радостных встреч!", is_mine: false, liked_by_me: false, can_like: true },
+      { id: "10000000-0000-4000-8000-000000000001", ornament_number: 3, message: "Пусть сбудутся мечты!", is_mine: true, liked_by_me: false, can_like: false },
       { id: "10000000-0000-4000-8000-000000000004", ornament_number: 4, message: "Здоровья всей семье!", is_mine: false, liked_by_me: false, can_like: true }
     ]))
   }));
@@ -235,6 +235,8 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
   await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
   await expect(page.locator("[data-testid=voting-card]")).toHaveCount(4);
   await expect(page.locator("[data-testid=voting-card][data-own=true]")).toContainText("Пусть сбудутся мечты!");
+  await expect(page.locator("[data-testid=ornament-3]")).toHaveAttribute("aria-label", "Ваш шар номер 3");
+  await expect(page.locator("[data-testid=ornament-1]")).toHaveAttribute("aria-label", "Шар номер 1 с опубликованным поздравлением");
   await expect(page.locator("[data-testid=voting-card] img")).toHaveCount(0);
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
