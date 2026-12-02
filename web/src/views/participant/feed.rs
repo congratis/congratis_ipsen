@@ -3,14 +3,15 @@
 use super::own_ornament;
 use crate::data::toggle_greeting_like;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::icons::{icon_signal, Icon};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::components::{avatar_dom, choice_group, ChoiceLook, ChoiceSemantics};
 
-const FEED_TABS: [(bool, &str); 2] = [(false, "Лента"), (true, "Топ ♥")];
+const FEED_TABS: [(bool, &str); 2] = [(false, "Лента"), (true, "Топ")];
 
-/// Вкладки «Лента» и «Топ ♥». Список рейтинга сортируется на клиенте.
+/// Вкладки «Лента» и «Топ». Список рейтинга сортируется на клиенте.
 pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     let state = state.clone();
     let own = own_ornament(user);
@@ -97,10 +98,14 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
             }))
             .child(html!("span", {
                 .class(styles::feed_like_icon())
-                .text_signal(state.greetings.signal_ref({
+                .child(icon_signal(state.greetings.signal_ref({
                     let number = greeting.ornament_number;
-                    move |items| if items.iter().find(|item| item.ornament_number == number).is_some_and(|item| item.liked_by_me) { "♥" } else { "♡" }
-                }))
+                    move |items| if items.iter().find(|item| item.ornament_number == number).is_some_and(|item| item.liked_by_me) {
+                        Icon::Heart
+                    } else {
+                        Icon::HeartOutline
+                    }
+                })))
             }))
             .child(html!("small", {
                 .class(styles::feed_like_count())
