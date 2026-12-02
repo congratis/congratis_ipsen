@@ -69,8 +69,8 @@ src/
     presence/
     events/
     admin/
+src/postgres.rs             # SQLx PgPool, configuration, migrations and schema verification
 src/postgres/
-  pool.rs                  # SQLx PgPool and database configuration
   store.rs                 # campaign/invitation/session/greeting/like repository
   outbox.rs                # durable event writes, dispatch reads and SSE mapping
 migrations/                # versioned SQL migrations, outside app module tree

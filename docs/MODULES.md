@@ -28,7 +28,7 @@
 
 Application state and feature services use `christmas_greetings::postgres::store::PgStore`. The old RethinkDB `src/store/` module and driver were removed in PG4.
 
-- `src/postgres/pool.rs` — PostgreSQL configuration and bounded SQLx `PgPool`;
+- `src/postgres.rs` — PostgreSQL configuration, bounded SQLx `PgPool`, migrations and schema verification;
 - `src/postgres/store.rs` — campaign, invitation, participant, greeting, like and auth-session repository operations;
 - `migrations/` — versioned SQL schema migrations, applied by the explicit `postgres-migrate` binary / Compose `migrate` service;
 - `src/postgres/outbox.rs` — transactional outbox writes, ordered dispatch reads and SSE event mapping;
