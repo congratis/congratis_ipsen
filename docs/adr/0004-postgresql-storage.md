@@ -81,7 +81,7 @@ Use `timestamptz` in UTC for database timestamps. Existing HTTP DTOs may continu
 - `slot_number` is constrained to 1–35.
 - A greeting is unique per campaign slot.
 - A like is unique per campaign/target/voter pair; self-like is rejected by a CHECK constraint as well as domain validation.
-- Index invitation token hash (unique), session expiry for active sessions, participant sessions by `(campaign_id, participant_number)`, likes by `(campaign_id, voter_number)`, outbox dispatch order, and outbox rows by `campaign_id` for deletion. PostgreSQL does not auto-index referencing FK columns; add indexes for those cascade/set-null paths. Add other indexes only after query-plan evidence.
+- Index invitation token hash (unique), session expiry for active sessions, revoked sessions (`revoked_at IS NOT NULL`), participant sessions by `(campaign_id, participant_number)`, likes by `(campaign_id, voter_number)`, outbox dispatch order, and outbox rows by `campaign_id` for deletion. Session cleanup removes rows where `revoked_at IS NOT NULL OR expires_at <= now()`; the two partial indexes support the separate active-expiry and revoked-session paths. PostgreSQL does not auto-index referencing FK columns; add indexes for those cascade/set-null paths. Add other indexes only after query-plan evidence.
 - Do not enable RLS in the first migration: campaign scoping remains explicit in service queries and composite constraints. Revisit only if database access becomes shared with untrusted clients or multiple independently authorized services.
 
 ### 2.4 Transaction boundaries
