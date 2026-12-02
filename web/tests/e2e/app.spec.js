@@ -41,7 +41,7 @@ test.beforeEach(async ({ page }) => {
     }])
   }));
   page.route("**/api/admin/campaigns/*/participants", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }));
+  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([]));
   page.route("**/api/campaign", route => route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -317,7 +317,7 @@ test("participant can attach an optional image avatar to a greeting", async ({ p
   let submitted = null;
   await page.route("**/api/greetings", async route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }) });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     submitted = route.request().postDataJSON();
     return route.fulfill({
@@ -906,7 +906,7 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
 
   let liked = false;
   let count = 0;
-  await page.route("**/api/greetings/2/like", route => {
+  await page.route("**/api/greetings/fixture-2/like", route => {
     liked = !liked;
     count += liked ? 1 : -1;
     return route.fulfill({
@@ -933,7 +933,7 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
 
   for (const [pressed, heart, total] of [["true", "♥", "1"], ["false", "♡", "0"]]) {
     const likeResponse = page.waitForResponse(response =>
-      response.url().endsWith("/api/greetings/2/like") && response.status() === 200
+      response.url().endsWith("/api/greetings/fixture-2/like") && response.status() === 200
     );
     await page.keyboard.press("Enter");
     await expect(like).toHaveAttribute("aria-pressed", pressed);
