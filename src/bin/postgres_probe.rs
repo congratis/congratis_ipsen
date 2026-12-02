@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use christmas_greetings::postgres::{
-    store::{NewParticipantSession, PgStore},
+    store::{NewAdminSession, NewParticipantSession, PgStore},
     PgPoolConfig,
 };
 use chrono::{Duration, Utc};
@@ -476,6 +476,30 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         }
     }
 
+    store
+        .add_invitations(&campaign_id, &[(8, format!("{:064x}", 108))])
+        .await?;
+    let created_at = Utc::now();
+    let extra_session = NewParticipantSession {
+        id: format!("{:064x}", 1_008),
+        csrf_hash: format!("{:064x}", 2_008),
+        created_at,
+        expires_at: created_at + Duration::days(30),
+    };
+    if store
+        .exchange_invitation(&format!("{:064x}", 108), &extra_session)
+        .await?
+        != Some(8)
+    {
+        bail!("PG2 invitation batch extension or exchange failed");
+    }
+    if !store
+        .submit_greeting(&campaign_id, 8, "Surname 8", "First 8", "Greeting 8", None)
+        .await?
+    {
+        bail!("PG2 greeting submission for the added invitation failed");
+    }
+
     sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
         .bind(&campaign_id)
         .execute(pool)
@@ -488,9 +512,16 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         store.toggle_greeting_like(&campaign_id, 1, 5),
         store.toggle_greeting_like(&campaign_id, 1, 6),
         store.toggle_greeting_like(&campaign_id, 1, 7),
+        store.toggle_greeting_like(&campaign_id, 1, 8),
     );
     let outcomes = vec![
-        attempts.0, attempts.1, attempts.2, attempts.3, attempts.4, attempts.5,
+        attempts.0,
+        attempts.1,
+        attempts.2,
+        attempts.3,
+        attempts.4,
+        attempts.5,
+        attempts.6,
     ];
     let accepted = outcomes
         .iter()
@@ -511,6 +542,29 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     .await?;
     if persisted_likes != 5 {
         bail!("PG2 concurrent voting persisted {persisted_likes} likes; expected exactly 5");
+    }
+
+    let admin_created_at = Utc::now();
+    let admin_session = NewAdminSession {
+        id: format!("{:064x}", 9_999),
+        admin_subject: "pg2-probe-admin".to_owned(),
+        csrf_hash: format!("{:064x}", 8_888),
+        created_at: admin_created_at,
+        expires_at: admin_created_at + Duration::hours(8),
+    };
+    store.create_admin_session(&admin_session).await?;
+    let loaded_admin = store
+        .get_auth_session(&admin_session.id)
+        .await?
+        .context("PG2 administrator session was not persisted")?;
+    if loaded_admin.role != "admin" || loaded_admin.admin_subject.as_deref() != Some("pg2-probe-admin") {
+        bail!("PG2 administrator session was not loaded with its correct scope");
+    }
+    if !store.revoke_auth_session(&admin_session.id).await? {
+        bail!("PG2 administrator session revocation did not update a row");
+    }
+    if store.prune_auth_sessions(Utc::now()).await? != 1 {
+        bail!("PG2 session pruning did not remove the single revoked administrator session");
     }
 
     sqlx::query("DELETE FROM campaigns WHERE id = $1")
