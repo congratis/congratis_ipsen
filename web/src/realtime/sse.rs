@@ -1,8 +1,6 @@
 //! Реалтайм через Server-Sent Events.
 
-use crate::avatars::preload_avatar_images;
 use crate::data::{load_campaign, load_greetings, refresh_selected};
-use crate::models::{greeting_from_event, RealtimeGreeting};
 use crate::prelude::*;
 use crate::state::AppState;
 use wasm_bindgen::JsValue;
