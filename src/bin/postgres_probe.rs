@@ -1,10 +1,12 @@
 use anyhow::{bail, Context, Result};
 use christmas_greetings::postgres::{
+    outbox::{PgOutboxDispatcher, OUTBOX_CHANNEL},
     store::{NewAdminSession, NewParticipantSession, PgStore},
     PgPoolConfig,
 };
 use chrono::{Duration, Utc};
-use sqlx::{Postgres, Transaction};
+use sqlx::{postgres::PgListener, Postgres, Transaction};
+use tokio::sync::broadcast;
 
 async fn expect_sqlstate(
     tx: &mut Transaction<'_, Postgres>,
@@ -427,6 +429,32 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .create_campaign_with_invitations(&campaign_id, "PG2 repository probe", &invitations)
         .await?;
 
+    let mut outbox_listener = PgListener::connect_with(pool).await?;
+    outbox_listener.listen(OUTBOX_CHANNEL).await?;
+    let (outbox_sender, mut outbox_receiver) = broadcast::channel(16);
+    let outbox_dispatcher = PgOutboxDispatcher::new(pool.clone());
+
+    // A notification queued in a rolled-back transaction must never wake the dispatcher.
+    let mut rolled_back = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO event_outbox (campaign_id, event_type, payload) \
+         VALUES ($1, 'probe_rollback', jsonb_build_object('campaign_id', $1))",
+    )
+    .bind(&campaign_id)
+    .execute(&mut *rolled_back)
+    .await?;
+    sqlx::query("SELECT pg_notify($1, 'rolled-back')")
+        .bind(OUTBOX_CHANNEL)
+        .execute(&mut *rolled_back)
+        .await?;
+    rolled_back.rollback().await?;
+    if tokio::time::timeout(std::time::Duration::from_millis(100), outbox_listener.recv())
+        .await
+        .is_ok()
+    {
+        bail!("PostgreSQL delivered an outbox notification for a rolled-back transaction");
+    }
+
     for (slot, token_hash) in &invitations {
         let created_at = Utc::now();
         let session = NewParticipantSession {
@@ -459,6 +487,43 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             .await?;
         if !submitted {
             bail!("PG2 greeting submission failed for participant {slot}");
+        }
+        if *slot == 1 {
+            let notification = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                outbox_listener.recv(),
+            )
+            .await
+            .context("timed out waiting for committed PostgreSQL outbox notification")??;
+            let notified_id: i64 = notification.payload().parse()?;
+            if !outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+                bail!("outbox dispatcher found no pending event after a committed greeting");
+            }
+            let event = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                outbox_receiver.recv(),
+            )
+            .await
+            .context("timed out waiting for local outbox broadcast")??;
+            if event.id != notified_id
+                || event.event_type != "greeting"
+                || event.payload["campaign_id"] != campaign_id
+                || event.payload["ornament_number"] != *slot
+                || event.payload["display_name"] != "Surname 1 First 1"
+            {
+                bail!("dispatched outbox event did not preserve the committed greeting payload");
+            }
+            let dispatched_at: Option<chrono::DateTime<Utc>> =
+                sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
+                    .bind(event.id)
+                    .fetch_one(pool)
+                    .await?;
+            if dispatched_at.is_none() {
+                bail!("outbox event was broadcast but not marked dispatched");
+            }
+            if outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+                bail!("outbox dispatcher redelivered an event already marked dispatched");
+            }
         }
         if store
             .submit_greeting(
