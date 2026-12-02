@@ -48,25 +48,30 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                 let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
                 let campaign_ctx = CampaignCtx { state: state.clone(), id: campaign_id.clone() };
                 let campaign_for_tabs = campaign.clone();
+                let phase = campaign.phase;
                 let notice_hidden = Mutable::new(false);
                 let notice_state = state.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
-                    .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id => move |remote| {
-                        crate::views::admin::feedback::remote_notice(
-                            &remote,
-                            "Не удалось загрузить участников",
-                            &notice_hidden,
-                            {
-                                let state = notice_state.clone();
-                                let id = campaign_id.clone();
-                                move || {
-                                    let current = state.clone();
-                                    let id = id.clone();
-                                    spawn_local(async move { load_campaign_participants(current, &id).await; });
-                                }
-                            },
-                        )
+                    .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id, phase => move |remote| {
+                        if phase == congratis_api_types::campaigns::CampaignPhase::Voting {
+                            None
+                        } else {
+                            Some(crate::views::admin::feedback::remote_notice(
+                                &remote,
+                                "Не удалось загрузить участников",
+                                &notice_hidden,
+                                {
+                                    let state = notice_state.clone();
+                                    let id = campaign_id.clone();
+                                    move || {
+                                        let current = state.clone();
+                                        let id = id.clone();
+                                        spawn_local(async move { load_campaign_participants(current, &id).await; });
+                                    }
+                                },
+                            ))
+                        }
                     })))
                     .child(tab_bar(&active_tab, campaign.phase))
                     .child_signal(active_tab.signal_cloned().map(clone!(campaign_ctx, campaign_for_tabs => move |tab| {
@@ -373,13 +378,6 @@ fn admin_tab_index(
     };
     options.iter().position(|(option, _)| *option == tab).unwrap_or_default()
 }
-
-const ADMIN_TAB_OPTIONS: [(AdminTab, &str); 4] = [
-    (AdminTab::Participants, "Участники"),
-    (AdminTab::Invitations, "Приглашения"),
-    (AdminTab::Leaderboard, "Лидерборд"),
-    (AdminTab::Settings, "Настройки"),
-];
 
 const ADMIN_WRITING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
     (AdminTab::Participants, "Участники"),
