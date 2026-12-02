@@ -92,7 +92,7 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
                         }).collect::<Vec<_>>())
                     }))
                 })
-            })
+            }))
         })))
     })
 }
