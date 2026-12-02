@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
-use sqlx::{migrate::Migrator, postgres::PgPoolOptions};
-
-static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+use christmas_greetings::postgres::MIGRATOR;
+use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() -> Result<()> {

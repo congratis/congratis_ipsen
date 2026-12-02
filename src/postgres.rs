@@ -40,26 +40,6 @@ impl PgPoolConfig {
         })
     }
 
-    pub fn connect(&self) -> Result<PgPool> {
-        let pool = tokio::runtime::Handle::try_current()
-            .context("PostgreSQL pool connection requires an active Tokio runtime")?;
-        drop(pool);
-
-        // SQLx applies acquire_timeout while establishing a new connection as well as
-        // while waiting for an available pooled connection.
-        let runtime = PgPoolOptions::new()
-            .max_connections(self.max_connections)
-            .acquire_timeout(self.acquire_timeout);
-
-        // This method is async at the SQLx boundary; use connect_async below.
-        let _ = runtime;
-        Ok(PgPoolOptions::new()
-            .max_connections(self.max_connections)
-            .acquire_timeout(self.acquire_timeout)
-            .connect_lazy(&self.database_url)
-            .context("failed to configure PostgreSQL connection pool")?)
-    }
-
     pub async fn connect_and_verify(&self) -> Result<PgPool> {
         let pool = PgPoolOptions::new()
             .max_connections(self.max_connections)
