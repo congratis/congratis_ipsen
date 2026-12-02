@@ -142,7 +142,7 @@ There are no legacy campaigns or user data that need to be preserved. This is th
   - Keep avatar files outside PostgreSQL; keep presence in process memory for the single-app-replica deployment; use transactional outbox + LISTEN/NOTIFY wake-up for SSE fan-out.
   - Select PostgreSQL 18.x and document migration ownership. Update ADR 0001 to use row locks and one transaction for phase advance. No application behavior or production infrastructure changes.
 
-- [ ] **PG1 — PostgreSQL foundation.**
+- [x] **PG1 — PostgreSQL foundation.**
   - Add SQLx and PostgreSQL connection/configuration handling.
   - Add versioned SQL migrations and a reproducible local/test database setup.
   - Add readiness/health checks that verify the database connection and schema version.
@@ -150,10 +150,10 @@ There are no legacy campaigns or user data that need to be preserved. This is th
   - Add CI service-container coverage and fresh-database migration validation.
   - Do not yet switch production or remove the existing RethinkDB runtime.
 
-- [ ] **PG2 — schema and repository implementation.**
+- [ ] **PG2 — schema and repository implementation (in progress).**
   - Implement relational schema for campaigns, invitations/participant slots, greetings, auth_sessions, greeting_likes and event_outbox. A separate participants table is not required.
   - Enforce invariants in PostgreSQL with foreign keys, unique constraints and appropriate check constraints.
-  - Port Store operations behind the existing application-facing boundary; preserve API behavior during this stage.
+  - Port Store operations behind the existing application-facing boundary; preserve API behavior during this stage. First PG2 vertical slice: `PgStore::exchange_invitation` locks campaign then invitation and creates the participant session in one transaction. RethinkDB remains the active runtime until PG4.
   - Use transactions for multi-row operations and explicit row locking/conditional updates for concurrency-sensitive paths.
   - Add repository integration tests against real PostgreSQL, including isolation, deletion and concurrent requests.
   - Avoid broad frontend changes and avoid changing public API contracts in this stage.
