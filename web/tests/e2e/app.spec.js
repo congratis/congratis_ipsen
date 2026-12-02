@@ -153,6 +153,54 @@ test("writing phase lets a participant open the greeting form while their orname
   await expect(page.getByRole("dialog", { name: "Добавь своё пожелание" })).toBeVisible();
 });
 
+
+test("writing submission refreshes the private greeting and campaign-wide progress", async ({ page }) => {
+  await mockParticipantSession(page);
+  let submitted = false;
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      phase: "writing",
+      participant_count: 20,
+      submitted_count: submitted ? 1 : 0,
+      campaign_name: "Зимняя кампания"
+    })
+  }));
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(writingResponse(submitted ? [{
+          id: "own-greeting",
+          ornament_number: 1,
+          is_mine: true,
+          message: "Счастья и добра в новом году!"
+        }] : []))
+      });
+    }
+    submitted = true;
+    return route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Поздравление сохранено", ornament_number: 1 })
+    });
+  });
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByRole("button", { name: "Написать поздравление" }).click();
+  const dialog = page.getByRole("dialog", { name: "Добавь своё пожелание" });
+  await dialog.getByRole("textbox", { name: "Фамилия", exact: true }).fill("Иванов");
+  await dialog.getByRole("textbox", { name: "Имя", exact: true }).fill("Иван");
+  await dialog.getByRole("textbox", { name: "Твоё поздравление", exact: true }).fill("Счастья и добра в новом году!");
+  await dialog.getByRole("button", { name: "Опубликовать поздравление" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("[data-testid=writing-greeting]")).toContainText("Счастья и добра в новом году!");
+  await expect(page.locator("[data-testid=writing-progress]")).toContainText("1 из 20");
+});
+
 test("successful invite exchange opens the tree and clears the token from the address", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockParticipantSession(page);
