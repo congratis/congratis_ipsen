@@ -146,8 +146,7 @@ impl PgStore {
                 .await?;
         if !matches!(campaign, Some((ref status, ref phase)) if status == "active" && phase == "writing")
         {
-            tx.rollback().await?;
-            return Ok(());
+            anyhow::bail!("campaign does not exist, is inactive, or is not in writing phase");
         }
 
         for (slot, token_hash) in invitations {
