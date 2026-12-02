@@ -1480,3 +1480,110 @@ test("admin Writing phase shows collection progress and hides the premature lead
   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Лидерборд" })).toHaveCount(0);
 });
+
+
+test("admin Voting phase preserves anonymity and hides roster and invitation management", async ({ page }) => {
+  const campaign = {
+    id: "voting-campaign",
+    phase: "voting",
+    name: "Анонимное голосование",
+    created_at: 1,
+    participant_count: 8,
+    submitted_count: 6,
+    online_count: 2
+  };
+
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([campaign]) })
+  );
+  await page.route("**/api/admin/campaigns/voting-campaign/participants", route =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Список участников скрыт во время голосования" })
+    })
+  );
+
+  await page.goto("/#/admin");
+  const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: campaign.name });
+  await expect(campaignCard.locator('[data-phase="voting"]')).toHaveText("Голосование");
+  await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
+
+  await expect(page.getByTestId("admin-voting-phase-summary")).toContainText("6 поздравлений");
+  await expect(page.getByRole("tab", { name: "Голосование" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Участники" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Приглашения" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Результаты" })).toHaveCount(0);
+
+  const votingPanel = page.getByTestId("admin-voting-phase-panel");
+  await expect(votingPanel).toBeVisible();
+  await expect(votingPanel).toContainText("Анонимное голосование");
+  await expect(votingPanel).toContainText("не может сопоставлять анонимные карточки");
+  await expect(page.getByText("Список участников скрыт во время голосования")).toHaveCount(0);
+  await expect(page.getByText("Всего лайков")).toHaveCount(0);
+});
+
+test("admin Presentation phase shows results placeholder without inventing a leaderboard", async ({ page }) => {
+  const campaign = {
+    id: "presentation-campaign",
+    phase: "presentation",
+    name: "Итоги года",
+    created_at: 1,
+    participant_count: 8,
+    submitted_count: 7,
+    online_count: 1
+  };
+  const participantProjection = [{
+    ornament_number: 1,
+    activated: true,
+    submitted: true,
+    revoked: false,
+    online: true,
+    filling: false,
+    display_name: "Участник",
+    surname: "Иванов",
+    first_name: "Иван",
+    avatar_filename: null,
+    created_at: 1,
+    used_at: 2,
+    like_count: 0
+  }];
+
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([campaign]) })
+  );
+  await page.route("**/api/admin/campaigns/presentation-campaign/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participantProjection) })
+  );
+
+  await page.goto("/#/admin");
+  const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: campaign.name });
+  await expect(campaignCard.locator('[data-phase="presentation"]')).toHaveText("Презентация");
+  await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
+
+  await expect(page.getByTestId("admin-presentation-phase-summary")).toContainText("7 из 8");
+  await expect(page.getByRole("tab", { name: "Результаты" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Участники" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Приглашения" })).toHaveCount(0);
+
+  const resultsPanel = page.getByTestId("admin-presentation-results-panel");
+  await expect(resultsPanel).toBeVisible();
+  await expect(resultsPanel).toContainText("Итоговый рейтинг появится здесь");
+  await expect(resultsPanel).toContainText("не подменяются нулями");
+  await expect(page.getByText("Участник", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Всего лайков")).toHaveCount(0);
+});
