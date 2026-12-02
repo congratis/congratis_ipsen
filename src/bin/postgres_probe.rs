@@ -150,6 +150,14 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     )
     .await?;
 
+    sqlx::query(
+        "INSERT INTO invitations
+            (campaign_id, slot_number, token_hash, activated_at, deactivated_at)
+         VALUES ('pg1-schema-probe', 3, repeat('f', 64), now(), now())",
+    )
+    .execute(&mut *tx)
+    .await?;
+
     expect_sqlstate(
         &mut tx,
         "revoked_after_activation",
@@ -194,8 +202,9 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     .await?;
 
     sqlx::query(
-        "INSERT INTO greeting_likes (campaign_id, target_number, voter_number)
-         VALUES ('pg1-schema-probe', 1, 2)",
+        "INSERT INTO greeting_likes (campaign_id, target_number, voter_number) VALUES
+            ('pg1-schema-probe', 1, 2),
+            ('pg1-schema-probe', 2, 1)",
     )
     .execute(&mut *tx)
     .await?;
@@ -206,6 +215,16 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
          VALUES
             (repeat('1', 64), 'participant', 'pg1-schema-probe', 2,
              repeat('2', 64), now(), now() + interval '1 day')",
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO auth_sessions
+            (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at)
+         VALUES
+            (repeat('5', 64), 'participant', 'pg1-schema-probe', 1,
+             repeat('6', 64), now(), now() + interval '1 day')",
     )
     .execute(&mut *tx)
     .await?;
@@ -256,7 +275,7 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
         "SELECT
             (SELECT count(*) FROM greetings WHERE campaign_id = 'pg1-schema-probe' AND slot_number = 2),
             (SELECT count(*) FROM auth_sessions WHERE id = repeat('1', 64)),
-            (SELECT count(*) FROM greeting_likes WHERE campaign_id = 'pg1-schema-probe' AND voter_number = 2)",
+            (SELECT count(*) FROM greeting_likes WHERE campaign_id = 'pg1-schema-probe' AND (voter_number = 2 OR target_number = 2))",
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -276,17 +295,26 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
         .execute(&mut *tx)
         .await?;
 
-    let campaign_cascade_counts: (i64, i64, i64, i64) = sqlx::query_as(
+    let campaign_cascade_counts: (i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT
             (SELECT count(*) FROM invitations WHERE campaign_id = 'pg1-schema-probe'),
             (SELECT count(*) FROM greetings WHERE campaign_id = 'pg1-schema-probe'),
             (SELECT count(*) FROM greeting_likes WHERE campaign_id = 'pg1-schema-probe'),
+            (SELECT count(*) FROM auth_sessions WHERE id = repeat('5', 64)),
             (SELECT count(*) FROM event_outbox WHERE campaign_id = 'pg1-schema-probe')",
     )
     .fetch_one(&mut *tx)
     .await?;
-    if campaign_cascade_counts != (0, 0, 0, 0) {
+    if campaign_cascade_counts != (0, 0, 0, 0, 0) {
         bail!("campaign cascade failed to remove dependent rows: {campaign_cascade_counts:?}");
+    }
+
+    let admin_session_after_campaign_delete: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_sessions WHERE id = repeat('3', 64)")
+            .fetch_one(&mut *tx)
+            .await?;
+    if admin_session_after_campaign_delete != 1 {
+        bail!("campaign deletion unexpectedly removed the global admin session");
     }
 
     tx.rollback().await?;
