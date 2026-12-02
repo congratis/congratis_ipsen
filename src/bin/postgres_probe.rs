@@ -448,9 +448,12 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .execute(&mut *rolled_back)
         .await?;
     rolled_back.rollback().await?;
-    if tokio::time::timeout(std::time::Duration::from_millis(100), outbox_listener.recv())
-        .await
-        .is_ok()
+    if tokio::time::timeout(
+        std::time::Duration::from_millis(100),
+        outbox_listener.recv(),
+    )
+    .await
+    .is_ok()
     {
         bail!("PostgreSQL delivered an outbox notification for a rolled-back transaction");
     }
@@ -489,22 +492,21 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             bail!("PG2 greeting submission failed for participant {slot}");
         }
         if *slot == 1 {
-            let notification = tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                outbox_listener.recv(),
-            )
-            .await
-            .context("timed out waiting for committed PostgreSQL outbox notification")??;
+            let notification =
+                tokio::time::timeout(std::time::Duration::from_secs(2), outbox_listener.recv())
+                    .await
+                    .context("timed out waiting for committed PostgreSQL outbox notification")??;
             let notified_id: i64 = notification.payload().parse()?;
-            if !outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+            if !outbox_dispatcher
+                .dispatch_pending_once(&outbox_sender)
+                .await?
+            {
                 bail!("outbox dispatcher found no pending event after a committed greeting");
             }
-            let event = tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                outbox_receiver.recv(),
-            )
-            .await
-            .context("timed out waiting for local outbox broadcast")??;
+            let event =
+                tokio::time::timeout(std::time::Duration::from_secs(2), outbox_receiver.recv())
+                    .await
+                    .context("timed out waiting for local outbox broadcast")??;
             let _sse_event = event.to_sse_event()?;
             if !event.belongs_to_campaign(&campaign_id)
                 || event.belongs_to_campaign("another-campaign")
@@ -513,11 +515,20 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             }
             if event.id != notified_id
                 || event.event_type != "greeting"
-                || event.payload.get("campaign_id").and_then(serde_json::Value::as_str)
+                || event
+                    .payload
+                    .get("campaign_id")
+                    .and_then(serde_json::Value::as_str)
                     != Some(campaign_id.as_str())
-                || event.payload.get("ornament_number").and_then(serde_json::Value::as_i64)
+                || event
+                    .payload
+                    .get("ornament_number")
+                    .and_then(serde_json::Value::as_i64)
                     != Some(i64::from(*slot))
-                || event.payload.get("display_name").and_then(serde_json::Value::as_str)
+                || event
+                    .payload
+                    .get("display_name")
+                    .and_then(serde_json::Value::as_str)
                     != Some("Surname 1 First 1")
             {
                 bail!("dispatched outbox event did not preserve the committed greeting payload");
@@ -530,7 +541,10 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             if dispatched_at.is_none() {
                 bail!("outbox event was broadcast but not marked dispatched");
             }
-            if outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+            if outbox_dispatcher
+                .dispatch_pending_once(&outbox_sender)
+                .await?
+            {
                 bail!("outbox dispatcher redelivered an event already marked dispatched");
             }
 
@@ -547,15 +561,16 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             .bind(&campaign_id)
             .execute(pool)
             .await?;
-            let recovered = tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                poll_receiver.recv(),
-            )
-            .await
-            .context("polling dispatcher failed to recover an event without NOTIFY")??;
+            let recovered =
+                tokio::time::timeout(std::time::Duration::from_secs(2), poll_receiver.recv())
+                    .await
+                    .context("polling dispatcher failed to recover an event without NOTIFY")??;
             polling_task.abort();
             if recovered.event_type != "probe_missed_notify"
-                || recovered.payload.get("campaign_id").and_then(serde_json::Value::as_str)
+                || recovered
+                    .payload
+                    .get("campaign_id")
+                    .and_then(serde_json::Value::as_str)
                     != Some(campaign_id.as_str())
             {
                 bail!("polling fallback did not recover the missed-notification event");
@@ -582,15 +597,23 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .fetch_one(pool)
         .await?;
         if outbox_count != i64::from(*slot) {
-            bail!("duplicate submission emitted an outbox event or a successful greeting missed one");
+            bail!(
+                "duplicate submission emitted an outbox event or a successful greeting missed one"
+            );
         }
         if *slot > 1 {
-            if !outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+            if !outbox_dispatcher
+                .dispatch_pending_once(&outbox_sender)
+                .await?
+            {
                 bail!("outbox dispatcher missed a later committed greeting");
             }
             let event = outbox_receiver.recv().await?;
             if event.event_type != "greeting"
-                || event.payload.get("ornament_number").and_then(serde_json::Value::as_i64)
+                || event
+                    .payload
+                    .get("ornament_number")
+                    .and_then(serde_json::Value::as_i64)
                     != Some(i64::from(*slot))
             {
                 bail!("outbox dispatcher delivered the wrong greeting order/payload");
@@ -653,12 +676,18 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     {
         bail!("PG2 greeting submission for the added invitation failed");
     }
-    if !outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+    if !outbox_dispatcher
+        .dispatch_pending_once(&outbox_sender)
+        .await?
+    {
         bail!("outbox dispatcher missed the greeting for the added invitation");
     }
     let extra_event = outbox_receiver.recv().await?;
     if extra_event.event_type != "greeting"
-        || extra_event.payload.get("ornament_number").and_then(serde_json::Value::as_i64)
+        || extra_event
+            .payload
+            .get("ornament_number")
+            .and_then(serde_json::Value::as_i64)
             != Some(8)
     {
         bail!("outbox dispatcher delivered the wrong added-invitation greeting");
