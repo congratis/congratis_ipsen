@@ -66,7 +66,7 @@ RethinkDB остаётся текущей БД до PG4. После cutover Reth
 | `greetings` | `campaign_id`, `slot_number`, `surname`, `first_name`, `message`, `avatar_filename`, `submitted_at` | Composite PK and FK `(campaign_id, slot_number)` to invitation; one greeting per slot |
 | `auth_sessions` | `id`, `role`, `admin_subject`, `campaign_id`, `participant_number`, `csrf_hash`, `created_at`, `expires_at`, `revoked_at` | PK `id`; role check; participant session references its campaign slot; admin session has no campaign/participant scope |
 | `greeting_likes` | `campaign_id`, `target_number`, `voter_number`, `created_at` | PK `(campaign_id, target_number, voter_number)`; FK voter to invitation slot and target to greeting; CHECK target != voter |
-| `event_outbox` | `id`, `campaign_id`, `event_type`, `payload`, `created_at`, `dispatched_at` | Generated PK; campaign FK where applicable; JSONB payload; pending rows indexed by `id` where `dispatched_at IS NULL` |
+| `event_outbox` | `id`, nullable `campaign_id`, `event_type`, `payload`, `created_at`, `dispatched_at` | Generated PK; campaign FK uses `ON DELETE SET NULL` so pending events survive campaign deletion; JSONB payload; pending rows indexed by `id` where `dispatched_at IS NULL` |
 
 A participant is a campaign invitation slot, not a separately persisted user account. The greeting row represents the submitted greeting and participant profile fields. Do not add a separate `participants` table unless a concrete product requirement appears.
 
@@ -81,7 +81,7 @@ Use `timestamptz` in UTC for database timestamps. Existing HTTP DTOs may continu
 - `slot_number` is constrained to 1–35.
 - A greeting is unique per campaign slot.
 - A like is unique per campaign/target/voter pair; self-like is rejected by a CHECK constraint as well as domain validation.
-- Index invitation token hash (unique), session expiry for active sessions, likes by `(campaign_id, voter_number)`, and outbox dispatch order. Add further indexes only after query-plan evidence.
+- Index invitation token hash (unique), session expiry for active sessions, participant sessions by `(campaign_id, participant_number)`, likes by `(campaign_id, voter_number)`, outbox dispatch order, and outbox rows by `campaign_id` for deletion. PostgreSQL does not auto-index referencing FK columns; add indexes for those cascade/set-null paths. Add other indexes only after query-plan evidence.
 - Do not enable RLS in the first migration: campaign scoping remains explicit in service queries and composite constraints. Revisit only if database access becomes shared with untrusted clients or multiple independently authorized services.
 
 ### 2.4 Transaction boundaries
