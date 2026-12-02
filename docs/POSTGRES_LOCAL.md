@@ -69,9 +69,10 @@ SQLx migration before it is returned to a caller.
 
 The migration command is deliberately separate from the reusable pool:
 `postgres-migrate` opens a one-connection pool and applies the embedded,
-versioned migrations. It is the only PG1 command that changes the schema.
-`postgres-probe` is read/verification-only apart from its constraint checks,
-which run inside a transaction that is always rolled back.
+versioned migrations. The `postgres-probe` binary is a mutating integration
+probe: it creates uniquely named campaigns, sessions and outbox records while
+checking constraints and repository behavior. Run it only against a disposable
+database; it may leave test rows behind.
 
 Recommended local sequence:
 

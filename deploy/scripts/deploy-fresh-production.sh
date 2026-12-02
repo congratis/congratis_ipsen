@@ -76,7 +76,7 @@ done
 
 echo "Waiting for the SQLx migration service..."
 for attempt in $(seq 1 60); do
-  migrate_id="$(docker compose ps -aq migrate)"
+  migrate_id="$(docker compose ps --all --quiet migrate)"
   if [[ -n "$migrate_id" ]]; then
     state="$(docker inspect --format '{{.State.Status}}' "$migrate_id" 2>/dev/null || true)"
     exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$migrate_id" 2>/dev/null || true)"

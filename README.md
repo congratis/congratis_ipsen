@@ -29,7 +29,7 @@
 4. Запустите стек:
 
    ```bash
-   docker compose up -d --build --wait
+   docker compose up -d --build
    docker compose ps
    ```
 

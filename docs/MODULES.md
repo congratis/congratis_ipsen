@@ -1,6 +1,6 @@
 # Карта модулей и сущностей
 
-Это карта ответственности для рефакторинга. Указанные пути под `src/features` и `web/src/features` — целевые; текущая реализация частично сосредоточена в `src/main.rs` и `web/src/lib.rs`.
+Это карта ответственности текущего приложения и следующих ограниченных рефакторингов. Backend feature handlers находятся в `src/features`, services — в `src/services`, storage — в `src/postgres`; frontend часть по-прежнему частично сосредоточена в `web/src/lib.rs`.
 
 ## Backend: сущности и владельцы
 
@@ -20,27 +20,22 @@
 
 ### Текущие backend сущности
 
-В `src/main.rs`: `AppState`, `Greeting`, `LeaderboardEntry`, `CampaignSummary`, `ParticipantExchange`, `AdminLogin`, `CreateCampaign`, `CreateNamedCampaign`, `AddCampaignInvitations`, `DeleteCampaign`, `CampaignAdminItem`, `CreateCampaignResponse`, `CreatedInvitation`, `SubmitGreeting`, `ApiMessage`, `MeResponse`, `ApiErrorKind`, `ApiError`, `PresenceRecord`, `PresenceUpdate`.
+Транспортные DTO и состояние приложения находятся в `src/main.rs` / feature modules: `AppState`, `Greeting`, `LeaderboardEntry`, `CampaignSummary`, `ParticipantExchange`, `AdminLogin`, `CreateCampaign`, `CreateNamedCampaign`, `AddCampaignInvitations`, `DeleteCampaign`, `CampaignAdminItem`, `CreateCampaignResponse`, `CreatedInvitation`, `SubmitGreeting`, `ApiMessage`, `MeResponse`, `ApiError`, `PresenceRecord` и `PresenceUpdate`.
 
 Текущие группы handlers: auth (`participant_exchange`, `admin_login`, `me`, `logout`); campaigns/admin (`campaign_summary`, `admin_list_campaigns`, `admin_create_campaign`, `admin_create_named_campaign`, `admin_delete_campaign`); invitations (add/reissue/revoke); greetings/likes/leaderboard; participants; presence/WebSocket; SSE events; health.
 
-### Store: границы данных
+### PostgreSQL storage: границы данных
 
-Текущий `src/store/mod.rs` и внутренние `src/store/*.rs` содержат RethinkDB connection/bootstrap, startup collection/index creation, legacy campaign assignment и document operations. Целевая реализация сохраняет фасад `Store`, но использует SQLx/PostgreSQL. Целевое разбиение:
+Application state and feature services use `christmas_greetings::postgres::store::PgStore`. The old RethinkDB `src/store/` module and driver were removed in PG4.
 
-- `connection.rs` — PostgreSQL config and bounded SQLx `PgPool`;
-- `migrations/` — versioned SQL schema migrations, отдельно от обычного app startup;
-- `auth_sessions.rs` — auth session CRUD, revoke и cleanup;
-- `campaigns.rs` — campaign CRUD и агрегаты;
-- `invitations.rs` — token lookup/activation/reissue/revoke;
-- `participants.rs` — participant projections и campaign-scoped listing;
-- `greetings.rs` — greeting CRUD/list/submit;
-- `likes.rs` — like records и aggregation;
-- `avatars.rs` — avatar metadata/files lifecycle;
-- `outbox.rs` — transactional outbox writes, ordered dispatch reads and event mapping;
-- `realtime.rs` — process-local fan-out to SSE/WebSocket connections; PostgreSQL LISTEN/NOTIFY only wakes the outbox dispatcher.
+- `src/postgres/pool.rs` — PostgreSQL configuration and bounded SQLx `PgPool`;
+- `src/postgres/store.rs` — campaign, invitation, participant, greeting, like and auth-session repository operations;
+- `migrations/` — versioned SQL schema migrations, applied by the explicit `postgres-migrate` binary / Compose `migrate` service;
+- `src/postgres/outbox.rs` — transactional outbox writes, ordered dispatch reads and SSE event mapping;
+- `src/features/runtime.rs` — HTTP SSE and process-local WebSocket presence transport.
 
-Публичный фасад `Store` сохраняется на этапе миграции, чтобы handlers/services не зависели от конкретного driver. Не вводить generic Repository trait или отдельный storage crate без конкретной пользы. Target relational mapping: `campaigns`, `invitations`, `greetings`, `auth_sessions`, `greeting_likes`, `event_outbox`; participant identity is a campaign invitation slot, not a separate table. См. [ADR 0004](adr/0004-postgresql-storage.md).
+The relational model is `campaigns`, `invitations`, `greetings`, `auth_sessions`, `greeting_likes`, and `event_outbox`. A participant is a campaign invitation slot, not a separate table. There is no RethinkDB runtime, dual-write or fallback backend. See [ADR 0004](adr/0004-postgresql-storage.md).
+
 
 ## Frontend: сущности и владельцы
 
