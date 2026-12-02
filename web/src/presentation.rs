@@ -442,6 +442,7 @@ mod navigation_tests {
 
     fn greeting(ornament_number: i16) -> Greeting {
         Greeting {
+            id: format!("test-greeting-{ornament_number}"),
             ornament_number,
             display_name: "Guest".into(),
             surname: String::new(),
@@ -450,6 +451,8 @@ mod navigation_tests {
             message: "Hello".into(),
             like_count: 0,
             liked_by_me: false,
+            is_mine: false,
+            can_like: false,
         }
     }
     use crate::dialog::SUBMISSION_DIALOG_ID;
