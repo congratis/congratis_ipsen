@@ -5,6 +5,7 @@
 //! boundary and translate service failures into the public API contract.
 
 use christmas_greetings::postgres::store::{ParticipantSummary, PgStore, LEGACY_CAMPAIGN_ID};
+use congratis_api_types::campaigns::CampaignPhase;
 use rand::{rngs::OsRng, RngCore};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -30,28 +31,35 @@ pub(crate) struct CampaignListItem {
     pub(crate) created_at: i64,
     pub(crate) participant_count: usize,
     pub(crate) submitted_count: usize,
+    pub(crate) phase: CampaignPhase,
 }
 
 pub(crate) struct CampaignSummary {
     pub(crate) participant_count: usize,
     pub(crate) submitted_count: usize,
     pub(crate) campaign_name: String,
+    pub(crate) phase: CampaignPhase,
 }
 
 /// Build the administrator campaign list from PostgreSQL's normalized read model.
 pub(crate) async fn list_campaigns(store: &PgStore) -> anyhow::Result<Vec<CampaignListItem>> {
-    Ok(store
+    store
         .list_campaigns()
         .await?
         .into_iter()
-        .map(|campaign| CampaignListItem {
-            id: campaign.id,
-            name: campaign.name,
-            created_at: campaign.created_at.timestamp(),
-            participant_count: usize::try_from(campaign.participant_count).unwrap_or(usize::MAX),
-            submitted_count: usize::try_from(campaign.submitted_count).unwrap_or(usize::MAX),
+        .map(|campaign| {
+            let phase = CampaignPhase::parse(&campaign.phase)
+                .ok_or_else(|| anyhow::anyhow!("unknown campaign phase: {}", campaign.phase))?;
+            Ok(CampaignListItem {
+                id: campaign.id,
+                name: campaign.name,
+                created_at: campaign.created_at.timestamp(),
+                participant_count: usize::try_from(campaign.participant_count).unwrap_or(usize::MAX),
+                submitted_count: usize::try_from(campaign.submitted_count).unwrap_or(usize::MAX),
+                phase,
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// Build the participant-facing campaign summary read model.
@@ -62,15 +70,17 @@ pub(crate) async fn campaign_summary(
     let participants = store.list_campaign_participants(campaign_id).await?;
     let participant_count = participants.len();
     let submitted_count = participants.iter().filter(|item| item.submitted).count();
-    let campaign_name = store
+    let campaign = store
         .get_campaign(campaign_id)
         .await?
-        .map(|campaign| campaign.name)
-        .unwrap_or_else(|| "Congratis".to_owned());
+        .ok_or_else(|| anyhow::anyhow!("campaign not found: {campaign_id}"))?;
+    let phase = CampaignPhase::parse(&campaign.phase)
+        .ok_or_else(|| anyhow::anyhow!("unknown campaign phase: {}", campaign.phase))?;
     Ok(CampaignSummary {
         participant_count,
         submitted_count,
-        campaign_name,
+        campaign_name: campaign.name,
+        phase,
     })
 }
 
