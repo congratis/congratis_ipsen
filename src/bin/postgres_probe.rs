@@ -569,6 +569,28 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         {
             bail!("PG2 accepted a duplicate greeting for participant {slot}");
         }
+
+        let outbox_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM event_outbox WHERE campaign_id = $1 AND event_type = 'greeting'",
+        )
+        .bind(&campaign_id)
+        .fetch_one(pool)
+        .await?;
+        if outbox_count != i64::from(*slot) {
+            bail!("duplicate submission emitted an outbox event or a successful greeting missed one");
+        }
+        if *slot > 1 {
+            if !outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+                bail!("outbox dispatcher missed a later committed greeting");
+            }
+            let event = outbox_receiver.recv().await?;
+            if event.event_type != "greeting"
+                || event.payload.get("ornament_number").and_then(serde_json::Value::as_i64)
+                    != Some(i64::from(*slot))
+            {
+                bail!("outbox dispatcher delivered the wrong greeting order/payload");
+            }
+        }
     }
 
     let campaign = store
@@ -625,6 +647,16 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .await?
     {
         bail!("PG2 greeting submission for the added invitation failed");
+    }
+    if !outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+        bail!("outbox dispatcher missed the greeting for the added invitation");
+    }
+    let extra_event = outbox_receiver.recv().await?;
+    if extra_event.event_type != "greeting"
+        || extra_event.payload.get("ornament_number").and_then(serde_json::Value::as_i64)
+            != Some(8)
+    {
+        bail!("outbox dispatcher delivered the wrong added-invitation greeting");
     }
 
     let campaign = store
