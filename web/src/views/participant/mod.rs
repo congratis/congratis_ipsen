@@ -9,8 +9,8 @@ mod presentation;
 mod progress;
 mod scene;
 mod toolbar;
-mod writing;
 mod voting;
+mod writing;
 
 use crate::prelude::*;
 use crate::state::AppState;
@@ -62,7 +62,13 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     })
 }
 
-fn sidebar_content(state: &AppState, user: &User, phase_ready: bool, writing_phase: bool, voting_phase: bool) -> Dom {
+fn sidebar_content(
+    state: &AppState,
+    user: &User,
+    phase_ready: bool,
+    writing_phase: bool,
+    voting_phase: bool,
+) -> Dom {
     html!("div", {
         .children(hero::hero(state))
         .child(toolbar::toolbar(state, user))
