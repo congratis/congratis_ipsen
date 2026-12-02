@@ -41,12 +41,13 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
          WHERE schemaname = 'public'
            AND indexname IN (
                'auth_sessions_campaign_participant_idx',
-               'event_outbox_campaign_idx'
+               'event_outbox_campaign_idx',
+               'auth_sessions_revoked_idx'
            )",
     )
     .fetch_one(&mut *tx)
     .await?;
-    if cascade_index_count != 2 {
+    if cascade_index_count != 3 {
         bail!("expected both campaign cascade support indexes, found {cascade_index_count}");
     }
 
@@ -254,6 +255,19 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     .await?;
 
     sqlx::query(
+        "INSERT INTO auth_sessions
+            (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at, revoked_at)
+         VALUES
+            (repeat('7', 64), 'participant', 'pg1-schema-probe', 1,
+             repeat('8', 64), now() - interval '2 days', now() - interval '1 day', NULL),
+            (repeat('9', 64), 'participant', 'pg1-schema-probe', 1,
+             repeat('a', 64), now() - interval '2 days', now() + interval '1 day',
+             now() - interval '1 day')",
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
         "INSERT INTO event_outbox (campaign_id, event_type, payload)
          VALUES ('pg1-schema-probe', 'probe', '{\"campaign_id\":\"pg1-schema-probe\"}'::jsonb)",
     )
@@ -303,6 +317,32 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
             .await?;
     if admin_session_count != 1 {
         bail!("campaign-scoped invitation deletion unexpectedly removed an admin session");
+    }
+
+    let pruned_sessions: i64 = sqlx::query_scalar(
+        "WITH deleted AS (
+            DELETE FROM auth_sessions
+            WHERE revoked_at IS NOT NULL OR expires_at <= now()
+            RETURNING id
+         )
+         SELECT count(*) FROM deleted",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if pruned_sessions != 2 {
+        bail!("session cleanup should remove exactly one expired and one revoked session, removed {pruned_sessions}");
+    }
+
+    let remaining_probe_sessions: (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+            (SELECT count(*) FROM auth_sessions WHERE id = repeat('7', 64)),
+            (SELECT count(*) FROM auth_sessions WHERE id = repeat('9', 64)),
+            (SELECT count(*) FROM auth_sessions WHERE id = repeat('5', 64))",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if remaining_probe_sessions != (0, 0, 1) {
+        bail!("session cleanup removed a live session or retained an inactive one: {remaining_probe_sessions:?}");
     }
 
     sqlx::query("DELETE FROM campaigns WHERE id = 'pg1-schema-probe'")
