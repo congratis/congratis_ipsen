@@ -105,6 +105,7 @@ pub mod greetings {
         pub ornament_number: i16,
         pub is_mine: bool,
         pub message: String,
+        pub author: GreetingAuthor,
     }
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
