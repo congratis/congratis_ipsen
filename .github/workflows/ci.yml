@@ -137,7 +137,7 @@ jobs:
       - name: Run PostgreSQL library integration tests against PostgreSQL 18
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/congratis_ci?sslmode=disable
-        run: cargo test --locked --lib -- --ignored
+        run: cargo test --locked --lib -- --ignored --test-threads=1
       - name: Run HTTP runtime integration tests against PostgreSQL 18
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/congratis_ci?sslmode=disable
