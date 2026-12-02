@@ -264,11 +264,10 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
         bail!("invitation cascade failed to remove greeting/session/voter-like: {invitation_cascade_counts:?}");
     }
 
-    let admin_session_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM auth_sessions WHERE id = repeat('3', 64)",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
+    let admin_session_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_sessions WHERE id = repeat('3', 64)")
+            .fetch_one(&mut *tx)
+            .await?;
     if admin_session_count != 1 {
         bail!("campaign-scoped invitation deletion unexpectedly removed an admin session");
     }
