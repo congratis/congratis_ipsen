@@ -35,6 +35,21 @@ pub(crate) struct PresenceRecord {
     filling: bool,
 }
 
+impl PresenceRecord {
+    fn is_filling(&self, now: i64) -> bool {
+        self.connections > 0 && self.filling && now.saturating_sub(self.last_activity) <= 30
+    }
+
+    fn expire_filling(&mut self, now: i64) -> bool {
+        if self.filling && now.saturating_sub(self.last_activity) > 30 {
+            self.filling = false;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 fn presence_message(update: &PresenceMsg) -> Result<Message, serde_json::Error> {
     Ok(Message::Text(serde_json::to_string(update)?.into()))
 }
@@ -48,8 +63,7 @@ async fn publish_presence(state: &AppState, campaign_id: &str, ornament_number: 
         .count();
     let record = presence.get(&(campaign_id.to_owned(), ornament_number));
     let online = record.is_some_and(|item| item.connections > 0);
-    let filling =
-        record.is_some_and(|item| online && item.filling && now - item.last_activity <= 30);
+    let filling = record.is_some_and(|item| online && item.is_filling(now));
     drop(presence);
     let _ = state.presence_events.send(PresenceMsg::Presence {
         campaign_id: campaign_id.to_owned(),
@@ -101,9 +115,7 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
                 campaign_id: campaign,
                 ornament_number: number,
                 online: record.connections > 0,
-                filling: record.connections > 0
-                    && record.filling
-                    && now - record.last_activity <= 30,
+                filling: record.is_filling(now),
                 online_count,
             };
             if let Ok(message) = presence_message(&update) {
@@ -178,11 +190,10 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
                     let expired = {
                         let mut presence = state.presence.lock().await;
                         if let Some(record) = presence.get_mut(&(campaign_id.clone(), number)) {
-                            if record.filling && now - record.last_activity > 30 {
-                                record.filling = false;
-                                true
-                            } else { false }
-                        } else { false }
+                            record.expire_filling(now)
+                        } else {
+                            false
+                        }
                     };
                     if expired { publish_presence(&state, &campaign_id, number).await; }
                 }
@@ -255,4 +266,43 @@ pub(crate) async fn sse_events(
             .interval(Duration::from_secs(15))
             .text("keep-alive"),
     ))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::PresenceRecord;
+
+    fn active_record(last_activity: i64) -> PresenceRecord {
+        PresenceRecord {
+            connections: 1,
+            last_activity,
+            filling: true,
+        }
+    }
+
+    #[test]
+    fn filling_presence_remains_active_for_thirty_seconds() {
+        let record = active_record(100);
+        assert!(record.is_filling(100));
+        assert!(record.is_filling(130));
+        assert!(!record.is_filling(131));
+    }
+
+    #[test]
+    fn filling_presence_expires_only_after_thirty_seconds() {
+        let mut record = active_record(100);
+        assert!(!record.expire_filling(130));
+        assert!(record.filling);
+        assert!(record.expire_filling(131));
+        assert!(!record.filling);
+        assert!(!record.expire_filling(132));
+    }
+
+    #[test]
+    fn disconnected_participant_is_never_reported_as_filling() {
+        let mut record = active_record(100);
+        record.connections = 0;
+        assert!(!record.is_filling(100));
+    }
 }
