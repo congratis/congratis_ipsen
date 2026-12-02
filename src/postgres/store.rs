@@ -132,7 +132,7 @@ impl PgStore {
 
     pub async fn get_campaign(&self, campaign_id: &str) -> Result<Option<CampaignListItem>> {
         sqlx::query_as(
-            "SELECT c.id, c.name, c.created_at, \
+            "SELECT c.id, c.name, c.status, c.phase, c.created_at, \
                     (SELECT count(*) FROM invitations i WHERE i.campaign_id = c.id) AS participant_count, \
                     (SELECT count(*) FROM greetings g WHERE g.campaign_id = c.id) AS submitted_count \
              FROM campaigns c WHERE c.id = $1",
