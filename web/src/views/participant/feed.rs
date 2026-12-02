@@ -59,7 +59,16 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
 fn greeting_card(state: &AppState, greeting: Greeting, top: bool) -> Dom {
     let is_own = greeting.is_mine;
     let can_like = greeting.can_like;
-    let label = if greeting.display_name.is_empty() { "Открыть поздравление".to_owned() } else { format!("Открыть поздравление от {}", greeting.display_name) };
+    let title = if greeting.display_name.is_empty() {
+        "Анонимное поздравление"
+    } else {
+        greeting.display_name.as_str()
+    };
+    let label = if greeting.display_name.is_empty() {
+        "Открыть поздравление".to_owned()
+    } else {
+        format!("Открыть поздравление от {}", greeting.display_name)
+    };
     html!("article", {
         .class(styles::feed_card())
         .child(html!("button", {
@@ -71,7 +80,7 @@ fn greeting_card(state: &AppState, greeting: Greeting, top: bool) -> Dom {
                 .class(styles::feed_text())
                 .child(html!("b", {
                     .class(styles::feed_name())
-                    .text(&greeting.display_name)
+                    .text(title)
                 }))
                 .child(html!("span", {
                     .class(styles::feed_message())
