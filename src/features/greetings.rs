@@ -69,6 +69,12 @@ pub(crate) async fn list_greetings(
                     ornament_number: item.slot_number,
                     is_mine: true,
                     message: item.message,
+                    author: GreetingAuthor {
+                        display_name: format!("{} {}", item.surname, item.first_name),
+                        surname: item.surname,
+                        first_name: item.first_name,
+                        avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
+                    },
                 })
                 .collect();
             GreetingsResponse::Writing { items }
