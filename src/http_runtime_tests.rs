@@ -71,6 +71,8 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
 
     let token = format!("{:0<64}", hex::encode(suffix.as_bytes()));
     let token_hash = crate::features::auth::digest(&token);
+    let token_two = format!("{:0<64}", hex::encode(format!("{suffix}-second").as_bytes()));
+    let token_two_hash = crate::features::auth::digest(&token_two);
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
         .bind(&campaign_id)
         .bind(format!("PG4 HTTP {suffix}"))
@@ -78,13 +80,14 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .await
         .expect("create isolated campaign");
     sqlx::query(
-        "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, 1, $2)",
+        "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, 1, $2), ($1, 2, $3)",
     )
     .bind(&campaign_id)
     .bind(&token_hash)
+    .bind(&token_two_hash)
     .execute(&pool)
     .await
-    .expect("create one-time invitation");
+    .expect("create one-time invitations");
 
     let router = app::build_router(store, &config)
         .await
@@ -244,6 +247,106 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     assert_eq!(greetings_body[0]["surname"], "Иванов");
     assert_eq!(greetings_body[0]["first_name"], "Иван");
     assert_eq!(greetings_body[0]["message"], "С Новым годом!");
+
+    let exchange_two = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token_two}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(exchange_two.status(), StatusCode::OK);
+    let cookies_two = cookie_header(&exchange_two);
+    let exchange_two_body = response_json(exchange_two).await;
+    assert_eq!(exchange_two_body["subject_id"], "2");
+    let csrf_two = exchange_two_body["csrf_token"]
+        .as_str()
+        .expect("second participant CSRF token")
+        .to_owned();
+
+    let submit_two = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies_two)
+                .header("x-csrf-token", &csrf_two)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "surname": "Петров",
+                        "first_name": "Пётр",
+                        "message": "Счастливого праздника!"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(submit_two.status(), StatusCode::CREATED);
+
+    sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(&pool)
+        .await
+        .expect("advance isolated campaign to voting phase");
+
+    let like = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings/1/like")
+                .header(header::COOKIE, &cookies_two)
+                .header("x-csrf-token", &csrf_two)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(like.status(), StatusCode::OK);
+    assert_eq!(
+        response_json(like).await,
+        json!({"liked": true, "like_count": 1})
+    );
+
+    let self_like = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings/1/like")
+                .header(header::COOKIE, &cookies)
+                .header("x-csrf-token", &csrf)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(self_like.status(), StatusCode::CONFLICT);
+
+    let liked_greetings = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies_two)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(liked_greetings.status(), StatusCode::OK);
+    let liked_body = response_json(liked_greetings).await;
+    assert_eq!(liked_body[0]["liked_by_me"], true);
+    assert_eq!(liked_body[0]["like_count"], 1);
 
     let missing_csrf = router
         .clone()
