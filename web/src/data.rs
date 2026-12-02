@@ -3,10 +3,10 @@
 use crate::api::{get_json, post_json, ApiError};
 use crate::avatars::preload_avatar_images;
 use crate::models::{CampaignAdminItem, CampaignSummary, LikeResponse, Participant};
-use congratis_api_types::greetings::GreetingsResponse;
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
+use congratis_api_types::greetings::GreetingsResponse;
 use std::collections::{BTreeMap, HashMap};
 
 /// Обновляет лайк в локальном списке по ответу API.
