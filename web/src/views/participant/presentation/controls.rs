@@ -1,5 +1,6 @@
 //! Кнопки презентации: навигация, пауза, звук и выход.
 
+use crate::icons::{icon, icon_signal, Icon};
 use crate::prelude::*;
 use crate::presentation::{
     exit_presentation, first, is_paused, play_presentation_audio, resolve, set_music_volume,
@@ -29,7 +30,7 @@ pub(super) fn nav_controls(state: &AppState) -> Dom {
     html!("div", {
         .class(styles::presentation_controls())
         .attr("data-testid", "presentation-navigation")
-        .child(round_control("←", "Предыдущее поздравление", clone!(state => move || step_prev(&state))))
+        .child(round_control(Icon::Prev, "Предыдущее поздравление", clone!(state => move || step_prev(&state))))
         .child(html!("button", {
             .class(styles::presentation_round_control())
             .attr("type", "button")
@@ -40,24 +41,24 @@ pub(super) fn nav_controls(state: &AppState) -> Dom {
             .attr_signal("aria-pressed", state.presentation.playback.signal().map(|playback| {
                 if is_paused(playback.clock) { "true" } else { "false" }
             }))
-            .text_signal(state.presentation.playback.signal().map(|playback| {
-                if is_paused(playback.clock) { "▶" } else { "Ⅱ" }
-            }))
+            .child(icon_signal(state.presentation.playback.signal().map(|playback| {
+                if is_paused(playback.clock) { Icon::Play } else { Icon::Pause }
+            })))
             .event(clone!(state => move |_: events::Click| {
                 toggle_presentation_pause(state.clone());
             }))
         }))
-        .child(round_control("→", "Следующее поздравление", clone!(state => move || step_next(&state))))
+        .child(round_control(Icon::Next, "Следующее поздравление", clone!(state => move || step_next(&state))))
     })
 }
 
-fn round_control(icon: &'static str, label: &'static str, action: impl Fn() + 'static) -> Dom {
+fn round_control(kind: Icon, label: &'static str, action: impl Fn() + 'static) -> Dom {
     html!("button", {
         .class(styles::presentation_round_control())
         .attr("type", "button")
         .attr("aria-label", label)
         .attr("title", label)
-        .text(icon)
+        .child(icon(kind))
         .event(move |_: events::Click| action())
     })
 }
@@ -71,7 +72,9 @@ pub(super) fn audio_controls(state: &AppState) -> Dom {
             .attr("type", "button")
             .attr("aria-label", "Включить или выключить звук")
             .attr("title", "Включить или выключить звук")
-            .text_signal(state.presentation.music_muted.signal().map(|muted| if muted { "◖×" } else { "◖))" }))
+            .child(icon_signal(state.presentation.music_muted.signal().map(|muted| {
+                if muted { Icon::Mute } else { Icon::Volume }
+            })))
             .event(clone!(state => move |_: events::Click| toggle_music_mute(state.clone())))
         }))
         .child(volume_control(state))
@@ -85,7 +88,7 @@ fn volume_control(state: &AppState) -> Dom {
         .child(html!("span", {
             .class(styles::volume_icon())
             .attr("aria-hidden", "true")
-            .text("♪")
+            .child(icon(Icon::Volume))
         }))
         .child(html!("input", {
             .class(styles::volume_input())

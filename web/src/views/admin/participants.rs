@@ -4,6 +4,7 @@ use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
 use crate::data::{load_campaign_participants, load_campaigns, refresh_selected};
 use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
+use crate::icons::{icon, Icon};
 use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
@@ -271,7 +272,15 @@ fn leaderboard_tab(ctx: CampaignCtx) -> Dom {
                                 }))
                                 .child(html!("b", {
                                     .class(styles::adm_like_count())
-                                    .text(&format!("♥ {}", participant.like_count))
+                                    .child(html!("span", {
+                                    .style("display", "inline-flex")
+                                    .style("align-items", "center")
+                                    .style("gap", "5px")
+                                    .child(icon(Icon::Heart))
+                                    .child(html!("span", {
+                                        .text(&participant.like_count.to_string())
+                                    }))
+                                }))
                                 }))
                             })
                         }))

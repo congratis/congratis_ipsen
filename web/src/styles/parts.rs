@@ -1089,3 +1089,13 @@ pub(crate) fn adm_invitation_menu() -> String {
 pub(crate) fn adm_leaderboard_name() -> String {
     sx("flex:1")
 }
+
+/// Базовый SVG масштабируется по размеру шрифта родительского контрола.
+pub(crate) fn icon() -> String {
+    sx("display:block;width:1em;height:1em;flex:none;overflow:visible")
+}
+
+/// Стабильная обёртка для SVG, обновляемого через signal.
+pub(crate) fn icon_slot() -> String {
+    sx("display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;flex:none;line-height:1;vertical-align:middle")
+}

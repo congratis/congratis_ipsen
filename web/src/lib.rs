@@ -9,6 +9,7 @@ mod browser;
 mod data;
 mod dialog;
 mod draft;
+mod icons;
 mod models;
 mod prelude;
 mod presentation;

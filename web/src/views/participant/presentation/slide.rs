@@ -2,6 +2,7 @@
 
 use super::leaderboard::leaderboard;
 use crate::data::toggle_greeting_like;
+use crate::icons::{icon_signal, Icon};
 use crate::prelude::*;
 use crate::presentation::{is_paused, now, position, remaining, resolve, Cursor, SLIDE_MS};
 use crate::state::AppState;
@@ -361,7 +362,9 @@ fn like_button(state: &AppState, number: i16) -> Dom {
             .class(styles::presentation_like_heart())
             .attr("data-testid", "presentation-like-heart")
             .attr("aria-hidden", "true")
-            .text_signal(pressed().map(|liked| if liked { "♥" } else { "♡" }))
+            .child(icon_signal(pressed().map(|liked| {
+                if liked { Icon::Heart } else { Icon::HeartOutline }
+            })))
         }))
         .child(html!("span", {
             .text_signal(ui.signal().map(|view| {

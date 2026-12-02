@@ -290,30 +290,6 @@ pub(crate) fn avatar_dom(surname: &str, first_name: &str, avatar_url: Option<Str
     }
 }
 
-/// Кнопка «назад/вперёд». `None` вместо обработчика даёт неактивную кнопку.
-pub(crate) fn nav_button(
-    class: String,
-    label: &'static str,
-    aria: &'static str,
-    autofocus: bool,
-    on_click: Option<Box<dyn Fn()>>,
-) -> Dom {
-    let enabled = on_click.is_some();
-    html!("button", {
-        .class(class)
-        .attr("type", "button")
-        .attr("aria-label", aria)
-        .text(label)
-        .apply_if(autofocus, |b| b.attr("autofocus", ""))
-        .apply_if(!enabled, |b| b.attr("disabled", ""))
-        .apply_if(enabled, |b| b.event(move |_: events::Click| {
-            if let Some(handler) = &on_click {
-                handler();
-            }
-        }))
-    })
-}
-
 /// Параметры общего контейнера модального окна админки.
 pub(crate) struct ModalCfg<'a> {
     pub(crate) id: &'a str,
