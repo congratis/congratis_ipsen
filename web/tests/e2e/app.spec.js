@@ -3,6 +3,25 @@ import { expect, test } from "@playwright/test";
 const participant = { subject_id: "1", role: "participant", csrf_token: "csrf-test" };
 const admin = { subject_id: "admin", role: "admin", csrf_token: "csrf-admin" };
 
+// Keep E2E fixtures aligned with the phase-discriminated API DTO.
+function presentationResponse(items) {
+  return {
+    phase: "presentation",
+    items: items.map(item => ({
+      id: item.id || `fixture-${item.ornament_number}`,
+      ornament_number: item.ornament_number,
+      message: item.message,
+      author: {
+        display_name: item.display_name || "",
+        surname: item.surname || "",
+        first_name: item.first_name || "",
+        avatar_url: item.avatar_url || null
+      },
+      like_count: item.like_count || 0
+    }))
+  };
+}
+
 test.beforeEach(async ({ page }) => {
   page.on("console", message => console.log("[console]", message.type(), message.text()));
   page.on("pageerror", error => {
@@ -14,6 +33,7 @@ test.beforeEach(async ({ page }) => {
     contentType: "application/json",
     body: JSON.stringify([{
       id: "legacy-default",
+      phase: "writing",
       name: "Системная кампания",
       participant_count: 20,
       submitted_count: 0,
@@ -21,11 +41,12 @@ test.beforeEach(async ({ page }) => {
     }])
   }));
   page.route("**/api/admin/campaigns/*/participants", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }));
+  page.route("**/api/leaderboard", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   page.route("**/api/campaign", route => route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify({ participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+    body: JSON.stringify({ phase: "presentation", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
   }));
   page.route("**/api/events", route => route.fulfill({
     status: 200,
@@ -64,12 +85,12 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ participant_count: participantCount, submitted_count: 0, campaign_name: "Зимняя кампания" })
+      body: JSON.stringify({ phase: "presentation", participant_count: participantCount, submitted_count: 0, campaign_name: "Зимняя кампания" })
     })
   );
   await page.route("**/api/greetings", route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     return route.continue();
   });
@@ -266,7 +287,7 @@ test("participant can submit a greeting only once even after a rapid double clic
 
   await page.route("**/api/greetings", async route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     submissions += 1;
     await new Promise(resolve => setTimeout(resolve, 350));
@@ -297,7 +318,7 @@ test("participant can attach an optional image avatar to a greeting", async ({ p
   let submitted = null;
   await page.route("**/api/greetings", async route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     submitted = route.request().postDataJSON();
     return route.fulfill({
@@ -487,13 +508,25 @@ test("mobile viewport keeps the tree and all ornaments inside the screen", async
 });
 test("participant receives a published greeting through the SSE stream", async ({ page }) => {
   await mockParticipantSession(page);
+  let greetingReads = 0;
+  await page.route("**/api/greetings", route => {
+    greetingReads += 1;
+    const greetings = greetingReads >= 2
+      ? [{ ornament_number: 2, display_name: "Мария", message: "Счастья и радости!" }]
+      : [];
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(presentationResponse(greetings))
+    });
+  });
   let campaignReads = 0;
   await page.route("**/api/campaign", route => {
     campaignReads += 1;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ participant_count: 20, submitted_count: campaignReads > 1 ? 1 : 0 })
+      body: JSON.stringify({ phase: "presentation", participant_count: 20, submitted_count: campaignReads > 1 ? 1 : 0 })
     });
   });
   await page.route("**/api/events", route =>
@@ -501,7 +534,7 @@ test("participant receives a published greeting through the SSE stream", async (
       status: 200,
       contentType: "text/event-stream",
       headers: { "cache-control": "no-cache", connection: "keep-alive" },
-      body: 'event: greeting\ndata: {"campaign_id":"legacy-default","ornament_number":2,"display_name":"Мария","message":"Счастья и радости!"}\n\n'
+      body: "event: greeting_submitted\ndata: {}\n\n"
     })
   );
 
@@ -529,7 +562,7 @@ test("SSE reconnect reconciles greetings and campaign progress after a dropped c
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(greetings)
+      body: JSON.stringify(presentationResponse(greetings))
     });
   });
   await page.route("**/api/campaign", route => {
@@ -537,7 +570,7 @@ test("SSE reconnect reconciles greetings and campaign progress after a dropped c
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ participant_count: 20, submitted_count: campaignReads >= 3 ? 1 : 0 })
+      body: JSON.stringify({ phase: "presentation", participant_count: 20, submitted_count: campaignReads >= 3 ? 1 : 0 })
     });
   });
   await page.route("**/api/events", route => {
@@ -578,9 +611,9 @@ test("preloads greeting avatars before opening a greeting", async ({ page }) => 
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([
+      body: JSON.stringify(presentationResponse([
         { ornament_number: 2, display_name: "Борис", surname: "Петров", first_name: "Борис", avatar_url: "/avatars/0123456789abcdef0123456789abcdef.png", message: "Счастья!" }
-      ])
+      ]))
     })
   );
 
@@ -601,10 +634,10 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([
+      body: JSON.stringify(presentationResponse([
         { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" },
         { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" }
-      ])
+      ]))
     })
   );
 
@@ -657,7 +690,7 @@ test("campaign summary drives the accessible progress indicator", async ({ page 
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ participant_count: 4, submitted_count: 2 })
+      body: JSON.stringify({ phase: "presentation", participant_count: 4, submitted_count: 2 })
     })
   );
 
@@ -694,7 +727,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
       status: 200,
       contentType: "application/json",
       headers: { "cache-control": "no-store" },
-      body: JSON.stringify(greetings)
+      body: JSON.stringify(presentationResponse(greetings))
     });
   });
   await page.route("**/api/events", route => {
@@ -703,7 +736,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
       status: 200,
       contentType: "text/event-stream",
       headers: { "cache-control": "no-cache" },
-      body: "retry: 250\\n\\n"
+      body: "retry: 250\n\n"
     });
   });
   await page.route("**/api/leaderboard", route =>
@@ -712,7 +745,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
@@ -756,10 +789,10 @@ test("presentation pause freezes progress and resume continues the remaining int
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([
+      body: JSON.stringify(presentationResponse([
         { ornament_number: 1, display_name: "Анна", message: "Счастья!" },
         { ornament_number: 2, display_name: "Борис", message: "Радости!" }
-      ])
+      ]))
     })
   );
   await page.route("**/api/leaderboard", route =>
@@ -767,7 +800,7 @@ test("presentation pause freezes progress and resume continues the remaining int
   );
 
   await page.goto("/#invite=valid-invite-token");
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
   let dialog = page.getByRole("dialog", { name: "Анна" });
   const fill = dialog.locator("[data-testid=presentation-progress-fill]").first();
   await page.waitForTimeout(700);
@@ -805,17 +838,17 @@ test("presentation mode navigates greetings and supports audio controls and sile
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([
+      body: JSON.stringify(presentationResponse([
         { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" },
         { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" }
-      ])
+      ]))
     })
   );
   await page.route("https://upload.wikimedia.org/**", route => route.abort());
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog).toBeVisible();
@@ -837,9 +870,8 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
   await expect(page.locator("[data-testid^=ornament-][data-presenting=true]")).toHaveAttribute("aria-label", "Шар номер 2 с опубликованным поздравлением");
-  const likeButton = dialog.locator("[data-testid=presentation-like]");
-  await expect(likeButton).toBeVisible();
-  await expect(likeButton.locator("[data-testid=presentation-like-heart]")).toHaveCSS("font-size", "36px");
+  // Voting is closed in presentation: results remain visible, but voting controls do not.
+  await expect(dialog.locator("[data-testid=presentation-like]")).toHaveCount(0);
 
   // The last forward action must lead to a distinct finale, not a blank/overflow state.
   await dialog.locator("[data-testid=presentation-navigation]").getByRole("button", { name: "Следующее поздравление" }).click();
@@ -864,77 +896,38 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
 });
 
-test("presentation like button keeps the same focused DOM node and toggles aria-pressed", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+test("presentation phase shows results without exposing voting controls", async ({ page }) => {
   await mockParticipantSession(page);
-  await page.route("**/api/greetings", route => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify([
-          { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" },
-          { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" }
-        ])
-      });
-    }
-    return route.continue();
-  });
-  await page.route("**/api/leaderboard", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
-  );
-
-  let liked = false;
-  let count = 0;
-  await page.route("**/api/greetings/2/like", route => {
-    liked = !liked;
-    count += liked ? 1 : -1;
-    return route.fulfill({
+  await page.route("**/api/greetings", route =>
+    route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ liked, like_count: count })
-    });
-  });
+      body: JSON.stringify(presentationResponse([
+        { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!", like_count: 3 },
+        { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!", like_count: 1 }
+      ]))
+    })
+  );
 
   await page.goto("/#invite=valid-invite-token");
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
-
-  let dialog = page.getByRole("dialog", { name: "Анна" });
-  await dialog.locator("[data-testid=presentation-pause]").click();
+  await page.getByRole("button", { name: "Презентация" }).click();
+  const dialog = page.getByRole("dialog", { name: "Анна" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
+  await expect(dialog.locator("[data-testid=presentation-like]")).toHaveCount(0);
   await dialog.locator("[data-testid=presentation-navigation]")
     .getByRole("button", { name: "Следующее поздравление" }).click();
-  dialog = page.getByRole("dialog", { name: "Борис" });
-
-  const like = dialog.locator("[data-testid=presentation-like]");
-  await expect(like).toHaveAttribute("aria-pressed", "false");
-  await like.focus();
-  await like.evaluate(element => { window.__likeButton = element; });
-  const classBefore = await like.evaluate(element => element.className);
-
-  for (const [pressed, heart, total] of [["true", "♥", "1"], ["false", "♡", "0"]]) {
-    const likeResponse = page.waitForResponse(response =>
-      response.url().endsWith("/api/greetings/2/like") && response.status() === 200
-    );
-    await page.keyboard.press("Enter");
-    await expect(like).toHaveAttribute("aria-pressed", pressed);
-    await expect(like.locator("[data-testid=presentation-like-heart]")).toHaveText(heart);
-    await expect(like).toContainText(total);
-    expect(await page.evaluate(() =>
-      window.__likeButton.isConnected && document.activeElement === window.__likeButton
-    )).toBe(true);
-    expect(await like.evaluate(element => element.classList.length)).toBe(1);
-    // Do not send the next toggle while the previous request is still pending.
-    await likeResponse;
-  }
-
-  expect(await like.evaluate(element => element.className)).toBe(classBefore);
+  const nextDialog = page.getByRole("dialog", { name: "Борис" });
+  await expect(nextDialog).toBeVisible();
+  await expect(nextDialog.locator("[data-testid=presentation-like]")).toHaveCount(0);
+  await page.locator("[data-testid=presentation-exit]").click();
 });
 
 test("presentation mode handles an empty campaign without starting audio", async ({ page }) => {
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Ёлка ждёт добрых слов" });
   await expect(dialog).toBeVisible();
@@ -948,10 +941,10 @@ test("admin campaign size controls enforce the supported participant-count bound
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/events", route =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\\n\\n" })
@@ -985,7 +978,7 @@ test("admin campaign size controls enforce the supported participant-count bound
 
 test("admin can create and delete a named campaign with exact-name confirmation", async ({ page }) => {
   let campaigns = [{
-    id: "legacy-default", name: "Существующая кампания", created_at: 1,
+    id: "legacy-default", phase: "writing", name: "Существующая кампания", created_at: 1,
     participant_count: 0, submitted_count: 0
   }];
   let deleteRequest = null;
@@ -994,10 +987,10 @@ test("admin can create and delete a named campaign with exact-name confirmation"
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/admin/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
@@ -1014,7 +1007,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
       expect(request.headers()["x-csrf-token"]).toBe("csrf-admin");
       expect(request.postDataJSON()).toEqual({ name: "Зимний вечер", participant_count: 2 });
       const created = {
-        id: "new-campaign", name: "Зимний вечер", created_at: 2,
+        id: "new-campaign", phase: "writing", name: "Зимний вечер", created_at: 2,
         participant_count: 2, submitted_count: 0
       };
       campaigns = [...campaigns, created];
@@ -1080,7 +1073,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
 
 test("admin manages invitations within the selected campaign scope", async ({ page }) => {
   const campaign = {
-    id: "winter-2026", name: "Зимняя кампания", created_at: 1,
+    id: "winter-2026", phase: "writing", name: "Зимняя кампания", created_at: 1,
     participant_count: 2, submitted_count: 0
   };
   const participants = [
@@ -1093,10 +1086,10 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/admin/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })

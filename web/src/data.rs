@@ -3,10 +3,10 @@
 use crate::api::{get_json, post_json, ApiError};
 use crate::avatars::preload_avatar_images;
 use crate::models::{CampaignAdminItem, CampaignSummary, LikeResponse, Participant};
-use congratis_api_types::greetings::GreetingsResponse;
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
+use congratis_api_types::greetings::GreetingsResponse;
 use std::collections::{BTreeMap, HashMap};
 
 /// Обновляет лайк в локальном списке по ответу API.
@@ -37,6 +37,7 @@ pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
 }
 
 /// Вставляет новое SSE-поздравление или обновляет существующее, сохраняя лайки.
+#[cfg(test)]
 pub(crate) fn upsert(list: &mut Vec<Greeting>, new: Greeting) {
     match list.binary_search_by_key(&new.ornament_number, |greeting| greeting.ornament_number) {
         Ok(index) => {
@@ -153,6 +154,7 @@ pub(crate) async fn load_greetings(state: AppState) {
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
     if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
+        state.greetings_projection.set_neq(Some(response.clone()));
         let is_presentation = matches!(&response, GreetingsResponse::Presentation { .. });
         let items: Vec<Greeting> = match response {
             GreetingsResponse::Writing { items } => items
@@ -541,6 +543,7 @@ mod reducer_tests {
             created_at: 0,
             participant_count: 10,
             submitted_count: 2,
+            phase: congratis_api_types::campaigns::CampaignPhase::Writing,
             online_count,
         }
     }

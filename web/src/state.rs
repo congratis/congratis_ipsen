@@ -3,6 +3,7 @@
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
+use congratis_api_types::greetings::GreetingsResponse;
 use std::cell::Cell;
 use std::collections::HashSet;
 
@@ -259,6 +260,8 @@ pub(crate) struct AppState {
     pub(crate) auth_ready: Mutable<bool>,
     pub(crate) exchanging: Mutable<bool>,
     pub(crate) greetings: Mutable<Vec<Greeting>>,
+    /// Authoritative phase-specific API projection; kept typed until a phase view consumes it.
+    pub(crate) greetings_projection: Mutable<Option<GreetingsResponse>>,
     pub(crate) pending_likes: Mutable<HashSet<i16>>,
     pub(crate) leaderboard: Mutable<Vec<LeaderboardEntry>>,
     pub(crate) campaign_title: Mutable<String>,
@@ -279,6 +282,7 @@ impl AppState {
             auth_ready: Mutable::new(false),
             exchanging: Mutable::new(false),
             greetings: Mutable::new(Vec::new()),
+            greetings_projection: Mutable::new(None),
             pending_likes: Mutable::new(HashSet::new()),
             leaderboard: Mutable::new(Vec::new()),
             campaign_title: Mutable::new(String::new()),
@@ -335,6 +339,7 @@ mod tests {
 
     fn greeting(ornament_number: i16) -> Greeting {
         Greeting {
+            id: format!("test-greeting-{ornament_number}"),
             ornament_number,
             display_name: "Guest".into(),
             surname: String::new(),
@@ -343,6 +348,8 @@ mod tests {
             message: "Hello".into(),
             like_count: 0,
             liked_by_me: false,
+            is_mine: false,
+            can_like: false,
         }
     }
 

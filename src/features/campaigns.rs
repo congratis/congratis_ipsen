@@ -6,15 +6,10 @@ use axum::{
     Json,
 };
 use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
+use congratis_api_types::campaigns::{CampaignAdminItem, CampaignPhase, CampaignSummary};
 use congratis_domain::validate_campaign_size;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize)]
-pub(crate) struct CampaignSummary {
-    participant_count: usize,
-    submitted_count: usize,
-    campaign_name: String,
-}
 #[derive(Deserialize)]
 pub(crate) struct CreateCampaign {
     participant_count: i16,
@@ -27,14 +22,6 @@ pub(crate) struct CreateNamedCampaign {
 #[derive(Deserialize)]
 pub(crate) struct DeleteCampaign {
     confirm_name: String,
-}
-#[derive(Serialize)]
-pub(crate) struct CampaignAdminItem {
-    id: String,
-    name: String,
-    created_at: i64,
-    participant_count: usize,
-    submitted_count: usize,
 }
 #[derive(Serialize)]
 pub(crate) struct CreateCampaignResponse {
@@ -69,6 +56,7 @@ pub(crate) async fn campaign_summary(
             )
         })?;
     Ok(Json(CampaignSummary {
+        phase: summary.phase,
         participant_count: summary.participant_count,
         submitted_count: summary.submitted_count,
         campaign_name: summary.campaign_name,
@@ -127,10 +115,12 @@ pub(crate) async fn admin_list_campaigns(
             .into_iter()
             .map(|campaign| CampaignAdminItem {
                 id: campaign.id,
+                phase: campaign.phase,
                 name: campaign.name,
                 created_at: campaign.created_at,
                 participant_count: campaign.participant_count,
                 submitted_count: campaign.submitted_count,
+                online_count: 0,
             })
             .collect(),
     ))
@@ -171,10 +161,12 @@ pub(crate) async fn admin_create_named_campaign(
 
     let campaign_item = CampaignAdminItem {
         id: created.id,
+        phase: CampaignPhase::Writing,
         name: created.name,
         created_at: created.created_at,
         participant_count: created.invitations.len(),
         submitted_count: 0,
+        online_count: 0,
     };
     Ok((
         StatusCode::CREATED,

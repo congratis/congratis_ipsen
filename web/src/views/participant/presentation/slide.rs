@@ -281,7 +281,6 @@ mod slide_content_tests {
     }
 }
 
-
 fn confetti() -> Dom {
     const COLORS: [&str; 5] = ["#e8c77b", "#e5546b", "#fff5dc", "#76b99a", "#c69a4c"];
     html!("div", {
