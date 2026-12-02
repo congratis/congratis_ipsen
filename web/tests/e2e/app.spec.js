@@ -14,6 +14,7 @@ test.beforeEach(async ({ page }) => {
     contentType: "application/json",
     body: JSON.stringify([{
       id: "legacy-default",
+      phase: "writing",
       name: "Системная кампания",
       participant_count: 20,
       submitted_count: 0,
@@ -25,7 +26,7 @@ test.beforeEach(async ({ page }) => {
   page.route("**/api/campaign", route => route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify({ participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+    body: JSON.stringify({ phase: "presentation", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
   }));
   page.route("**/api/events", route => route.fulfill({
     status: 200,
@@ -64,7 +65,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ participant_count: participantCount, submitted_count: 0, campaign_name: "Зимняя кампания" })
+      body: JSON.stringify({ phase: "presentation", participant_count: participantCount, submitted_count: 0, campaign_name: "Зимняя кампания" })
     })
   );
   await page.route("**/api/greetings", route => {
@@ -493,7 +494,7 @@ test("participant receives a published greeting through the SSE stream", async (
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ participant_count: 20, submitted_count: campaignReads > 1 ? 1 : 0 })
+      body: JSON.stringify({ phase: "presentation", participant_count: 20, submitted_count: campaignReads > 1 ? 1 : 0 })
     });
   });
   await page.route("**/api/events", route =>
@@ -529,7 +530,7 @@ test("SSE reconnect reconciles greetings and campaign progress after a dropped c
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(greetings)
+      body: JSON.stringify({ phase: "presentation", items: greetings.map(item => ({ id: item.id || `fixture-${item.ornament_number}`, ornament_number: item.ornament_number, message: item.message, author: { display_name: item.display_name || "", surname: item.surname || "", first_name: item.first_name || "", avatar_url: item.avatar_url || null }, like_count: item.like_count || 0 })) })
     });
   });
   await page.route("**/api/campaign", route => {
@@ -537,7 +538,7 @@ test("SSE reconnect reconciles greetings and campaign progress after a dropped c
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ participant_count: 20, submitted_count: campaignReads >= 3 ? 1 : 0 })
+      body: JSON.stringify({ phase: "presentation", participant_count: 20, submitted_count: campaignReads >= 3 ? 1 : 0 })
     });
   });
   await page.route("**/api/events", route => {
@@ -578,9 +579,9 @@ test("preloads greeting avatars before opening a greeting", async ({ page }) => 
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([
+      body: JSON.stringify({ phase: "presentation", items: [
         { ornament_number: 2, display_name: "Борис", surname: "Петров", first_name: "Борис", avatar_url: "/avatars/0123456789abcdef0123456789abcdef.png", message: "Счастья!" }
-      ])
+      ] }))
     })
   );
 
@@ -601,10 +602,10 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([
+      body: JSON.stringify({ phase: "presentation", items: [
         { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" },
         { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" }
-      ])
+      ] }))
     })
   );
 
@@ -657,7 +658,7 @@ test("campaign summary drives the accessible progress indicator", async ({ page 
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ participant_count: 4, submitted_count: 2 })
+      body: JSON.stringify({ phase: "presentation", participant_count: 4, submitted_count: 2 })
     })
   );
 
@@ -694,7 +695,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
       status: 200,
       contentType: "application/json",
       headers: { "cache-control": "no-store" },
-      body: JSON.stringify(greetings)
+      body: JSON.stringify({ phase: "presentation", items: greetings.map(item => ({ id: item.id || `fixture-${item.ornament_number}`, ornament_number: item.ornament_number, message: item.message, author: { display_name: item.display_name || "", surname: item.surname || "", first_name: item.first_name || "", avatar_url: item.avatar_url || null }, like_count: item.like_count || 0 })) })
     });
   });
   await page.route("**/api/events", route => {
@@ -756,10 +757,10 @@ test("presentation pause freezes progress and resume continues the remaining int
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([
+      body: JSON.stringify({ phase: "presentation", items: [
         { ornament_number: 1, display_name: "Анна", message: "Счастья!" },
         { ornament_number: 2, display_name: "Борис", message: "Радости!" }
-      ])
+      ] }))
     })
   );
   await page.route("**/api/leaderboard", route =>
@@ -805,10 +806,10 @@ test("presentation mode navigates greetings and supports audio controls and sile
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([
+      body: JSON.stringify({ phase: "presentation", items: [
         { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" },
         { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" }
-      ])
+      ] }))
     })
   );
   await page.route("https://upload.wikimedia.org/**", route => route.abort());
@@ -872,10 +873,10 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify([
+        body: JSON.stringify({ phase: "presentation", items: [
           { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" },
           { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" }
-        ])
+        ] }))
       });
     }
     return route.continue();
@@ -948,7 +949,7 @@ test("admin campaign size controls enforce the supported participant-count bound
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
@@ -994,7 +995,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
@@ -1080,7 +1081,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
 
 test("admin manages invitations within the selected campaign scope", async ({ page }) => {
   const campaign = {
-    id: "winter-2026", name: "Зимняя кампания", created_at: 1,
+    id: "winter-2026", phase: "writing", name: "Зимняя кампания", created_at: 1,
     participant_count: 2, submitted_count: 0
   };
   const participants = [
@@ -1093,7 +1094,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
