@@ -322,12 +322,6 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .unwrap();
     assert_eq!(like_during_writing.status(), StatusCode::CONFLICT);
 
-    sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
-        .bind(&campaign_id)
-        .execute(&pool)
-        .await
-        .expect("advance isolated campaign to voting phase");
-
     let exchange_four = router
         .clone()
         .oneshot(
