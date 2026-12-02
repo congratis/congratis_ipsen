@@ -133,12 +133,18 @@ impl PgOutboxDispatcher {
             Ok(mut listener) => match listener.listen(OUTBOX_CHANNEL).await {
                 Ok(()) => Some(listener),
                 Err(error) => {
-                    tracing::warn!(?error, "PostgreSQL outbox LISTEN failed; using polling fallback");
+                    tracing::warn!(
+                        ?error,
+                        "PostgreSQL outbox LISTEN failed; using polling fallback"
+                    );
                     None
                 }
             },
             Err(error) => {
-                tracing::warn!(?error, "PostgreSQL outbox listener unavailable; using polling fallback");
+                tracing::warn!(
+                    ?error,
+                    "PostgreSQL outbox listener unavailable; using polling fallback"
+                );
                 None
             }
         };
@@ -151,7 +157,10 @@ impl PgOutboxDispatcher {
                     notification = active_listener.recv() => notification.err(),
                 };
                 if let Some(error) = receive_error {
-                    tracing::warn!(?error, "PostgreSQL outbox listener disconnected; switching to polling fallback");
+                    tracing::warn!(
+                        ?error,
+                        "PostgreSQL outbox listener disconnected; switching to polling fallback"
+                    );
                     listener = None;
                 }
             } else {
