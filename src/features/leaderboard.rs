@@ -34,12 +34,10 @@ pub(crate) async fn leaderboard(
             )
         })?
         .into_iter()
-        .filter_map(|item| {
-            Some(LeaderboardEntry {
-                display_name: format!("{} {}", item.surname, item.first_name),
-                avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
-                like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
-            })
+        .map(|item| LeaderboardEntry {
+            display_name: format!("{} {}", item.surname, item.first_name),
+            avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
+            like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
         })
         .collect();
     entries.sort_by(|a, b| {

@@ -121,10 +121,6 @@ pub(crate) struct CreatedNamedCampaign {
 
 pub(crate) enum CreateNamedCampaignError {
     Create(anyhow::Error),
-    Invitations {
-        source: anyhow::Error,
-        cleanup_error: Option<anyhow::Error>,
-    },
 }
 
 /// Create a named campaign and its invitation batch. If invitation insertion
