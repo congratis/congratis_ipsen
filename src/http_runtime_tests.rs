@@ -541,7 +541,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .find(|item| item["id"] == target_id)
         .expect("target greeting appears in presentation projection");
     assert_eq!(presentation_target["like_count"], 1);
-    assert_eq!(presentation_target["surname"], "Иванов");
+    assert_eq!(presentation_target["author"]["surname"], "Иванов");
 
     // Reuse slot 1 in a second campaign and prove the HTTP read model stays scoped.
     sqlx::query(
@@ -616,7 +616,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .as_array()
         .unwrap()
         .iter()
-        .all(|greeting| greeting["surname"] != "Сидоров"));
+        .all(|greeting| greeting["author"]["surname"] != "Сидоров"));
 
     let second_campaign_greetings = router
         .clone()
