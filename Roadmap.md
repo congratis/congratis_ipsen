@@ -153,9 +153,10 @@ There are no legacy campaigns or user data that need to be preserved. This is th
 - [ ] **PG2 — schema and repository implementation (in progress).**
   - Implement relational schema for campaigns, invitations/participant slots, greetings, auth_sessions, greeting_likes and event_outbox. A separate participants table is not required.
   - Enforce invariants in PostgreSQL with foreign keys, unique constraints and appropriate check constraints.
-  - Port Store operations behind the existing application-facing boundary; preserve API behavior during this stage. First PG2 vertical slice: `PgStore::exchange_invitation` locks campaign then invitation and creates the participant session in one transaction. RethinkDB remains the active runtime until PG4.
-  - Use transactions for multi-row operations and explicit row locking/conditional updates for concurrency-sensitive paths.
-  - Add repository integration tests against real PostgreSQL, including isolation, deletion and concurrent requests.
+  - Port Store operations behind the existing application-facing boundary; preserve API behavior during this stage. Implemented PG2 repository operations now include atomic campaign + invitation creation, invitation batch extension, reissue/revoke, one-time invitation exchange + participant session creation, greeting submission, voting likes with the ADR budget, and administrator session create/read/revoke/prune.
+  - Use transactions for multi-row operations and explicit row locking/conditional updates for concurrency-sensitive paths. Campaign rows are locked before invitation rows; voter invitation rows serialize each participant's like budget.
+  - Added a real PostgreSQL 18 repository probe covering invitation single-use, duplicate greeting rejection, session lifecycle, and parallel likes from one voter. The parallel probe verifies exactly five accepted likes under the configured budget.
+  - Remaining PG2 work: campaign/greeting/participant read projections, campaign deletion lifecycle, remaining session and invitation operations, and broader failure/concurrency tests. RethinkDB remains the active runtime until PG4.
   - Avoid broad frontend changes and avoid changing public API contracts in this stage.
 
 - [ ] **PG3 — realtime, presence and event delivery.**
