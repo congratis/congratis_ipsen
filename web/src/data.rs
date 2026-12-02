@@ -37,6 +37,7 @@ pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
 }
 
 /// Вставляет новое SSE-поздравление или обновляет существующее, сохраняя лайки.
+#[cfg(test)]
 pub(crate) fn upsert(list: &mut Vec<Greeting>, new: Greeting) {
     match list.binary_search_by_key(&new.ornament_number, |greeting| greeting.ornament_number) {
         Ok(index) => {
