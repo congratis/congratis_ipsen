@@ -26,12 +26,24 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
             fallback_own
         }
     });
-    let voting = state.greetings_projection.signal_cloned().map(|projection| {
-        matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }))
-    });
-    let voting_for_legend = state.greetings_projection.signal_cloned().map(|projection| {
-        matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }))
-    });
+    let voting = state
+        .greetings_projection
+        .signal_cloned()
+        .map(|projection| {
+            matches!(
+                projection,
+                Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. })
+            )
+        });
+    let voting_for_legend = state
+        .greetings_projection
+        .signal_cloned()
+        .map(|projection| {
+            matches!(
+                projection,
+                Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. })
+            )
+        });
     html!("div", {
         .class(styles::tree_frame())
         .attr("data-testid", "scene")
