@@ -33,6 +33,7 @@ jobs:
       frontend: ${{ steps.manual.outputs.frontend || steps.filter.outputs.frontend }}
       backend: ${{ steps.manual.outputs.backend || steps.filter.outputs.backend }}
       infrastructure: ${{ steps.manual.outputs.infrastructure || steps.filter.outputs.infrastructure }}
+      postgres: ${{ steps.manual.outputs.postgres || steps.filter.outputs.postgres }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +48,7 @@ jobs:
           frontend=false
           backend=false
           infrastructure=false
+          postgres=false
 
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             git fetch origin "+refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
@@ -63,9 +65,15 @@ jobs:
               .github/workflows/ci.yml)
                 frontend=true
                 backend=true
+                postgres=true
                 ;;
               Cargo.toml|Cargo.lock|build.rs|src/*|tests/*|migrations/*)
                 backend=true
+                postgres=true
+                ;;
+              deploy/docker-compose.postgres.yml)
+                infrastructure=true
+                postgres=true
                 ;;
               Dockerfile|docker-compose.yml|.dockerignore|.env.example|deploy/*|scripts/*|docs/deploy/*)
                 infrastructure=true
@@ -76,6 +84,7 @@ jobs:
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
           echo "infrastructure=$infrastructure" >> "$GITHUB_OUTPUT"
+          echo "postgres=$postgres" >> "$GITHUB_OUTPUT"
       - name: Run all component checks for scheduled and manual builds
         id: manual
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
@@ -83,6 +92,7 @@ jobs:
           echo "frontend=true" >> "$GITHUB_OUTPUT"
           echo "backend=true" >> "$GITHUB_OUTPUT"
           echo "infrastructure=true" >> "$GITHUB_OUTPUT"
+          echo "postgres=true" >> "$GITHUB_OUTPUT"
 
   frontend:
     name: Frontend · Rust/WASM + Rollup
@@ -190,7 +200,7 @@ jobs:
   postgres:
     name: PostgreSQL · SQLx + PostgreSQL 18
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.postgres == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
