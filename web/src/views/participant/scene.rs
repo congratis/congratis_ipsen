@@ -26,6 +26,10 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
             fallback_own
         }
     });
+    let voting = state.greetings_projection.signal_cloned().map(|projection| {
+        matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }))
+    });
+    let voting_for_legend = voting.clone();
     html!("div", {
         .class(styles::tree_frame())
         .attr("data-testid", "scene")
@@ -38,9 +42,10 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
             }))
             .child_signal(map_ref! {
                 let count = state.campaign_count.signal(),
-                let own = own => (*count, *own)
-            }.map(clone!(state => move |(count, own)| {
-                Some(hotspots(&state, own, count))
+                let own = own,
+                let voting = voting.clone() => (*count, *own, *voting)
+            }.map(clone!(state => move |(count, own, voting)| {
+                Some(hotspots(&state, own, count, voting))
             })))
         }))
         .apply(|b| match super::hello::hello(state, user) {
@@ -48,17 +53,17 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
             None => b,
         })
         .child(progress(state))
-        .child(scene_legend())
+        .child_signal(voting_for_legend.map(|voting| Some(scene_legend(voting))))
     })
 }
 
-fn hotspots(state: &AppState, own: Option<i16>, count: usize) -> Dom {
+fn hotspots(state: &AppState, own: Option<i16>, count: usize, voting: bool) -> Dom {
     let points = ornament_positions_in_image(count);
     let dense = points.len() > 20;
     html!("div", {
         .class(styles::hotspots())
         .children(points.iter().enumerate().map(|(index, (x, y))| {
-            ornament(state, (index + 1) as i16, (*x, *y), dense, own)
+            ornament(state, (index + 1) as i16, (*x, *y), dense, own, voting)
         }))
     })
 }
@@ -69,6 +74,7 @@ fn ornament(
     (x, y): (f64, f64),
     dense: bool,
     own: Option<i16>,
+    voting: bool,
 ) -> Dom {
     let mine = own == Some(number);
     let filled = clone!(state => move || {
@@ -106,6 +112,8 @@ fn ornament(
                 format!("Ваш шар номер {number}")
             } else if is_filled {
                 format!("Шар номер {number} с опубликованным поздравлением")
+            } else if voting {
+                format!("Пустое место номер {number}")
             } else {
                 format!("Свободный шар номер {number}")
             }
@@ -116,7 +124,7 @@ fn ornament(
         .attr_signal("data-filled", filled().map(|value| if value { "true" } else { "false" }))
         .attr_signal("data-presenting", presenting().map(|value| if value { "true" } else { "false" }))
         .text_signal(filled().map(move |is_filled| {
-            if mine { "вы" } else if is_filled { "" } else { "+" }.to_owned()
+            if mine { "вы" } else if is_filled || voting { "" } else { "+" }.to_owned()
         }))
         .event(clone!(state => move |event: events::Click| {
             let greeting = state.greetings.lock_ref().iter().find(|g| g.ornament_number == number).cloned();
@@ -127,7 +135,7 @@ fn ornament(
             } else if mine {
                 remember_dialog_trigger(&state, &event);
                 show_form(state.clone());
-            } else {
+            } else if !voting {
                 set_note(&state, "Этот шар пока свободен");
             }
         }))
@@ -135,7 +143,7 @@ fn ornament(
 }
 
 /// Короткая легенда поверх сцены: состояние шаров и подсказка о взаимодействии.
-fn scene_legend() -> Dom {
+fn scene_legend(voting: bool) -> Dom {
     let item = |marker: &'static str, label: &'static str, marker_style: &'static str| {
         html!("span", {
             .style("display", "inline-flex")
@@ -171,8 +179,8 @@ fn scene_legend() -> Dom {
         .attr("role", "group")
         .attr("aria-label", "Обозначения на ёлке")
         .child(item("вы", "Ваш шар", "display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 3px;border:1px solid #fff2b0;border-radius:50%;color:#fff2b0;font-size:9px;font-weight:700"))
-        .child(item("+", "Свободный", "display:inline-grid;place-items:center;width:16px;height:16px;border:2px dashed #f5d98f;border-radius:50%;color:#f5d98f;font-size:12px;line-height:1"))
-        .child(item("✦", "Нажмите на огонёк", "display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#e8bd65;color:#493414;font-size:10px"))
+        .apply_if(!voting, |builder| builder.child(item("+", "Свободный", "display:inline-grid;place-items:center;width:16px;height:16px;border:2px dashed #f5d98f;border-radius:50%;color:#f5d98f;font-size:12px;line-height:1")))
+        .child(item("✦", if voting { "Нажмите на пожелание" } else { "Нажмите на огонёк" }, "display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#e8bd65;color:#493414;font-size:10px"))
     })
 }
 
