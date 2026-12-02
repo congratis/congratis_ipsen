@@ -14,6 +14,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
     let participants_state = state.clone();
     let system = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     html!("section", {
+        .attr("data-phase", campaign.phase.as_str())
         .class(styles::adm_detail())
         .child(html!("div", {
             .class(styles::adm_detail_header())
