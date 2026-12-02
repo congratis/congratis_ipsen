@@ -18,7 +18,7 @@ impl Subscription {
     fn new(url: &str) -> Result<Self, JsValue> {
         Ok(Self {
             source: EventSource::new(url)?,
-            handlers: Vec::with_capacity(3),
+            handlers: Vec::with_capacity(4),
         })
     }
 
@@ -86,6 +86,12 @@ pub(crate) fn connect_events(state: AppState) {
     let resync_state = callback_state.clone();
     subscription.listen("resync", move |_: web_sys::Event| {
         reconcile(resync_state.clone());
+    });
+
+    // A committed phase transition changes the participant projection and available controls.
+    let phase_state = callback_state.clone();
+    subscription.listen("phase_changed", move |_: web_sys::Event| {
+        reconcile(phase_state.clone());
     });
 
     // EventSource fires "open" both on initial connection and after reconnects.
