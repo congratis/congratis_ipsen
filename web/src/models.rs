@@ -4,7 +4,7 @@ use crate::prelude::*;
 
 // Общие DTO живут в `congratis-api-types`: один источник истины для сервера и браузера.
 pub(crate) use congratis_api_types::campaigns::{
-    CampaignAdminItem, CampaignSummary, CreateCampaignResponse,
+    CampaignAdminItem, CampaignPhase, CampaignSummary, CreateCampaignResponse,
 };
 pub(crate) use congratis_api_types::greetings::LikeResponse;
 pub(crate) use congratis_api_types::invitations::CreatedInvitation;
