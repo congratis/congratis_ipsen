@@ -47,12 +47,7 @@ fn row_counts(count: usize) -> [usize; 8] {
         remainders.push((weighted % TOTAL_WEIGHT, index));
     }
 
-    remainders.sort_by(|left, right| {
-        right
-            .0
-            .cmp(&left.0)
-            .then_with(|| left.1.cmp(&right.1))
-    });
+    remainders.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
     for (_, index) in remainders.into_iter().take(extra - allocated) {
         rows[index] += 1;
     }
@@ -102,9 +97,30 @@ pub(crate) fn ornament_positions(count: usize) -> Vec<(f64, f64)> {
         2 => vec![(46.0, 38.0), (56.0, 62.0)],
         3 => vec![(50.0, 27.0), (43.0, 50.0), (59.0, 74.0)],
         4 => vec![(46.0, 30.0), (54.0, 30.0), (43.0, 58.0), (57.0, 58.0)],
-        5 => vec![(50.0, 27.0), (44.0, 42.0), (56.0, 42.0), (40.0, 62.0), (60.0, 62.0)],
-        6 => vec![(47.0, 27.0), (53.0, 27.0), (42.0, 45.0), (58.0, 45.0), (40.0, 66.0), (60.0, 66.0)],
-        7 => vec![(50.0, 23.0), (44.0, 37.0), (56.0, 37.0), (40.0, 51.0), (60.0, 51.0), (42.0, 66.0), (58.0, 66.0)],
+        5 => vec![
+            (50.0, 27.0),
+            (44.0, 42.0),
+            (56.0, 42.0),
+            (40.0, 62.0),
+            (60.0, 62.0),
+        ],
+        6 => vec![
+            (47.0, 27.0),
+            (53.0, 27.0),
+            (42.0, 45.0),
+            (58.0, 45.0),
+            (40.0, 66.0),
+            (60.0, 66.0),
+        ],
+        7 => vec![
+            (50.0, 23.0),
+            (44.0, 37.0),
+            (56.0, 37.0),
+            (40.0, 51.0),
+            (60.0, 51.0),
+            (42.0, 66.0),
+            (58.0, 66.0),
+        ],
         _ => Vec::new(),
     };
     if count < ROW_Y.len() {
@@ -216,7 +232,10 @@ mod tests {
         for count in 8..=35 {
             let rows = row_counts(count);
             assert_eq!(rows.iter().sum::<usize>(), count);
-            assert!(rows.iter().zip(CAPACITY).all(|(used, max)| *used >= 1 && *used <= max));
+            assert!(rows
+                .iter()
+                .zip(CAPACITY)
+                .all(|(used, max)| *used >= 1 && *used <= max));
         }
     }
 }
