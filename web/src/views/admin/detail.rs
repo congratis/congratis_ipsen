@@ -2,6 +2,7 @@
 
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::restore_dialog_focus;
+use congratis_api_types::campaigns::CampaignPhase;
 use crate::models::{CampaignAdminItem, CampaignStats};
 use crate::prelude::*;
 use crate::state::AppState;
@@ -74,6 +75,12 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
 
             }))
         }))
+        .apply_if(campaign.phase == CampaignPhase::Writing, |builder| {
+            builder.child(writing_phase_panel(
+                campaign.submitted_count,
+                campaign.participant_count,
+            ))
+        })
         .child(html!("div", {
             .class(styles::adm_kpis())
             .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
@@ -98,6 +105,101 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             ))
         }))
     })
+}
+
+const MIN_GREETINGS_FOR_VOTING: usize = 3;
+
+fn writing_readiness(submitted: usize, total: usize) -> (usize, usize, bool) {
+    let submitted = submitted.min(total);
+    (submitted, total, submitted >= MIN_GREETINGS_FOR_VOTING)
+}
+
+fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
+    let (submitted, total, ready) = writing_readiness(submitted, total);
+    let percent = if total == 0 {
+        0
+    } else {
+        submitted.saturating_mul(100) / total
+    };
+    let remaining = MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
+    html!("section", {
+        .class(styles::adm_kpi())
+        .attr("data-testid", "admin-writing-phase-panel")
+        .attr("data-phase", "writing")
+        .style("display", "grid")
+        .style("gap", "10px")
+        .style("margin-bottom", "18px")
+        .style("padding", "18px")
+        .style("text-align", "left")
+        .child(html!("div", {
+            .class(styles::eyebrow())
+            .text("ЭТАП 1 ИЗ 3 · WRITING")
+        }))
+        .child(html!("h2", {
+            .style("margin", "0")
+            .style("font-size", "18px")
+            .text("Сбор поздравлений")
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .style("margin", "0")
+            .text(&format!("{submitted} из {total} участников уже отправили поздравление"))
+        }))
+        .child(html!("div", {
+            .attr("role", "progressbar")
+            .attr("aria-label", "Прогресс сбора поздравлений")
+            .attr("aria-valuemin", "0")
+            .attr("aria-valuemax", &total.to_string())
+            .attr("aria-valuenow", &submitted.to_string())
+            .style("height", "8px")
+            .style("overflow", "hidden")
+            .style("border-radius", "99px")
+            .style("background", "rgba(255,255,255,.12)")
+            .child(html!("div", {
+                .style("height", "100%")
+                .style("border-radius", "99px")
+                .style("background", "linear-gradient(90deg,#b98a3c,#f0d58d)")
+                .style("transition", "width .25s ease")
+                .style("width", &format!("{percent}%"))
+            }))
+        }))
+        .child(html!("p", {
+            .style("margin", "0")
+            .style("font-size", "13px")
+            .style("color", if ready { "#bfe0c5" } else { "#f2d98f" })
+            .attr("role", "status")
+            .attr("data-testid", "admin-writing-readiness")
+            .text(if ready {
+                "Минимум для перехода к голосованию достигнут: 3 поздравления."
+            } else {
+                &format!("Для перехода к голосованию нужно ещё {remaining} поздравления (минимум — 3).")
+            })
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .style("margin", "0")
+            .style("font-size", "12px")
+            .text("Переход в голосование необратим: неиспользованные приглашения будут отключены.")
+        }))
+    })
+}
+
+#[cfg(test)]
+mod writing_readiness_tests {
+    use super::writing_readiness;
+
+    #[test]
+    fn writing_phase_requires_three_submitted_greetings() {
+        assert_eq!(writing_readiness(0, 12), (0, 12, false));
+        assert_eq!(writing_readiness(2, 12), (2, 12, false));
+        assert_eq!(writing_readiness(3, 12), (3, 12, true));
+    }
+
+    #[test]
+    fn writing_progress_never_exceeds_campaign_size() {
+        assert_eq!(writing_readiness(8, 5), (5, 5, true));
+        assert_eq!(writing_readiness(0, 0), (0, 0, false));
+    }
 }
 
 fn kpi(label: &'static str, value: &str) -> Dom {
