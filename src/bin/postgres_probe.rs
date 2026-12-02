@@ -483,10 +483,19 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     if campaign.participant_count != 7 || campaign.submitted_count != 7 {
         bail!("PG2 campaign summary returned unexpected counts: {campaign:?}");
     }
-    if store.list_campaigns().await?.iter().all(|item| item.id != campaign_id) {
+    if store
+        .list_campaigns()
+        .await?
+        .iter()
+        .all(|item| item.id != campaign_id)
+    {
         bail!("PG2 campaign list omitted the created campaign");
     }
-    if store.list_campaign_greetings(&campaign_id, Some(1)).await?.len() != 7
+    if store
+        .list_campaign_greetings(&campaign_id, Some(1))
+        .await?
+        .len()
+        != 7
         || store.list_campaign_participants(&campaign_id).await?.len() != 7
     {
         bail!("PG2 campaign greeting/participant projections returned unexpected rows");
