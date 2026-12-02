@@ -10,6 +10,7 @@ mod progress;
 mod scene;
 mod toolbar;
 mod writing;
+mod voting;
 
 use crate::prelude::*;
 use crate::state::AppState;
@@ -49,7 +50,9 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .child_signal(state.greetings_projection.signal_cloned().map(clone!(state, user => move |projection| {
                     let writing_phase = user.role.is_participant()
                         && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Writing { .. }));
-                    Some(sidebar_content(&state, &user, projection.is_some(), writing_phase))
+                    let voting_phase = user.role.is_participant()
+                        && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }));
+                    Some(sidebar_content(&state, &user, projection.is_some(), writing_phase, voting_phase))
                 })))
             }))
         }))
@@ -59,14 +62,17 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     })
 }
 
-fn sidebar_content(state: &AppState, user: &User, phase_ready: bool, writing_phase: bool) -> Dom {
+fn sidebar_content(state: &AppState, user: &User, phase_ready: bool, writing_phase: bool, voting_phase: bool) -> Dom {
     html!("div", {
         .children(hero::hero(state))
         .child(toolbar::toolbar(state, user))
         .apply_if(writing_phase, |builder| {
             builder.child(writing::writing_panel(state, user))
         })
-        .apply_if(phase_ready && !writing_phase, |builder| {
+        .apply_if(voting_phase, |builder| {
+            builder.child(voting::voting_panel(state))
+        })
+        .apply_if(phase_ready && !writing_phase && !voting_phase, |builder| {
             builder
                 .child(feed::greeting_feed(state, user))
                 .child(cta::cta_panel(state, user))
