@@ -2,7 +2,8 @@
 
 **Current implementation branch:** `main`  
 **Frontend stack:** Rust, Dominator, WebAssembly, Rollup  
-**Backend stack:** Rust, Axum, RethinkDB 2.4.4, Docker Compose, Nginx  
+**Backend stack (target):** Rust, Axum, PostgreSQL 15+, SQLx, Docker Compose, Nginx  
+**Current storage (temporary):** RethinkDB 2.4.4; scheduled for removal after PostgreSQL cutover  
 **Deployment target:** Ubuntu 26.04 LTS (Resolute)  
 **Production domain:** `congratis.online`
 
@@ -126,12 +127,93 @@ Congratis is an interactive New Year greeting experience. An organizer creates a
 
 **Acceptance:** CI and production smoke tests pass, and the documented deployment procedure works on the live VPS.
 
+## PostgreSQL migration — approved target architecture
+
+**Decision:** replace RethinkDB with PostgreSQL as the application's sole persistent database. PostgreSQL 15+ is the minimum target; use SQLx with checked migrations and compile-time/offline query validation where practical. The migration is a prerequisite to implementing the campaign phase workflow.
+
+There are no legacy campaigns or user data that need to be preserved. This is therefore a clean storage-engine replacement, not a live data migration. Do not introduce a dual-write period or keep RethinkDB as a fallback after cutover: both create consistency and operational complexity without a legacy-data requirement.
+
+### Migration stages
+
+- [ ] **PG0 — inventory and design (documentation-only).**
+  - Inventory every RethinkDB table/collection, index, query, changefeed, TTL/cleanup behavior and transaction assumption.
+  - Map current Store methods and domain entities to PostgreSQL tables, constraints and repository operations.
+  - Define ownership, foreign keys, uniqueness constraints, deletion behavior and indexes.
+  - Decide how ephemeral presence is represented and how SSE reconnects recover from missed notifications.
+  - Record the target schema and migration decisions in an ADR; explicitly supersede the RethinkDB-specific transition/CAS assumptions in ADR 0001 with PostgreSQL transaction and locking semantics before phase implementation. No application behavior or production infrastructure changes.
+
+- [ ] **PG1 — PostgreSQL foundation.**
+  - Add SQLx and PostgreSQL connection/configuration handling.
+  - Add versioned SQL migrations and a reproducible local/test database setup.
+  - Add readiness/health checks that verify the database connection and schema version.
+  - Keep secrets in environment configuration; provide safe example values only.
+  - Add CI service-container coverage and fresh-database migration validation.
+  - Do not yet switch production or remove the existing RethinkDB runtime.
+
+- [ ] **PG2 — schema and repository implementation.**
+  - Implement relational schema for campaigns, participants/sessions, invitations, greetings and likes.
+  - Enforce invariants in PostgreSQL with foreign keys, unique constraints and appropriate check constraints.
+  - Port Store operations behind the existing application-facing boundary; preserve API behavior during this stage.
+  - Use transactions for multi-row operations and explicit row locking/conditional updates for concurrency-sensitive paths.
+  - Add repository integration tests against real PostgreSQL, including isolation, deletion and concurrent requests.
+  - Avoid broad frontend changes and avoid changing public API contracts in this stage.
+
+- [ ] **PG3 — realtime, presence and event delivery.**
+  - Replace RethinkDB changefeeds with a PostgreSQL-backed event design.
+  - Persist domain events in a transactional outbox in the same transaction as the state change; publish to SSE clients only after commit.
+  - Treat PostgreSQL LISTEN/NOTIFY as a wake-up signal, not the durable event log; reconnecting clients must reconcile from authoritative API snapshots.
+  - Define presence as ephemeral, expiring state with heartbeat/TTL cleanup; stale presence rows must not survive indefinitely.
+  - Keep event payloads minimal and privacy-safe. Do not add Redis unless a measured multi-instance requirement demonstrates PostgreSQL is insufficient.
+  - Test reconnects, missed notifications, duplicate delivery, process restart and stale-presence expiry.
+
+- [ ] **PG4 — application cutover and RethinkDB removal.**
+  - Switch all runtime paths, background jobs, tests and operational scripts to PostgreSQL.
+  - Remove RethinkDB dependencies, changefeeds, configuration, Docker services, probes and documentation.
+  - Verify a clean install from an empty database using only committed migrations.
+  - Verify all existing application flows and admin operations against PostgreSQL.
+  - Ensure there is one authoritative database and no dual-write or silent fallback path.
+  - This stage changes repository/runtime configuration only; live production cutover remains separately authorized.
+
+- [ ] **PG5 — hardening and migration completion.**
+  - Run concurrency and failure-injection tests for invitations, greeting submission, likes, campaign deletion and SSE delivery.
+  - Verify indexes with representative query plans and add only evidence-based indexes.
+  - Document backup/restore, migration execution, rollback limits and database recovery procedures.
+  - Run the full CI matrix, Playwright suite and production-like Docker Compose smoke tests against PostgreSQL.
+  - Mark the migration complete only when RethinkDB is absent from the application, CI and deployment configuration.
+
+### PostgreSQL acceptance gates
+
+- A fresh PostgreSQL instance can be initialized entirely from versioned migrations.
+- All application persistence uses PostgreSQL; no RethinkDB runtime or dual-write remains.
+- Database constraints protect uniqueness and referential integrity independently of frontend validation.
+- Multi-row state changes use transactions; concurrency tests prove required invariants under parallel requests.
+- SSE events are emitted only for committed changes, reconnects reconcile from API state, and ephemeral presence expires.
+- Existing API/UI behavior and the full automated test suite remain green throughout the cutover.
+- No production data, secrets, volumes or live services are changed by repository-only migration PRs.
+
+## Campaign phases: writing → voting → presentation
+
+The campaign phase model is a separate product workflow and does not replace the existing campaign lifecycle status (`active/deleting`). New campaigns start in `writing`; phase transitions are admin-only, forward-only and guarded by an atomic expected-phase compare-and-set. The writing → voting transition requires at least three submitted greetings; campaign creation remains valid for 1–35 participants.
+
+- [ ] Stage 0 — document phase contracts, ADR and implementation roadmap.
+- [ ] Phase implementation starts only after the PostgreSQL migration stages below are complete and merged.
+- [ ] Campaign phase domain rules and transactional storage: phase state, atomic forward-only transition, invitation deactivation, session revocation and voter like budget.
+- [ ] Backend phase routes, phase-specific DTOs, authorization, stable errors and realtime event contract.
+- [ ] Administration controls for advancing phases.
+- [ ] Frontend writing/voting experiences and anonymous voting projections.
+- [ ] Frontend presentation experience, online roster and podium.
+- [ ] Concurrency, privacy, recovery, E2E tests and final documentation sync.
+
+Each stage is a separate pull request. Do not start a later stage until the preceding PR has been reviewed and merged or the user explicitly directs otherwise. The PostgreSQL migration is a prerequisite for phase implementation. No production deployment or legacy-campaign data migration is included.
+
+Decision details: [ADR 0001 — Campaign phases and safe transition](docs/adr/0001-campaign-phases.md). API shapes and phase-specific privacy rules: [API contracts](docs/API_CONTRACTS.md).
+
 ## Next execution sequence
 
 1. Review the multi-campaign implementation and its integration coverage on main.
 2. Keep deployment documentation aligned with the current Compose, Nginx and TLS configuration.
 3. Treat live VPS inspection, deployment and production smoke tests as a separate operational task requiring explicit authorization.
-4. Do not modify production services, secrets, volumes or persistent RethinkDB data as part of repository-only development.
+4. Do not modify production services, secrets, volumes or persistent database data as part of repository-only development.
 5. Mark live deployment complete only after separately authorized HTTPS, health, administrator login, campaign creation, invitation flow, greeting submission, SSE and persistence checks succeed.
 
 ## Separate technical-debt task
