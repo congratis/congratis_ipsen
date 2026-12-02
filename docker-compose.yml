@@ -62,7 +62,7 @@ services:
       - ALL
     read_only: true
     volumes:
-      - /opt/congratis/data/avatars:/data/avatars
+      - ${AVATAR_HOST_DIR:-avatars_data}:/data/avatars
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
     networks:
@@ -128,6 +128,7 @@ services:
 
 volumes:
   postgres_data:
+  avatars_data:
 
 networks:
   data:

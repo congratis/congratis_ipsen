@@ -49,6 +49,7 @@ COOKIE_SECURE=true
 POSTGRES_DB=congratis
 POSTGRES_USER=congratis
 POSTGRES_PASSWORD=<long-random-secret>
+AVATAR_HOST_DIR=/opt/congratis/data/avatars
 DATABASE_URL=postgres://congratis:<url-encoded-password>@postgres:5432/congratis
 DATABASE_MAX_CONNECTIONS=10
 DATABASE_ACQUIRE_TIMEOUT_SECS=10
