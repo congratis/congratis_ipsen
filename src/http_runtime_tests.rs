@@ -221,6 +221,20 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         json!({"message": "Поздравление сохранено", "ornament_number": 1})
     );
 
+    let (event_type, event_payload): (String, Value) = sqlx::query_as(
+        "SELECT event_type, payload FROM event_outbox WHERE campaign_id = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read transactional greeting event");
+    assert_eq!(event_type, "greeting_submitted");
+    assert_eq!(
+        event_payload,
+        json!({"campaign_id": campaign_id, "ornament_number": 1}),
+        "realtime events must not disclose greeting text or participant identity"
+    );
+
     let duplicate_submit = router
         .clone()
         .oneshot(
