@@ -19,10 +19,7 @@ pub struct PgOutboxEvent {
 impl PgOutboxEvent {
     /// Keeps participant SSE delivery scoped to the owning campaign.
     pub fn belongs_to_campaign(&self, campaign_id: &str) -> bool {
-        self.payload
-            .get("campaign_id")
-            .and_then(Value::as_str)
-            == Some(campaign_id)
+        self.payload.get("campaign_id").and_then(Value::as_str) == Some(campaign_id)
     }
 
     /// Converts a committed outbox record to the existing SSE event envelope.
