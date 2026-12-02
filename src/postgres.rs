@@ -55,18 +55,63 @@ impl PgPoolConfig {
 }
 
 fn parse_bounded_env(name: &str, default: u32, min: u32, max: u32) -> Result<u32> {
-    let value = match env::var(name) {
-        Ok(value) => value
+    let configured = match env::var(name) {
+        Ok(value) => Some(value),
+        Err(env::VarError::NotPresent) => None,
+        Err(error) => return Err(error).with_context(|| format!("failed to read {name}")),
+    };
+
+    parse_bounded_value(name, configured.as_deref(), default, min, max)
+}
+
+fn parse_bounded_value(
+    name: &str,
+    configured: Option<&str>,
+    default: u32,
+    min: u32,
+    max: u32,
+) -> Result<u32> {
+    let value = match configured {
+        Some(value) => value
             .parse::<u32>()
             .with_context(|| format!("{name} must be an integer"))?,
-        Err(env::VarError::NotPresent) => default,
-        Err(error) => return Err(error).with_context(|| format!("failed to read {name}")),
+        None => default,
     };
 
     if !(min..=max).contains(&value) {
         bail!("{name} must be between {min} and {max}");
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_bounded_value;
+
+    #[test]
+    fn bounded_config_uses_default_when_unset() {
+        assert_eq!(parse_bounded_value("POOL", None, 10, 1, 50).unwrap(), 10);
+    }
+
+    #[test]
+    fn bounded_config_accepts_inclusive_limits() {
+        assert_eq!(parse_bounded_value("POOL", Some("1"), 10, 1, 50).unwrap(), 1);
+        assert_eq!(parse_bounded_value("POOL", Some("50"), 10, 1, 50).unwrap(), 50);
+    }
+
+    #[test]
+    fn bounded_config_rejects_non_integer_values() {
+        let error = parse_bounded_value("POOL", Some("many"), 10, 1, 50).unwrap_err();
+        assert!(error.to_string().contains("POOL must be an integer"));
+    }
+
+    #[test]
+    fn bounded_config_rejects_values_outside_limits() {
+        for value in ["0", "51"] {
+            let error = parse_bounded_value("POOL", Some(value), 10, 1, 50).unwrap_err();
+            assert!(error.to_string().contains("POOL must be between 1 and 50"));
+        }
+    }
 }
 
 pub async fn verify_schema(pool: &PgPool) -> Result<()> {
