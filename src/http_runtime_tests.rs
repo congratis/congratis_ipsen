@@ -271,11 +271,17 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .unwrap();
     assert_eq!(greetings.status(), StatusCode::OK);
     let greetings_body = response_json(greetings).await;
-    assert_eq!(greetings_body.as_array().unwrap().len(), 1);
-    assert_eq!(greetings_body[0]["ornament_number"], 1);
-    assert_eq!(greetings_body[0]["surname"], "Иванов");
-    assert_eq!(greetings_body[0]["first_name"], "Иван");
-    assert_eq!(greetings_body[0]["message"], "С Новым годом!");
+    assert_eq!(greetings_body["phase"], "writing");
+    assert_eq!(greetings_body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(greetings_body["items"][0]["ornament_number"], 1);
+    assert_eq!(greetings_body["items"][0]["is_mine"], true);
+    assert_eq!(greetings_body["items"][0]["message"], "С Новым годом!");
+    assert!(greetings_body["items"][0].get("surname").is_none());
+    assert!(greetings_body["items"][0].get("avatar_url").is_none());
+    let target_id = greetings_body["items"][0]["id"]
+        .as_str()
+        .expect("opaque public greeting ID")
+        .to_owned();
 
     let exchange_two = router
         .clone()
@@ -326,7 +332,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/api/greetings/1/like")
+                .uri(&format!("/api/greetings/{target_id}/like"))
                 .header(header::COOKIE, &cookies_two)
                 .header("x-csrf-token", &csrf_two)
                 .body(Body::empty())
@@ -402,7 +408,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     assert_eq!(like.status(), StatusCode::OK);
     assert_eq!(
         response_json(like).await,
-        json!({"liked": true, "like_count": 1})
+        json!({"liked": true})
     );
     let event_count_after_like: i64 =
         sqlx::query_scalar("SELECT count(*) FROM event_outbox WHERE campaign_id = $1")
@@ -443,8 +449,19 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .unwrap();
     assert_eq!(liked_greetings.status(), StatusCode::OK);
     let liked_body = response_json(liked_greetings).await;
-    assert_eq!(liked_body[0]["liked_by_me"], true);
-    assert_eq!(liked_body[0]["like_count"], 1);
+    assert_eq!(liked_body["phase"], "voting");
+    let liked_target = liked_body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == target_id)
+        .expect("target greeting appears in anonymous voting projection");
+    assert_eq!(liked_target["liked_by_me"], true);
+    assert!(liked_target.get("like_count").is_none());
+    assert!(liked_target.get("surname").is_none());
+    assert!(liked_target.get("first_name").is_none());
+    assert!(liked_target.get("avatar_url").is_none());
+    assert_ne!(liked_target["ornament_number"], 1);
 
     sqlx::query("UPDATE campaigns SET phase = 'presentation' WHERE id = $1")
         .bind(&campaign_id)
@@ -480,7 +497,15 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .unwrap();
     assert_eq!(presentation_greetings.status(), StatusCode::OK);
     let presentation_body = response_json(presentation_greetings).await;
-    assert_eq!(presentation_body[0]["like_count"], 1);
+    assert_eq!(presentation_body["phase"], "presentation");
+    let presentation_target = presentation_body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == target_id)
+        .expect("target greeting appears in presentation projection");
+    assert_eq!(presentation_target["like_count"], 1);
+    assert_eq!(presentation_target["surname"], "Иванов");
 
     // Reuse slot 1 in a second campaign and prove the HTTP read model stays scoped.
     sqlx::query(
@@ -549,8 +574,9 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .unwrap();
     assert_eq!(first_campaign_greetings.status(), StatusCode::OK);
     let first_campaign_body = response_json(first_campaign_greetings).await;
-    assert_eq!(first_campaign_body.as_array().unwrap().len(), 2);
-    assert!(first_campaign_body
+    assert_eq!(first_campaign_body["phase"], "presentation");
+    assert_eq!(first_campaign_body["items"].as_array().unwrap().len(), 2);
+    assert!(first_campaign_body["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -569,9 +595,11 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .unwrap();
     assert_eq!(second_campaign_greetings.status(), StatusCode::OK);
     let second_campaign_body = response_json(second_campaign_greetings).await;
-    assert_eq!(second_campaign_body.as_array().unwrap().len(), 1);
-    assert_eq!(second_campaign_body[0]["ornament_number"], 1);
-    assert_eq!(second_campaign_body[0]["surname"], "Сидоров");
+    assert_eq!(second_campaign_body["phase"], "writing");
+    assert_eq!(second_campaign_body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(second_campaign_body["items"][0]["ornament_number"], 1);
+    assert_eq!(second_campaign_body["items"][0]["message"], "Поздравление из другой кампании");
+    assert!(second_campaign_body["items"][0].get("surname").is_none());
 
     let missing_csrf = router
         .clone()
