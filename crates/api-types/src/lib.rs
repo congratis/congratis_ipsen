@@ -80,9 +80,47 @@ pub mod greetings {
     fn is_zero(value: &usize) -> bool { *value == 0 }
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-    pub struct GreetingsResponse {
-        pub phase: String,
-        pub items: Vec<Greeting>,
+    #[serde(tag = "phase", rename_all = "snake_case")]
+    pub enum GreetingsResponse {
+        Writing { items: Vec<WritingGreeting> },
+        Voting { items: Vec<VotingGreeting> },
+        Presentation { items: Vec<PresentationGreeting> },
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct WritingGreeting {
+        pub id: String,
+        pub ornament_number: i16,
+        pub is_mine: bool,
+        pub message: String,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct VotingGreeting {
+        pub id: String,
+        pub ornament_number: i16,
+        pub message: String,
+        pub liked_by_me: bool,
+        pub is_mine: bool,
+        pub can_like: bool,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct GreetingAuthor {
+        pub display_name: String,
+        pub surname: String,
+        pub first_name: String,
+        pub avatar_url: Option<String>,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct PresentationGreeting {
+        pub id: String,
+        pub ornament_number: i16,
+        pub message: String,
+        pub author: GreetingAuthor,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        pub like_count: usize,
     }
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
