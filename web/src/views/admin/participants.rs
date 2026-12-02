@@ -57,7 +57,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             },
                         )
                     })))
-                    .child(tab_bar(&active_tab))
+                    .child(tab_bar(&active_tab, campaign.phase))
                     .child_signal(active_tab.signal_cloned().map(clone!(campaign_ctx, campaign_for_tabs => move |tab| {
                         Some(html!("div", {
                             .attr("id", "campaign-tabpanel")
@@ -359,10 +359,25 @@ const ADMIN_TAB_OPTIONS: [(AdminTab, &str); 4] = [
     (AdminTab::Settings, "Настройки"),
 ];
 
-fn tab_bar(active: &Mutable<AdminTab>) -> Dom {
+const ADMIN_WRITING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
+    (AdminTab::Participants, "Участники"),
+    (AdminTab::Invitations, "Приглашения"),
+    (AdminTab::Settings, "Настройки"),
+];
+
+fn tab_bar(
+    active: &Mutable<AdminTab>,
+    phase: congratis_api_types::campaigns::CampaignPhase,
+) -> Dom {
+    let options: &[(AdminTab, &str)] =
+        if phase == congratis_api_types::campaigns::CampaignPhase::Writing {
+            &ADMIN_WRITING_TAB_OPTIONS
+        } else {
+            &ADMIN_TAB_OPTIONS
+        };
     choice_group(
         "Разделы кампании",
-        &ADMIN_TAB_OPTIONS,
+        options,
         active,
         ChoiceLook::Underline,
         ChoiceSemantics::Tab {

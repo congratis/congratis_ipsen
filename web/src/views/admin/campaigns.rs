@@ -324,6 +324,15 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             .style("justify-content", "space-between")
             .style("gap", "8px")
             .child(html!("strong", {.class(styles::adm_item_name()).text(&campaign.name)}))
+            .child(html!("span", {
+                .class(styles::adm_system_badge())
+                .attr("data-phase", campaign.phase.as_str())
+                .text(match campaign.phase {
+                    congratis_api_types::campaigns::CampaignPhase::Writing => "Сбор",
+                    congratis_api_types::campaigns::CampaignPhase::Voting => "Голосование",
+                    congratis_api_types::campaigns::CampaignPhase::Presentation => "Презентация",
+                })
+            }))
             .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))
         }))
         .child(html!("small", {.class(styles::adm_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
