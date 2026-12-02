@@ -42,6 +42,9 @@ async fn main() -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
+mod http_runtime_tests;
+
+#[cfg(test)]
 mod session_secret_tests {
     use crate::features::auth::is_valid_secret;
 
