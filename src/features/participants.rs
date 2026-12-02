@@ -4,7 +4,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use christmas_greetings::store::{AuthSession, ParticipantSummary};
+use christmas_greetings::postgres::store::{AuthSession, ParticipantSummary};
 
 pub(crate) async fn admin_participants(
     State(state): State<AppState>,
