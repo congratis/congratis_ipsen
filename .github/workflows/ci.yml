@@ -9,12 +9,15 @@ on:
       - feat/rethinkdb-sse
       - feat/pg1-postgresql-foundation
       - feat/pg3-postgres-realtime
+      - feat/pg4-postgres-runtime-cutover
       - fix/new_frontend
   pull_request:
     branches:
       - main
       - feat/rethinkdb-sse
       - feat/pg1-postgresql-foundation
+      - feat/pg3-postgres-realtime
+      - feat/pg4-postgres-runtime-cutover
   workflow_dispatch:
   schedule:
     - cron: "23 4 * * 1"
