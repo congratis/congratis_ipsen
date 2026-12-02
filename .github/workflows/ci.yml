@@ -212,7 +212,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Compile SQLx PostgreSQL targets
         run: cargo check --all-targets --locked
-      - name: Verify PostgreSQL 18 connection through SQLx
+      - name: Apply versioned PostgreSQL migrations
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/congratis_ci?sslmode=disable
+        run: cargo run --locked --bin postgres-migrate
+      - name: Verify PostgreSQL 18 connection and migrated schema through SQLx
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/congratis_ci?sslmode=disable
         run: cargo run --locked --bin postgres-probe

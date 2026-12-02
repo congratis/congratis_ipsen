@@ -48,6 +48,10 @@ name = "postgres-probe"
 path = "src/bin/postgres_probe.rs"
 
 [[bin]]
+name = "postgres-migrate"
+path = "src/bin/postgres_migrate.rs"
+
+[[bin]]
 name = "hash-admin-password"
 path = "src/bin/hash_admin_password.rs"
 
