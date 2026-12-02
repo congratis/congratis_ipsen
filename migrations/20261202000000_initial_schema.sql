@@ -126,6 +126,6 @@ CREATE INDEX event_outbox_pending_idx
     ON event_outbox (id)
     WHERE dispatched_at IS NULL;
 
--- Supports campaign deletion and its ON DELETE CASCADE on outbox rows.
+-- Supports campaign deletion and its ON DELETE SET NULL on outbox rows.
 CREATE INDEX event_outbox_campaign_idx
     ON event_outbox (campaign_id);
