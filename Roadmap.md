@@ -159,14 +159,15 @@ There are no legacy campaigns or user data that need to be preserved. This is th
   - The HTTP handlers and `AppState` deliberately continue to use the existing RethinkDB `Store`. Introducing a generic runtime adapter now would move the application cutover into PG2; the adapter/wiring and RethinkDB removal remain PG4, where all runtime paths can switch atomically. No dual-write or production changes are introduced.
   - PG2 is complete. Preserve the existing API contracts; phase-transition business logic and outbox delivery remain later stages.
 
-- [ ] **PG3 — realtime, presence and event delivery (in progress).**
+- [x] **PG3 — realtime, presence and event delivery.**
   - [x] Add a PostgreSQL outbox dispatcher using `PgListener` for wake-ups and periodic ordered polling as the recovery path. The dispatcher has no monotonic cursor, so late commits with lower identity IDs are not skipped.
   - [x] Persist successful greeting submissions in `event_outbox` in the same transaction as the greeting. The matching `pg_notify` is queued in that transaction and delivered by PostgreSQL only after commit.
   - [x] Broadcast only after commit, then mark the outbox row dispatched. The stable outbox ID is exposed as the SSE event ID; a crash between broadcast and marking can cause an at-least-once duplicate, while greeting upserts remain idempotent.
-  - [x] Add a generic SSE envelope conversion while preserving the current `greeting` event name and payload contract. Keep the existing RethinkDB HTTP runtime active until PG4 wiring.
-  - [x] Extend the PostgreSQL 18 probe for rollback/no-notify, committed notification, payload preservation, SSE envelope, dispatch marking, no repeat after marking, and polling recovery when NOTIFY is missed.
-  - [ ] Wire the PostgreSQL dispatcher into the application SSE route during the PG4 runtime cutover; do not dual-run two authoritative event sources.
-  - [ ] Complete explicit duplicate-after-crash and reconnect/snapshot integration coverage. Preserve process-local presence, 30-second activity expiry, and existing WebSocket heartbeat behavior.
+  - [x] Add campaign-scope validation and a generic SSE envelope conversion while preserving the current `greeting` event name and payload contract.
+  - [x] Extend the PostgreSQL 18 probe for rollback/no-notify, committed notification, payload preservation, SSE envelope, campaign scoping, dispatch marking, no repeat after marking, polling recovery when NOTIFY is missed, and stable-ID replay across the crash window.
+  - [x] Preserve process-local presence and existing WebSocket heartbeat behavior; extract and test the 30-second activity-expiry rule, including the exact boundary and disconnected participants.
+  - [x] Retain the existing Playwright scenario `SSE reconnect reconciles greetings and campaign progress after a dropped connection`; reconnect continues to reconcile from API snapshots.
+  - The PostgreSQL dispatcher is ready for the application SSE route. Wire it during PG4's atomic runtime cutover; do not dual-run two authoritative event sources.
   - Keep payloads campaign-scoped and privacy-safe. Do not add Redis unless a measured multi-instance requirement demonstrates PostgreSQL is insufficient.
 
 - [ ] **PG4 — application cutover and RethinkDB removal.**
