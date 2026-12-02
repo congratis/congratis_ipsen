@@ -33,7 +33,7 @@ cargo run --locked --bin postgres-migrate
 cargo run --locked --bin postgres-probe
 ```
 
-The probe verifies PostgreSQL 18+, all required tables, the latest embedded
+The probe verifies PostgreSQL 18.x, all required tables, the latest embedded
 SQLx migration, and representative relational constraints inside a rolled-back
 transaction. A successful probe is the readiness check for this standalone
 PostgreSQL foundation.
