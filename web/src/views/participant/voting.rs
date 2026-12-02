@@ -59,6 +59,7 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
                                 .attr("data-own", if is_own { "true" } else { "false" })
                                 .child(html!("div", {
                                     .class(styles::feed_text())
+                                    .style("flex", "1")
                                     .child(html!("span", {
                                         .class(styles::feed_message())
                                         .text(&greeting.message)
