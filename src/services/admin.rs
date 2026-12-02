@@ -54,7 +54,8 @@ pub(crate) async fn list_campaigns(store: &PgStore) -> anyhow::Result<Vec<Campai
                 id: campaign.id,
                 name: campaign.name,
                 created_at: campaign.created_at.timestamp(),
-                participant_count: usize::try_from(campaign.participant_count).unwrap_or(usize::MAX),
+                participant_count: usize::try_from(campaign.participant_count)
+                    .unwrap_or(usize::MAX),
                 submitted_count: usize::try_from(campaign.submitted_count).unwrap_or(usize::MAX),
                 phase,
             })
