@@ -376,10 +376,7 @@ fn phase_tabs(
     }
 }
 
-fn allowed_tab(
-    phase: congratis_api_types::campaigns::CampaignPhase,
-    tab: AdminTab,
-) -> bool {
+fn allowed_tab(phase: congratis_api_types::campaigns::CampaignPhase, tab: AdminTab) -> bool {
     phase_tabs(phase).iter().any(|(allowed, _)| *allowed == tab)
 }
 
