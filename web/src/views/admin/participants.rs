@@ -9,7 +9,6 @@ use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
-use std::cmp::Reverse;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
@@ -745,18 +744,12 @@ fn unavailable_button(label: &str, reason: &str) -> Dom {
     })
 }
 
+#[cfg(test)]
 fn ranking(mut participants: Vec<Participant>) -> Vec<Participant> {
     participants.retain(|participant| participant.submitted && participant.like_count > 0);
     participants
         .sort_by_key(|participant| (Reverse(participant.like_count), participant.ornament_number));
     participants
-}
-
-fn ranking_empty_state() -> Dom {
-    crate::views::admin::feedback::empty_state(
-        "Рейтинг пока пуст",
-        "Лайки появятся здесь после первых голосов за поздравления.",
-    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -811,6 +804,7 @@ pub(crate) fn status(participant: &Participant) -> Status {
 #[cfg(test)]
 mod status_tests {
     use super::{parse_invite_count, ranking, status, Status};
+    use std::cmp::Reverse;
     use crate::models::Participant;
 
     fn participant(
