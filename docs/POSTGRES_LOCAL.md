@@ -51,3 +51,40 @@ This command affects only the volume declared by this development Compose file.
 
 No production Compose service, secret, database volume, or running application
 is changed by these instructions.
+
+
+## Connection configuration and ownership
+
+The reusable PostgreSQL pool configuration is intentionally bounded:
+
+| Variable | Default | Allowed range | Purpose |
+|---|---:|---:|---|
+| `DATABASE_MAX_CONNECTIONS` | `10` | 1–50 | Maximum connections in the application/probe pool |
+| `DATABASE_ACQUIRE_TIMEOUT_SECS` | `10` | 1–120 | Maximum time to wait for a pooled connection |
+
+`DATABASE_URL` is required and must be non-empty. Invalid integer values and
+values outside the documented ranges fail configuration rather than silently
+falling back. The pool verifies the server version, required tables and latest
+SQLx migration before it is returned to a caller.
+
+The migration command is deliberately separate from the reusable pool:
+`postgres-migrate` opens a one-connection pool and applies the embedded,
+versioned migrations. It is the only PG1 command that changes the schema.
+`postgres-probe` is read/verification-only apart from its constraint checks,
+which run inside a transaction that is always rolled back.
+
+Recommended local sequence:
+
+1. Start the isolated PostgreSQL Compose service.
+2. Set `DATABASE_URL` for that local database.
+3. Run `postgres-migrate` once to apply pending migrations.
+4. Run `postgres-probe` to verify compatibility and constraints.
+5. Only then use the database with code that calls `PgPoolConfig::connect_and_verify`.
+
+Do not run the migration binary automatically from application startup or
+from every application replica. Schema changes remain an explicit deployment
+operation so application startup cannot race multiple migration runners.
+
+PG1 does not yet connect the production application to PostgreSQL, change the
+existing Store implementation, or replace RethinkDB. Those changes belong to
+later, separately reviewed migration stages.
