@@ -25,7 +25,7 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
         }))
         .child_signal(map_ref! {
             let greetings = state.greetings.signal_cloned(),
-            let pending = state.pending_likes.signal_cloned() => (greetings, pending)
+            let pending = state.pending_likes.signal_cloned() => (greetings.clone(), pending.clone())
         }.map(clone!(state => move |(items, pending)| {
             let limit = items.len().saturating_sub(1).min(5);
             let used = items.iter().filter(|item| item.liked_by_me).count();
