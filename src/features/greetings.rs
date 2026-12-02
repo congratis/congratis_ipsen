@@ -207,10 +207,7 @@ pub(crate) async fn toggle_greeting_like(
         .count();
     let like_limit = congratis_domain::voting_like_limit(campaign_greetings.len());
     if !target_already_liked && used_likes >= like_limit {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "Лимит лайков исчерпан",
-        ));
+        return Err(ApiError::new(StatusCode::CONFLICT, "Лимит лайков исчерпан"));
     }
     let Some((liked, _like_count)) = state
         .store
