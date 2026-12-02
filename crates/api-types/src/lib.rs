@@ -89,6 +89,16 @@ pub mod greetings {
         Presentation { items: Vec<PresentationGreeting> },
     }
 
+    impl GreetingsResponse {
+        pub const fn phase(&self) -> super::campaigns::CampaignPhase {
+            match self {
+                Self::Writing { .. } => super::campaigns::CampaignPhase::Writing,
+                Self::Voting { .. } => super::campaigns::CampaignPhase::Voting,
+                Self::Presentation { .. } => super::campaigns::CampaignPhase::Presentation,
+            }
+        }
+    }
+
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct WritingGreeting {
         pub id: String,
@@ -145,8 +155,45 @@ pub mod greetings {
 pub mod campaigns {
     use serde::{Deserialize, Serialize};
 
+    /// User-facing campaign phase. Lifecycle status (active/deleting) is separate.
+    #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "snake_case")]
+    pub enum CampaignPhase {
+        Writing,
+        Voting,
+        Presentation,
+    }
+
+    impl CampaignPhase {
+        pub const fn as_str(self) -> &'static str {
+            match self {
+                Self::Writing => "writing",
+                Self::Voting => "voting",
+                Self::Presentation => "presentation",
+            }
+        }
+
+        pub const fn next(self) -> Option<Self> {
+            match self {
+                Self::Writing => Some(Self::Voting),
+                Self::Voting => Some(Self::Presentation),
+                Self::Presentation => None,
+            }
+        }
+
+        pub fn parse(value: &str) -> Option<Self> {
+            match value {
+                "writing" => Some(Self::Writing),
+                "voting" => Some(Self::Voting),
+                "presentation" => Some(Self::Presentation),
+                _ => None,
+            }
+        }
+    }
+
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct CampaignSummary {
+        pub phase: CampaignPhase,
         pub participant_count: usize,
         pub submitted_count: usize,
         #[serde(default)]
@@ -156,6 +203,7 @@ pub mod campaigns {
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct CampaignAdminItem {
         pub id: String,
+        pub phase: CampaignPhase,
         pub name: String,
         #[serde(default)]
         pub created_at: i64,
@@ -240,5 +288,41 @@ pub mod presence {
             filling: bool,
             online_count: usize,
         },
+    }
+}
+
+
+#[cfg(test)]
+mod campaign_phase_tests {
+    use super::campaigns::CampaignPhase;
+    use super::greetings::GreetingsResponse;
+
+    #[test]
+    fn campaign_phases_serialize_with_stable_snake_case_names() {
+        assert_eq!(serde_json::to_string(&CampaignPhase::Writing).unwrap(), "\"writing\"");
+        assert_eq!(serde_json::to_string(&CampaignPhase::Voting).unwrap(), "\"voting\"");
+        assert_eq!(serde_json::to_string(&CampaignPhase::Presentation).unwrap(), "\"presentation\"");
+    }
+
+    #[test]
+    fn campaign_phase_next_is_forward_only() {
+        assert_eq!(CampaignPhase::Writing.next(), Some(CampaignPhase::Voting));
+        assert_eq!(CampaignPhase::Voting.next(), Some(CampaignPhase::Presentation));
+        assert_eq!(CampaignPhase::Presentation.next(), None);
+    }
+
+    #[test]
+    fn greetings_projection_carries_its_phase_without_mixing_dtos() {
+        let response = GreetingsResponse::Voting { items: Vec::new() };
+        assert_eq!(response.phase(), CampaignPhase::Voting);
+        let json = serde_json::to_value(response).unwrap();
+        assert_eq!(json["phase"], "voting");
+        assert!(json["items"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn unknown_database_phase_is_not_silently_coerced() {
+        assert_eq!(CampaignPhase::parse("writing"), Some(CampaignPhase::Writing));
+        assert_eq!(CampaignPhase::parse("unknown"), None);
     }
 }
