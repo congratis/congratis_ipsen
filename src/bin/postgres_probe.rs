@@ -301,7 +301,7 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
             (SELECT count(*) FROM greetings WHERE campaign_id = 'pg1-schema-probe'),
             (SELECT count(*) FROM greeting_likes WHERE campaign_id = 'pg1-schema-probe'),
             (SELECT count(*) FROM auth_sessions WHERE id = repeat('5', 64)),
-            (SELECT count(*) FROM event_outbox WHERE campaign_id = 'pg1-schema-probe' AND payload->>'campaign_id' = 'pg1-schema-probe')",
+            (SELECT count(*) FROM event_outbox WHERE payload->>'campaign_id' = 'pg1-schema-probe')",
     )
     .fetch_one(&mut *tx)
     .await?;
