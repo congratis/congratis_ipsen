@@ -11,6 +11,7 @@ on:
       - feat/pg3-postgres-realtime
       - feat/pg4-postgres-runtime-cutover
       - fix/new_frontend
+      - 'refactor/**'
   pull_request:
     branches:
       - main
