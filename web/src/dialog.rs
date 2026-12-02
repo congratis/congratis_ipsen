@@ -172,9 +172,10 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
     }
     let active = crate::browser::active_element()?;
 
-    let items = html_elements(
-        &crate::browser::element_query_selector_all(dialog.as_ref(), dialog_focusable_selector())?,
-    );
+    let items = html_elements(&crate::browser::element_query_selector_all(
+        dialog.as_ref(),
+        dialog_focusable_selector(),
+    )?);
     let outside = !crate::browser::element_contains(dialog.as_ref(), active.as_ref());
 
     // Пустой диалог тоже не должен отдавать Tab-фокус за пределы модального окна.
