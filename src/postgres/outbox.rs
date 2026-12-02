@@ -16,6 +16,17 @@ pub struct PgOutboxEvent {
     pub created_at: DateTime<Utc>,
 }
 
+impl PgOutboxEvent {
+    /// Converts a committed outbox record to the existing SSE event envelope.
+    /// The stable outbox ID is exposed as the SSE event ID for deduplication.
+    pub fn to_sse_event(&self) -> Result<axum::response::sse::Event, serde_json::Error> {
+        Ok(axum::response::sse::Event::default()
+            .id(self.id.to_string())
+            .event(self.event_type.clone())
+            .json_data(&self.payload)?)
+    }
+}
+
 /// Adds a durable event and a transactional wake-up notification.
 /// PostgreSQL delivers NOTIFY only after the surrounding transaction commits.
 pub(super) async fn enqueue_outbox_event(
