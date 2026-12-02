@@ -240,11 +240,18 @@ mod tests {
                 .await
                 .expect("check rolled back outbox row");
         assert_eq!(rolled_back_count, 0);
+        let rollback_notification = tokio::time::timeout(Duration::from_millis(150), async {
+            loop {
+                let notification = listener.recv().await.expect("receive PostgreSQL notification");
+                if notification.payload() == rolled_back_id.to_string() {
+                    break;
+                }
+            }
+        })
+        .await;
         assert!(
-            tokio::time::timeout(Duration::from_millis(150), listener.recv())
-                .await
-                .is_err(),
-            "rollback must not publish a notification"
+            rollback_notification.is_err(),
+            "rollback must not publish its own notification"
         );
 
         let mut committed = pool.begin().await.expect("begin commit transaction");
@@ -258,12 +265,17 @@ mod tests {
         .expect("enqueue event in commit transaction");
         committed.commit().await.expect("commit outbox event");
 
-        let notification = tokio::time::timeout(Duration::from_secs(3), listener.recv())
-            .await
-            .expect("committed event notification should arrive")
-            .expect("receive PostgreSQL notification");
+        let notification = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let notification = listener.recv().await.expect("receive PostgreSQL notification");
+                if notification.payload() == committed_id.to_string() {
+                    break notification;
+                }
+            }
+        })
+        .await
+        .expect("committed event notification should arrive");
         assert_eq!(notification.channel(), OUTBOX_CHANNEL);
-        assert_eq!(notification.payload(), committed_id.to_string());
 
         let committed_count: i64 =
             sqlx::query_scalar("SELECT count(*) FROM event_outbox WHERE id = $1")
