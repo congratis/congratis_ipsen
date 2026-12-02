@@ -740,16 +740,19 @@ impl PgStore {
         .context("inserting participant greeting")?;
 
         if inserted.is_some() {
+            // Realtime is only a submission signal. Greeting content and author
+            // details are private during writing and must never enter the event.
             let payload = serde_json::json!({
                 "campaign_id": campaign_id,
                 "ornament_number": slot_number,
-                "display_name": format!("{surname} {first_name}"),
-                "surname": surname,
-                "first_name": first_name,
-                "avatar_filename": avatar_filename,
-                "message": message,
             });
-            super::outbox::enqueue_outbox_event(&mut tx, campaign_id, "greeting", payload).await?;
+            super::outbox::enqueue_outbox_event(
+                &mut tx,
+                campaign_id,
+                "greeting_submitted",
+                payload,
+            )
+            .await?;
         }
 
         tx.commit().await?;
