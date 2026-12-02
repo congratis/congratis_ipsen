@@ -327,6 +327,27 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .unwrap();
     assert_eq!(submit_two.status(), StatusCode::CREATED);
 
+    let second_writing_snapshot = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies_two)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let second_writing_body = response_json(second_writing_snapshot).await;
+    assert_eq!(second_writing_body["phase"], "writing");
+    assert_eq!(second_writing_body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        second_writing_body["items"][0]["message"],
+        "Счастливого праздника!"
+    );
+    assert!(second_writing_body["items"][0].get("surname").is_none());
+    assert_ne!(second_writing_body["items"][0]["id"], target_id);
+
     let like_during_writing = router
         .clone()
         .oneshot(
