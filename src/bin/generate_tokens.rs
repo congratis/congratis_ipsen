@@ -1,4 +1,4 @@
-use christmas_greetings::store::Store;
+use christmas_greetings::postgres::store::PgStore;
 use rand::{rngs::OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use std::{
@@ -23,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
     let count: i16 = env::args().nth(1).unwrap_or_else(|| "20".into()).parse()?;
     anyhow::ensure!((1..=35).contains(&count), "count must be between 1 and 35");
 
-    let store = Store::connect().await?;
+    let store = PgStore::connect_from_env().await?;
 
     let mut invitations = Vec::with_capacity(count as usize);
     let mut output = Vec::with_capacity(count as usize);
@@ -33,9 +33,10 @@ async fn main() -> anyhow::Result<()> {
         output.push((number, token));
     }
 
-    // RethinkDB has no multi-document transaction. The store performs a
-    // preflight empty-table check and inserts the invitation batch once.
-    store.insert_invitations(&invitations).await?;
+    // The protected legacy campaign and invitation batch are created atomically.
+    store
+        .create_legacy_campaign_with_invitations(&invitations)
+        .await?;
 
     println!("ornament_number,one_time_token");
     for (number, token) in output {
