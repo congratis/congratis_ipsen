@@ -8,7 +8,8 @@ async fn expect_sqlstate(
     statement: &'static str,
     expected_code: &str,
 ) -> Result<()> {
-    sqlx::query(&format!("SAVEPOINT {savepoint}"))
+    let _ = savepoint;
+    sqlx::query("SAVEPOINT constraint_probe")
         .execute(&mut **tx)
         .await?;
 
@@ -27,7 +28,7 @@ async fn expect_sqlstate(
         }
     }
 
-    sqlx::query(&format!("ROLLBACK TO SAVEPOINT {savepoint}"))
+    sqlx::query("ROLLBACK TO SAVEPOINT constraint_probe")
         .execute(&mut **tx)
         .await?;
     Ok(())
