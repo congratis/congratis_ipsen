@@ -9,6 +9,7 @@ mod presentation;
 mod progress;
 mod scene;
 mod toolbar;
+mod writing;
 
 use crate::prelude::*;
 use crate::state::AppState;
@@ -45,17 +46,38 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .attr("id", "participant-sidebar")
                 .class(styles::participant_sidebar())
                 .child(sheet_handle(&sheet_open))
-                .children(hero::hero(&state))
-                .child(toolbar::toolbar(&state, &user))
-                .child(feed::greeting_feed(&state, &user))
-                .child(cta::cta_panel(&state, &user))
-                .child(html!("div", {.class(styles::note()).text_signal(state.note.signal_cloned())}))
-                .child(html!("footer", {.text("С теплом и верой в маленькие чудеса ✨")}))
+                .child_signal(state.greetings_projection.signal_cloned().map(clone!(state, user => move |projection| {
+                    let writing_phase = user.role.is_participant()
+                        && matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Writing { .. }));
+                    Some(sidebar_content(&state, &user, writing_phase))
+                })))
             }))
         }))
         .child_signal(greeting_dialog::greeting_dialog(&state))
         .child_signal(submission_dialog(&state))
         .child_signal(presentation::presentation_dialog(&state))
+    })
+}
+
+fn sidebar_content(state: &AppState, user: &User, writing_phase: bool) -> Dom {
+    html!("div", {
+        .children(hero::hero(state))
+        .child(toolbar::toolbar(state, user))
+        .apply_if(writing_phase, |builder| {
+            builder.child(writing::writing_panel(state, user))
+        })
+        .apply_if(!writing_phase, |builder| {
+            builder
+                .child(feed::greeting_feed(state, user))
+                .child(cta::cta_panel(state, user))
+        })
+        .child(html!("div", {
+            .class(styles::note())
+            .text_signal(state.note.signal_cloned())
+        }))
+        .child(html!("footer", {
+            .text("С теплом и верой в маленькие чудеса ✨")
+        }))
     })
 }
 
