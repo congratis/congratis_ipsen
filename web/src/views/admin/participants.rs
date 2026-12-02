@@ -366,11 +366,12 @@ const ADMIN_WRITING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
 ];
 
 fn tab_bar(active: &Mutable<AdminTab>, phase: congratis_api_types::campaigns::CampaignPhase) -> Dom {
-    let options = if phase == congratis_api_types::campaigns::CampaignPhase::Writing {
-        &ADMIN_WRITING_TAB_OPTIONS
-    } else {
-        &ADMIN_TAB_OPTIONS
-    };
+    let options: &[(AdminTab, &str)] =
+        if phase == congratis_api_types::campaigns::CampaignPhase::Writing {
+            &ADMIN_WRITING_TAB_OPTIONS
+        } else {
+            &ADMIN_TAB_OPTIONS
+        };
     choice_group(
         "Разделы кампании",
         options,
