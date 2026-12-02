@@ -475,9 +475,7 @@ pub(crate) fn adm_item_note() -> String {
     sx("display:block;color:var(--muted);margin:5px 0 10px")
 }
 
-pub(crate) fn adm_like_count() -> String {
-    sx("display:block;color:var(--ruby);margin:5px 0 10px;font-weight:700")
-}
+
 
 pub(crate) fn adm_item_button() -> String {
     sx(&format!(
@@ -832,15 +830,9 @@ pub(crate) fn adm_invitation_tools() -> String {
     sx("display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:0 0 18px;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
 }
 
-pub(crate) fn adm_leaderboard() -> String {
-    sx("display:flex;flex-direction:column;gap:8px;max-width:760px")
-}
-pub(crate) fn adm_leaderboard_row() -> String {
-    sx("display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)")
-}
-pub(crate) fn adm_leaderboard_rank() -> String {
-    sx("display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:800")
-}
+
+
+
 pub(crate) fn adm_settings() -> String {
     sx("max-width:620px;padding:18px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
 }
@@ -1092,9 +1084,7 @@ pub(crate) fn adm_invitation_identity() -> String {
 pub(crate) fn adm_invitation_menu() -> String {
     sx("flex-basis:100%")
 }
-pub(crate) fn adm_leaderboard_name() -> String {
-    sx("flex:1")
-}
+
 
 /// Базовый SVG масштабируется по размеру шрифта родительского контрола.
 pub(crate) fn icon() -> String {
