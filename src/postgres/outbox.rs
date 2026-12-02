@@ -180,3 +180,120 @@ impl PgOutboxDispatcher {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::{enqueue_outbox_event, OUTBOX_CHANNEL};
+    use crate::postgres::PgPoolConfig;
+    use serde_json::json;
+    use sqlx::{postgres::PgListener, PgPool};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    async fn test_pool() -> PgPool {
+        PgPoolConfig::from_env()
+            .expect("DATABASE_URL must be configured")
+            .connect_and_verify()
+            .await
+            .expect("PostgreSQL 18 schema must be migrated")
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn outbox_notifications_are_transactional() {
+        let pool = test_pool().await;
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let campaign_id = format!("pg4-outbox-{}-{suffix}", std::process::id());
+
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(&campaign_id)
+            .bind("PG4 outbox transaction test")
+            .execute(&pool)
+            .await
+            .expect("create outbox test campaign");
+
+        let mut listener = PgListener::connect_with(&pool)
+            .await
+            .expect("connect PostgreSQL notification listener");
+        listener
+            .listen(OUTBOX_CHANNEL)
+            .await
+            .expect("listen for outbox notifications");
+
+        let mut rolled_back = pool.begin().await.expect("begin rollback transaction");
+        let rolled_back_id = enqueue_outbox_event(
+            &mut rolled_back,
+            &campaign_id,
+            "test.rollback",
+            json!({"campaign_id": campaign_id, "case": "rollback"}),
+        )
+        .await
+        .expect("enqueue event in rollback transaction");
+        rolled_back.rollback().await.expect("rollback outbox event");
+
+        let rolled_back_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM event_outbox WHERE id = $1")
+                .bind(rolled_back_id)
+                .fetch_one(&pool)
+                .await
+                .expect("check rolled back outbox row");
+        assert_eq!(rolled_back_count, 0);
+        assert!(tokio::time::timeout(Duration::from_millis(150), listener.recv())
+            .await
+            .is_err(), "rollback must not publish a notification");
+
+        let mut committed = pool.begin().await.expect("begin commit transaction");
+        let committed_id = enqueue_outbox_event(
+            &mut committed,
+            &campaign_id,
+            "test.commit",
+            json!({"campaign_id": campaign_id, "case": "commit"}),
+        )
+        .await
+        .expect("enqueue event in commit transaction");
+        committed.commit().await.expect("commit outbox event");
+
+        let notification = tokio::time::timeout(Duration::from_secs(3), listener.recv())
+            .await
+            .expect("committed event notification should arrive")
+            .expect("receive PostgreSQL notification");
+        assert_eq!(notification.channel(), OUTBOX_CHANNEL);
+        assert_eq!(notification.payload(), committed_id.to_string());
+
+        let committed_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM event_outbox WHERE id = $1")
+                .bind(committed_id)
+                .fetch_one(&pool)
+                .await
+                .expect("check committed outbox row");
+        assert_eq!(committed_count, 1);
+
+        sqlx::query("DELETE FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .execute(&pool)
+            .await
+            .expect("remove outbox test campaign");
+        sqlx::query("DELETE FROM event_outbox WHERE id IN ($1, $2)")
+            .bind(rolled_back_id)
+            .bind(committed_id)
+            .execute(&pool)
+            .await
+            .expect("remove outbox test events");
+    }
+
+    #[test]
+    fn outbox_events_are_scoped_to_their_campaign() {
+        let event = super::PgOutboxEvent {
+            id: 7,
+            event_type: "greeting".to_owned(),
+            payload: json!({"campaign_id": "campaign-a"}),
+            created_at: chrono::Utc::now(),
+        };
+
+        assert!(event.belongs_to_campaign("campaign-a"));
+        assert!(!event.belongs_to_campaign("campaign-b"));
+    }
+}
