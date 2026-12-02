@@ -427,10 +427,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .await
         .unwrap();
     assert_eq!(like.status(), StatusCode::OK);
-    assert_eq!(
-        response_json(like).await,
-        json!({"liked": true})
-    );
+    assert_eq!(response_json(like).await, json!({"liked": true}));
     let event_count_after_like: i64 =
         sqlx::query_scalar("SELECT count(*) FROM event_outbox WHERE campaign_id = $1")
             .bind(&campaign_id)
@@ -634,7 +631,10 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     assert_eq!(second_campaign_body["phase"], "writing");
     assert_eq!(second_campaign_body["items"].as_array().unwrap().len(), 1);
     assert_eq!(second_campaign_body["items"][0]["ornament_number"], 1);
-    assert_eq!(second_campaign_body["items"][0]["message"], "Поздравление из другой кампании");
+    assert_eq!(
+        second_campaign_body["items"][0]["message"],
+        "Поздравление из другой кампании"
+    );
     assert!(second_campaign_body["items"][0].get("surname").is_none());
 
     let missing_csrf = router
