@@ -828,9 +828,6 @@ pub(crate) fn adm_invitation_tools() -> String {
     sx("display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:0 0 18px;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
 }
 
-
-
-
 pub(crate) fn adm_settings() -> String {
     sx("max-width:620px;padding:18px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)")
 }
