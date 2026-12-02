@@ -481,6 +481,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     assert!(liked_target.get("like_count").is_none());
     assert!(liked_target.get("surname").is_none());
     assert!(liked_target.get("first_name").is_none());
+    assert!(liked_target.get("display_name").is_none());
     assert!(liked_target.get("avatar_url").is_none());
     assert!(liked_target["id"].as_str().unwrap().len() == 36);
     assert!(liked_target.get("slot_number").is_none());
