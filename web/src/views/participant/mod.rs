@@ -49,7 +49,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .child_signal(state.greetings_projection.signal_cloned().map(clone!(state, user => move |projection| {
                     let writing_phase = user.role.is_participant()
                         && matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Writing { .. }));
-                    Some(sidebar_content(&state, &user, writing_phase))
+                    Some(sidebar_content(&state, &user, projection.is_some(), writing_phase))
                 })))
             }))
         }))
@@ -59,17 +59,28 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     })
 }
 
-fn sidebar_content(state: &AppState, user: &User, writing_phase: bool) -> Dom {
+fn sidebar_content(
+    state: &AppState,
+    user: &User,
+    phase_ready: bool,
+    writing_phase: bool,
+) -> Dom {
     html!("div", {
         .children(hero::hero(state))
         .child(toolbar::toolbar(state, user))
         .apply_if(writing_phase, |builder| {
             builder.child(writing::writing_panel(state, user))
         })
-        .apply_if(!writing_phase, |builder| {
+        .apply_if(phase_ready && !writing_phase, |builder| {
             builder
                 .child(feed::greeting_feed(state, user))
                 .child(cta::cta_panel(state, user))
+        })
+        .apply_if(!phase_ready, |builder| {
+            builder.child(html!("p", {
+                .class(styles::muted())
+                .text("Загружаем состояние кампании…")
+            }))
         })
         .child(html!("div", {
             .class(styles::note())
