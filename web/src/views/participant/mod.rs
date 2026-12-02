@@ -79,6 +79,7 @@ fn sidebar_content(
     voting_phase: bool,
     presentation_phase: bool,
 ) -> Dom {
+    let default_phase = phase_ready && !writing_phase && !voting_phase && !presentation_phase;
     html!("div", {
         .children(hero::hero(state))
         .child(toolbar::toolbar(state, user))
@@ -91,14 +92,11 @@ fn sidebar_content(
         .apply_if(presentation_phase, |builder| {
             builder.child(presentation::presentation_panel(state))
         })
-        .apply_if(
-            phase_ready && !writing_phase && !voting_phase && !presentation_phase,
-            |builder| {
-                builder
-                    .child(feed::greeting_feed(state, user))
-                    .child(cta::cta_panel(state, user))
-            },
-        )
+        .apply_if(default_phase, |builder| {
+            builder
+                .child(feed::greeting_feed(state, user))
+                .child(cta::cta_panel(state, user))
+        })
         .apply_if(!phase_ready, |builder| {
             builder.child(html!("p", {
                 .class(styles::muted())
