@@ -49,9 +49,10 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     .await?;
 
     sqlx::query(
-        "INSERT INTO greetings (campaign_id, slot_number, message) VALUES
-            ('pg1-schema-probe', 1, 'first'),
-            ('pg1-schema-probe', 2, 'second')",
+        "INSERT INTO greetings
+            (campaign_id, slot_number, surname, first_name, message) VALUES
+            ('pg1-schema-probe', 1, 'Иванов', 'Иван', 'first'),
+            ('pg1-schema-probe', 2, 'Петров', 'Пётр', 'second')",
     )
     .execute(&mut *tx)
     .await?;
@@ -83,8 +84,59 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
 
     expect_sqlstate(
         &mut tx,
+        "empty_surname",
+        "INSERT INTO greetings
+            (campaign_id, slot_number, surname, first_name, message)
+         VALUES ('pg1-schema-probe', 3, '   ', 'Иван', 'message')",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
+        "empty_first_name",
+        "INSERT INTO greetings
+            (campaign_id, slot_number, surname, first_name, message)
+         VALUES ('pg1-schema-probe', 3, 'Иванов', '   ', 'message')",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
+        "empty_message",
+        "INSERT INTO greetings
+            (campaign_id, slot_number, surname, first_name, message)
+         VALUES ('pg1-schema-probe', 3, 'Иванов', 'Иван', '   ')",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
+        "surname_too_long",
+        "INSERT INTO greetings
+            (campaign_id, slot_number, surname, first_name, message)
+         VALUES ('pg1-schema-probe', 3, repeat('я', 81), 'Иван', 'message')",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
+        "message_too_long",
+        "INSERT INTO greetings
+            (campaign_id, slot_number, surname, first_name, message)
+         VALUES ('pg1-schema-probe', 3, 'Иванов', 'Иван', repeat('я', 501))",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
         "duplicate_greeting",
-        "INSERT INTO greetings (campaign_id, slot_number, message)\n         VALUES ('pg1-schema-probe', 1, 'duplicate')",
+        "INSERT INTO greetings
+            (campaign_id, slot_number, surname, first_name, message)\n         VALUES ('pg1-schema-probe', 1, 'Иванов', 'Иван', 'duplicate')",
         "23505",
     )
     .await?;
@@ -113,8 +165,9 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     expect_sqlstate(
         &mut tx,
         "orphan_greeting",
-        "INSERT INTO greetings (campaign_id, slot_number, message)
-         VALUES ('pg1-schema-probe', 3, 'orphan')",
+        "INSERT INTO greetings
+            (campaign_id, slot_number, surname, first_name, message)
+         VALUES ('pg1-schema-probe', 3, 'Сидоров', 'Сидор', 'orphan')",
         "23503",
     )
     .await?;
