@@ -48,7 +48,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .child(sheet_handle(&sheet_open))
                 .child_signal(state.greetings_projection.signal_cloned().map(clone!(state, user => move |projection| {
                     let writing_phase = user.role.is_participant()
-                        && matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Writing { .. }));
+                        && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Writing { .. }));
                     Some(sidebar_content(&state, &user, projection.is_some(), writing_phase))
                 })))
             }))
