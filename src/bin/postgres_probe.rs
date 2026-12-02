@@ -1,5 +1,8 @@
 use anyhow::{bail, Context, Result};
-use christmas_greetings::postgres::{store::{NewParticipantSession, PgStore}, PgPoolConfig};
+use christmas_greetings::postgres::{
+    store::{NewParticipantSession, PgStore},
+    PgPoolConfig,
+};
 use chrono::{Duration, Utc};
 use sqlx::{Postgres, Transaction};
 
@@ -437,7 +440,11 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         if exchanged != Some(*slot) {
             bail!("PG2 invitation exchange failed for participant {slot}: {exchanged:?}");
         }
-        if store.exchange_invitation(token_hash, &session).await?.is_some() {
+        if store
+            .exchange_invitation(token_hash, &session)
+            .await?
+            .is_some()
+        {
             bail!("PG2 invitation was exchanged more than once for participant {slot}");
         }
 
