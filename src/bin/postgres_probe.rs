@@ -185,6 +185,18 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
 
     expect_sqlstate(
         &mut tx,
+        "deactivation_before_activation",
+        "INSERT INTO invitations
+            (campaign_id, slot_number, token_hash, created_at, activated_at, deactivated_at)
+         VALUES
+            ('pg1-schema-probe', 4, repeat('c', 64),
+             now() - interval '1 day', now() - interval '1 hour', now() - interval '2 hours')",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
         "session_expiry_before_creation",
         "INSERT INTO auth_sessions
             (id, role, admin_subject, csrf_hash, created_at, expires_at)
@@ -319,16 +331,27 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
         bail!("campaign-scoped invitation deletion unexpectedly removed an admin session");
     }
 
-    let pruned_sessions: i64 = sqlx::query_scalar(
+    let revoked_sessions: i64 = sqlx::query_scalar(
         "WITH deleted AS (
             DELETE FROM auth_sessions
-            WHERE revoked_at IS NOT NULL OR expires_at <= now()
+            WHERE revoked_at IS NOT NULL
             RETURNING id
          )
          SELECT count(*) FROM deleted",
     )
     .fetch_one(&mut *tx)
     .await?;
+    let expired_sessions: i64 = sqlx::query_scalar(
+        "WITH deleted AS (
+            DELETE FROM auth_sessions
+            WHERE revoked_at IS NULL AND expires_at <= now()
+            RETURNING id
+         )
+         SELECT count(*) FROM deleted",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let pruned_sessions = revoked_sessions + expired_sessions;
     if pruned_sessions != 2 {
         bail!("session cleanup should remove exactly one expired and one revoked session, removed {pruned_sessions}");
     }
