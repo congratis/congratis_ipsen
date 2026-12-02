@@ -5,6 +5,8 @@ use sqlx::{migrate::Migrator, postgres::PgPoolOptions, PgPool};
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+pub mod store;
+
 const REQUIRED_TABLES: [&str; 6] = [
     "campaigns",
     "invitations",
