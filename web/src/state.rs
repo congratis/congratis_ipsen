@@ -121,6 +121,7 @@ pub(crate) enum AdminTab {
     #[default]
     Participants,
     Invitations,
+    PhaseOverview,
     Leaderboard,
     Settings,
 }
