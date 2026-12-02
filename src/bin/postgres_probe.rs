@@ -59,9 +59,33 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
 
     expect_sqlstate(
         &mut tx,
+        "invalid_campaign_name",
+        "INSERT INTO campaigns (id, name) VALUES ('pg1-invalid-name', '   ')",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
+        "slot_out_of_range",
+        "INSERT INTO invitations (campaign_id, slot_number, token_hash)\n         VALUES ('pg1-schema-probe', 36, repeat('e', 64))",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
         "duplicate_token",
         "INSERT INTO invitations (campaign_id, slot_number, token_hash)
          VALUES ('pg1-schema-probe', 3, repeat('a', 64))",
+        "23505",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
+        "duplicate_greeting",
+        "INSERT INTO greetings (campaign_id, slot_number, message)\n         VALUES ('pg1-schema-probe', 1, 'duplicate')",
         "23505",
     )
     .await?;
@@ -113,6 +137,14 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
         bail!("expected one valid cross-participant like, found {valid_like_count}");
     }
 
+    expect_sqlstate(
+        &mut tx,
+        "duplicate_like",
+        "INSERT INTO greeting_likes (campaign_id, target_number, voter_number)\n         VALUES ('pg1-schema-probe', 1, 2)",
+        "23505",
+    )
+    .await?;
+
     tx.rollback().await?;
     Ok(())
 }
@@ -130,7 +162,7 @@ async fn main() -> Result<()> {
         .await
         .context("PostgreSQL transactional constraint probe failed")?;
 
-    println!("SQLx connected to PostgreSQL 18+; schema and transactional constraints verified");
+    println!("SQLx connected to PostgreSQL 18.x; schema and transactional constraints verified");
     pool.close().await;
     Ok(())
 }
