@@ -515,13 +515,7 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         store.toggle_greeting_like(&campaign_id, 1, 8),
     );
     let outcomes = vec![
-        attempts.0,
-        attempts.1,
-        attempts.2,
-        attempts.3,
-        attempts.4,
-        attempts.5,
-        attempts.6,
+        attempts.0, attempts.1, attempts.2, attempts.3, attempts.4, attempts.5, attempts.6,
     ];
     let accepted = outcomes
         .iter()
