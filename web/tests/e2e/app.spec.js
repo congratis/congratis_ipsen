@@ -89,7 +89,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
   );
   await page.route("**/api/greetings", route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }) });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     return route.continue();
   });
@@ -714,7 +714,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
       status: 200,
       contentType: "application/json",
       headers: { "cache-control": "no-store" },
-      body: JSON.stringify({ phase: "presentation", items: greetings.map(item => ({ id: item.id || `fixture-${item.ornament_number}`, ornament_number: item.ornament_number, message: item.message, author: { display_name: item.display_name || "", surname: item.surname || "", first_name: item.first_name || "", avatar_url: item.avatar_url || null }, like_count: item.like_count || 0 })) })
+      body: JSON.stringify(presentationResponse(greetings))
     });
   });
   await page.route("**/api/events", route => {
@@ -1005,7 +1005,7 @@ test("admin campaign size controls enforce the supported participant-count bound
 
 test("admin can create and delete a named campaign with exact-name confirmation", async ({ page }) => {
   let campaigns = [{
-    id: "legacy-default", name: "Существующая кампания", created_at: 1,
+    id: "legacy-default", phase: "writing", name: "Существующая кампания", created_at: 1,
     participant_count: 0, submitted_count: 0
   }];
   let deleteRequest = null;
@@ -1034,7 +1034,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
       expect(request.headers()["x-csrf-token"]).toBe("csrf-admin");
       expect(request.postDataJSON()).toEqual({ name: "Зимний вечер", participant_count: 2 });
       const created = {
-        id: "new-campaign", name: "Зимний вечер", created_at: 2,
+        id: "new-campaign", phase: "writing", name: "Зимний вечер", created_at: 2,
         participant_count: 2, submitted_count: 0
       };
       campaigns = [...campaigns, created];
