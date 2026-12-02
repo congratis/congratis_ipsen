@@ -6,26 +6,10 @@ use crate::prelude::*;
 pub(crate) use congratis_api_types::campaigns::{
     CampaignAdminItem, CampaignSummary, CreateCampaignResponse,
 };
-pub(crate) use congratis_api_types::greetings::{LikeResponse, RealtimeGreeting};
+pub(crate) use congratis_api_types::greetings::LikeResponse;
 pub(crate) use congratis_api_types::invitations::CreatedInvitation;
 pub(crate) use congratis_api_types::leaderboard::LeaderboardEntry;
 pub(crate) use congratis_api_types::participants::Participant;
-
-/// Преобразует SSE DTO в модель поздравления участника.
-pub(crate) fn greeting_from_event(event: RealtimeGreeting) -> Greeting {
-    Greeting {
-        ornament_number: event.ornament_number,
-        display_name: event.display_name,
-        surname: event.surname.unwrap_or_default(),
-        first_name: event.first_name.unwrap_or_default(),
-        avatar_url: event
-            .avatar_filename
-            .map(|filename| format!("/avatars/{filename}")),
-        message: event.message,
-        like_count: 0,
-        liked_by_me: false,
-    }
-}
 
 #[derive(Clone)]
 pub(crate) struct InvitationLink {

@@ -55,19 +55,74 @@ pub mod greetings {
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct Greeting {
+        #[serde(default)]
+        pub id: String,
         pub ornament_number: i16,
+        #[serde(skip_serializing_if = "String::is_empty")]
         pub display_name: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         pub surname: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         pub first_name: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub avatar_url: Option<String>,
         pub message: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub like_count: usize,
         #[serde(default)]
         pub liked_by_me: bool,
+        #[serde(default)]
+        pub is_mine: bool,
+        #[serde(default)]
+        pub can_like: bool,
+    }
+
+    fn is_zero(value: &usize) -> bool {
+        *value == 0
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    #[serde(tag = "phase", rename_all = "snake_case")]
+    pub enum GreetingsResponse {
+        Writing { items: Vec<WritingGreeting> },
+        Voting { items: Vec<VotingGreeting> },
+        Presentation { items: Vec<PresentationGreeting> },
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct WritingGreeting {
+        pub id: String,
+        pub ornament_number: i16,
+        pub is_mine: bool,
+        pub message: String,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct VotingGreeting {
+        pub id: String,
+        pub ornament_number: i16,
+        pub message: String,
+        pub liked_by_me: bool,
+        pub is_mine: bool,
+        pub can_like: bool,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct GreetingAuthor {
+        pub display_name: String,
+        pub surname: String,
+        pub first_name: String,
+        pub avatar_url: Option<String>,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct PresentationGreeting {
+        pub id: String,
+        pub ornament_number: i16,
+        pub message: String,
+        pub author: GreetingAuthor,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        pub like_count: usize,
     }
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -82,21 +137,8 @@ pub mod greetings {
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct LikeResponse {
         pub liked: bool,
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub like_count: usize,
-    }
-
-    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-    pub struct RealtimeGreeting {
-        pub campaign_id: String,
-        pub ornament_number: i16,
-        pub display_name: String,
-        #[serde(default)]
-        pub surname: Option<String>,
-        #[serde(default)]
-        pub first_name: Option<String>,
-        #[serde(default)]
-        pub avatar_filename: Option<String>,
-        pub message: String,
     }
 }
 

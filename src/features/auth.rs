@@ -9,7 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use christmas_greetings::store::AuthSession;
+use christmas_greetings::postgres::store::{AuthSession, NewAdminSession, NewParticipantSession};
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -112,7 +112,7 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
     }
     let session = state
         .store
-        .get_auth_session(&digest(&raw))
+        .get_app_auth_session(&digest(&raw))
         .await
         .map_err(|e| {
             tracing::error!(?e, "session lookup failed");
@@ -163,32 +163,27 @@ pub(crate) fn verify_csrf(headers: &HeaderMap, session: &AuthSession) -> Result<
     }
     Ok(())
 }
-async fn new_session(
+async fn new_admin_session(
     state: &AppState,
-    subject_id: String,
-    role: &str,
-    campaign_id: Option<String>,
+    admin_subject: String,
     ttl: i64,
 ) -> Result<(String, String), ApiError> {
     let raw_session = random_secret();
     let raw_csrf = random_secret();
-    let now = chrono::Utc::now().timestamp();
-    let session = AuthSession {
+    let now = chrono::Utc::now();
+    let session = NewAdminSession {
         id: digest(&raw_session),
-        subject_id,
-        role: role.to_owned(),
+        admin_subject,
         csrf_hash: digest(&raw_csrf),
         created_at: now,
-        expires_at: now + ttl,
-        revoked: false,
-        campaign_id,
+        expires_at: now + chrono::Duration::seconds(ttl),
     };
     state
         .store
-        .create_auth_session(&session)
+        .create_admin_session(&session)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "session creation failed");
+        .map_err(|error| {
+            tracing::error!(?error, "administrator session creation failed");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось создать сессию",
@@ -208,12 +203,21 @@ pub(crate) async fn participant_exchange(
             "Некорректное приглашение",
         ));
     }
-    let (ornament, campaign_id) = state
+    let raw_session = random_secret();
+    let raw_csrf = random_secret();
+    let now = chrono::Utc::now();
+    let session = NewParticipantSession {
+        id: digest(&raw_session),
+        csrf_hash: digest(&raw_csrf),
+        created_at: now,
+        expires_at: now + chrono::Duration::seconds(PARTICIPANT_TTL),
+    };
+    let ornament = state
         .store
-        .activate_invitation(&digest(token))
+        .exchange_invitation(&digest(token), &session)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "invitation activation failed");
+        .map_err(|error| {
+            tracing::error!(?error, "atomic invitation exchange failed");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Ошибка активации приглашения",
@@ -223,40 +227,22 @@ pub(crate) async fn participant_exchange(
             StatusCode::CONFLICT,
             "Приглашение недействительно или уже использовано",
         ))?;
-    let (session, csrf) = match new_session(
-        &state,
-        ornament.to_string(),
-        "participant",
-        Some(campaign_id.clone()),
-        PARTICIPANT_TTL,
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(error) => {
-            if let Err(rollback_error) = state
-                .store
-                .rollback_invitation_activation(&digest(token))
-                .await
-            {
-                tracing::error!(
-                    ?rollback_error,
-                    "failed to roll back invitation activation after session creation error"
-                );
-            }
-            return Err(error);
-        }
-    };
     let mut response = (
         StatusCode::OK,
         Json(MeResponse {
             subject_id: ornament.to_string(),
             role: "participant".into(),
-            csrf_token: csrf.clone(),
+            csrf_token: raw_csrf.clone(),
         }),
     )
         .into_response();
-    issue_cookies(&mut response, &state, &session, &csrf, PARTICIPANT_TTL);
+    issue_cookies(
+        &mut response,
+        &state,
+        &raw_session,
+        &raw_csrf,
+        PARTICIPANT_TTL,
+    );
     Ok(response)
 }
 pub(crate) async fn admin_login(
@@ -286,7 +272,7 @@ pub(crate) async fn admin_login(
             "Неверный логин или пароль",
         ));
     }
-    let (session, csrf) = new_session(&state, username, "admin", None, ADMIN_TTL).await?;
+    let (session, csrf) = new_admin_session(&state, username, ADMIN_TTL).await?;
     let mut response = (
         StatusCode::OK,
         Json(MeResponse {

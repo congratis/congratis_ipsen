@@ -2,7 +2,7 @@
 
 ## Назначение документа
 
-Документ описывает фактическую архитектуру приложения и целевые границы постепенного рефакторинга. Целевая структура не означает, что соответствующие модули уже существуют. PostgreSQL выбран целевым единственным persistent store (ADR 0004); текущая реализация остаётся на RethinkDB до PG4. Миграция выполняется отдельными совместимыми этапами.
+Документ описывает текущую PostgreSQL-архитектуру и оставшиеся границы постепенного рефакторинга. PostgreSQL 18 через SQLx — единственный storage backend приложения (ADR 0004). Исторические RethinkDB ADR описывают прежнюю реализацию и не являются runtime fallback.
 
 ## Продуктовые контексты
 
@@ -15,13 +15,17 @@
 - **Administration** — административные сценарии, которые координируют кампании, приглашения и участников; бизнес-правила остаются в соответствующих контекстах.
 - **Presentation** — клиентский режим показа поздравлений и аудио.
 
-## Фактическая архитектура на момент начала рефакторинга
+## Историческая архитектура до PG4
 
-Backend — один Rust crate `christmas-greetings`: HTTP handlers, DTO, auth helpers, realtime handlers и bootstrap разделены по `src/features/*`, `src/shared/*`, `src/services/*`; storage facade экспортируется как `christmas_greetings::store::{Store, AuthSession, GreetingEvent}` и реализован в `src/store/mod.rs` с внутренними файлами `src/store/*.rs`.
+До PG4 backend использовал RethinkDB Store. Этот код удалён в PG4.
 
 Frontend — отдельный Rust crate `congratis-web` (WASM). `web/src/lib.rs` содержит DTO, состояние приложения, API-клиент, маршрутизацию, realtime-клиенты, диалоги и UI. Сборка frontend выполняется Rollup; Dominator и futures-signals отвечают за DOM и реактивное состояние.
 
-Фактическая БД до PG4 — RethinkDB 2.4.4. SSE доставляет события поздравлений; WebSocket обслуживает presence. Цель PG4 — PostgreSQL 18.x + SQLx, transactional outbox для событий и сохранение SSE/WebSocket внешних контрактов.
+## Текущая архитектура после PG4
+
+Backend остаётся одним Rust crate `christmas-greetings`. `AppState` владеет `PgStore`; handlers и services работают с PostgreSQL read models и транзакционными операциями. SQLx pool/configuration и repository находятся в `src/postgres/store.rs`, outbox dispatcher и SSE event mapping — в `src/postgres/outbox.rs`. Versioned migrations находятся в `migrations/`.
+
+PostgreSQL 18 — единственная БД приложения. Greeting writes сохраняют outbox event в той же транзакции; dispatcher использует LISTEN/NOTIFY как wake-up и ordered polling как fallback. SSE остаётся внешним transport-контрактом; WebSocket продолжает обслуживать process-local presence. Production VPS не переключался этим PR и требует отдельного разрешения.
 
 ## Целевые слои
 
@@ -35,7 +39,7 @@ Frontend — отдельный Rust crate `congratis-web` (WASM). `web/src/lib.
 ## Правила зависимостей
 
 - HTTP handlers вызывают feature services, а не строят SQL queries.
-- Feature services используют Store; Store не зависит от Axum и frontend.
+- Feature services используют `PgStore`; repository не зависит от Axum и frontend.
 - Domain types/rules не зависят от Axum, SQLx, PostgreSQL, Dominator или Web APIs.
 - API DTO — транспортные контракты; не смешивать их автоматически с документами БД.
 - Realtime transport передаёт типизированные события, но не становится источником бизнес-правил.
@@ -65,16 +69,10 @@ src/
     presence/
     events/
     admin/
-src/store/
-  connection.rs           # SQLx PgPool and database configuration
-  auth_sessions.rs
-  campaigns.rs
-  invitations.rs
-  participants.rs
-  greetings.rs
-  likes.rs
-  avatars.rs
-  outbox.rs                # durable event writes/dispatch reads
+src/postgres.rs             # SQLx PgPool, configuration, migrations and schema verification
+src/postgres/
+  store.rs                 # campaign/invitation/session/greeting/like repository
+  outbox.rs                # durable event writes, dispatch reads and SSE mapping
 migrations/                # versioned SQL migrations, outside app module tree
 web/src/
   shared/{api,components,dialogs,media,utils}/
@@ -102,7 +100,7 @@ web/src/
 - Session cookie и CSRF cookie, их имена/атрибуты, формат секретов, TTL и хеширование совместимы.
 - Одна отправка поздравления на участника.
 - Удаление legacy campaign запрещено; удаление именованной кампании требует точного подтверждения имени.
-- SSE и WebSocket остаются реактивными каналами; PostgreSQL outbox + LISTEN/NOTIFY заменяют Changefeeds, а browser reconnect по-прежнему сверяет API snapshot.
+- SSE и WebSocket остаются реактивными каналами; PostgreSQL outbox + LISTEN/NOTIFY заменили Changefeeds, а browser reconnect по-прежнему сверяет API snapshot.
 - Presence остаётся process-local для одной app replica; не записывать каждый heartbeat в PostgreSQL.
 - Frontend остаётся Rust/WASM + Dominator + Rollup. Не переходить на Trunk.
 - Логотип Ipsen сохраняется на авторизованных страницах. Изменения landing page не должны менять авторизованный layout.
