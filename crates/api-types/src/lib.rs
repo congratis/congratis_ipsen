@@ -362,7 +362,10 @@ mod campaign_phase_tests {
             "like_count",
             "likes_count",
         ] {
-            assert!(item.get(forbidden).is_none(), "unexpected field: {forbidden}");
+            assert!(
+                item.get(forbidden).is_none(),
+                "unexpected field: {forbidden}"
+            );
         }
     }
 
