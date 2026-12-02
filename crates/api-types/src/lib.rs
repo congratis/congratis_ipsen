@@ -333,21 +333,24 @@ mod campaign_phase_tests {
 
     #[test]
     fn voting_greeting_serialization_never_exposes_author_or_result_fields() {
-        use super::super::greetings::VotingGreeting;
+        use super::greetings::{GreetingsResponse, VotingGreeting};
 
-        let value = serde_json::to_value(VotingGreeting {
-            id: "public-id".into(),
-            ornament_number: 1,
-            message: "Anonymous greeting".into(),
-            liked_by_me: true,
-            is_mine: false,
-            can_like: true,
+        let value = serde_json::to_value(GreetingsResponse::Voting {
+            items: vec![VotingGreeting {
+                id: "public-id".into(),
+                ornament_number: 1,
+                message: "Anonymous greeting".into(),
+                liked_by_me: true,
+                is_mine: false,
+                can_like: true,
+            }],
         })
         .unwrap();
+        let item = &value["items"][0];
 
-        assert_eq!(value["phase"], serde_json::Value::Null);
-        assert_eq!(value["id"], "public-id");
-        assert_eq!(value["message"], "Anonymous greeting");
+        assert_eq!(value["phase"], "voting");
+        assert_eq!(item["id"], "public-id");
+        assert_eq!(item["message"], "Anonymous greeting");
         for forbidden in [
             "author",
             "display_name",
@@ -359,7 +362,7 @@ mod campaign_phase_tests {
             "like_count",
             "likes_count",
         ] {
-            assert!(value.get(forbidden).is_none(), "unexpected field: {forbidden}");
+            assert!(item.get(forbidden).is_none(), "unexpected field: {forbidden}");
         }
     }
 
