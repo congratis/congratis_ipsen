@@ -210,6 +210,7 @@ mod slide_content_tests {
             like_count: 0,
             liked_by_me: false,
             is_mine: false,
+            can_like: false,
         }
     }
 
