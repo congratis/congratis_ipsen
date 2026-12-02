@@ -10,6 +10,8 @@ use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
 use std::ops::RangeInclusive;
+#[cfg(test)]
+use std::cmp::Reverse;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -804,7 +806,6 @@ pub(crate) fn status(participant: &Participant) -> Status {
 #[cfg(test)]
 mod status_tests {
     use super::{parse_invite_count, ranking, status, Status};
-    use std::cmp::Reverse;
     use crate::models::Participant;
 
     fn participant(
