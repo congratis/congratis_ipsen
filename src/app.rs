@@ -55,7 +55,7 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
             get(features::greetings::list_greetings).post(features::greetings::submit),
         )
         .route(
-            "/api/greetings/{number}/like",
+            "/api/greetings/{public_id}/like",
             post(features::greetings::toggle_greeting_like),
         )
         .route("/api/leaderboard", get(features::leaderboard::leaderboard))
