@@ -210,7 +210,7 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
         "orphan_greeting",
         "INSERT INTO greetings
             (campaign_id, slot_number, surname, first_name, message)
-         VALUES ('pg1-schema-probe', 3, 'Сидоров', 'Сидор', 'orphan')",
+         VALUES ('pg1-schema-probe', 4, 'Сидоров', 'Сидор', 'orphan')",
         "23503",
     )
     .await?;
