@@ -353,7 +353,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/greetings/{target_id}/like"))
+                .uri(format!("/api/greetings/{target_id}/like"))
                 .header(header::COOKIE, &cookies_two)
                 .header("x-csrf-token", &csrf_two)
                 .body(Body::empty())
@@ -418,7 +418,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/greetings/{target_id}/like"))
+                .uri(format!("/api/greetings/{target_id}/like"))
                 .header(header::COOKIE, &cookies_two)
                 .header("x-csrf-token", &csrf_two)
                 .body(Body::empty())
@@ -447,7 +447,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/greetings/{target_id}/like"))
+                .uri(format!("/api/greetings/{target_id}/like"))
                 .header(header::COOKIE, &cookies)
                 .header("x-csrf-token", &csrf)
                 .body(Body::empty())
@@ -510,7 +510,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&format!("/api/greetings/{target_id}/like"))
+                .uri(format!("/api/greetings/{target_id}/like"))
                 .header(header::COOKIE, &cookies_two)
                 .header("x-csrf-token", &csrf_two)
                 .body(Body::empty())
