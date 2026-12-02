@@ -112,7 +112,7 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
     }
     let session = state
         .store
-        .get_auth_session(&digest(&raw))
+        .get_app_auth_session(&digest(&raw))
         .await
         .map_err(|e| {
             tracing::error!(?e, "session lookup failed");

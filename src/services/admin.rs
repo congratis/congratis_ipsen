@@ -210,7 +210,7 @@ pub(crate) async fn add_campaign_invitations(
         });
     }
     store
-        .insert_campaign_invitations(campaign_id, &hashes)
+        .add_invitations(campaign_id, &hashes)
         .await
         .map_err(AddCampaignInvitationsError::Insert)?;
     Ok(invitations)

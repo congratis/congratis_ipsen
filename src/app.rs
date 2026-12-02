@@ -27,7 +27,7 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
     });
 
     let events = tokio::sync::broadcast::channel(256).0;
-    let dispatcher = crate::postgres::outbox::PgOutboxDispatcher::new(store.pool());
+    let dispatcher = christmas_greetings::postgres::outbox::PgOutboxDispatcher::new(store.pool());
     let feed_events = events.clone();
     tokio::spawn(async move {
         if let Err(error) = dispatcher.run(feed_events).await {

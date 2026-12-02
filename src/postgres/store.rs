@@ -432,8 +432,8 @@ impl PgStore {
         Ok(())
     }
 
-    pub async fn get_auth_session(&self, id: &str) -> Result<Option<AuthSession>> {
-        let record: Option<AuthSessionRecord> = sqlx::query_as(
+    pub async fn get_auth_session(&self, id: &str) -> Result<Option<AuthSessionRecord>> {
+        sqlx::query_as(
             "SELECT id, role, admin_subject, campaign_id, participant_number, csrf_hash, \
                     created_at, expires_at, revoked_at \
              FROM auth_sessions WHERE id = $1",
@@ -441,9 +441,13 @@ impl PgStore {
         .bind(id)
         .fetch_optional(&self.pool)
         .await
-        .context("loading authentication session")?;
+        .context("loading authentication session")
+    }
+
+    pub async fn get_app_auth_session(&self, id: &str) -> Result<Option<AuthSession>> {
+        let record = self.get_auth_session(id).await?;
         Ok(record.map(|record| AuthSession {
-            subject_id: record.admin_subject.unwrap_or_else(|| {
+            subject_id: record.admin_subject.clone().unwrap_or_else(|| {
                 record.participant_number.unwrap_or_default().to_string()
             }),
             id: record.id,
