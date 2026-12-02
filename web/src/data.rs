@@ -157,7 +157,56 @@ pub(crate) async fn load_greetings(state: AppState) {
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
     if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
-        let items = response.items;
+        let items: Vec<Greeting> = match response {
+            GreetingsResponse::Writing { items } => items
+                .into_iter()
+                .map(|item| Greeting {
+                    id: item.id,
+                    ornament_number: item.ornament_number,
+                    display_name: String::new(),
+                    surname: String::new(),
+                    first_name: String::new(),
+                    avatar_url: None,
+                    message: item.message,
+                    like_count: 0,
+                    liked_by_me: false,
+                    is_mine: item.is_mine,
+                    can_like: false,
+                })
+                .collect(),
+            GreetingsResponse::Voting { items } => items
+                .into_iter()
+                .map(|item| Greeting {
+                    id: item.id,
+                    ornament_number: item.ornament_number,
+                    display_name: String::new(),
+                    surname: String::new(),
+                    first_name: String::new(),
+                    avatar_url: None,
+                    message: item.message,
+                    like_count: 0,
+                    liked_by_me: item.liked_by_me,
+                    is_mine: item.is_mine,
+                    can_like: item.can_like,
+                })
+                .collect(),
+            GreetingsResponse::Presentation { items } => items
+                .into_iter()
+                .map(|item| Greeting {
+                    id: item.id,
+                    ornament_number: item.ornament_number,
+                    display_name: item.author.display_name,
+                    surname: item.author.surname,
+                    first_name: item.author.first_name,
+                    avatar_url: item.author.avatar_url,
+                    message: item.message,
+                    like_count: item.like_count,
+                    liked_by_me: false,
+                    is_mine: false,
+                    can_like: false,
+                })
+                .collect(),
+        };
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
         let items = merge_greetings(items, state.greetings.get_cloned());
