@@ -480,8 +480,15 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .get_campaign(&campaign_id)
         .await?
         .context("PG2 campaign read projection was missing")?;
-    if campaign.participant_count != 7 || campaign.submitted_count != 7 {
-        bail!("PG2 campaign summary returned unexpected counts: {campaign:?}");
+    if campaign.status != "active"
+        || campaign.phase != "writing"
+        || campaign.participant_count != 7
+        || campaign.submitted_count != 7
+    {
+        bail!("PG2 campaign summary returned unexpected state/counts: {campaign:?}");
+    }
+    if store.list_campaign_invitations(&campaign_id).await?.len() != 7 {
+        bail!("PG2 invitation listing returned an unexpected number of slots");
     }
     if store
         .list_campaigns()
@@ -529,7 +536,10 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .get_campaign(&campaign_id)
         .await?
         .context("PG2 campaign read projection disappeared after invitation extension")?;
-    if campaign.participant_count != 8 || campaign.submitted_count != 8 {
+    if campaign.participant_count != 8
+        || campaign.submitted_count != 8
+        || store.list_campaign_invitations(&campaign_id).await?.len() != 8
+    {
         bail!("PG2 campaign summary did not include the additional participant: {campaign:?}");
     }
 
@@ -545,6 +555,14 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .bind(&campaign_id)
         .execute(pool)
         .await?;
+
+    let campaign = store
+        .get_campaign(&campaign_id)
+        .await?
+        .context("PG2 campaign disappeared after voting phase transition")?;
+    if campaign.phase != "voting" {
+        bail!("PG2 campaign phase projection did not report voting: {campaign:?}");
+    }
 
     let attempts = tokio::join!(
         store.toggle_greeting_like(&campaign_id, 1, 2),
