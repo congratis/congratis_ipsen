@@ -251,6 +251,8 @@ jobs:
           sed -i 's/^COOKIE_SECURE=.*/COOKIE_SECURE=false/' .env
       - name: Validate production Compose configuration
         run: docker compose config --quiet
+      - name: Validate local PostgreSQL development Compose configuration
+        run: docker compose -f deploy/docker-compose.postgres.yml config --quiet
       - name: Build Nginx edge image
         run: docker compose build nginx
       - name: Prepare isolated Nginx test override
