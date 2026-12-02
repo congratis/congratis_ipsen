@@ -7,7 +7,6 @@ use crate::state::AppState;
 use crate::styles;
 use crate::views::components::avatar_dom;
 
-
 /// Лента опубликованных поздравлений.
 pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     let state = state.clone();
@@ -27,10 +26,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                 .text_signal(state.greetings.signal_ref(|items| items.len()).map(|count| format!("{count} поздравлений")))
             }))
         }))
-        .child_signal(map_ref! {
-            let greetings = state.greetings.signal_cloned(),
-            => greetings.clone()
-        }.map(clone!(state => move |items| {
+        .child_signal(state.greetings.signal_cloned().map(clone!(state => move |items| {
             Some(if items.is_empty() {
                 html!("p", {
                     .class(styles::feed_empty())
