@@ -147,8 +147,14 @@ mod tests {
 
     #[test]
     fn bounded_config_accepts_inclusive_limits() {
-        assert_eq!(parse_bounded_value("POOL", Some("1"), 10, 1, 50).unwrap(), 1);
-        assert_eq!(parse_bounded_value("POOL", Some("50"), 10, 1, 50).unwrap(), 50);
+        assert_eq!(
+            parse_bounded_value("POOL", Some("1"), 10, 1, 50).unwrap(),
+            1
+        );
+        assert_eq!(
+            parse_bounded_value("POOL", Some("50"), 10, 1, 50).unwrap(),
+            50
+        );
     }
 
     #[test]
