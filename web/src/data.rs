@@ -129,10 +129,6 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
                 greeting.like_count = response.like_count;
                 greeting.liked_by_me = response.liked;
             });
-            let leaderboard_state = state.clone();
-            spawn_local(async move {
-                refresh_leaderboard(leaderboard_state).await;
-            });
         }
         None => {
             state.pending_likes.lock_mut().remove(&ornament_number);
@@ -157,6 +153,7 @@ pub(crate) async fn load_greetings(state: AppState) {
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
     if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
+        let is_presentation = matches!(&response, GreetingsResponse::Presentation { .. });
         let items: Vec<Greeting> = match response {
             GreetingsResponse::Writing { items } => items
                 .into_iter()
@@ -214,6 +211,9 @@ pub(crate) async fn load_greetings(state: AppState) {
         // Start image requests before the participant opens a filled ornament.
         preload_avatar_images(&items);
         state.greetings.set(items);
+        if is_presentation {
+            refresh_leaderboard(state.clone()).await;
+        }
     }
 }
 
