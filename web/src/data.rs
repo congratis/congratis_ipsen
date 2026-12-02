@@ -153,6 +153,8 @@ pub(crate) async fn load_greetings(state: AppState) {
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
     if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
+        state.campaign_phase.set_neq(Some(response.phase()));
+        state.greetings_projection.set_neq(Some(response.clone()));
         let is_presentation = matches!(&response, GreetingsResponse::Presentation { .. });
         let items: Vec<Greeting> = match response {
             GreetingsResponse::Writing { items } => items
@@ -387,6 +389,7 @@ pub(crate) async fn load_campaign(state: AppState) {
         state.campaign_count.set_neq(summary.participant_count);
         state.submitted_count.set_neq(summary.submitted_count);
         state.campaign_title.set_neq(summary.campaign_name);
+        state.campaign_phase.set_neq(Some(summary.phase));
     }
 }
 
@@ -541,6 +544,7 @@ mod reducer_tests {
             created_at: 0,
             participant_count: 10,
             submitted_count: 2,
+            phase: congratis_api_types::campaigns::CampaignPhase::Writing,
             online_count,
         }
     }
