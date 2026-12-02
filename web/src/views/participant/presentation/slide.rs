@@ -206,6 +206,7 @@ mod slide_content_tests {
 
     fn greeting(number: i16) -> Greeting {
         Greeting {
+            id: format!("test-greeting-{number}"),
             ornament_number: number,
             display_name: format!("Guest {number}"),
             surname: String::new(),
@@ -214,6 +215,7 @@ mod slide_content_tests {
             message: format!("Message {number}"),
             like_count: 0,
             liked_by_me: false,
+            is_mine: false,
         }
     }
 
