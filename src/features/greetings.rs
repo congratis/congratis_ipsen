@@ -114,7 +114,7 @@ pub(crate) async fn list_greetings(
                 first_name: item.first_name,
                 avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
                 message: item.message,
-                like_count: 0,
+                like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
                 liked_by_me: false,
                 is_mine: viewer_number == Some(item.slot_number),
             })
