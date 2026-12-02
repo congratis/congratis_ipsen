@@ -33,6 +33,145 @@ impl PgStore {
         Ok(Self::new(pool))
     }
 
+    /// Creates a campaign and its initial invitation slots atomically.
+    pub async fn create_campaign_with_invitations(
+        &self,
+        campaign_id: &str,
+        name: &str,
+        invitations: &[(i16, String)],
+    ) -> Result<()> {
+        let name = name.trim();
+        if campaign_id.trim().is_empty() || name.is_empty() || name.chars().count() > 100 {
+            anyhow::bail!("campaign ID and a campaign name of 1–100 characters are required");
+        }
+        if invitations.is_empty() {
+            anyhow::bail!("at least one invitation is required");
+        }
+
+        let mut slots = std::collections::HashSet::new();
+        let mut hashes = std::collections::HashSet::new();
+        for (slot, token_hash) in invitations {
+            if !(1..=35).contains(slot) || !slots.insert(*slot) {
+                anyhow::bail!("invitation slots must be unique values between 1 and 35");
+            }
+            if !hashes.insert(token_hash) {
+                anyhow::bail!("invitation token hashes must be unique");
+            }
+        }
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(campaign_id)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .context("inserting campaign")?;
+
+        for (slot, token_hash) in invitations {
+            sqlx::query(
+                "INSERT INTO invitations (campaign_id, slot_number, token_hash) \
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(campaign_id)
+            .bind(slot)
+            .bind(token_hash)
+            .execute(&mut *tx)
+            .await
+            .context("inserting campaign invitation")?;
+        }
+
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Revokes an unused invitation. Campaign is always locked before its slot.
+    pub async fn revoke_invitation(
+        &self,
+        campaign_id: &str,
+        slot_number: i16,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let campaign: Option<(String, String)> =
+            sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR SHARE")
+                .bind(campaign_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if !matches!(campaign, Some((ref status, ref phase)) if status == "active" && phase == "writing")
+        {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let eligible: Option<i16> = sqlx::query_scalar(
+            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
+             AND activated_at IS NULL AND revoked_at IS NULL AND deactivated_at IS NULL FOR UPDATE",
+        )
+        .bind(campaign_id)
+        .bind(slot_number)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if eligible.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        sqlx::query(
+            "UPDATE invitations SET revoked_at = now() WHERE campaign_id = $1 AND slot_number = $2",
+        )
+        .bind(campaign_id)
+        .bind(slot_number)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Replaces a token only for an unused slot; a revoked slot may be reissued.
+    pub async fn reissue_invitation(
+        &self,
+        campaign_id: &str,
+        slot_number: i16,
+        new_token_hash: &str,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let campaign: Option<(String, String)> =
+            sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR SHARE")
+                .bind(campaign_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if !matches!(campaign, Some((ref status, ref phase)) if status == "active" && phase == "writing")
+        {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let eligible: Option<i16> = sqlx::query_scalar(
+            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
+             AND activated_at IS NULL AND deactivated_at IS NULL FOR UPDATE",
+        )
+        .bind(campaign_id)
+        .bind(slot_number)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if eligible.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        sqlx::query(
+            "UPDATE invitations SET token_hash = $3, created_at = now(), revoked_at = NULL \
+             WHERE campaign_id = $1 AND slot_number = $2",
+        )
+        .bind(campaign_id)
+        .bind(slot_number)
+        .bind(new_token_hash)
+        .execute(&mut *tx)
+        .await
+        .context("reissuing campaign invitation")?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     /// Exchanges a one-time invitation and creates its participant session
     /// atomically. Campaign is locked before invitation to share the same lock
     /// order as phase transitions and other campaign-scoped writes.
