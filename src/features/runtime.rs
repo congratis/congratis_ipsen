@@ -268,7 +268,6 @@ pub(crate) async fn sse_events(
     ))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::PresenceRecord;
