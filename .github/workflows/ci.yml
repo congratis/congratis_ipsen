@@ -57,10 +57,14 @@ jobs:
 
           while IFS= read -r path; do
             case "$path" in
-              web/*|frontend/*|.github/workflows/ci.yml)
+              web/*|frontend/*)
                 frontend=true
                 ;;
-              Cargo.toml|Cargo.lock|build.rs|src/*|tests/*)
+              .github/workflows/ci.yml)
+                frontend=true
+                backend=true
+                ;;
+              Cargo.toml|Cargo.lock|build.rs|src/*|tests/*|migrations/*)
                 backend=true
                 ;;
               Dockerfile|docker-compose.yml|.dockerignore|.env.example|deploy/*|scripts/*|docs/deploy/*)
