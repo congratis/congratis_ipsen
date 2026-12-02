@@ -122,6 +122,22 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Validate PostgreSQL production Compose configuration
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_DB=congratis_ci
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=postgres
+          DATABASE_URL=postgres://postgres:postgres@postgres:5432/congratis_ci?sslmode=disable
+          DOMAIN=congratis.invalid
+          TLS_MODE=http
+          PUBLIC_BASE_URL=http://localhost
+          ADMIN_USERNAME=admin
+          ADMIN_PASSWORD_HASH=ci-placeholder
+          COOKIE_SECURE=false
+          EOF
+          docker compose -f docker-compose.yml config --quiet
+          rm .env
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Compile all workspace targets
