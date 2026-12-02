@@ -1,8 +1,9 @@
 # Local PostgreSQL development
 
-PG1 adds PostgreSQL as a development/test dependency without changing the
-application's production runtime. The application continues to use RethinkDB
-until the separately reviewed PG4 cutover.
+The application runtime uses PostgreSQL 18 through SQLx and `PgStore`. The
+main `docker-compose.yml` starts PostgreSQL, applies migrations through the
+one-shot `migrate` service, then starts the app and Nginx. This guide describes
+the smaller PostgreSQL-only development stack for migration and repository work.
 
 ## Start a clean local PostgreSQL 18 instance
 
@@ -33,10 +34,9 @@ cargo run --locked --bin postgres-migrate
 cargo run --locked --bin postgres-probe
 ```
 
-The probe verifies PostgreSQL 18.x, all required tables, the latest embedded
-SQLx migration, and representative relational constraints inside a rolled-back
-transaction. A successful probe is the readiness check for this standalone
-PostgreSQL foundation.
+The probe verifies PostgreSQL 18.x, required tables, migration state,
+repository transactions, invitation/session behavior, likes, campaign deletion
+and transactional outbox delivery.
 
 ## Stop the local database
 
@@ -49,8 +49,8 @@ development database and recreate it from migrations, use
 `docker compose -f deploy/docker-compose.postgres.yml down --volumes`.
 This command affects only the volume declared by this development Compose file.
 
-No production Compose service, secret, database volume, or running application
-is changed by these instructions.
+These instructions affect only the local development database volume. They do
+not deploy or change the production VPS.
 
 
 ## Connection configuration and ownership
