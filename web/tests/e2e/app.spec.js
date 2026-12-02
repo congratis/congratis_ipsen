@@ -245,6 +245,62 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
   expect(privateEndpoints).toEqual([]);
 });
 
+
+test("phase_changed realtime event switches the participant from writing to voting", async ({ page }) => {
+  await page.addInitScript(() => {
+    class MockEventSource {
+      static instances = [];
+      listeners = new Map();
+      constructor(url) {
+        this.url = url;
+        MockEventSource.instances.push(this);
+      }
+      addEventListener(name, callback) {
+        const listeners = this.listeners.get(name) || [];
+        listeners.push(callback);
+        this.listeners.set(name, listeners);
+      }
+      removeEventListener(name, callback) {
+        this.listeners.set(name, (this.listeners.get(name) || []).filter(item => item !== callback));
+      }
+      close() {}
+    }
+    window.EventSource = MockEventSource;
+    window.__emitCongratisEvent = name => {
+      for (const source of MockEventSource.instances) {
+        for (const callback of source.listeners.get(name) || []) callback(new Event(name));
+      }
+    };
+  });
+  await mockParticipantSession(page);
+  let phase = "writing";
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase, participant_count: 20, submitted_count: 3, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(phase === "writing"
+      ? writingResponse([])
+      : votingResponse([
+        { id: "30000000-0000-4000-8000-000000000001", ornament_number: 1, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
+        { id: "30000000-0000-4000-8000-000000000002", ornament_number: 2, message: "Счастья!", is_mine: true, liked_by_me: false, can_like: false },
+        { id: "30000000-0000-4000-8000-000000000003", ornament_number: 3, message: "Радости!", is_mine: false, liked_by_me: false, can_like: true }
+      ]))
+  }));
+
+  await page.goto("/#invite=valid-invite-token");
+  await expect(page.locator("[data-testid=writing-panel]")).toBeVisible();
+  phase = "voting";
+  await page.evaluate(() => window.__emitCongratisEvent("phase_changed"));
+
+  await expect(page.locator("main[data-phase=voting]")).toBeVisible();
+  await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
+  await expect(page.locator("[data-testid=writing-panel]")).toHaveCount(0);
+});
+
 test("voting enforces the personal like budget and still allows unliking", async ({ page }) => {
   await mockParticipantSession(page);
   await page.route("**/api/campaign", route => route.fulfill({
