@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
-use christmas_greetings::postgres::PgPoolConfig;
+use christmas_greetings::postgres::{store::{NewParticipantSession, PgStore}, PgPoolConfig};
+use chrono::{Duration, Utc};
 use sqlx::{Postgres, Transaction};
 
 async fn expect_sqlstate(
@@ -408,6 +409,110 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     Ok(())
 }
 
+async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
+    let store = PgStore::new(pool.clone());
+    let campaign_id = format!(
+        "pg2-repository-probe-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    );
+    let invitations: Vec<(i16, String)> = (1..=7)
+        .map(|slot| (slot, format!("{:064x}", 100 + slot)))
+        .collect();
+
+    store
+        .create_campaign_with_invitations(&campaign_id, "PG2 repository probe", &invitations)
+        .await?;
+
+    for (slot, token_hash) in &invitations {
+        let created_at = Utc::now();
+        let session = NewParticipantSession {
+            id: format!("{:064x}", 1_000 + slot),
+            csrf_hash: format!("{:064x}", 2_000 + slot),
+            created_at,
+            expires_at: created_at + Duration::days(30),
+        };
+        let exchanged = store.exchange_invitation(token_hash, &session).await?;
+        if exchanged != Some(*slot) {
+            bail!("PG2 invitation exchange failed for participant {slot}: {exchanged:?}");
+        }
+        if store.exchange_invitation(token_hash, &session).await?.is_some() {
+            bail!("PG2 invitation was exchanged more than once for participant {slot}");
+        }
+
+        let submitted = store
+            .submit_greeting(
+                &campaign_id,
+                *slot,
+                &format!("Surname {slot}"),
+                &format!("First {slot}"),
+                &format!("Greeting {slot}"),
+                None,
+            )
+            .await?;
+        if !submitted {
+            bail!("PG2 greeting submission failed for participant {slot}");
+        }
+        if store
+            .submit_greeting(
+                &campaign_id,
+                *slot,
+                "Duplicate",
+                "Submission",
+                "Must not replace the first greeting",
+                None,
+            )
+            .await?
+        {
+            bail!("PG2 accepted a duplicate greeting for participant {slot}");
+        }
+    }
+
+    sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(pool)
+        .await?;
+
+    let attempts = tokio::join!(
+        store.toggle_greeting_like(&campaign_id, 1, 2),
+        store.toggle_greeting_like(&campaign_id, 1, 3),
+        store.toggle_greeting_like(&campaign_id, 1, 4),
+        store.toggle_greeting_like(&campaign_id, 1, 5),
+        store.toggle_greeting_like(&campaign_id, 1, 6),
+        store.toggle_greeting_like(&campaign_id, 1, 7),
+    );
+    let outcomes = vec![
+        attempts.0, attempts.1, attempts.2, attempts.3, attempts.4, attempts.5,
+    ];
+    let accepted = outcomes
+        .iter()
+        .filter(|result| matches!(result, Ok(Some(_))))
+        .count();
+    if accepted != 5 {
+        bail!("PG2 concurrent voting budget accepted {accepted} likes; expected exactly 5");
+    }
+    for result in outcomes {
+        result?;
+    }
+
+    let persisted_likes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM greeting_likes WHERE campaign_id = $1 AND voter_number = 1",
+    )
+    .bind(&campaign_id)
+    .fetch_one(pool)
+    .await?;
+    if persisted_likes != 5 {
+        bail!("PG2 concurrent voting persisted {persisted_likes} likes; expected exactly 5");
+    }
+
+    sqlx::query("DELETE FROM campaigns WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
@@ -420,6 +525,9 @@ async fn main() -> Result<()> {
     verify_transactional_constraints(&pool)
         .await
         .context("PostgreSQL transactional constraint probe failed")?;
+    verify_pg2_repository(&pool)
+        .await
+        .context("PostgreSQL PG2 repository probe failed")?;
 
     println!("SQLx connected to PostgreSQL 18.x; schema and transactional constraints verified");
     pool.close().await;
