@@ -55,6 +55,8 @@ pub mod greetings {
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct Greeting {
+        #[serde(default)]
+        pub id: String,
         pub ornament_number: i16,
         pub display_name: String,
         #[serde(default)]
@@ -68,6 +70,14 @@ pub mod greetings {
         pub like_count: usize,
         #[serde(default)]
         pub liked_by_me: bool,
+        #[serde(default)]
+        pub is_mine: bool,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct GreetingsResponse {
+        pub phase: String,
+        pub items: Vec<Greeting>,
     }
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
