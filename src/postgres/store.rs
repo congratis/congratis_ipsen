@@ -85,11 +85,7 @@ impl PgStore {
     }
 
     /// Revokes an unused invitation. Campaign is always locked before its slot.
-    pub async fn revoke_invitation(
-        &self,
-        campaign_id: &str,
-        slot_number: i16,
-    ) -> Result<bool> {
+    pub async fn revoke_invitation(&self, campaign_id: &str, slot_number: i16) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
         let campaign: Option<(String, String)> =
             sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR SHARE")
