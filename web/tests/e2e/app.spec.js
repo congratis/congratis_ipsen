@@ -63,7 +63,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
   await page.route("**/api/me", route =>
     meUser
       ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(meUser) })
-      : route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) })
+      : route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" })
   );
   await page.route("**/api/auth/participant/exchange", route => {
     if (exchangeStatus !== 200) {
@@ -600,7 +600,7 @@ test("preloads greeting avatars before opening a greeting", async ({ page }) => 
       contentType: "application/json",
       body: JSON.stringify(presentationResponse([
         { ornament_number: 2, display_name: "Борис", surname: "Петров", first_name: "Борис", avatar_url: "/avatars/0123456789abcdef0123456789abcdef.png", message: "Счастья!" }
-      ])) }))
+      ]))))
     })
   );
 
@@ -624,7 +624,7 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
       body: JSON.stringify(presentationResponse([
         { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" },
         { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" }
-      ])) }))
+      ]))))
     })
   );
 
@@ -779,7 +779,7 @@ test("presentation pause freezes progress and resume continues the remaining int
       body: JSON.stringify(presentationResponse([
         { ornament_number: 1, display_name: "Анна", message: "Счастья!" },
         { ornament_number: 2, display_name: "Борис", message: "Радости!" }
-      ])) }))
+      ]))))
     })
   );
   await page.route("**/api/leaderboard", route =>
@@ -828,7 +828,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
       body: JSON.stringify(presentationResponse([
         { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" },
         { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" }
-      ])) }))
+      ]))))
     })
   );
   await page.route("https://upload.wikimedia.org/**", route => route.abort());
@@ -895,7 +895,7 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
         body: JSON.stringify(presentationResponse([
           { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" },
           { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" }
-        ])) }))
+        ]))))
       });
     }
     return route.continue();
@@ -968,10 +968,10 @@ test("admin campaign size controls enforce the supported participant-count bound
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/events", route =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\\n\\n" })
@@ -1014,10 +1014,10 @@ test("admin can create and delete a named campaign with exact-name confirmation"
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/admin/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
@@ -1113,10 +1113,10 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
   );
   await page.route("**/api/campaign", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }) })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/admin/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
