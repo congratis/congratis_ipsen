@@ -1,0 +1,218 @@
+use super::{app, config::Config};
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Request, StatusCode},
+};
+use christmas_greetings::postgres::{store::PgStore, PgPoolConfig};
+use serde_json::{json, Value};
+use std::{time::{SystemTime, UNIX_EPOCH}, fs};
+use tower::ServiceExt;
+
+fn unique_suffix() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock")
+        .as_nanos();
+    format!("{}-{nanos}", std::process::id())
+}
+
+fn cookie_header(response: &axum::response::Response) -> String {
+    response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().expect("valid Set-Cookie header").split(';').next().unwrap().to_owned())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+async fn response_json(response: axum::response::Response) -> Value {
+    let bytes = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("response body");
+    serde_json::from_slice(&bytes).expect("JSON response")
+}
+
+/// Exercises the real Axum router, authentication middleware, HTTP handlers,
+/// PgStore transaction boundaries, and PostgreSQL-backed session lifecycle.
+///
+/// Run explicitly in the PostgreSQL CI job after migrations:
+/// cargo test --bin christmas-greetings -- --ignored
+#[tokio::test]
+#[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+async fn participant_http_session_lifecycle_uses_postgres_atomically() {
+    let pool = PgPoolConfig::from_env()
+        .expect("DATABASE_URL must be configured")
+        .connect_and_verify()
+        .await
+        .expect("PostgreSQL 18 schema must be migrated");
+    let store = PgStore::new(pool.clone());
+    let suffix = unique_suffix();
+    let campaign_id = format!("pg4-http-{suffix}");
+    let avatar_dir = std::env::temp_dir()
+        .join(format!("congratis-pg4-avatars-{suffix}"));
+    let avatar_dir_string = avatar_dir.to_string_lossy().into_owned();
+    let config = Config {
+        host: "127.0.0.1".to_owned(),
+        port: 0,
+        avatar_dir: avatar_dir_string,
+        cookie_secure: false,
+    };
+
+    let token = format!("{:0<64}", format!("pg4{suffix}"));
+    let token_hash = crate::features::auth::digest(&token);
+    sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+        .bind(&campaign_id)
+        .bind(format!("PG4 HTTP {suffix}"))
+        .execute(&pool)
+        .await
+        .expect("create isolated campaign");
+    sqlx::query(
+        "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, 1, $2)",
+    )
+    .bind(&campaign_id)
+    .bind(&token_hash)
+    .execute(&pool)
+    .await
+    .expect("create one-time invitation");
+
+    let router = app::build_router(store, &config)
+        .await
+        .expect("build production Axum router");
+
+    let health = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(health.status(), StatusCode::OK);
+    assert_eq!(response_json(health).await, json!({"status": "ok"}));
+
+    let anonymous = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/me")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+
+    let exchange = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(exchange.status(), StatusCode::OK);
+    let cookies = cookie_header(&exchange);
+    let exchange_body = response_json(exchange).await;
+    assert_eq!(exchange_body["subject_id"], "1");
+    assert_eq!(exchange_body["role"], "participant");
+    let csrf = exchange_body["csrf_token"]
+        .as_str()
+        .expect("CSRF token in exchange response")
+        .to_owned();
+
+    let me = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/me")
+                .header(header::COOKIE, &cookies)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(me.status(), StatusCode::OK);
+    let me_body = response_json(me).await;
+    assert_eq!(me_body["subject_id"], "1");
+    assert_eq!(me_body["role"], "participant");
+    assert_eq!(me_body["csrf_token"], csrf);
+
+    let missing_csrf = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/logout")
+                .header(header::COOKIE, &cookies)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing_csrf.status(), StatusCode::FORBIDDEN);
+
+    let logout = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/logout")
+                .header(header::COOKIE, &cookies)
+                .header("x-csrf-token", &csrf)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+
+    let after_logout = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/me")
+                .header(header::COOKIE, &cookies)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_logout.status(), StatusCode::UNAUTHORIZED);
+
+    let replay = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::CONFLICT);
+
+    let session_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM auth_sessions WHERE campaign_id = $1 AND participant_number = 1",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read persisted participant session");
+    assert_eq!(session_count, 1, "exchange creates exactly one session");
+
+    sqlx::query("DELETE FROM campaigns WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(&pool)
+        .await
+        .expect("remove isolated test campaign");
+    pool.close().await;
+    let _ = fs::remove_dir_all(avatar_dir);
+}
