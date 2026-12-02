@@ -21,6 +21,8 @@ pub(crate) enum Icon {
     Volume,
     Mute,
     Heart,
+    /// Used by the upcoming anonymous voting card controls.
+    #[allow(dead_code)]
     HeartOutline,
 }
 
