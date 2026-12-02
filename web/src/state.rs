@@ -4,7 +4,6 @@ use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Partici
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
 use congratis_api_types::greetings::GreetingsResponse;
-use std::cell::Cell;
 use std::collections::HashSet;
 
 macro_rules! session_state {
@@ -29,11 +28,9 @@ macro_rules! session_state {
 pub(crate) struct PresentationState {
     pub(crate) active: Mutable<bool>,
 
-    /// Invalidates delayed audio-playback results after explicit presentation actions.
-    pub(crate) pause_revision: Rc<Cell<u64>>,
     /// Единый источник истины для часов презентации.
     pub(crate) playback: Mutable<Playback>,
-    pub(crate) timer_task_started: Rc<Cell<bool>>,
+    pub(crate) runtime: Rc<crate::presentation::PresentationRuntime>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
@@ -41,8 +38,7 @@ pub(crate) struct PresentationState {
 }
 impl PresentationState {
     pub(crate) fn bump_pause_revision(&self) {
-        self.pause_revision
-            .set(self.pause_revision.get().wrapping_add(1));
+        self.runtime.bump_pause_revision();
     }
 
     /// Орнамент подсвечивается только во время активной презентации.
@@ -79,8 +75,7 @@ impl PresentationState {
                 cursor: Cursor::End,
                 clock: Clock::Idle,
             }),
-            pause_revision: Rc::new(Cell::new(0)),
-            timer_task_started: Rc::new(Cell::new(false)),
+            runtime: Rc::new(crate::presentation::PresentationRuntime::default()),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),
@@ -230,31 +225,6 @@ impl AdminState {
     }
 }
 
-/// Соединения реального времени (SSE, presence) и счётчик онлайна.
-#[derive(Clone)]
-pub(crate) struct RealtimeState {
-    pub(crate) sse_connection: Rc<RefCell<Option<crate::realtime::sse::Subscription>>>,
-    pub(crate) presence_connection:
-        Rc<RefCell<Option<crate::realtime::presence::PresenceConnection>>>,
-    pub(crate) online_count: Mutable<usize>,
-    pub(crate) presence_activity_at: Rc<RefCell<f64>>,
-}
-impl RealtimeState {
-    pub(crate) fn reset_for_session(&self) {
-        self.online_count.set(0);
-        *self.presence_activity_at.borrow_mut() = 0.0;
-    }
-
-    pub(crate) fn new() -> Self {
-        Self {
-            sse_connection: Rc::new(RefCell::new(None)),
-            presence_connection: Rc::new(RefCell::new(None)),
-            online_count: Mutable::new(0),
-            presence_activity_at: Rc::new(RefCell::new(0.0)),
-        }
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) user: Mutable<Option<User>>,
@@ -272,7 +242,7 @@ pub(crate) struct AppState {
     pub(crate) presentation: PresentationState,
     pub(crate) submission: SubmissionState,
     pub(crate) admin: AdminState,
-    pub(crate) realtime: RealtimeState,
+    pub(crate) realtime: crate::realtime::RealtimeState,
     pub(crate) note: Mutable<String>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
 }
@@ -293,7 +263,7 @@ impl AppState {
             presentation: PresentationState::new(),
             submission: SubmissionState::new(),
             admin: AdminState::new(),
-            realtime: RealtimeState::new(),
+            realtime: crate::realtime::RealtimeState::new(),
             note: Mutable::new(String::new()),
             dialog_return_focus: Mutable::new(None),
         }

@@ -177,6 +177,41 @@ pub(crate) async fn toggle_greeting_like(
             "Поздравление не найдено",
         ));
     };
+
+    if target_number == voter_number {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Нельзя отметить собственное или неопубликованное поздравление",
+        ));
+    }
+
+    // Enforce the same shared budget as the participant UI; clients cannot
+    // bypass the voting limit by calling this endpoint directly.
+    let campaign_greetings = state
+        .store
+        .list_campaign_greetings(campaign_id, Some(voter_number))
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "failed to load voting budget");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось проверить лимит голосования",
+            )
+        })?;
+    let target_already_liked = campaign_greetings
+        .iter()
+        .any(|item| item.slot_number == target_number && item.liked_by_me);
+    let used_likes = campaign_greetings
+        .iter()
+        .filter(|item| item.liked_by_me)
+        .count();
+    let like_limit = congratis_domain::voting_like_limit(campaign_greetings.len());
+    if !target_already_liked && used_likes >= like_limit {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Лимит лайков исчерпан",
+        ));
+    }
     let Some((liked, _like_count)) = state
         .store
         .toggle_greeting_like(campaign_id, voter_number, target_number)

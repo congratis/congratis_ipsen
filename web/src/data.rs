@@ -84,16 +84,9 @@ fn should_apply_phase_response(
     incoming: congratis_api_types::campaigns::CampaignPhase,
     current: Option<congratis_api_types::campaigns::CampaignPhase>,
 ) -> bool {
-    use congratis_api_types::campaigns::CampaignPhase;
-
-    let rank = |phase| match phase {
-        CampaignPhase::Writing => 0,
-        CampaignPhase::Voting => 1,
-        CampaignPhase::Presentation => 2,
-    };
     match current {
         None => true,
-        Some(current) => rank(incoming) >= rank(current),
+        Some(current) => incoming >= current,
     }
 }
 

@@ -7,6 +7,33 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::util::set_note;
 use gloo_timers::future::TimeoutFuture;
+use std::cell::Cell;
+
+/// Императивное состояние таймера и защиты от устаревших async-результатов.
+#[derive(Default)]
+pub(crate) struct PresentationRuntime {
+    pause_revision: Cell<u64>,
+    timer_task_started: Cell<bool>,
+}
+
+impl PresentationRuntime {
+    pub(crate) fn bump_pause_revision(&self) {
+        self.pause_revision
+            .set(self.pause_revision.get().wrapping_add(1));
+    }
+
+    pub(crate) fn pause_revision(&self) -> u64 {
+        self.pause_revision.get()
+    }
+
+    pub(crate) fn timer_task_started(&self) -> bool {
+        self.timer_task_started.get()
+    }
+
+    pub(crate) fn mark_timer_task_started(&self) {
+        self.timer_task_started.set(true);
+    }
+}
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
 const MUSIC_UNAVAILABLE_NOTE: &str = "Музыка недоступна — презентация продолжится без звука";
@@ -101,7 +128,7 @@ pub(crate) fn is_paused(clock: Clock) -> bool {
 }
 
 pub(crate) fn now() -> f64 {
-    web_sys::window()
+    crate::browser::win()
         .and_then(|window| window.performance())
         .map(|performance| performance.now())
         .unwrap_or(0.0)
@@ -194,10 +221,12 @@ pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
     }
 }
 pub(crate) fn toggle_presentation_fullscreen() {
-    if let Some(document) = crate::browser::win().and_then(|window| window.document()) {
+    if let Some(document) = crate::browser::document() {
         if document.fullscreen_element().is_some() {
             document.exit_fullscreen();
-        } else if let Some(dialog) = document.get_element_by_id("presentation-dialog") {
+        } else if let Some(dialog) =
+            crate::browser::element_by_id::<web_sys::Element>("presentation-dialog")
+        {
             let _ = dialog.request_fullscreen();
         }
     }
@@ -213,10 +242,10 @@ pub(crate) fn timer_target(active: bool, clock: Clock, cursor: Cursor) -> Option
 
 /// Таймер привязан к ornament_number, а не к позиции в изменяемом списке.
 pub(crate) fn start_presentation_timer(state: &AppState) {
-    if state.presentation.timer_task_started.get() {
+    if state.presentation.runtime.timer_task_started() {
         return;
     }
-    state.presentation.timer_task_started.set(true);
+    state.presentation.runtime.mark_timer_task_started();
     let current = state.clone();
     spawn_local(
         map_ref! {
@@ -312,7 +341,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
         audio
     };
 
-    let pause_revision = state.presentation.pause_revision.get();
+    let pause_revision = state.presentation.runtime.pause_revision();
     match audio.play() {
         Ok(promise) => {
             let current = state.clone();
@@ -325,7 +354,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                     current.presentation.music_playing.set(false);
                     // A delayed autoplay rejection must not override a newer
                     // pause/resume action made by the user.
-                    if current.presentation.pause_revision.get() == pause_revision {
+                    if current.presentation.runtime.pause_revision() == pause_revision {
                         let playback = current.presentation.playback.get();
                         current.presentation.playback.set(Playback {
                             clock: pause(playback.clock, now()),

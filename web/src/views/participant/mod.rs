@@ -48,20 +48,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .class(styles::participant_sidebar())
                 .child(sheet_handle(&sheet_open))
                 .child_signal(state.greetings_projection.signal_cloned().map(clone!(state, user => move |projection| {
-                    let writing_phase = user.role.is_participant()
-                        && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Writing { .. }));
-                    let voting_phase = user.role.is_participant()
-                        && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }));
-                    let presentation_phase = user.role.is_participant()
-                        && matches!(&projection, Some(congratis_api_types::greetings::GreetingsResponse::Presentation { .. }));
-                    Some(sidebar_content(
-                        &state,
-                        &user,
-                        projection.is_some(),
-                        writing_phase,
-                        voting_phase,
-                        presentation_phase,
-                    ))
+                    Some(sidebar_content(&state, &user, sidebar_view(user.role, &projection)))
                 })))
             }))
         }))
@@ -71,37 +58,50 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     })
 }
 
-fn sidebar_content(
-    state: &AppState,
-    user: &User,
-    phase_ready: bool,
-    writing_phase: bool,
-    voting_phase: bool,
-    presentation_phase: bool,
-) -> Dom {
-    let default_phase = phase_ready && !writing_phase && !voting_phase && !presentation_phase;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SidebarView {
+    Loading,
+    Writing,
+    Voting,
+    Presentation,
+    Feed,
+}
+
+fn sidebar_view(
+    role: congratis_api_types::auth::Role,
+    projection: &Option<congratis_api_types::greetings::GreetingsResponse>,
+) -> SidebarView {
+    match projection {
+        None => SidebarView::Loading,
+        Some(_) if !role.is_participant() => SidebarView::Feed,
+        Some(congratis_api_types::greetings::GreetingsResponse::Writing { .. }) => {
+            SidebarView::Writing
+        }
+        Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }) => {
+            SidebarView::Voting
+        }
+        Some(congratis_api_types::greetings::GreetingsResponse::Presentation { .. }) => {
+            SidebarView::Presentation
+        }
+    }
+}
+
+fn sidebar_content(state: &AppState, user: &User, view: SidebarView) -> Dom {
     html!("div", {
         .children(hero::hero(state))
         .child(toolbar::toolbar(state, user))
-        .apply_if(writing_phase, |builder| {
-            builder.child(writing::writing_panel(state, user))
-        })
-        .apply_if(voting_phase, |builder| {
-            builder.child(voting::voting_panel(state))
-        })
-        .apply_if(presentation_phase, |builder| {
-            builder.child(presentation::presentation_panel(state))
-        })
-        .apply_if(default_phase, |builder| {
-            builder
-                .child(feed::greeting_feed(state, user))
-                .child(cta::cta_panel(state, user))
-        })
-        .apply_if(!phase_ready, |builder| {
-            builder.child(html!("p", {
+        .child(match view {
+            SidebarView::Loading => html!("p", {
                 .class(styles::muted())
                 .text("Загружаем состояние кампании…")
-            }))
+            }),
+            SidebarView::Writing => writing::writing_panel(state, user),
+            SidebarView::Voting => voting::voting_panel(state),
+            SidebarView::Presentation => presentation::presentation_panel(state),
+            SidebarView::Feed => html!("div", {
+                .child(feed::greeting_feed(state, user))
+                .child(cta::cta_panel(state, user))
+            }),
         })
         .child(html!("div", {
             .class(styles::note())
@@ -111,6 +111,50 @@ fn sidebar_content(
             .text("С теплом и верой в маленькие чудеса ✨")
         }))
     })
+}
+
+#[cfg(test)]
+mod sidebar_view_tests {
+    use super::{sidebar_view, SidebarView};
+    use congratis_api_types::auth::Role;
+    use congratis_api_types::greetings::GreetingsResponse;
+
+    #[test]
+    fn participant_sidebar_has_one_view_for_each_projection_state() {
+        assert_eq!(
+            sidebar_view(Role::Participant, &None),
+            SidebarView::Loading
+        );
+        assert_eq!(
+            sidebar_view(
+                Role::Participant,
+                &Some(GreetingsResponse::Writing { items: Vec::new() })
+            ),
+            SidebarView::Writing
+        );
+        assert_eq!(
+            sidebar_view(
+                Role::Participant,
+                &Some(GreetingsResponse::Voting { items: Vec::new() })
+            ),
+            SidebarView::Voting
+        );
+        assert_eq!(
+            sidebar_view(
+                Role::Participant,
+                &Some(GreetingsResponse::Presentation { items: Vec::new() })
+            ),
+            SidebarView::Presentation
+        );
+        assert_eq!(sidebar_view(Role::Admin, &None), SidebarView::Loading);
+        assert_eq!(
+            sidebar_view(
+                Role::Admin,
+                &Some(GreetingsResponse::Writing { items: Vec::new() })
+            ),
+            SidebarView::Feed
+        );
+    }
 }
 
 fn sheet_handle(open: &Mutable<bool>) -> Dom {

@@ -4,6 +4,7 @@ use crate::prelude::*;
 use dominator::events::Input;
 use futures_signals::signal::{Signal, SignalExt};
 use js_sys::{Array, Function, Promise, Reflect};
+use std::cell::Cell;
 use wasm_bindgen::JsValue;
 use web_sys::{Blob, Url, Window};
 
@@ -22,11 +23,92 @@ pub(crate) fn element_by_id<T: JsCast>(id: &str) -> Option<T> {
     document()?.get_element_by_id(id)?.dyn_into().ok()
 }
 
+/// Выполняет CSS-поиск в документе и возвращает найденный элемент.
+pub(crate) fn document_query_selector(selector: &str) -> Option<web_sys::Element> {
+    document()?.query_selector(selector).ok().flatten()
+}
+
+/// Выполняет CSS-поиск внутри конкретного DOM-элемента.
+pub(crate) fn element_query_selector(
+    root: &web_sys::Element,
+    selector: &str,
+) -> Option<web_sys::Element> {
+    root.query_selector(selector).ok().flatten()
+}
+
+/// Возвращает список элементов, найденных внутри DOM-элемента.
+pub(crate) fn element_query_selector_all(
+    root: &web_sys::Element,
+    selector: &str,
+) -> Option<web_sys::NodeList> {
+    root.query_selector_all(selector).ok()
+}
+
+/// Возвращает текущий DOM-элемент в фокусе.
+pub(crate) fn active_element() -> Option<web_sys::Element> {
+    document()?.active_element()
+}
+
+/// Проверяет, принадлежит ли узел текущему документу.
+pub(crate) fn document_contains(node: &web_sys::Node) -> bool {
+    document().is_some_and(|document| document.contains(Some(node)))
+}
+
+/// Ищет ближайшего предка, соответствующего CSS-селектору.
+pub(crate) fn closest_element(
+    element: &web_sys::Element,
+    selector: &str,
+) -> Option<web_sys::Element> {
+    element.closest(selector).ok().flatten()
+}
+
+/// Проверяет, содержит ли DOM-элемент указанный узел.
+pub(crate) fn element_contains(root: &web_sys::Element, node: &web_sys::Node) -> bool {
+    root.contains(Some(node))
+}
+
 /// Переводит фокус на элемент с указанным id, если он существует.
 pub(crate) fn focus_id(id: &str) {
     if let Some(element) = element_by_id::<web_sys::HtmlElement>(id) {
         let _ = element.focus();
     }
+}
+
+/// Идентификатор браузерного таймера с безопасной очисткой предыдущего значения.
+#[derive(Default)]
+pub(crate) struct TimeoutHandle {
+    id: Cell<Option<i32>>,
+}
+
+impl TimeoutHandle {
+    pub(crate) fn clear(&self) {
+        if let Some(id) = self.id.replace(None) {
+            if let Some(window) = win() {
+                window.clear_timeout_with_handle(id);
+            }
+        }
+    }
+
+    pub(crate) fn set(&self, id: i32) {
+        self.clear();
+        self.id.set(Some(id));
+    }
+}
+
+impl Drop for TimeoutHandle {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// Планирует одноразовый callback браузерного таймера.
+pub(crate) fn set_timeout(callback: &JsValue, delay_ms: i32) -> Option<i32> {
+    win()?
+        .set_timeout_with_callback_and_timeout_and_arguments_0(
+            callback.unchecked_ref(),
+            delay_ms,
+        )
+        .ok()
 }
 
 /// Выполняет `f` через `n` кадров анимации.

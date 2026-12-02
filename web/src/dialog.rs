@@ -8,7 +8,7 @@ pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
     let Some(button) = event
         .target()
         .and_then(|target| target.dyn_into::<Element>().ok())
-        .and_then(|target| target.closest("button").ok().flatten())
+        .and_then(|target| crate::browser::closest_element(&target, "button"))
         .and_then(|button| button.dyn_into::<HtmlElement>().ok())
     else {
         return;
@@ -24,30 +24,18 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     // Wait for the closing dialog to be removed and for a newly opened
     // successor dialog to acquire the top layer before restoring focus.
     crate::browser::after_frames(2, move || {
-        let Some(document) = crate::browser::document() else {
-            return;
-        };
-        if document
-            .query_selector("dialog[open]")
-            .ok()
-            .flatten()
-            .is_some()
-        {
+        if crate::browser::document_query_selector("dialog[open]").is_some() {
             return;
         }
-        let restored = if document.contains(Some(element.as_ref())) {
+        let restored = if crate::browser::document_contains(element.as_ref()) {
             let _ = element.focus();
-            document
-                .active_element()
+            crate::browser::active_element()
                 .is_some_and(|active| active.is_same_node(Some(element.as_ref())))
         } else {
             false
         };
         if !restored {
-            if let Some(fallback) = document
-                .query_selector("main[tabindex='-1']")
-                .ok()
-                .flatten()
+            if let Some(fallback) = crate::browser::document_query_selector("main[tabindex='-1']")
                 .and_then(|node| node.dyn_into::<HtmlElement>().ok())
             {
                 let _ = fallback.focus();
@@ -120,12 +108,9 @@ fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
     ];
     let control = PREFERRED
         .iter()
-        .find_map(|selector| dialog.query_selector(selector).ok().flatten())
+        .find_map(|selector| crate::browser::element_query_selector(dialog.as_ref(), selector))
         .or_else(|| {
-            dialog
-                .query_selector(dialog_focusable_selector())
-                .ok()
-                .flatten()
+            crate::browser::element_query_selector(dialog.as_ref(), dialog_focusable_selector())
         });
     if let Some(control) = control {
         if let Ok(control) = control.dyn_into::<web_sys::HtmlElement>() {
@@ -181,19 +166,16 @@ fn same(a: &Element, b: &Element) -> bool {
 fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<()> {
     (event.key() == "Tab").then_some(())?;
 
-    let document = crate::browser::document()?;
     let dialog = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(dialog_id)?;
     if !dialog.open() {
         let _ = dialog.show_modal();
     }
-    let active = document.active_element()?;
+    let active = crate::browser::active_element()?;
 
     let items = html_elements(
-        &dialog
-            .query_selector_all(dialog_focusable_selector())
-            .ok()?,
+        &crate::browser::element_query_selector_all(dialog.as_ref(), dialog_focusable_selector())?,
     );
-    let outside = !dialog.contains(Some(active.as_ref()));
+    let outside = !crate::browser::element_contains(dialog.as_ref(), active.as_ref());
 
     // Пустой диалог тоже не должен отдавать Tab-фокус за пределы модального окна.
     let (Some(first), Some(last)) = (items.first(), items.last()) else {
@@ -309,7 +291,6 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
     let Some(document) = crate::browser::document() else {
         return;
     };
-    let callback_document = document.clone();
     let callback =
         Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
             // A dialog-local handler may already have consumed Escape (or another key).
@@ -323,10 +304,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
             );
 
             let layer = layer.or_else(|| {
-                callback_document
-                    .query_selector("dialog[open]")
-                    .ok()
-                    .flatten()
+                crate::browser::document_query_selector("dialog[open]")
                     .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
                     .map(|dialog| dialog.id())
                     .filter(|dialog_id| dialog_id != "presentation-dialog")

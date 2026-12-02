@@ -156,7 +156,7 @@ pub mod campaigns {
     use serde::{Deserialize, Serialize};
 
     /// User-facing campaign phase. Lifecycle status (active/deleting) is separate.
-    #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
     #[serde(rename_all = "snake_case")]
     pub enum CampaignPhase {
         Writing,
@@ -165,6 +165,24 @@ pub mod campaigns {
     }
 
     impl CampaignPhase {
+        /// Короткая подпись фазы для интерфейса кампании.
+        pub const fn label(self) -> &'static str {
+            match self {
+                Self::Writing => "Сбор",
+                Self::Voting => "Голосование",
+                Self::Presentation => "Презентация",
+            }
+        }
+
+        /// Единая подпись этапа для административных представлений.
+        pub const fn stage_label(self) -> &'static str {
+            match self {
+                Self::Writing => "ЭТАП 1 ИЗ 3 · WRITING",
+                Self::Voting => "ЭТАП 2 ИЗ 3 · VOTING",
+                Self::Presentation => "ЭТАП 3 ИЗ 3 · PRESENTATION",
+            }
+        }
+
         pub const fn as_str(self) -> &'static str {
             match self {
                 Self::Writing => "writing",
@@ -309,6 +327,27 @@ mod campaign_phase_tests {
         assert_eq!(
             serde_json::to_string(&CampaignPhase::Presentation).unwrap(),
             "\"presentation\""
+        );
+    }
+
+    #[test]
+    fn campaign_phase_order_and_labels_are_canonical() {
+        assert!(CampaignPhase::Writing < CampaignPhase::Voting);
+        assert!(CampaignPhase::Voting < CampaignPhase::Presentation);
+        assert_eq!(CampaignPhase::Writing.label(), "Сбор");
+        assert_eq!(CampaignPhase::Voting.label(), "Голосование");
+        assert_eq!(CampaignPhase::Presentation.label(), "Презентация");
+        assert_eq!(
+            CampaignPhase::Writing.stage_label(),
+            "ЭТАП 1 ИЗ 3 · WRITING"
+        );
+        assert_eq!(
+            CampaignPhase::Voting.stage_label(),
+            "ЭТАП 2 ИЗ 3 · VOTING"
+        );
+        assert_eq!(
+            CampaignPhase::Presentation.stage_label(),
+            "ЭТАП 3 ИЗ 3 · PRESENTATION"
         );
     }
 
