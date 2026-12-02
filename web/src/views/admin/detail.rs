@@ -116,11 +116,11 @@ fn writing_readiness(submitted: usize, total: usize) -> (usize, usize, bool) {
 
 fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
     let (submitted, total, ready) = writing_readiness(submitted, total);
-    let percent = if total == 0 {
-        0
-    } else {
-        submitted.saturating_mul(100) / total
-    };
+    let percent = submitted
+        .saturating_mul(100)
+        .checked_div(total)
+        .unwrap_or(0)
+        .min(100);
     let remaining = MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
     let remaining_word = match remaining {
         1 => "поздравление",
