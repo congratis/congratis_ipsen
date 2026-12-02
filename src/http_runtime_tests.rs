@@ -59,7 +59,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         cookie_secure: false,
     };
 
-    let token = format!("{:0<64}", format!("pg4{suffix}"));
+    let token = format!("{:0<64}", hex::encode(suffix.as_bytes()));
     let token_hash = crate::features::auth::digest(&token);
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
         .bind(&campaign_id)
@@ -213,6 +213,5 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .execute(&pool)
         .await
         .expect("remove isolated test campaign");
-    pool.close().await;
     let _ = fs::remove_dir_all(avatar_dir);
 }
