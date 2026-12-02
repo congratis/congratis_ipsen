@@ -42,6 +42,7 @@ test.beforeEach(async ({ page }) => {
   }));
   page.route("**/api/admin/campaigns/*/participants", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }));
+  page.route("**/api/leaderboard", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   page.route("**/api/campaign", route => route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -507,6 +508,18 @@ test("mobile viewport keeps the tree and all ornaments inside the screen", async
 });
 test("participant receives a published greeting through the SSE stream", async ({ page }) => {
   await mockParticipantSession(page);
+  let greetingReads = 0;
+  await page.route("**/api/greetings", route => {
+    greetingReads += 1;
+    const greetings = greetingReads >= 2
+      ? [{ ornament_number: 2, display_name: "Мария", message: "Счастья и радости!" }]
+      : [];
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(presentationResponse(greetings))
+    });
+  });
   let campaignReads = 0;
   await page.route("**/api/campaign", route => {
     campaignReads += 1;
@@ -732,7 +745,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
@@ -787,7 +800,7 @@ test("presentation pause freezes progress and resume continues the remaining int
   );
 
   await page.goto("/#invite=valid-invite-token");
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
   let dialog = page.getByRole("dialog", { name: "Анна" });
   const fill = dialog.locator("[data-testid=presentation-progress-fill]").first();
   await page.waitForTimeout(700);
@@ -835,7 +848,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog).toBeVisible();
@@ -917,7 +930,7 @@ test("presentation like button keeps the same focused DOM node and toggles aria-
   });
 
   await page.goto("/#invite=valid-invite-token");
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   let dialog = page.getByRole("dialog", { name: "Анна" });
   await dialog.locator("[data-testid=presentation-pause]").click();
@@ -954,7 +967,7 @@ test("presentation mode handles an empty campaign without starting audio", async
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await page.getByRole("button", { name: "▶ Презентация" }).click();
+  await page.getByRole("button", { name: "Презентация" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Ёлка ждёт добрых слов" });
   await expect(dialog).toBeVisible();
