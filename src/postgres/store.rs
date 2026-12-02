@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
-use crate::store::LEGACY_CAMPAIGN_ID;
+pub const LEGACY_CAMPAIGN_ID: &str = "legacy-default";
 
 /// PostgreSQL repository used by the PG2 storage implementation.
 ///
@@ -12,6 +12,33 @@ use crate::store::LEGACY_CAMPAIGN_ID;
 #[derive(Clone)]
 pub struct PgStore {
     pool: PgPool,
+}
+
+#[derive(Debug, Clone)]
+pub struct AuthSession {
+    pub id: String,
+    pub subject_id: String,
+    pub role: String,
+    pub csrf_hash: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub revoked: bool,
+    pub campaign_id: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ParticipantSummary {
+    pub ornament_number: i16,
+    pub activated: bool,
+    pub submitted: bool,
+    pub revoked: bool,
+    pub display_name: Option<String>,
+    pub surname: Option<String>,
+    pub first_name: Option<String>,
+    pub avatar_filename: Option<String>,
+    pub created_at: i64,
+    pub used_at: Option<i64>,
+    pub like_count: usize,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -96,6 +123,10 @@ impl PgStore {
         Self { pool }
     }
 
+    pub fn pool(&self) -> PgPool {
+        self.pool.clone()
+    }
+
     pub async fn connect_from_env() -> Result<Self> {
         let pool = super::PgPoolConfig::from_env()?
             .connect_and_verify()
@@ -130,7 +161,7 @@ impl PgStore {
         self.list_campaign_greetings(LEGACY_CAMPAIGN_ID, None).await
     }
 
-    pub async fn list_participants(&self) -> Result<Vec<ParticipantRecord>> {
+    pub async fn list_participants(&self) -> Result<Vec<ParticipantSummary>> {
         self.list_campaign_participants(LEGACY_CAMPAIGN_ID).await
     }
 
@@ -196,7 +227,7 @@ impl PgStore {
         .context("listing campaign invitations")
     }
 
-    pub async fn list_campaign_participants(
+    pub async fn list_campaign_participant_records(
         &self,
         campaign_id: &str,
     ) -> Result<Vec<ParticipantRecord>> {
@@ -217,6 +248,103 @@ impl PgStore {
         .fetch_all(&self.pool)
         .await
         .context("listing campaign participants")
+    }
+
+    /// Converts normalized invitation/greeting rows to the API's participant read model.
+    pub async fn list_campaign_participants(
+        &self,
+        campaign_id: &str,
+    ) -> Result<Vec<ParticipantSummary>> {
+        Ok(self
+            .list_campaign_participant_records(campaign_id)
+            .await?
+            .into_iter()
+            .map(|record| ParticipantSummary {
+                ornament_number: record.slot_number,
+                activated: record.activated,
+                submitted: record.submitted,
+                revoked: record.revoked || record.deactivated,
+                display_name: match (record.surname.as_deref(), record.first_name.as_deref()) {
+                    (Some(surname), Some(first_name)) => Some(format!("{surname} {first_name}")),
+                    _ => None,
+                },
+                surname: record.surname,
+                first_name: record.first_name,
+                avatar_filename: record.avatar_filename,
+                created_at: record.created_at.timestamp(),
+                used_at: record.used_at.map(|value| value.timestamp()),
+                like_count: usize::try_from(record.like_count).unwrap_or(usize::MAX),
+            })
+            .collect())
+    }
+
+    pub async fn list_campaign_slots(&self, campaign_id: &str) -> Result<Vec<i16>> {
+        Ok(self
+            .list_campaign_invitations(campaign_id)
+            .await?
+            .into_iter()
+            .map(|invitation| invitation.slot_number)
+            .collect())
+    }
+
+    /// Creates the protected legacy campaign and its initial invitations atomically.
+    pub async fn create_legacy_campaign_with_invitations(
+        &self,
+        invitations: &[(i16, String)],
+    ) -> Result<()> {
+        if invitations.is_empty() {
+            anyhow::bail!("at least one invitation is required");
+        }
+        let mut slots = std::collections::HashSet::new();
+        let mut hashes = std::collections::HashSet::new();
+        for (slot, token_hash) in invitations {
+            if !(1..=35).contains(slot) || !slots.insert(*slot) {
+                anyhow::bail!("invitation slots must be unique values between 1 and 35");
+            }
+            if !hashes.insert(token_hash) {
+                anyhow::bail!("invitation token hashes must be unique");
+            }
+        }
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO campaigns (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(LEGACY_CAMPAIGN_ID)
+        .bind("Существующая кампания")
+        .execute(&mut *tx)
+        .await?;
+        let state: Option<(String, String)> = sqlx::query_as(
+            "SELECT status, phase FROM campaigns WHERE id = $1 FOR UPDATE",
+        )
+        .bind(LEGACY_CAMPAIGN_ID)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if !matches!(state, Some((ref status, ref phase)) if status == "active" && phase == "writing") {
+            anyhow::bail!("legacy campaign is not active in writing phase");
+        }
+        let existing: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM invitations WHERE campaign_id = $1",
+        )
+        .bind(LEGACY_CAMPAIGN_ID)
+        .fetch_one(&mut *tx)
+        .await?;
+        if existing > 0 {
+            anyhow::bail!("ornaments table is not empty; refusing to overwrite invitations");
+        }
+        for (slot, token_hash) in invitations {
+            sqlx::query(
+                "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, $2, $3)",
+            )
+            .bind(LEGACY_CAMPAIGN_ID)
+            .bind(slot)
+            .bind(token_hash)
+            .execute(&mut *tx)
+            .await
+            .context("creating legacy campaign invitation")?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Marks a campaign as deleting and snapshots avatar files before any cascade.
@@ -304,8 +432,8 @@ impl PgStore {
         Ok(())
     }
 
-    pub async fn get_auth_session(&self, id: &str) -> Result<Option<AuthSessionRecord>> {
-        sqlx::query_as(
+    pub async fn get_auth_session(&self, id: &str) -> Result<Option<AuthSession>> {
+        let record: Option<AuthSessionRecord> = sqlx::query_as(
             "SELECT id, role, admin_subject, campaign_id, participant_number, csrf_hash, \
                     created_at, expires_at, revoked_at \
              FROM auth_sessions WHERE id = $1",
@@ -313,7 +441,19 @@ impl PgStore {
         .bind(id)
         .fetch_optional(&self.pool)
         .await
-        .context("loading authentication session")
+        .context("loading authentication session")?;
+        Ok(record.map(|record| AuthSession {
+            subject_id: record.admin_subject.unwrap_or_else(|| {
+                record.participant_number.unwrap_or_default().to_string()
+            }),
+            id: record.id,
+            role: record.role,
+            csrf_hash: record.csrf_hash,
+            created_at: record.created_at.timestamp(),
+            expires_at: record.expires_at.timestamp(),
+            revoked: record.revoked_at.is_some(),
+            campaign_id: record.campaign_id,
+        }))
     }
 
     pub async fn revoke_auth_session(&self, id: &str) -> Result<bool> {
