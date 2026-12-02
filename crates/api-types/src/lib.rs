@@ -100,8 +100,6 @@ pub mod greetings {
         #[serde(default, skip_serializing_if = "is_zero")]
         pub like_count: usize,
     }
-
-    fn is_zero(value: &usize) -> bool { *value == 0 }
 }
 
 pub mod campaigns {
