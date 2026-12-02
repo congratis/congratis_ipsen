@@ -77,7 +77,9 @@ pub mod greetings {
         pub can_like: bool,
     }
 
-    fn is_zero(value: &usize) -> bool { *value == 0 }
+    fn is_zero(value: &usize) -> bool {
+        *value == 0
+    }
 
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     #[serde(tag = "phase", rename_all = "snake_case")]
