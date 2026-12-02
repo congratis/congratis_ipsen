@@ -870,9 +870,8 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 2 из 2")).toBeVisible();
   await expect(page.locator("[data-testid^=ornament-][data-presenting=true]")).toHaveAttribute("aria-label", "Шар номер 2 с опубликованным поздравлением");
-  const likeButton = dialog.locator("[data-testid=presentation-like]");
-  await expect(likeButton).toBeVisible();
-  await expect(likeButton.locator("[data-testid=presentation-like-heart]")).toHaveCSS("font-size", "36px");
+  // Voting is closed in presentation: results remain visible, but voting controls do not.
+  await expect(dialog.locator("[data-testid=presentation-like]")).toHaveCount(0);
 
   // The last forward action must lead to a distinct finale, not a blank/overflow state.
   await dialog.locator("[data-testid=presentation-navigation]").getByRole("button", { name: "Следующее поздравление" }).click();
@@ -897,70 +896,31 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
 });
 
-test("presentation like button keeps the same focused DOM node and toggles aria-pressed", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+test("presentation phase shows results without exposing voting controls", async ({ page }) => {
   await mockParticipantSession(page);
-  await page.route("**/api/greetings", route => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(presentationResponse([
-          { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!" },
-          { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!" }
-        ]))
-      });
-    }
-    return route.continue();
-  });
-  await page.route("**/api/leaderboard", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
-  );
-
-  let liked = false;
-  let count = 0;
-  await page.route("**/api/greetings/fixture-2/like", route => {
-    liked = !liked;
-    count += liked ? 1 : -1;
-    return route.fulfill({
+  await page.route("**/api/greetings", route =>
+    route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ liked, like_count: count })
-    });
-  });
+      body: JSON.stringify(presentationResponse([
+        { ornament_number: 1, display_name: "Анна", message: "Счастья и здоровья!", like_count: 3 },
+        { ornament_number: 2, display_name: "Борис", message: "Пусть сбудутся мечты!", like_count: 1 }
+      ]))
+    })
+  );
 
   await page.goto("/#invite=valid-invite-token");
   await page.getByRole("button", { name: "Презентация" }).click();
-
-  let dialog = page.getByRole("dialog", { name: "Анна" });
-  await dialog.locator("[data-testid=presentation-pause]").click();
+  const dialog = page.getByRole("dialog", { name: "Анна" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
+  await expect(dialog.locator("[data-testid=presentation-like]")).toHaveCount(0);
   await dialog.locator("[data-testid=presentation-navigation]")
     .getByRole("button", { name: "Следующее поздравление" }).click();
-  dialog = page.getByRole("dialog", { name: "Борис" });
-
-  const like = dialog.locator("[data-testid=presentation-like]");
-  await expect(like).toHaveAttribute("aria-pressed", "false");
-  await like.focus();
-  await like.evaluate(element => { window.__likeButton = element; });
-  const classBefore = await like.evaluate(element => element.className);
-
-  for (const [pressed, heart, total] of [["true", "♥", "1"], ["false", "♡", "0"]]) {
-    const likeResponse = page.waitForResponse(response =>
-      response.url().endsWith("/api/greetings/fixture-2/like") && response.status() === 200
-    );
-    await page.keyboard.press("Enter");
-    await expect(like).toHaveAttribute("aria-pressed", pressed);
-    await expect(like.locator("[data-testid=presentation-like-heart]")).toHaveText(heart);
-    await expect(like).toContainText(total);
-    expect(await page.evaluate(() =>
-      window.__likeButton.isConnected && document.activeElement === window.__likeButton
-    )).toBe(true);
-    expect(await like.evaluate(element => element.classList.length)).toBe(1);
-    // Do not send the next toggle while the previous request is still pending.
-    await likeResponse;
-  }
-
-  expect(await like.evaluate(element => element.className)).toBe(classBefore);
+  const nextDialog = page.getByRole("dialog", { name: "Борис" });
+  await expect(nextDialog).toBeVisible();
+  await expect(nextDialog.locator("[data-testid=presentation-like]")).toHaveCount(0);
+  await page.locator("[data-testid=presentation-exit]").click();
 });
 
 test("presentation mode handles an empty campaign without starting audio", async ({ page }) => {
