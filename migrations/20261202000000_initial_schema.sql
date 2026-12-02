@@ -30,9 +30,12 @@ CREATE TABLE invitations (
 CREATE TABLE greetings (
     campaign_id TEXT NOT NULL,
     slot_number SMALLINT NOT NULL,
-    surname TEXT,
-    first_name TEXT,
-    message TEXT NOT NULL,
+    surname TEXT NOT NULL
+        CHECK (char_length(btrim(surname)) BETWEEN 1 AND 80),
+    first_name TEXT NOT NULL
+        CHECK (char_length(btrim(first_name)) BETWEEN 1 AND 80),
+    message TEXT NOT NULL
+        CHECK (char_length(btrim(message)) BETWEEN 1 AND 500),
     avatar_filename TEXT,
     submitted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (campaign_id, slot_number),
