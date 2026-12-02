@@ -18,9 +18,20 @@ pub struct PgStore {
 pub struct CampaignListItem {
     pub id: String,
     pub name: String,
+    pub status: String,
+    pub phase: String,
     pub created_at: DateTime<Utc>,
     pub participant_count: i64,
     pub submitted_count: i64,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct InvitationRecord {
+    pub slot_number: i16,
+    pub created_at: DateTime<Utc>,
+    pub activated_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub deactivated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -93,9 +104,23 @@ impl PgStore {
         Ok(Self::new(pool))
     }
 
+    pub async fn create_campaign(&self, campaign_id: &str, name: &str) -> Result<()> {
+        let name = name.trim();
+        if campaign_id.trim().is_empty() || name.is_empty() || name.chars().count() > 100 {
+            anyhow::bail!("campaign ID and a campaign name of 1–100 characters are required");
+        }
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(campaign_id)
+            .bind(name)
+            .execute(&self.pool)
+            .await
+            .context("creating campaign")?;
+        Ok(())
+    }
+
     pub async fn list_campaigns(&self) -> Result<Vec<CampaignListItem>> {
         sqlx::query_as(
-            "SELECT c.id, c.name, c.created_at, \
+            "SELECT c.id, c.name, c.status, c.phase, c.created_at, \
                     (SELECT count(*) FROM invitations i WHERE i.campaign_id = c.id) AS participant_count, \
                     (SELECT count(*) FROM greetings g WHERE g.campaign_id = c.id) AS submitted_count \
              FROM campaigns c ORDER BY c.created_at DESC, c.name ASC",
@@ -139,6 +164,20 @@ impl PgStore {
         .fetch_all(&self.pool)
         .await
         .context("listing campaign greetings")
+    }
+
+    pub async fn list_campaign_invitations(
+        &self,
+        campaign_id: &str,
+    ) -> Result<Vec<InvitationRecord>> {
+        sqlx::query_as(
+            "SELECT slot_number, created_at, activated_at, revoked_at, deactivated_at \
+             FROM invitations WHERE campaign_id = $1 ORDER BY slot_number",
+        )
+        .bind(campaign_id)
+        .fetch_all(&self.pool)
+        .await
+        .context("listing campaign invitations")
     }
 
     pub async fn list_campaign_participants(
