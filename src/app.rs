@@ -7,13 +7,13 @@ use axum::{
 use std::time::Duration;
 use tower_http::{services::ServeDir, trace::TraceLayer};
 
-pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Result<Router> {
+pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Result<Router> {
     let cleanup_store = store.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
         loop {
             interval.tick().await;
-            let now = chrono::Utc::now().timestamp();
+            let now = chrono::Utc::now();
             match cleanup_store.prune_auth_sessions(now).await {
                 Ok(deleted) if deleted > 0 => {
                     tracing::info!(deleted, "removed expired or revoked auth sessions");
@@ -26,11 +26,13 @@ pub(crate) async fn build_router(store: Store, config: &Config) -> anyhow::Resul
         }
     });
 
-    let events = shared::realtime::greeting_events();
-    let feed_store = store.clone();
+    let events = tokio::sync::broadcast::channel(256).0;
+    let dispatcher = crate::postgres::outbox::PgOutboxDispatcher::new(store.pool());
     let feed_events = events.clone();
     tokio::spawn(async move {
-        feed_store.supervise_changefeed(feed_events).await;
+        if let Err(error) = dispatcher.run(feed_events).await {
+            tracing::error!(?error, "PostgreSQL outbox dispatcher stopped");
+        }
     });
     let presence_events = shared::realtime::presence_events();
     let state = AppState {

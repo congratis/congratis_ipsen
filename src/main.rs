@@ -6,7 +6,7 @@ mod shared;
 
 use config::Config;
 
-use christmas_greetings::store::{GreetingEvent, Store};
+use christmas_greetings::postgres::{outbox::PgOutboxEvent, store::PgStore};
 use congratis_api_types::presence::PresenceMsg;
 pub(crate) use shared::errors::ApiError;
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
@@ -15,8 +15,8 @@ use tracing_subscriber::EnvFilter;
 
 #[derive(Clone)]
 pub(crate) struct AppState {
-    pub(crate) store: Store,
-    pub(crate) events: broadcast::Sender<GreetingEvent>,
+    pub(crate) store: PgStore,
+    pub(crate) events: broadcast::Sender<PgOutboxEvent>,
     pub(crate) presence_events: broadcast::Sender<PresenceMsg>,
     pub(crate) presence: Arc<Mutex<HashMap<(String, i16), features::runtime::PresenceRecord>>>,
     pub(crate) cookie_secure: bool,
@@ -32,7 +32,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = Config::from_env()?;
-    let store = Store::connect().await?;
+    let store = PgStore::connect_from_env().await?;
     let app = app::build_router(store, &config).await?;
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;

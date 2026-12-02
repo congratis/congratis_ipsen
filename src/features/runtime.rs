@@ -11,7 +11,7 @@ use axum::{
     },
     Json,
 };
-use christmas_greetings::store::AuthSession;
+use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
 use congratis_api_types::presence::PresenceMsg;
 use futures::{stream, SinkExt};
 use std::{
@@ -79,7 +79,7 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
     let campaign_id = session
         .campaign_id
         .clone()
-        .unwrap_or_else(|| christmas_greetings::store::LEGACY_CAMPAIGN_ID.to_owned());
+        .unwrap_or_else(|| LEGACY_CAMPAIGN_ID.to_owned());
     let ornament_number = if is_admin {
         None
     } else {
@@ -235,17 +235,16 @@ pub(crate) async fn sse_events(
     let is_admin = session.role == "admin";
     let campaign_id = session
         .campaign_id
-        .unwrap_or_else(|| christmas_greetings::store::LEGACY_CAMPAIGN_ID.to_owned());
+        .unwrap_or_else(|| LEGACY_CAMPAIGN_ID.to_owned());
     let receiver = state.events.subscribe();
     let stream = stream::unfold(
         (receiver, campaign_id, is_admin),
         |(mut receiver, campaign_id, is_admin)| async move {
             loop {
                 let event = match receiver.recv().await {
-                    Ok(greeting) if is_admin || greeting.campaign_id == campaign_id => {
-                        Event::default()
-                            .event("greeting")
-                            .json_data(greeting)
+                    Ok(outbox_event) if is_admin || outbox_event.belongs_to_campaign(&campaign_id) => {
+                        outbox_event
+                            .to_sse_event()
                             .unwrap_or_else(|_| Event::default().event("resync").data("snapshot"))
                     }
                     Ok(_) => continue,
