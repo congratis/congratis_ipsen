@@ -579,6 +579,7 @@ impl PgStore {
              INNER JOIN greetings g ON g.campaign_id = i.campaign_id \
                  AND g.slot_number = i.slot_number \
              WHERE i.campaign_id = $1 AND i.slot_number = $2 \
+               AND i.activated_at IS NOT NULL \
                AND i.deactivated_at IS NULL AND i.revoked_at IS NULL \
              FOR UPDATE OF i",
         )
