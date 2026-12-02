@@ -82,10 +82,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .execute(&pool)
         .await
         .expect("create isolated campaign");
-    let token_three = format!(
-        "{:0<64}",
-        hex::encode(format!("{suffix}-3").as_bytes())
-    );
+    let token_three = format!("{:0<64}", hex::encode(format!("{suffix}-3").as_bytes()));
     let token_three_hash = crate::features::auth::digest(&token_three);
     let other_campaign_id = format!("pg4-http-other-{suffix}");
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
@@ -362,7 +359,6 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     let liked_body = response_json(liked_greetings).await;
     assert_eq!(liked_body[0]["liked_by_me"], true);
     assert_eq!(liked_body[0]["like_count"], 1);
-
 
     // Reuse slot 1 in a second campaign and prove the HTTP read model stays scoped.
     sqlx::query(
