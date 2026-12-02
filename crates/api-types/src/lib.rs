@@ -291,7 +291,6 @@ pub mod presence {
     }
 }
 
-
 #[cfg(test)]
 mod campaign_phase_tests {
     use super::campaigns::CampaignPhase;
@@ -316,7 +315,10 @@ mod campaign_phase_tests {
     #[test]
     fn campaign_phase_next_is_forward_only() {
         assert_eq!(CampaignPhase::Writing.next(), Some(CampaignPhase::Voting));
-        assert_eq!(CampaignPhase::Voting.next(), Some(CampaignPhase::Presentation));
+        assert_eq!(
+            CampaignPhase::Voting.next(),
+            Some(CampaignPhase::Presentation)
+        );
         assert_eq!(CampaignPhase::Presentation.next(), None);
     }
 
