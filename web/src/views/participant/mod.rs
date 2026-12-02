@@ -59,12 +59,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     })
 }
 
-fn sidebar_content(
-    state: &AppState,
-    user: &User,
-    phase_ready: bool,
-    writing_phase: bool,
-) -> Dom {
+fn sidebar_content(state: &AppState, user: &User, phase_ready: bool, writing_phase: bool) -> Dom {
     html!("div", {
         .children(hero::hero(state))
         .child(toolbar::toolbar(state, user))
