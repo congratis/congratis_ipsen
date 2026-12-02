@@ -242,7 +242,10 @@ mod tests {
         assert_eq!(rolled_back_count, 0);
         let rollback_notification = tokio::time::timeout(Duration::from_millis(150), async {
             loop {
-                let notification = listener.recv().await.expect("receive PostgreSQL notification");
+                let notification = listener
+                    .recv()
+                    .await
+                    .expect("receive PostgreSQL notification");
                 if notification.payload() == rolled_back_id.to_string() {
                     break;
                 }
@@ -358,7 +361,10 @@ mod tests {
             }
         }
 
-        assert!(delivered, "committed outbox event must reach the dispatcher subscriber");
+        assert!(
+            delivered,
+            "committed outbox event must reach the dispatcher subscriber"
+        );
 
         let dispatched_at: Option<chrono::DateTime<chrono::Utc>> =
             sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
@@ -366,7 +372,10 @@ mod tests {
                 .fetch_one(&pool)
                 .await
                 .expect("read dispatcher delivery state");
-        assert!(dispatched_at.is_some(), "delivered event must be marked dispatched");
+        assert!(
+            dispatched_at.is_some(),
+            "delivered event must be marked dispatched"
+        );
 
         assert!(
             !dispatcher
