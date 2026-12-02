@@ -36,7 +36,7 @@ impl PgPoolConfig {
         Ok(Self {
             database_url,
             max_connections,
-            acquire_timeout: Duration::from_secs(acquire_timeout_secs),
+            acquire_timeout: Duration::from_secs(u64::from(acquire_timeout_secs)),
         })
     }
 
