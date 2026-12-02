@@ -1471,7 +1471,7 @@ test("admin Writing phase shows collection progress and hides the premature lead
   await expect(phasePanel).toBeVisible();
   await expect(phasePanel).toContainText("2 из 8 участников");
   await expect(page.getByTestId("admin-writing-readiness"))
-    .toContainText("нужно ещё 1 поздравления");
+    .toContainText("нужно ещё 1 поздравление");
   await expect(page.getByRole("progressbar", { name: "Прогресс сбора поздравлений" }))
     .toHaveAttribute("aria-valuenow", "2");
   await expect(page.getByRole("tab", { name: "Участники" })).toBeVisible();
