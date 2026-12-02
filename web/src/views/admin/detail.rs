@@ -94,16 +94,17 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
         .child(html!("div", {
             .class(styles::adm_kpis())
             .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
-            .child_signal(remote_list_with_loading(
-                state.admin.campaign_participants.signal_cloned(),
-                || kpi("Открыли ссылку", "—"),
-                || kpi("Открыли ссылку", "0"),
-                |items| {
-                    let stats = CampaignStats::from(items.as_slice());
-                    kpi("Открыли ссылку", &stats.activated.to_string())
-                },
-            ))
-            .child(kpi("Онлайн", &campaign.online_count.to_string()))
+            .apply_if(campaign.phase == CampaignPhase::Writing, |builder| {
+                builder.child_signal(remote_list_with_loading(
+                    state.admin.campaign_participants.signal_cloned(),
+                    || kpi("Открыли ссылку", "—"),
+                    || kpi("Открыли ссылку", "0"),
+                    |items| {
+                        let stats = CampaignStats::from(items.as_slice());
+                        kpi("Открыли ссылку", &stats.activated.to_string())
+                    },
+                ))
+            })
 
         }))
     })
