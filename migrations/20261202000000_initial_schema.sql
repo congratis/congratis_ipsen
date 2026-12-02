@@ -30,6 +30,7 @@ CREATE TABLE invitations (
             (activated_at IS NULL OR activated_at >= created_at)
             AND (revoked_at IS NULL OR revoked_at >= created_at)
             AND (deactivated_at IS NULL OR deactivated_at >= created_at)
+            AND (deactivated_at IS NULL OR activated_at IS NULL OR deactivated_at >= activated_at)
         ),
     PRIMARY KEY (campaign_id, slot_number),
     CONSTRAINT invitations_token_hash_unique UNIQUE (token_hash)
