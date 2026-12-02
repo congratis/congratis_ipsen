@@ -1,9 +1,9 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
-use congratis_api_types::greetings::GreetingsResponse;
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
+use congratis_api_types::greetings::GreetingsResponse;
 use std::cell::Cell;
 use std::collections::HashSet;
 
