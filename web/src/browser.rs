@@ -104,10 +104,7 @@ impl Drop for TimeoutHandle {
 /// Планирует одноразовый callback браузерного таймера.
 pub(crate) fn set_timeout(callback: &JsValue, delay_ms: i32) -> Option<i32> {
     win()?
-        .set_timeout_with_callback_and_timeout_and_arguments_0(
-            callback.unchecked_ref(),
-            delay_ms,
-        )
+        .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), delay_ms)
         .ok()
 }
 
