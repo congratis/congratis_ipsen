@@ -534,7 +534,7 @@ test("participant receives a published greeting through the SSE stream", async (
       status: 200,
       contentType: "text/event-stream",
       headers: { "cache-control": "no-cache", connection: "keep-alive" },
-      body: 'event: greeting\ndata: {"campaign_id":"legacy-default","ornament_number":2,"display_name":"Мария","message":"Счастья и радости!"}\n\n'
+      body: "event: greeting_submitted\ndata: {}\n\n"
     })
   );
 
@@ -736,7 +736,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
       status: 200,
       contentType: "text/event-stream",
       headers: { "cache-control": "no-cache" },
-      body: "retry: 250\\n\\n"
+      body: "retry: 250\n\n"
     });
   });
   await page.route("**/api/leaderboard", route =>
