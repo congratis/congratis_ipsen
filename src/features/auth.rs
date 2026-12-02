@@ -227,16 +227,6 @@ pub(crate) async fn participant_exchange(
             StatusCode::CONFLICT,
             "Приглашение недействительно или уже использовано",
         ))?;
-    let campaign_id = state
-        .store
-        .get_auth_session(&digest(&raw_session))
-        .await
-        .map_err(|error| {
-            tracing::error!(?error, "participant session lookup failed after exchange");
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка создания сессии")
-        })?
-        .and_then(|session| session.campaign_id)
-        .ok_or(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Сессия участника не найдена"))?;
     let mut response = (
         StatusCode::OK,
         Json(MeResponse {
