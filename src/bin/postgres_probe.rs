@@ -506,6 +506,11 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             .await
             .context("timed out waiting for local outbox broadcast")??;
             let _sse_event = event.to_sse_event()?;
+            if !event.belongs_to_campaign(&campaign_id)
+                || event.belongs_to_campaign("another-campaign")
+            {
+                bail!("outbox event campaign scope is incorrect");
+            }
             if event.id != notified_id
                 || event.event_type != "greeting"
                 || event.payload.get("campaign_id").and_then(serde_json::Value::as_str)
