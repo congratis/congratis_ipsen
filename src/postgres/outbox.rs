@@ -19,7 +19,7 @@ pub struct PgOutboxEvent {
 impl PgOutboxEvent {
     /// Converts a committed outbox record to the existing SSE event envelope.
     /// The stable outbox ID is exposed as the SSE event ID for deduplication.
-    pub fn to_sse_event(&self) -> Result<axum::response::sse::Event, serde_json::Error> {
+    pub fn to_sse_event(&self) -> anyhow::Result<axum::response::sse::Event> {
         Ok(axum::response::sse::Event::default()
             .id(self.id.to_string())
             .event(self.event_type.clone())
