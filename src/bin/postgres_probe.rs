@@ -36,6 +36,20 @@ async fn expect_sqlstate(
 async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     let mut tx = pool.begin().await?;
 
+    let cascade_index_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_indexes
+         WHERE schemaname = 'public'
+           AND indexname IN (
+               'auth_sessions_campaign_participant_idx',
+               'event_outbox_campaign_idx'
+           )",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if cascade_index_count != 2 {
+        bail!("expected both campaign cascade support indexes, found {cascade_index_count}");
+    }
+
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ('pg1-schema-probe', 'PG1 schema probe')")
         .execute(&mut *tx)
         .await?;
