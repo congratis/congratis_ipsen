@@ -187,6 +187,36 @@ jobs:
           RETHINKDB_PORT: "28015"
         run: cargo run --locked --bin rethinkdb-probe
 
+  postgres:
+    name: PostgreSQL · SQLx + PostgreSQL 18
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: congratis_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d congratis_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compile SQLx PostgreSQL targets
+        run: cargo check --all-targets --locked
+      - name: Verify PostgreSQL 18 connection through SQLx
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/congratis_ci?sslmode=disable
+        run: cargo run --locked --bin postgres-probe
+
   security:
     name: Security · Cargo Audit
     needs: changes
@@ -311,6 +341,7 @@ jobs:
       - changes
       - frontend
       - backend
+      - postgres
       - security
       - infrastructure
       - production
@@ -321,11 +352,12 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           FRONTEND: ${{ needs.frontend.result }}
           BACKEND: ${{ needs.backend.result }}
+          POSTGRES: ${{ needs.postgres.result }}
           SECURITY: ${{ needs.security.result }}
           INFRASTRUCTURE: ${{ needs.infrastructure.result }}
           PRODUCTION: ${{ needs.production.result }}
         run: |
-          for result in "$CHANGES" "$FRONTEND" "$BACKEND" "$SECURITY" "$INFRASTRUCTURE" "$PRODUCTION"; do
+          for result in "$CHANGES" "$FRONTEND" "$BACKEND" "$POSTGRES" "$SECURITY" "$INFRASTRUCTURE" "$PRODUCTION"; do
             if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
               echo "A required CI job failed or was cancelled."
               exit 1
