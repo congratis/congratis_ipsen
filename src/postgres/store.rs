@@ -63,6 +63,7 @@ pub struct InvitationRecord {
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct GreetingRecord {
+    pub id: String,
     pub slot_number: i16,
     pub surname: String,
     pub first_name: String,
@@ -196,7 +197,7 @@ impl PgStore {
         viewer_number: Option<i16>,
     ) -> Result<Vec<GreetingRecord>> {
         sqlx::query_as(
-            "SELECT g.slot_number, g.surname, g.first_name, g.message, g.avatar_filename, \
+            "SELECT g.id::text AS id, g.slot_number, g.surname, g.first_name, g.message, g.avatar_filename, \
                     g.submitted_at, count(gl.voter_number)::bigint AS like_count, \
                     COALESCE(bool_or(gl.voter_number = $2), false) AS liked_by_me \
              FROM greetings g \
