@@ -571,7 +571,6 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
                 tokio::time::timeout(std::time::Duration::from_secs(2), poll_receiver.recv())
                     .await
                     .context("polling dispatcher failed to recover an event without NOTIFY")??;
-            polling_task.abort();
             if recovered.event_type != "probe_missed_notify"
                 || recovered
                     .payload
@@ -580,6 +579,38 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
                     != Some(campaign_id.as_str())
             {
                 bail!("polling fallback did not recover the missed-notification event");
+            }
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                loop {
+                    let dispatched: bool = sqlx::query_scalar(
+                        "SELECT dispatched_at IS NOT NULL FROM event_outbox WHERE id = $1",
+                    )
+                    .bind(recovered.id)
+                    .fetch_one(pool)
+                    .await?;
+                    if dispatched {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                Ok::<(), anyhow::Error>(())
+            })
+            .await
+            .context("polling dispatcher did not mark the recovered event")??;
+            polling_task.abort();
+
+            // Simulate a crash after broadcast but before marking dispatched:
+            // the stable event ID allows consumers to recognize the duplicate.
+            sqlx::query("UPDATE event_outbox SET dispatched_at = NULL WHERE id = $1")
+                .bind(recovered.id)
+                .execute(pool)
+                .await?;
+            if !outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+                bail!("outbox dispatcher did not replay an unmarked event");
+            }
+            let duplicate = outbox_receiver.recv().await?;
+            if duplicate.id != recovered.id {
+                bail!("outbox crash-window replay changed the stable event ID");
             }
         }
         if store
