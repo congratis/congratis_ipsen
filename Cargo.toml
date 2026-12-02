@@ -50,6 +50,3 @@ path = "src/bin/postgres_migrate.rs"
 name = "hash-admin-password"
 path = "src/bin/hash_admin_password.rs"
 
-[[bin]]
-name = "rethinkdb-reset"
-path = "src/bin/rethinkdb_reset.rs"
