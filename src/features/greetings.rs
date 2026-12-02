@@ -8,7 +8,9 @@ use axum::{
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
-use congratis_api_types::greetings::{Greeting, GreetingsResponse};
+use congratis_api_types::greetings::{
+    GreetingAuthor, GreetingsResponse, PresentationGreeting, VotingGreeting, WritingGreeting,
+};
 use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
 use std::env;
@@ -52,27 +54,21 @@ pub(crate) async fn list_greetings(
             )
         })?;
 
-    let items = match phase.as_str() {
+    let response = match phase.as_str() {
         "writing" => {
             // During writing, participants can read only their own submission.
             // Administrators receive no greeting text through this endpoint.
-            greetings
+            let items = greetings
                 .drain(..)
                 .filter(|item| viewer_number == Some(item.slot_number))
-                .map(|item| Greeting {
+                .map(|item| WritingGreeting {
                     id: item.id,
                     ornament_number: item.slot_number,
-                    display_name: String::new(),
-                    surname: String::new(),
-                    first_name: String::new(),
-                    avatar_url: None,
-                    message: item.message,
-                    like_count: 0,
-                    liked_by_me: false,
                     is_mine: true,
-                    can_like: false,
+                    message: item.message,
                 })
-                .collect()
+                .collect();
+            GreetingsResponse::Writing { items }
         }
         "voting" => {
             // A session-specific deterministic permutation prevents the public
@@ -84,44 +80,39 @@ pub(crate) async fn list_greetings(
                 item.id.hash(&mut hasher);
                 hasher.finish()
             });
-            greetings
+            let items = greetings
                 .into_iter()
                 .enumerate()
-                .map(|(index, item)| {
-                    let ordinal = i16::try_from(index + 1).unwrap_or(i16::MAX);
-                    Greeting {
-                        id: item.id,
-                        ornament_number: ordinal,
-                        display_name: String::new(),
-                        surname: String::new(),
-                        first_name: String::new(),
-                        avatar_url: None,
-                        message: item.message,
-                        like_count: 0,
-                        liked_by_me: viewer_number.is_some() && item.liked_by_me,
-                        is_mine: viewer_number == Some(item.slot_number),
-                        can_like: viewer_number.is_some() && viewer_number != Some(item.slot_number),
-                    }
+                .map(|(index, item)| VotingGreeting {
+                    id: item.id,
+                    ornament_number: i16::try_from(index + 1).unwrap_or(i16::MAX),
+                    message: item.message,
+                    liked_by_me: viewer_number.is_some() && item.liked_by_me,
+                    is_mine: viewer_number == Some(item.slot_number),
+                    can_like: viewer_number.is_some() && viewer_number != Some(item.slot_number),
                 })
-                .collect()
+                .collect();
+            GreetingsResponse::Voting { items }
         }
-        "presentation" => greetings
-            .into_iter()
-            .enumerate()
-            .map(|(index, item)| Greeting {
-                id: item.id,
-                ornament_number: i16::try_from(index + 1).unwrap_or(i16::MAX),
-                display_name: format!("{} {}", item.surname, item.first_name),
-                surname: item.surname,
-                first_name: item.first_name,
-                avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
-                message: item.message,
-                like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
-                liked_by_me: false,
-                is_mine: viewer_number == Some(item.slot_number),
-                can_like: false,
-            })
-            .collect(),
+        "presentation" => {
+            let items = greetings
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| PresentationGreeting {
+                    id: item.id,
+                    ornament_number: i16::try_from(index + 1).unwrap_or(i16::MAX),
+                    message: item.message,
+                    author: GreetingAuthor {
+                        display_name: format!("{} {}", item.surname, item.first_name),
+                        surname: item.surname,
+                        first_name: item.first_name,
+                        avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
+                    },
+                    like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
+                })
+                .collect();
+            GreetingsResponse::Presentation { items }
+        }
         _ => {
             return Err(ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -129,7 +120,7 @@ pub(crate) async fn list_greetings(
             ));
         }
     };
-    Ok(Json(GreetingsResponse { phase, items }))
+    Ok(Json(response))
 }
 
 pub(crate) async fn toggle_greeting_like(
