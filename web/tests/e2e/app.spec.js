@@ -27,6 +27,11 @@ function writingResponse(items) {
   return { phase: "writing", items };
 }
 
+// Voting DTO deliberately has no author, avatar, like count, or participant identifiers.
+function votingResponse(items) {
+  return { phase: "voting", items };
+}
+
 test.beforeEach(async ({ page }) => {
   page.on("console", message => console.log("[console]", message.type(), message.text()));
   page.on("pageerror", error => {
@@ -199,6 +204,93 @@ test("writing submission refreshes the private greeting and campaign-wide progre
   await expect(dialog).toHaveCount(0);
   await expect(page.locator("[data-testid=writing-greeting]")).toContainText("Счастья и добра в новом году!");
   await expect(page.locator("[data-testid=writing-progress]")).toContainText("1 из 20");
+});
+
+
+test("voting phase shows anonymous cards without roster, author, avatar, or result data", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "voting", participant_count: 20, submitted_count: 4, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(votingResponse([
+      { id: "10000000-0000-4000-8000-000000000001", ornament_number: 1, message: "Пусть сбудутся мечты!", is_mine: true, liked_by_me: false, can_like: false },
+      { id: "10000000-0000-4000-8000-000000000002", ornament_number: 2, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
+      { id: "10000000-0000-4000-8000-000000000003", ornament_number: 3, message: "Больше радостных встреч!", is_mine: false, liked_by_me: false, can_like: true },
+      { id: "10000000-0000-4000-8000-000000000004", ornament_number: 4, message: "Здоровья всей семье!", is_mine: false, liked_by_me: false, can_like: true }
+    ]))
+  }));
+
+  const privateEndpoints = [];
+  page.on("request", request => {
+    if (/\/api\/(roster|results|leaderboard)/.test(request.url())) privateEndpoints.push(request.url());
+  });
+  await page.goto("/#invite=valid-invite-token");
+
+  await expect(page.locator("main[data-phase=voting]")).toBeVisible();
+  await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
+  await expect(page.locator("[data-testid=voting-card]")).toHaveCount(4);
+  await expect(page.locator("[data-testid=voting-card][data-own=true]")).toContainText("Пусть сбудутся мечты!");
+  await expect(page.locator("[data-testid=voting-card] img")).toHaveCount(0);
+  await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
+  await expect(page.getByLabel("Участников онлайн")).toHaveCount(0);
+  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 0 из 3. Осталось: 3");
+  expect(privateEndpoints).toEqual([]);
+});
+
+test("voting enforces the personal like budget and still allows unliking", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "voting", participant_count: 20, submitted_count: 4, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(votingResponse([
+      { id: "20000000-0000-4000-8000-000000000001", ornament_number: 1, message: "Моё пожелание", is_mine: true, liked_by_me: false, can_like: false },
+      { id: "20000000-0000-4000-8000-000000000002", ornament_number: 2, message: "Первое", is_mine: false, liked_by_me: true, can_like: true },
+      { id: "20000000-0000-4000-8000-000000000003", ornament_number: 3, message: "Второе", is_mine: false, liked_by_me: true, can_like: true },
+      { id: "20000000-0000-4000-8000-000000000004", ornament_number: 4, message: "Третье", is_mine: false, liked_by_me: false, can_like: true }
+    ]))
+  }));
+
+  const likeRequests = [];
+  await page.route("**/api/greetings/*/like", route => {
+    likeRequests.push({ method: route.request().method(), url: route.request().url() });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ liked: route.request().method() === "POST" ? true : false })
+    });
+  });
+  await page.goto("/#invite=valid-invite-token");
+
+  const cards = page.locator("[data-testid=voting-card]");
+  const ownHeart = cards.nth(0).getByTestId("voting-like");
+  await expect(ownHeart).toHaveCount(0);
+  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 2 из 3. Осталось: 1");
+
+  const thirdHeart = cards.nth(3).getByTestId("voting-like");
+  await expect(thirdHeart).toBeEnabled();
+  await thirdHeart.click();
+  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 3 из 3. Осталось: 0");
+  await expect(thirdHeart).toBeDisabled();
+
+  const firstLikedHeart = cards.nth(1).getByTestId("voting-like");
+  await expect(firstLikedHeart).toBeEnabled();
+  await firstLikedHeart.click();
+  await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 2 из 3. Осталось: 1");
+  expect(likeRequests).toEqual([
+    { method: "POST", url: expect.stringContaining("20000000-0000-4000-8000-000000000004") },
+    { method: "POST", url: expect.stringContaining("20000000-0000-4000-8000-000000000002") }
+  ]);
 });
 
 test("successful invite exchange opens the tree and clears the token from the address", async ({ page }) => {
