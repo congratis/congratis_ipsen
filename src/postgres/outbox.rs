@@ -286,6 +286,96 @@ mod tests {
             .expect("remove outbox test events");
     }
 
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn dispatcher_publishes_committed_events_and_marks_them_dispatched() {
+        use super::{PgOutboxDispatcher, PgOutboxEvent};
+        use tokio::sync::broadcast;
+
+        let pool = test_pool().await;
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let campaign_id = format!("pg4-dispatch-{}-{suffix}", std::process::id());
+
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(&campaign_id)
+            .bind("PG4 outbox dispatcher test")
+            .execute(&pool)
+            .await
+            .expect("create dispatcher test campaign");
+
+        let mut tx = pool.begin().await.expect("begin outbox transaction");
+        let event_id = enqueue_outbox_event(
+            &mut tx,
+            &campaign_id,
+            "test.dispatch",
+            json!({"campaign_id": campaign_id, "case": "dispatch"}),
+        )
+        .await
+        .expect("enqueue dispatcher test event");
+        tx.commit().await.expect("commit dispatcher test event");
+
+        let (sender, mut receiver) = broadcast::channel::<PgOutboxEvent>(8);
+        let dispatcher = PgOutboxDispatcher::new(pool.clone());
+        let mut delivered = false;
+
+        // Older pending rows are drained first; the test database is isolated
+        // in CI, and the target event is recognized by its stable outbox ID.
+        for _ in 0..32 {
+            if !dispatcher
+                .dispatch_pending_once(&sender)
+                .await
+                .expect("dispatch pending outbox event")
+            {
+                break;
+            }
+            while let Ok(event) = receiver.try_recv() {
+                if event.id == event_id {
+                    assert_eq!(event.event_type, "test.dispatch");
+                    assert!(event.belongs_to_campaign(&campaign_id));
+                    let sse = event.to_sse_event().expect("convert event to SSE");
+                    let encoded = format!("{sse:?}");
+                    assert!(encoded.contains(&event_id.to_string()));
+                    delivered = true;
+                }
+            }
+            if delivered {
+                break;
+            }
+        }
+
+        assert!(delivered, "committed outbox event must reach the dispatcher subscriber");
+
+        let dispatched_at: Option<chrono::DateTime<chrono::Utc>> =
+            sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
+                .bind(event_id)
+                .fetch_one(&pool)
+                .await
+                .expect("read dispatcher delivery state");
+        assert!(dispatched_at.is_some(), "delivered event must be marked dispatched");
+
+        assert!(
+            !dispatcher
+                .dispatch_pending_once(&sender)
+                .await
+                .expect("check dispatcher queue after delivery"),
+            "an already dispatched event must not be published again"
+        );
+
+        sqlx::query("DELETE FROM event_outbox WHERE id = $1")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .expect("remove dispatcher test event");
+        sqlx::query("DELETE FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .execute(&pool)
+            .await
+            .expect("remove dispatcher test campaign");
+    }
+
     #[test]
     fn outbox_events_are_scoped_to_their_campaign() {
         let event = super::PgOutboxEvent {
