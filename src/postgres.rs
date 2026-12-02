@@ -91,8 +91,8 @@ pub async fn verify_schema(pool: &PgPool) -> Result<()> {
             .await
             .context("failed to query PostgreSQL server version")?;
 
-    if version_num < 180_000 {
-        bail!("PostgreSQL 18 or newer is required; server_version_num={version_num}");
+    if !(180_000..190_000).contains(&version_num) {
+        bail!("PostgreSQL 18.x is required; server_version_num={version_num}");
     }
 
     let missing_tables: Vec<String> = sqlx::query_scalar(
