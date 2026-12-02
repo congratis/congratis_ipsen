@@ -26,10 +26,7 @@ pub(crate) async fn list_greetings(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<Greeting>>, ApiError> {
-    let campaign_id = session
-        .campaign_id
-        .as_deref()
-        .unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
     let viewer_number = (session.role == "participant")
         .then(|| session.subject_id.parse::<i16>().ok())
         .flatten();

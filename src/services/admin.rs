@@ -4,7 +4,7 @@
 //! codes, cookies, or response envelopes. Feature handlers remain the transport
 //! boundary and translate service failures into the public API contract.
 
-use christmas_greetings::postgres::store::{PgStore, ParticipantSummary, LEGACY_CAMPAIGN_ID};
+use christmas_greetings::postgres::store::{ParticipantSummary, PgStore, LEGACY_CAMPAIGN_ID};
 use rand::{rngs::OsRng, RngCore};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -108,7 +108,9 @@ pub(crate) async fn create_legacy_campaign(
             token,
         });
     }
-    store.create_legacy_campaign_with_invitations(&hashes).await?;
+    store
+        .create_legacy_campaign_with_invitations(&hashes)
+        .await?;
     Ok(invitations)
 }
 
@@ -131,11 +133,15 @@ pub(crate) async fn create_named_campaign(
     count: i16,
 ) -> Result<CreatedNamedCampaign, CreateNamedCampaignError> {
     if !(1..=35).contains(&count) {
-        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!("campaign size must be between 1 and 35")));
+        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!(
+            "campaign size must be between 1 and 35"
+        )));
     }
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 {
-        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!("campaign name must contain 1 to 100 characters")));
+        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!(
+            "campaign name must contain 1 to 100 characters"
+        )));
     }
     let mut id_bytes = [0u8; 16];
     OsRng.fill_bytes(&mut id_bytes);
@@ -152,13 +158,24 @@ pub(crate) async fn create_named_campaign(
     for number in 1..=count {
         let token = random_secret();
         hashes.push((number, digest(&token)));
-        invitations.push(CreatedInvitation { ornament_number: number, token });
+        invitations.push(CreatedInvitation {
+            ornament_number: number,
+            token,
+        });
     }
-    store.create_campaign_with_invitations(&campaign_id, name, &hashes).await
+    store
+        .create_campaign_with_invitations(&campaign_id, name, &hashes)
+        .await
         .map_err(CreateNamedCampaignError::Create)?;
-    let campaign = store.get_campaign(&campaign_id).await
+    let campaign = store
+        .get_campaign(&campaign_id)
+        .await
         .map_err(CreateNamedCampaignError::Create)?
-        .ok_or_else(|| CreateNamedCampaignError::Create(anyhow::anyhow!("created campaign disappeared after commit")))?;
+        .ok_or_else(|| {
+            CreateNamedCampaignError::Create(anyhow::anyhow!(
+                "created campaign disappeared after commit"
+            ))
+        })?;
     Ok(CreatedNamedCampaign {
         id: campaign.id,
         name: campaign.name,
@@ -221,7 +238,11 @@ pub(crate) async fn reissue_invitation(
     let token = random_secret();
     let token_hash = digest(&token);
     let changed = store
-        .reissue_invitation(campaign_id.unwrap_or(LEGACY_CAMPAIGN_ID), number, &token_hash)
+        .reissue_invitation(
+            campaign_id.unwrap_or(LEGACY_CAMPAIGN_ID),
+            number,
+            &token_hash,
+        )
         .await?;
     Ok(changed.then_some(token))
 }

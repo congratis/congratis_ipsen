@@ -236,7 +236,13 @@ pub(crate) async fn participant_exchange(
         }),
     )
         .into_response();
-    issue_cookies(&mut response, &state, &raw_session, &raw_csrf, PARTICIPANT_TTL);
+    issue_cookies(
+        &mut response,
+        &state,
+        &raw_session,
+        &raw_csrf,
+        PARTICIPANT_TTL,
+    );
     Ok(response)
 }
 pub(crate) async fn admin_login(

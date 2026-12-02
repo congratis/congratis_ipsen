@@ -307,28 +307,25 @@ impl PgStore {
         }
 
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO campaigns (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
-        )
-        .bind(LEGACY_CAMPAIGN_ID)
-        .bind("Существующая кампания")
-        .execute(&mut *tx)
-        .await?;
-        let state: Option<(String, String)> = sqlx::query_as(
-            "SELECT status, phase FROM campaigns WHERE id = $1 FOR UPDATE",
-        )
-        .bind(LEGACY_CAMPAIGN_ID)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if !matches!(state, Some((ref status, ref phase)) if status == "active" && phase == "writing") {
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING")
+            .bind(LEGACY_CAMPAIGN_ID)
+            .bind("Существующая кампания")
+            .execute(&mut *tx)
+            .await?;
+        let state: Option<(String, String)> =
+            sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR UPDATE")
+                .bind(LEGACY_CAMPAIGN_ID)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if !matches!(state, Some((ref status, ref phase)) if status == "active" && phase == "writing")
+        {
             anyhow::bail!("legacy campaign is not active in writing phase");
         }
-        let existing: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM invitations WHERE campaign_id = $1",
-        )
-        .bind(LEGACY_CAMPAIGN_ID)
-        .fetch_one(&mut *tx)
-        .await?;
+        let existing: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM invitations WHERE campaign_id = $1")
+                .bind(LEGACY_CAMPAIGN_ID)
+                .fetch_one(&mut *tx)
+                .await?;
         if existing > 0 {
             anyhow::bail!("ornaments table is not empty; refusing to overwrite invitations");
         }
@@ -447,9 +444,10 @@ impl PgStore {
     pub async fn get_app_auth_session(&self, id: &str) -> Result<Option<AuthSession>> {
         let record = self.get_auth_session(id).await?;
         Ok(record.map(|record| AuthSession {
-            subject_id: record.admin_subject.clone().unwrap_or_else(|| {
-                record.participant_number.unwrap_or_default().to_string()
-            }),
+            subject_id: record
+                .admin_subject
+                .clone()
+                .unwrap_or_else(|| record.participant_number.unwrap_or_default().to_string()),
             id: record.id,
             role: record.role,
             csrf_hash: record.csrf_hash,

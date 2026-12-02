@@ -18,10 +18,7 @@ pub(crate) async fn leaderboard(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<LeaderboardEntry>>, ApiError> {
-    let campaign_id = session
-        .campaign_id
-        .as_deref()
-        .unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
     let mut entries: Vec<LeaderboardEntry> = state
         .store
         .list_campaign_greetings(campaign_id, None)

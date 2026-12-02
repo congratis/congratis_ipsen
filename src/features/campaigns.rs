@@ -58,10 +58,7 @@ pub(crate) async fn campaign_summary(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<CampaignSummary>, ApiError> {
-    let campaign_id = session
-        .campaign_id
-        .as_deref()
-        .unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
     let summary = crate::services::admin::campaign_summary(&state.store, campaign_id)
         .await
         .map_err(|error| {

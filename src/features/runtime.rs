@@ -242,7 +242,9 @@ pub(crate) async fn sse_events(
         |(mut receiver, campaign_id, is_admin)| async move {
             loop {
                 let event = match receiver.recv().await {
-                    Ok(outbox_event) if is_admin || outbox_event.belongs_to_campaign(&campaign_id) => {
+                    Ok(outbox_event)
+                        if is_admin || outbox_event.belongs_to_campaign(&campaign_id) =>
+                    {
                         outbox_event
                             .to_sse_event()
                             .unwrap_or_else(|_| Event::default().event("resync").data("snapshot"))
