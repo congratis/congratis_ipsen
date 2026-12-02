@@ -73,6 +73,8 @@ pub mod greetings {
         pub liked_by_me: bool,
         #[serde(default)]
         pub is_mine: bool,
+        #[serde(default)]
+        pub can_like: bool,
     }
 
     fn is_zero(value: &usize) -> bool { *value == 0 }
