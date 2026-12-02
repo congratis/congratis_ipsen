@@ -332,6 +332,44 @@ mod campaign_phase_tests {
     }
 
     #[test]
+    fn voting_greeting_serialization_never_exposes_author_or_result_fields() {
+        use super::greetings::{GreetingsResponse, VotingGreeting};
+
+        let value = serde_json::to_value(GreetingsResponse::Voting {
+            items: vec![VotingGreeting {
+                id: "public-id".into(),
+                ornament_number: 1,
+                message: "Anonymous greeting".into(),
+                liked_by_me: true,
+                is_mine: false,
+                can_like: true,
+            }],
+        })
+        .unwrap();
+        let item = &value["items"][0];
+
+        assert_eq!(value["phase"], "voting");
+        assert_eq!(item["id"], "public-id");
+        assert_eq!(item["message"], "Anonymous greeting");
+        for forbidden in [
+            "author",
+            "display_name",
+            "surname",
+            "first_name",
+            "avatar_url",
+            "participant_id",
+            "submitted_at",
+            "like_count",
+            "likes_count",
+        ] {
+            assert!(
+                item.get(forbidden).is_none(),
+                "unexpected field: {forbidden}"
+            );
+        }
+    }
+
+    #[test]
     fn unknown_database_phase_is_not_silently_coerced() {
         assert_eq!(
             CampaignPhase::parse("writing"),
