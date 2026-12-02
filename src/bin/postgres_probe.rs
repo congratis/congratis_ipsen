@@ -660,6 +660,41 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         bail!("PG2 greeting projection reported {liked_by_voter} likes by voter 1; expected exactly 5");
     }
 
+    // A phase-changing UPDATE must wait for in-flight operations that hold
+    // the campaign FOR SHARE lock. This is the serialization boundary used by
+    // submit/exchange/like transactions before the phase workflow is introduced.
+    let mut phase_guard = pool.begin().await?;
+    sqlx::query("SELECT id FROM campaigns WHERE id = $1 FOR SHARE")
+        .bind(&campaign_id)
+        .fetch_one(&mut *phase_guard)
+        .await?;
+    let phase_pool = pool.clone();
+    let phase_campaign_id = campaign_id.clone();
+    let mut phase_update = tokio::spawn(async move {
+        sqlx::query("UPDATE campaigns SET phase = 'presentation' WHERE id = $1")
+            .bind(&phase_campaign_id)
+            .execute(&phase_pool)
+            .await
+    });
+    if tokio::time::timeout(std::time::Duration::from_millis(50), &mut phase_update)
+        .await
+        .is_ok()
+    {
+        bail!("PG2 phase update bypassed an in-flight campaign FOR SHARE lock");
+    }
+    phase_guard.commit().await?;
+    phase_update
+        .await?
+        .context("PG2 phase update failed after releasing the campaign lock")?;
+    let serialized_phase: String =
+        sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .fetch_one(pool)
+            .await?;
+    if serialized_phase != "presentation" {
+        bail!("PG2 phase update did not complete after releasing the campaign lock");
+    }
+
     let admin_created_at = Utc::now();
     let admin_session = NewAdminSession {
         id: format!("{:064x}", nonce + 9_999),
