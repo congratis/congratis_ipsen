@@ -8,11 +8,13 @@ on:
       - feat/dominator-spa
       - feat/rethinkdb-sse
       - feat/pg1-postgresql-foundation
+      - feat/pg3-postgres-realtime
       - fix/new_frontend
   pull_request:
     branches:
       - main
       - feat/rethinkdb-sse
+      - feat/pg1-postgresql-foundation
   workflow_dispatch:
   schedule:
     - cron: "23 4 * * 1"
