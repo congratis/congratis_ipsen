@@ -1465,6 +1465,7 @@ test("admin Writing phase shows collection progress and hides the premature lead
 
   await page.goto("/#/admin");
   const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Сбор поздравлений" });
+  await expect(campaignCard.locator('[data-phase="writing"]')).toHaveText("Сбор");
   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
 
   const phasePanel = page.getByTestId("admin-writing-phase-panel");
