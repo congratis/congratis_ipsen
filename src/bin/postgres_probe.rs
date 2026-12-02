@@ -455,7 +455,7 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
                 &format!("Surname {slot}"),
                 &format!("First {slot}"),
                 &format!("Greeting {slot}"),
-                None,
+                (*slot == 1).then_some("avatar-probe.png"),
             )
             .await?;
         if !submitted {
@@ -474,6 +474,22 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         {
             bail!("PG2 accepted a duplicate greeting for participant {slot}");
         }
+    }
+
+    let campaign = store
+        .get_campaign(&campaign_id)
+        .await?
+        .context("PG2 campaign read projection was missing")?;
+    if campaign.participant_count != 7 || campaign.submitted_count != 7 {
+        bail!("PG2 campaign summary returned unexpected counts: {campaign:?}");
+    }
+    if store.list_campaigns().await?.iter().all(|item| item.id != campaign_id) {
+        bail!("PG2 campaign list omitted the created campaign");
+    }
+    if store.list_campaign_greetings(&campaign_id, Some(1)).await?.len() != 7
+        || store.list_campaign_participants(&campaign_id).await?.len() != 7
+    {
+        bail!("PG2 campaign greeting/participant projections returned unexpected rows");
     }
 
     store
@@ -498,6 +514,14 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .await?
     {
         bail!("PG2 greeting submission for the added invitation failed");
+    }
+
+    let campaign = store
+        .get_campaign(&campaign_id)
+        .await?
+        .context("PG2 campaign read projection disappeared after invitation extension")?;
+    if campaign.participant_count != 8 || campaign.submitted_count != 8 {
+        bail!("PG2 campaign summary did not include the additional participant: {campaign:?}");
     }
 
     sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
@@ -561,6 +585,28 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     }
     if store.prune_auth_sessions(Utc::now()).await? != 1 {
         bail!("PG2 session pruning did not remove the single revoked administrator session");
+    }
+
+    let avatars = store
+        .prepare_campaign_deletion(&campaign_id, "PG2 repository probe")
+        .await?
+        .context("PG2 campaign deletion preparation did not find the campaign")?;
+    if avatars != vec!["avatar-probe.png".to_owned()] {
+        bail!("PG2 campaign deletion did not preserve the avatar snapshot: {avatars:?}");
+    }
+    if store
+        .prepare_campaign_deletion(&campaign_id, "PG2 repository probe")
+        .await?
+        != Some(avatars.clone())
+    {
+        bail!("PG2 campaign deletion retry changed the saved avatar snapshot");
+    }
+    if store.finalize_campaign_deletion(&campaign_id).await? {
+        if store.get_campaign(&campaign_id).await?.is_some() {
+            bail!("PG2 campaign deletion left the campaign record behind");
+        }
+    } else {
+        bail!("PG2 campaign deletion finalization did not delete the campaign");
     }
 
     sqlx::query("DELETE FROM campaigns WHERE id = $1")
