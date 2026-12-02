@@ -107,13 +107,12 @@ impl PgStore {
             .execute(&mut *tx)
             .await?
             .rows_affected();
-        let expired = sqlx::query(
-            "DELETE FROM auth_sessions WHERE revoked_at IS NULL AND expires_at <= $1",
-        )
-        .bind(now)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        let expired =
+            sqlx::query("DELETE FROM auth_sessions WHERE revoked_at IS NULL AND expires_at <= $1")
+                .bind(now)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
         tx.commit().await?;
         Ok(revoked + expired)
     }
