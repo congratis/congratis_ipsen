@@ -41,7 +41,7 @@ test.beforeEach(async ({ page }) => {
     }])
   }));
   page.route("**/api/admin/campaigns/*/participants", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }));
   page.route("**/api/campaign", route => route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -89,7 +89,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
   );
   await page.route("**/api/greetings", route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     return route.continue();
   });
@@ -286,7 +286,7 @@ test("participant can submit a greeting only once even after a rapid double clic
 
   await page.route("**/api/greetings", async route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     submissions += 1;
     await new Promise(resolve => setTimeout(resolve, 350));
@@ -317,7 +317,7 @@ test("participant can attach an optional image avatar to a greeting", async ({ p
   let submitted = null;
   await page.route("**/api/greetings", async route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     submitted = route.request().postDataJSON();
     return route.fulfill({
@@ -971,7 +971,7 @@ test("admin campaign size controls enforce the supported participant-count bound
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/events", route =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\\n\\n" })
@@ -1017,7 +1017,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/admin/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
@@ -1116,7 +1116,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
   );
   await page.route("**/api/greetings", route =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/admin/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
