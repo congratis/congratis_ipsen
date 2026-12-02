@@ -543,6 +543,61 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         bail!("PG2 campaign summary did not include the additional participant: {campaign:?}");
     }
 
+    store
+        .add_invitations(
+            &campaign_id,
+            &[(9, format!("{:064x}", 109)), (10, format!("{:064x}", 110))],
+        )
+        .await?;
+
+    let race_created_at = Utc::now();
+    let race_session = NewParticipantSession {
+        id: format!("{:064x}", 1_009),
+        csrf_hash: format!("{:064x}", 2_009),
+        created_at: race_created_at,
+        expires_at: race_created_at + Duration::days(30),
+    };
+    let (race_exchange, race_revoke) = tokio::join!(
+        store.exchange_invitation(&format!("{:064x}", 109), &race_session),
+        store.revoke_invitation(&campaign_id, 9),
+    );
+    let race_exchange = race_exchange?;
+    let race_revoke = race_revoke?;
+    if race_exchange.is_some() == race_revoke {
+        bail!("PG2 revoke/exchange race did not produce exactly one winner");
+    }
+
+    if !store.revoke_invitation(&campaign_id, 10).await? {
+        bail!("PG2 failed to revoke an unused invitation before reissue");
+    }
+    if !store
+        .reissue_invitation(&campaign_id, 10, &format!("{:064x}", 910))
+        .await?
+    {
+        bail!("PG2 failed to reissue a revoked invitation");
+    }
+    if store
+        .exchange_invitation(&format!("{:064x}", 110), &race_session)
+        .await?
+        .is_some()
+    {
+        bail!("PG2 accepted the old token after invitation reissue");
+    }
+    let reissue_created_at = Utc::now();
+    let reissue_session = NewParticipantSession {
+        id: format!("{:064x}", 1_010),
+        csrf_hash: format!("{:064x}", 2_010),
+        created_at: reissue_created_at,
+        expires_at: reissue_created_at + Duration::days(30),
+    };
+    if store
+        .exchange_invitation(&format!("{:064x}", 910), &reissue_session)
+        .await?
+        != Some(10)
+    {
+        bail!("PG2 did not accept the replacement invitation token");
+    }
+
     if store
         .toggle_greeting_like(&campaign_id, 1, 2)
         .await?
