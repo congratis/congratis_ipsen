@@ -437,8 +437,8 @@ pub(crate) async fn load_campaign(state: AppState) {
 #[cfg(test)]
 mod reducer_tests {
     use super::{
-        apply_like, carry_over, merge_greetings, merge_phase_greetings,
-        reconcile_campaigns, should_apply_phase_response, toggled, upsert,
+        apply_like, carry_over, merge_greetings, merge_phase_greetings, reconcile_campaigns,
+        should_apply_phase_response, toggled, upsert,
     };
     use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
 
@@ -485,7 +485,10 @@ mod reducer_tests {
 
         let same_phase = merge_phase_greetings(fetched, stale_voting, true);
         assert_eq!(
-            same_phase.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            same_phase
+                .iter()
+                .map(|item| item.ornament_number)
+                .collect::<Vec<_>>(),
             vec![1, 2]
         );
         assert_eq!(same_phase[0].message, "presentation");
@@ -498,7 +501,10 @@ mod reducer_tests {
         assert!(should_apply_phase_response(Writing, None));
         assert!(should_apply_phase_response(Voting, Some(Writing)));
         assert!(should_apply_phase_response(Presentation, Some(Voting)));
-        assert!(should_apply_phase_response(Presentation, Some(Presentation)));
+        assert!(should_apply_phase_response(
+            Presentation,
+            Some(Presentation)
+        ));
         assert!(!should_apply_phase_response(Voting, Some(Presentation)));
         assert!(!should_apply_phase_response(Writing, Some(Voting)));
     }
