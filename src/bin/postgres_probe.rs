@@ -152,6 +152,27 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
 
     expect_sqlstate(
         &mut tx,
+        "revoked_after_activation",
+        "INSERT INTO invitations
+            (campaign_id, slot_number, token_hash, activated_at, revoked_at)
+         VALUES ('pg1-schema-probe', 3, repeat('f', 64), now(), now())",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
+        "session_expiry_before_creation",
+        "INSERT INTO auth_sessions
+            (id, role, admin_subject, csrf_hash, created_at, expires_at)
+         VALUES
+            (repeat('e', 64), 'admin', 'admin', repeat('f', 64), now(), now() - interval '1 second')",
+        "23514",
+    )
+    .await?;
+
+    expect_sqlstate(
+        &mut tx,
         "incomplete_session",
         "INSERT INTO auth_sessions
             (id, role, campaign_id, participant_number, csrf_hash, expires_at)
@@ -179,6 +200,33 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
     .execute(&mut *tx)
     .await?;
 
+    sqlx::query(
+        "INSERT INTO auth_sessions
+            (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at)
+         VALUES
+            (repeat('1', 64), 'participant', 'pg1-schema-probe', 2,
+             repeat('2', 64), now(), now() + interval '1 day')",
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO auth_sessions
+            (id, role, admin_subject, csrf_hash, created_at, expires_at)
+         VALUES
+            (repeat('3', 64), 'admin', 'admin', repeat('4', 64),
+             now(), now() + interval '1 day')",
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO event_outbox (campaign_id, event_type, payload)
+         VALUES ('pg1-schema-probe', 'probe', '{}'::jsonb)",
+    )
+    .execute(&mut *tx)
+    .await?;
+
     let valid_like_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM greeting_likes
          WHERE campaign_id = 'pg1-schema-probe' AND target_number = 1 AND voter_number = 2",
@@ -196,6 +244,51 @@ async fn verify_transactional_constraints(pool: &sqlx::PgPool) -> Result<()> {
         "23505",
     )
     .await?;
+
+    sqlx::query(
+        "DELETE FROM invitations
+         WHERE campaign_id = 'pg1-schema-probe' AND slot_number = 2",
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    let invitation_cascade_counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+            (SELECT count(*) FROM greetings WHERE campaign_id = 'pg1-schema-probe' AND slot_number = 2),
+            (SELECT count(*) FROM auth_sessions WHERE id = repeat('1', 64)),
+            (SELECT count(*) FROM greeting_likes WHERE campaign_id = 'pg1-schema-probe' AND voter_number = 2)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if invitation_cascade_counts != (0, 0, 0) {
+        bail!("invitation cascade failed to remove greeting/session/voter-like: {invitation_cascade_counts:?}");
+    }
+
+    let admin_session_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM auth_sessions WHERE id = repeat('3', 64)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if admin_session_count != 1 {
+        bail!("campaign-scoped invitation deletion unexpectedly removed an admin session");
+    }
+
+    sqlx::query("DELETE FROM campaigns WHERE id = 'pg1-schema-probe'")
+        .execute(&mut *tx)
+        .await?;
+
+    let campaign_cascade_counts: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT
+            (SELECT count(*) FROM invitations WHERE campaign_id = 'pg1-schema-probe'),
+            (SELECT count(*) FROM greetings WHERE campaign_id = 'pg1-schema-probe'),
+            (SELECT count(*) FROM greeting_likes WHERE campaign_id = 'pg1-schema-probe'),
+            (SELECT count(*) FROM event_outbox WHERE campaign_id = 'pg1-schema-probe')",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if campaign_cascade_counts != (0, 0, 0, 0) {
+        bail!("campaign cascade failed to remove dependent rows: {campaign_cascade_counts:?}");
+    }
 
     tx.rollback().await?;
     Ok(())
