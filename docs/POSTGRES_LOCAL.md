@@ -85,6 +85,7 @@ Do not run the migration binary automatically from application startup or
 from every application replica. Schema changes remain an explicit deployment
 operation so application startup cannot race multiple migration runners.
 
-PG1 does not yet connect the production application to PostgreSQL, change the
-existing Store implementation, or replace RethinkDB. Those changes belong to
-later, separately reviewed migration stages.
+The main Compose stack uses the `migrate` one-shot service before starting the
+application. The standalone development Compose file remains useful for
+repository work and probe runs. Production deployment is a separate operation
+and is not performed by these local instructions.

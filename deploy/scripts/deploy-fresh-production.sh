@@ -26,11 +26,11 @@ if [[ "$(git remote get-url origin)" != "git@github.com:congratis/congratis_ipse
   exit 1
 fi
 
-if ! grep -Eq '^DOMAIN=["']?congratis[.]online["']?$' .env \
-  || ! grep -Eq '^TLS_MODE=["']?globalsign["']?$' .env \
-  || ! grep -Eq '^PUBLIC_BASE_URL=["']?https://congratis[.]online["']?$' .env \
-  || ! grep -Eq '^COOKIE_SECURE=["']?true["']?$' .env \
-  || ! grep -Eq '^POSTGRES_DB=["']?congratis["']?$' .env \
+if ! grep -Fxq 'DOMAIN=congratis.online' .env \
+  || ! grep -Fxq 'TLS_MODE=globalsign' .env \
+  || ! grep -Fxq 'PUBLIC_BASE_URL=https://congratis.online' .env \
+  || ! grep -Fxq 'COOKIE_SECURE=true' .env \
+  || ! grep -Fxq 'POSTGRES_DB=congratis' .env \
   || ! grep -Eq '^POSTGRES_USER=.+$' .env \
   || ! grep -Eq '^POSTGRES_PASSWORD=.+$' .env \
   || ! grep -Eq '^DATABASE_URL=postgres://.+@postgres:5432/congratis([?].*)?$' .env; then
@@ -76,7 +76,7 @@ done
 
 echo "Waiting for the SQLx migration service..."
 for attempt in $(seq 1 60); do
-  migrate_id="$(docker compose ps -q migrate)"
+  migrate_id="$(docker compose ps -aq migrate)"
   if [[ -n "$migrate_id" ]]; then
     state="$(docker inspect --format '{{.State.Status}}' "$migrate_id" 2>/dev/null || true)"
     exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$migrate_id" 2>/dev/null || true)"
