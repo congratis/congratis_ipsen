@@ -607,13 +607,7 @@ impl PgStore {
                 "avatar_filename": avatar_filename,
                 "message": message,
             });
-            super::outbox::enqueue_outbox_event(
-                &mut tx,
-                campaign_id,
-                "greeting",
-                payload,
-            )
-            .await?;
+            super::outbox::enqueue_outbox_event(&mut tx, campaign_id, "greeting", payload).await?;
         }
 
         tx.commit().await?;
