@@ -148,7 +148,15 @@ pub(crate) async fn toggle_greeting_like(
             "Некорректная учётная запись участника",
         )
     })?;
-    if uuid::Uuid::parse_str(&public_id).is_err() {
+    let valid_public_id = public_id.len() == 36
+        && public_id
+            .bytes()
+            .enumerate()
+            .all(|(index, byte)| match index {
+                8 | 13 | 18 | 23 => byte == b'-',
+                _ => byte.is_ascii_hexdigit(),
+            });
+    if !valid_public_id {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Некорректный идентификатор поздравления",
