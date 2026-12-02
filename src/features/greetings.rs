@@ -86,7 +86,7 @@ pub(crate) async fn toggle_greeting_like(
     let campaign_id = session
         .campaign_id
         .as_deref()
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
+        .unwrap_or(LEGACY_CAMPAIGN_ID);
     let Some((liked, like_count)) = state.store.toggle_greeting_like(campaign_id, voter_number, target_number).await.map_err(|error| {
         tracing::error!(?error, campaign_id = %campaign_id, target_number, "greeting like toggle failed");
         ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось сохранить отметку «Нравится»")
@@ -230,7 +230,7 @@ pub(crate) async fn submit(
     let campaign_id = session
         .campaign_id
         .as_deref()
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
+        .unwrap_or(LEGACY_CAMPAIGN_ID);
     let claimed = match state
         .store
         .submit_greeting(
