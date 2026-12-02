@@ -1,6 +1,5 @@
 //! Вкладки ленты поздравлений и рейтинга по лайкам.
 
-use super::own_ornament;
 use crate::data::toggle_greeting_like;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
@@ -13,7 +12,7 @@ const FEED_TABS: [(bool, &str); 1] = [(false, "Лента")];
 /// Вкладки «Лента» и «Топ ♥». Список рейтинга сортируется на клиенте.
 pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     let state = state.clone();
-    let own = own_ornament(user);
+    let _ = user;
     let top_tab = Mutable::new(false);
     html!("section", {
         .class(styles::feed_section())
@@ -49,7 +48,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                 html!("div", {
                     .class(styles::feed_items())
                     .children(items.into_iter()
-                        .map(|greeting| greeting_card(&state, greeting, own, top))
+                        .map(|greeting| greeting_card(&state, greeting, top))
                         .collect::<Vec<_>>())
                 })
             })
@@ -57,9 +56,9 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     })
 }
 
-fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bool) -> Dom {
+fn greeting_card(state: &AppState, greeting: Greeting, top: bool) -> Dom {
     let is_own = greeting.is_mine;
-    let can_like = own.is_some() && !is_own;
+    let can_like = greeting.can_like;
     let label = if greeting.display_name.is_empty() { "Открыть поздравление".to_owned() } else { format!("Открыть поздравление от {}", greeting.display_name) };
     html!("article", {
         .class(styles::feed_card())
@@ -89,7 +88,7 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
             .attr("type", "button")
             .attr("aria-label", &format!("{}Нравится", if greeting.liked_by_me { "Убрать отметку. " } else { "" }))
             .attr("title", if is_own { "Своё поздравление нельзя лайкнуть" } else if !can_like { "Лайки доступны участникам" } else { "Нравится" })
-            .apply_if(!can_like, |builder| builder.attr("disabled", ""))
+            .apply_if(!can_like, |builder| builder.attr("hidden", "").attr("disabled", ""))
             .class(styles::feed_like_button())
             .style_signal("color", state.greetings.signal_ref({
                 let number = greeting.ornament_number;
