@@ -57,12 +57,11 @@ impl PgStore {
             return Ok(None);
         };
 
-        let campaign: Option<(String, String)> = sqlx::query_as(
-            "SELECT status, phase FROM campaigns WHERE id = $1 FOR SHARE",
-        )
-        .bind(&campaign_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let campaign: Option<(String, String)> =
+            sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR SHARE")
+                .bind(&campaign_id)
+                .fetch_optional(&mut *tx)
+                .await?;
 
         if !matches!(campaign, Some((ref status, ref phase)) if status == "active" && phase == "writing")
         {
