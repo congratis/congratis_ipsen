@@ -605,7 +605,10 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
                 .bind(recovered.id)
                 .execute(pool)
                 .await?;
-            if !outbox_dispatcher.dispatch_pending_once(&outbox_sender).await? {
+            if !outbox_dispatcher
+                .dispatch_pending_once(&outbox_sender)
+                .await?
+            {
                 bail!("outbox dispatcher did not replay an unmarked event");
             }
             let duplicate = outbox_receiver.recv().await?;
