@@ -134,7 +134,11 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/congratis_ci?sslmode=disable
         run: cargo run --locked --bin postgres-probe
-      - name: Run HTTP and runtime integration tests against PostgreSQL 18
+      - name: Run PostgreSQL library integration tests against PostgreSQL 18
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/congratis_ci?sslmode=disable
+        run: cargo test --locked --lib -- --ignored
+      - name: Run HTTP runtime integration tests against PostgreSQL 18
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/congratis_ci?sslmode=disable
         run: cargo test --locked --bin christmas-greetings -- --ignored
