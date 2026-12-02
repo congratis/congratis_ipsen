@@ -122,6 +122,12 @@ fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
         submitted.saturating_mul(100) / total
     };
     let remaining = MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
+    let readiness_text = if ready {
+        "Минимум для перехода к голосованию достигнут: 3 поздравления.".to_owned()
+    } else {
+        format!("Для перехода к голосованию нужно ещё {remaining} поздравления (минимум — 3).")
+    };
+    let readiness_color = if ready { "#bfe0c5" } else { "#f2d98f" };
     html!("section", {
         .class(styles::adm_kpi())
         .attr("data-testid", "admin-writing-phase-panel")
@@ -166,14 +172,10 @@ fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
         .child(html!("p", {
             .style("margin", "0")
             .style("font-size", "13px")
-            .style("color", if ready { "#bfe0c5" } else { "#f2d98f" })
+            .style("color", readiness_color)
             .attr("role", "status")
             .attr("data-testid", "admin-writing-readiness")
-            .text(if ready {
-                "Минимум для перехода к голосованию достигнут: 3 поздравления."
-            } else {
-                &format!("Для перехода к голосованию нужно ещё {remaining} поздравления (минимум — 3).")
-            })
+            .text(&readiness_text)
         }))
         .child(html!("p", {
             .class(styles::muted())
