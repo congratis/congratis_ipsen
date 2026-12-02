@@ -19,6 +19,16 @@ pub(crate) async fn leaderboard(
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<LeaderboardEntry>>, ApiError> {
     let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign = state.store.get_campaign(campaign_id).await.map_err(|error| {
+        tracing::error!(?error, campaign_id = %campaign_id, "leaderboard phase lookup failed");
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить кампанию")
+    })?;
+    let Some(campaign) = campaign else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"));
+    };
+    if campaign.phase != "presentation" {
+        return Err(ApiError::new(StatusCode::CONFLICT, "Рейтинг доступен только во время презентации"));
+    }
     let mut entries: Vec<LeaderboardEntry> = state
         .store
         .list_campaign_greetings(campaign_id, None)
