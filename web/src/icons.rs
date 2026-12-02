@@ -20,7 +20,6 @@ pub(crate) enum Icon {
     Next,
     Volume,
     Mute,
-    Heart,
     /// Used by the upcoming anonymous voting card controls.
     #[allow(dead_code)]
     HeartOutline,
@@ -28,14 +27,13 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Icon; 8] = [
+    pub(crate) const ALL: [Icon; 7] = [
         Icon::Play,
         Icon::Pause,
         Icon::Prev,
         Icon::Next,
         Icon::Volume,
         Icon::Mute,
-        Icon::Heart,
         Icon::HeartOutline,
     ];
 
@@ -48,7 +46,6 @@ impl Icon {
             Icon::Next => "next",
             Icon::Volume => "volume",
             Icon::Mute => "mute",
-            Icon::Heart => "heart",
             Icon::HeartOutline => "heart-outline",
         }
     }
@@ -61,7 +58,6 @@ impl Icon {
             Icon::Next => NEXT,
             Icon::Volume => VOLUME,
             Icon::Mute => MUTE,
-            Icon::Heart => HEART,
             Icon::HeartOutline => HEART_OUTLINE,
         }
     }
@@ -107,7 +103,6 @@ const VOLUME: &[Shape] = &[
     stroke("M18 6.5a8 8 0 0 1 0 11", "1.8"),
 ];
 const MUTE: &[Shape] = &[fill(SPEAKER), stroke("M16 9.5l5 5M21 9.5l-5 5", "1.8")];
-const HEART: &[Shape] = &[fill(HEART_PATH)];
 const HEART_OUTLINE: &[Shape] = &[stroke(HEART_PATH, "2")];
 
 fn shape_dom(shape: &Shape) -> Dom {
