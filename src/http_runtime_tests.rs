@@ -154,6 +154,97 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     assert_eq!(me_body["role"], "participant");
     assert_eq!(me_body["csrf_token"], csrf);
 
+    let submit_without_csrf = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "surname": "Иванов",
+                        "first_name": "Иван",
+                        "message": "С Новым годом!"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(submit_without_csrf.status(), StatusCode::FORBIDDEN);
+
+    let submit = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies)
+                .header("x-csrf-token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "surname": " Иванов ",
+                        "first_name": " Иван ",
+                        "message": " С Новым годом! "
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(submit.status(), StatusCode::CREATED);
+    assert_eq!(
+        response_json(submit).await,
+        json!({"message": "Поздравление сохранено", "ornament_number": 1})
+    );
+
+    let duplicate_submit = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies)
+                .header("x-csrf-token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "surname": "Иванов",
+                        "first_name": "Иван",
+                        "message": "Вторая попытка"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(duplicate_submit.status(), StatusCode::CONFLICT);
+
+    let greetings = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/greetings")
+                .header(header::COOKIE, &cookies)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(greetings.status(), StatusCode::OK);
+    let greetings_body = response_json(greetings).await;
+    assert_eq!(greetings_body.as_array().unwrap().len(), 1);
+    assert_eq!(greetings_body[0]["ornament_number"], 1);
+    assert_eq!(greetings_body[0]["surname"], "Иванов");
+    assert_eq!(greetings_body[0]["first_name"], "Иван");
+    assert_eq!(greetings_body[0]["message"], "С Новым годом!");
+
     let missing_csrf = router
         .clone()
         .oneshot(
