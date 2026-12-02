@@ -84,7 +84,6 @@ pub mod greetings {
         pub liked: bool,
         pub like_count: usize,
     }
-
 }
 
 pub mod campaigns {
