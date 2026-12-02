@@ -90,7 +90,10 @@ fn should_apply_phase_response(
         CampaignPhase::Voting => 1,
         CampaignPhase::Presentation => 2,
     };
-    current.map_or(true, |current| rank(incoming) >= rank(current))
+    match current {
+        None => true,
+        Some(current) => rank(incoming) >= rank(current),
+    }
 }
 
 /// Переносит выбранные realtime-поля со старого снимка на соответствующие свежие записи.
