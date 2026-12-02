@@ -133,7 +133,7 @@ pub(crate) async fn toggle_greeting_like(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
-    axum::extract::Path(target_number): axum::extract::Path<i16>,
+    axum::extract::Path(public_id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     if session.role != "participant" {
         return Err(ApiError::new(
@@ -148,21 +148,32 @@ pub(crate) async fn toggle_greeting_like(
             "Некорректная учётная запись участника",
         )
     })?;
-    if !(1..=35).contains(&target_number) {
+    if uuid::Uuid::parse_str(&public_id).is_err() {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "Некорректный номер поздравления",
+            "Некорректный идентификатор поздравления",
         ));
     }
     let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
-    let Some((liked, like_count)) = state.store.toggle_greeting_like(campaign_id, voter_number, target_number).await.map_err(|error| {
-        tracing::error!(?error, campaign_id = %campaign_id, target_number, "greeting like toggle failed");
+    let target_number = state
+        .store
+        .greeting_slot_by_public_id(campaign_id, &public_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "greeting ID lookup failed");
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось найти поздравление")
+        })?;
+    let Some(target_number) = target_number else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Поздравление не найдено"));
+    };
+    let Some((liked, _like_count)) = state.store.toggle_greeting_like(campaign_id, voter_number, target_number).await.map_err(|error| {
+        tracing::error!(?error, campaign_id = %campaign_id, "greeting like toggle failed");
         ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось сохранить отметку «Нравится»")
     })? else {
         return Err(ApiError::new(StatusCode::CONFLICT, "Нельзя отметить собственное или неопубликованное поздравление"));
     };
     Ok(Json(
-        serde_json::json!({"liked": liked, "like_count": like_count}),
+        serde_json::json!({"liked": liked}),
     ))
 }
 
