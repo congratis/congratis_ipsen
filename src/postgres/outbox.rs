@@ -126,23 +126,36 @@ impl PgOutboxDispatcher {
     }
 
     pub async fn run(self, events: broadcast::Sender<PgOutboxEvent>) -> Result<()> {
-        let mut listener = PgListener::connect_with(&self.pool)
-            .await
-            .context("connecting PostgreSQL outbox listener")?;
-        listener
-            .listen(OUTBOX_CHANNEL)
-            .await
-            .context("subscribing to PostgreSQL outbox notifications")?;
+        // LISTEN/NOTIFY is an optimization, not a dependency. If it cannot be
+        // established or later disconnects, ordered polling continues to drain
+        // the durable outbox without dropping committed events.
+        let mut listener = match PgListener::connect_with(&self.pool).await {
+            Ok(mut listener) => match listener.listen(OUTBOX_CHANNEL).await {
+                Ok(()) => Some(listener),
+                Err(error) => {
+                    tracing::warn!(?error, "PostgreSQL outbox LISTEN failed; using polling fallback");
+                    None
+                }
+            },
+            Err(error) => {
+                tracing::warn!(?error, "PostgreSQL outbox listener unavailable; using polling fallback");
+                None
+            }
+        };
 
         let mut poll = tokio::time::interval(self.poll_interval);
         loop {
-            tokio::select! {
-                _ = poll.tick() => {}
-                notification = listener.recv() => {
-                    if let Err(error) = notification {
-                        tracing::warn!(?error, "PostgreSQL outbox listener receive failed; periodic polling remains active");
-                    }
+            if let Some(active_listener) = listener.as_mut() {
+                let receive_error = tokio::select! {
+                    _ = poll.tick() => None,
+                    notification = active_listener.recv() => notification.err(),
+                };
+                if let Some(error) = receive_error {
+                    tracing::warn!(?error, "PostgreSQL outbox listener disconnected; switching to polling fallback");
+                    listener = None;
                 }
+            } else {
+                poll.tick().await;
             }
 
             loop {
