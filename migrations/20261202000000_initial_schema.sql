@@ -55,12 +55,14 @@ CREATE TABLE auth_sessions (
     CONSTRAINT auth_sessions_scope_check CHECK (
         (role = 'admin'
             AND admin_subject IS NOT NULL
+            AND btrim(admin_subject) <> ''
             AND campaign_id IS NULL
             AND participant_number IS NULL)
         OR
         (role = 'participant'
             AND admin_subject IS NULL
             AND campaign_id IS NOT NULL
+            AND participant_number IS NOT NULL
             AND participant_number BETWEEN 1 AND 35)
     ),
     CONSTRAINT auth_sessions_invitation_fk
