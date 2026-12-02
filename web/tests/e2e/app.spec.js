@@ -246,7 +246,7 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
 });
 
 
-test("phase_changed realtime event switches the participant from writing to voting", async ({ page }) => {
+test("phase_changed realtime event switches the participant through all three phases", async ({ page }) => {
   await page.addInitScript(() => {
     class MockEventSource {
       static instances = [];
@@ -284,11 +284,16 @@ test("phase_changed realtime event switches the participant from writing to voti
     contentType: "application/json",
     body: JSON.stringify(phase === "writing"
       ? writingResponse([])
-      : votingResponse([
-        { id: "30000000-0000-4000-8000-000000000001", ornament_number: 1, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
-        { id: "30000000-0000-4000-8000-000000000002", ornament_number: 2, message: "Счастья!", is_mine: true, liked_by_me: false, can_like: false },
-        { id: "30000000-0000-4000-8000-000000000003", ornament_number: 3, message: "Радости!", is_mine: false, liked_by_me: false, can_like: true }
-      ]))
+      : phase === "voting"
+        ? votingResponse([
+          { id: "30000000-0000-4000-8000-000000000001", ornament_number: 1, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
+          { id: "30000000-0000-4000-8000-000000000002", ornament_number: 2, message: "Счастья!", is_mine: true, liked_by_me: false, can_like: false },
+          { id: "30000000-0000-4000-8000-000000000003", ornament_number: 3, message: "Радости!", is_mine: false, liked_by_me: false, can_like: true }
+        ])
+        : presentationResponse([
+          { ornament_number: 1, display_name: "Анна", message: "Мира и добра!", like_count: 2 },
+          { ornament_number: 2, display_name: "Борис", message: "Счастья!", like_count: 1 }
+        ]))
   }));
 
   await page.goto("/#invite=valid-invite-token");
@@ -299,6 +304,13 @@ test("phase_changed realtime event switches the participant from writing to voti
   await expect(page.locator("main[data-phase=voting]")).toBeVisible();
   await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
   await expect(page.locator("[data-testid=writing-panel]")).toHaveCount(0);
+
+  phase = "presentation";
+  await page.evaluate(() => window.__emitCongratisEvent("phase_changed"));
+  await expect(page.locator("main[data-phase=presentation]")).toBeVisible();
+  await expect(page.locator("[data-testid=presentation-panel]")).toBeVisible();
+  await expect(page.locator("[data-testid=voting-panel]")).toHaveCount(0);
+  await expect(page.locator("[data-testid=presentation-ready-count]")).toContainText("2 поздравлений");
 });
 
 test("voting enforces the personal like budget and still allows unliking", async ({ page }) => {
@@ -1169,7 +1181,10 @@ test("presentation phase shows results without exposing voting controls", async 
   );
 
   await page.goto("/#invite=valid-invite-token");
-  await page.getByRole("button", { name: "Презентация" }).click();
+  await expect(page.locator("[data-testid=presentation-panel]")).toBeVisible();
+  await expect(page.locator("[data-testid=greeting-feed]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Начать презентацию" }).click();
   const dialog = page.getByRole("dialog", { name: "Анна" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
