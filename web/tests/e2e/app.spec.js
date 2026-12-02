@@ -286,7 +286,7 @@ test("participant can submit a greeting only once even after a rapid double clic
 
   await page.route("**/api/greetings", async route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }) });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
     }
     submissions += 1;
     await new Promise(resolve => setTimeout(resolve, 350));
