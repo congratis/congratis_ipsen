@@ -1,8 +1,9 @@
 # Local PostgreSQL development
 
-PG1 adds PostgreSQL as a development/test dependency without changing the
-application's production runtime. The application continues to use RethinkDB
-until the separately reviewed PG4 cutover.
+The application runtime uses PostgreSQL 18 through SQLx and `PgStore`. The
+main `docker-compose.yml` starts PostgreSQL, applies migrations through the
+one-shot `migrate` service, then starts the app and Nginx. This guide describes
+the smaller PostgreSQL-only development stack for migration and repository work.
 
 ## Start a clean local PostgreSQL 18 instance
 
@@ -33,10 +34,9 @@ cargo run --locked --bin postgres-migrate
 cargo run --locked --bin postgres-probe
 ```
 
-The probe verifies PostgreSQL 18.x, all required tables, the latest embedded
-SQLx migration, and representative relational constraints inside a rolled-back
-transaction. A successful probe is the readiness check for this standalone
-PostgreSQL foundation.
+The probe verifies PostgreSQL 18.x, required tables, migration state,
+repository transactions, invitation/session behavior, likes, campaign deletion
+and transactional outbox delivery.
 
 ## Stop the local database
 
@@ -49,8 +49,8 @@ development database and recreate it from migrations, use
 `docker compose -f deploy/docker-compose.postgres.yml down --volumes`.
 This command affects only the volume declared by this development Compose file.
 
-No production Compose service, secret, database volume, or running application
-is changed by these instructions.
+These instructions affect only the local development database volume. They do
+not deploy or change the production VPS.
 
 
 ## Connection configuration and ownership
@@ -69,9 +69,10 @@ SQLx migration before it is returned to a caller.
 
 The migration command is deliberately separate from the reusable pool:
 `postgres-migrate` opens a one-connection pool and applies the embedded,
-versioned migrations. It is the only PG1 command that changes the schema.
-`postgres-probe` is read/verification-only apart from its constraint checks,
-which run inside a transaction that is always rolled back.
+versioned migrations. The `postgres-probe` binary is a mutating integration
+probe: it creates uniquely named campaigns, sessions and outbox records while
+checking constraints and repository behavior. Run it only against a disposable
+database; it may leave test rows behind.
 
 Recommended local sequence:
 
@@ -85,6 +86,7 @@ Do not run the migration binary automatically from application startup or
 from every application replica. Schema changes remain an explicit deployment
 operation so application startup cannot race multiple migration runners.
 
-PG1 does not yet connect the production application to PostgreSQL, change the
-existing Store implementation, or replace RethinkDB. Those changes belong to
-later, separately reviewed migration stages.
+The main Compose stack uses the `migrate` one-shot service before starting the
+application. The standalone development Compose file remains useful for
+repository work and probe runs. Production deployment is a separate operation
+and is not performed by these local instructions.

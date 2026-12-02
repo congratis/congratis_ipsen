@@ -3,7 +3,7 @@
 **Current implementation branch:** `main`  
 **Frontend stack:** Rust, Dominator, WebAssembly, Rollup  
 **Backend stack (target):** Rust, Axum, PostgreSQL 18.x, SQLx, Docker Compose, Nginx  
-**Current storage (temporary):** RethinkDB 2.4.4; scheduled for removal after PostgreSQL cutover  
+**Application storage:** PostgreSQL 18 via SQLx. The existing production VPS remains unchanged until a separately approved deployment.  
 **Deployment target:** Ubuntu 26.04 LTS (Resolute)  
 **Production domain:** `congratis.online`
 
@@ -26,9 +26,9 @@ Congratis is an interactive New Year greeting experience. An organizer creates a
 | Candy-cane progress and SSE | Implemented | API snapshot, reconnect reconciliation and live updates |
 | Presentation and Jingle Bells | Implemented | Controls, silent fallback, reduced-motion handling and attribution |
 | Administration UI | Implemented | Login, named campaign creation, campaign list, participant management, invitation add/reissue/revoke and exact-name deletion |
-| Multi-campaign isolation | Implemented | Campaign-scoped invitations, greetings, participant sessions and SSE; RethinkDB integration test verifies cross-campaign isolation and deletion |
+| Multi-campaign isolation | Implemented | Campaign-scoped invitations, greetings, participant sessions and SSE; PostgreSQL probe verifies isolation and retryable deletion |
 | Dialog keyboard accessibility | Implemented | Native modal focus trap, initial focus, Escape/close, focus restoration and draft preservation covered by Playwright |
-| Production CI validation | Passed on current main baseline | Full Docker stack, Nginx bootstrap/TLS checks and real backend HTTP smoke test |
+| Focused Rust + PostgreSQL CI | Passed on PG4 branch | Rust check, Clippy, workspace tests, rustfmt, PostgreSQL 18 migrations and repository/outbox probe; Docker/production smoke remains pending |
 | Live VPS deployment | Not yet verified | Deliberately not executed during repository development; requires separate authorization for production operations |
 
 ## 1. Frontend audit and stabilization
@@ -156,7 +156,7 @@ There are no legacy campaigns or user data that need to be preserved. This is th
   - Completed the Store-contract comparison. PostgreSQL intentionally combines RethinkDB's separate `activate_invitation` + `create_auth_session` into atomic `exchange_invitation`; `claim_greeting` maps to `submit_greeting`; legacy invitation bootstrap maps to atomic campaign-plus-invitations creation; ornament reads map to typed invitation/participant/greeting projections; and multi-step campaign cleanup maps to `prepare_campaign_deletion` + `finalize_campaign_deletion`. These are semantic replacements, not missing operations.
   - Multi-row operations use transactions. Campaign rows are locked before invitation rows; voter invitation rows serialize each participant's like budget. Greeting submission and invitation exchange commit all related rows atomically. Conditional updates and constraints protect one-time invitations, one greeting per participant, unique likes and session scope.
   - PostgreSQL 18 probe covers campaign/read projections, invitation single-use and batch extension, duplicate greeting rejection, session lifecycle/pruning, voting-phase enforcement, concurrent revoke-vs-exchange (exactly one winner), token reissue, parallel likes from one voter (exactly five accepted), retryable deletion/avatar snapshot, and phase-update serialization behind an in-flight campaign `FOR SHARE` lock.
-  - The HTTP handlers and `AppState` deliberately continue to use the existing RethinkDB `Store`. Introducing a generic runtime adapter now would move the application cutover into PG2; the adapter/wiring and RethinkDB removal remain PG4, where all runtime paths can switch atomically. No dual-write or production changes are introduced.
+  - PG2 repository implementation remains independently testable. The application-facing wiring and atomic runtime cutover are implemented in PG4; no dual-write or production changes are introduced.
   - PG2 is complete. Preserve the existing API contracts; phase-transition business logic and outbox delivery remain later stages.
 
 - [x] **PG3 — realtime, presence and event delivery.**
@@ -167,16 +167,17 @@ There are no legacy campaigns or user data that need to be preserved. This is th
   - [x] Extend the PostgreSQL 18 probe for rollback/no-notify, committed notification, payload preservation, SSE envelope, campaign scoping, dispatch marking, no repeat after marking, polling recovery when NOTIFY is missed, and stable-ID replay across the crash window.
   - [x] Preserve process-local presence and existing WebSocket heartbeat behavior; extract and test the 30-second activity-expiry rule, including the exact boundary and disconnected participants.
   - [x] Retain the existing Playwright scenario `SSE reconnect reconciles greetings and campaign progress after a dropped connection`; reconnect continues to reconcile from API snapshots.
-  - The PostgreSQL dispatcher is ready for the application SSE route. Wire it during PG4's atomic runtime cutover; do not dual-run two authoritative event sources.
+  - The PostgreSQL dispatcher is wired into the application SSE route in PG4. Do not dual-run two authoritative event sources.
   - Keep payloads campaign-scoped and privacy-safe. Do not add Redis unless a measured multi-instance requirement demonstrates PostgreSQL is insufficient.
 
-- [ ] **PG4 — application cutover and RethinkDB removal.**
-  - Switch all runtime paths, background jobs, tests and operational scripts to PostgreSQL.
-  - Remove RethinkDB dependencies, changefeeds, configuration, Docker services, probes and documentation.
-  - Verify a clean install from an empty database using only committed migrations.
-  - Verify all existing application flows and admin operations against PostgreSQL.
-  - Ensure there is one authoritative database and no dual-write or silent fallback path.
-  - This stage changes repository/runtime configuration only; live production cutover remains separately authorized.
+- [x] **PG4 — application runtime cutover and RethinkDB code removal (final verification in progress).**
+  - [x] Switch all runtime paths, background jobs and application-facing services to PostgreSQL; no dual-write or silent fallback.
+  - [x] Wire transactional outbox events into the application SSE route, with ordered polling fallback when LISTEN/NOTIFY is unavailable.
+  - [x] Remove RethinkDB dependencies, Store implementation, changefeeds, binaries and RethinkDB integration tests.
+  - [x] Switch Docker Compose and Docker image to PostgreSQL 18 with a one-shot SQLx migration service.
+  - [x] Update deployment scripts, API smoke-test wording and deployment documentation for PostgreSQL.
+  - [ ] Verify Docker/Compose configuration and all application flows against the final branch.
+  - [x] Keep the existing production deployment untouched; live deployment remains separately authorized.
 
 - [ ] **PG5 — hardening and migration completion.**
   - Run concurrency and failure-injection tests for invitations, greeting submission, likes, campaign deletion and SSE delivery.

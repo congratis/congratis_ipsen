@@ -3,6 +3,7 @@
 use crate::api::{get_json, post_json, ApiError};
 use crate::avatars::preload_avatar_images;
 use crate::models::{CampaignAdminItem, CampaignSummary, LikeResponse, Participant};
+use congratis_api_types::greetings::GreetingsResponse;
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
@@ -116,7 +117,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     });
 
     let result = post_json::<LikeResponse>(
-        &format!("/api/greetings/{ornament_number}/like"),
+        &format!("/api/greetings/{}/like", previous.id),
         &serde_json::json!({}),
         Some(&csrf),
     )
@@ -127,10 +128,6 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
             update_greeting(&state, ornament_number, |greeting| {
                 greeting.like_count = response.like_count;
                 greeting.liked_by_me = response.liked;
-            });
-            let leaderboard_state = state.clone();
-            spawn_local(async move {
-                refresh_leaderboard(leaderboard_state).await;
             });
         }
         None => {
@@ -153,9 +150,60 @@ pub(crate) async fn refresh_leaderboard(state: AppState) {
 }
 
 pub(crate) async fn load_greetings(state: AppState) {
-    let result = get_json::<Vec<Greeting>>("/api/greetings").await;
-    if let Some(items) = report(&state, "Не удалось загрузить поздравления", result)
+    let result = get_json::<GreetingsResponse>("/api/greetings").await;
+    if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
+        let is_presentation = matches!(&response, GreetingsResponse::Presentation { .. });
+        let items: Vec<Greeting> = match response {
+            GreetingsResponse::Writing { items } => items
+                .into_iter()
+                .map(|item| Greeting {
+                    id: item.id,
+                    ornament_number: item.ornament_number,
+                    display_name: String::new(),
+                    surname: String::new(),
+                    first_name: String::new(),
+                    avatar_url: None,
+                    message: item.message,
+                    like_count: 0,
+                    liked_by_me: false,
+                    is_mine: item.is_mine,
+                    can_like: false,
+                })
+                .collect(),
+            GreetingsResponse::Voting { items } => items
+                .into_iter()
+                .map(|item| Greeting {
+                    id: item.id,
+                    ornament_number: item.ornament_number,
+                    display_name: String::new(),
+                    surname: String::new(),
+                    first_name: String::new(),
+                    avatar_url: None,
+                    message: item.message,
+                    like_count: 0,
+                    liked_by_me: item.liked_by_me,
+                    is_mine: item.is_mine,
+                    can_like: item.can_like,
+                })
+                .collect(),
+            GreetingsResponse::Presentation { items } => items
+                .into_iter()
+                .map(|item| Greeting {
+                    id: item.id,
+                    ornament_number: item.ornament_number,
+                    display_name: item.author.display_name,
+                    surname: item.author.surname,
+                    first_name: item.author.first_name,
+                    avatar_url: item.author.avatar_url,
+                    message: item.message,
+                    like_count: item.like_count,
+                    liked_by_me: false,
+                    is_mine: false,
+                    can_like: false,
+                })
+                .collect(),
+        };
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
         let items = merge_greetings(items, state.greetings.get_cloned());
@@ -163,6 +211,9 @@ pub(crate) async fn load_greetings(state: AppState) {
         // Start image requests before the participant opens a filled ornament.
         preload_avatar_images(&items);
         state.greetings.set(items);
+        if is_presentation {
+            refresh_leaderboard(state.clone()).await;
+        }
     }
 }
 
@@ -346,6 +397,7 @@ mod reducer_tests {
 
     fn greeting(number: i16, message: &str) -> Greeting {
         Greeting {
+            id: format!("test-greeting-{number}"),
             ornament_number: number,
             display_name: format!("Participant {number}"),
             surname: String::new(),
@@ -354,6 +406,8 @@ mod reducer_tests {
             message: message.to_owned(),
             like_count: 0,
             liked_by_me: false,
+            is_mine: false,
+            can_like: false,
         }
     }
 

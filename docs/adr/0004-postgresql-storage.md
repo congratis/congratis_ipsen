@@ -6,6 +6,10 @@
 - **Supersedes:** storage-engine decisions in ADR 0003 and the RethinkDB target decisions in `docs/ADR-RETHINKDB-REALTIME.md`
 - **Related:** ADR 0001 (campaign phases), ADR 0002 (Rust workspace)
 
+## Implementation status
+
+> **Implementation status (2026-12-02, PG4 branch):** application `AppState`, handlers, services and background realtime dispatch now use PostgreSQL/`PgStore`; the RethinkDB driver, Store, changefeed, binaries and integration tests have been removed from the application repository. The production VPS has not been switched or modified. There is no data copy or dual-write; live deployment remains separately authorized.
+
 ## 1. Контекст и фактическая инвентаризация
 
 Текущая реализация на `main` использует RethinkDB 2.4.4 через закреплённый Rust driver `reql = 0.11.2`. Публичный фасад `christmas_greetings::store::Store` находится в `src/store/`; он владеет соединением, инициализацией схемы, legacy-assignment и CRUD.

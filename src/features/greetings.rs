@@ -7,8 +7,10 @@ use axum::{
     Json,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use christmas_greetings::store::AuthSession;
-use congratis_api_types::greetings::Greeting;
+use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
+use congratis_api_types::greetings::{
+    GreetingAuthor, GreetingsResponse, PresentationGreeting, VotingGreeting, WritingGreeting,
+};
 use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
 use std::env;
@@ -25,51 +27,110 @@ pub(crate) struct SubmitGreeting {
 pub(crate) async fn list_greetings(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
-) -> Result<Json<Vec<Greeting>>, ApiError> {
-    let campaign_id = session
-        .campaign_id
-        .as_deref()
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
-    let ornaments = state
+) -> Result<Json<GreetingsResponse>, ApiError> {
+    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign = state
         .store
-        .list_campaign_greetings(campaign_id)
+        .get_campaign(campaign_id)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "failed to load greetings");
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "failed to load campaign phase");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить кампанию",
+            )
+        })?
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
+    let phase = campaign.phase;
+    let viewer_number = (session.role == "participant")
+        .then(|| session.subject_id.parse::<i16>().ok())
+        .flatten();
+    let mut greetings = state
+        .store
+        .list_campaign_greetings(campaign_id, viewer_number)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "failed to load greetings");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось загрузить поздравления",
             )
         })?;
-    Ok(Json(
-        ornaments
-            .into_iter()
-            .filter_map(|o| {
-                Some(Greeting {
-                    ornament_number: o.ornament_number,
-                    display_name: o.display_name?,
-                    surname: o.surname.unwrap_or_default(),
-                    first_name: o.first_name.unwrap_or_default(),
-                    avatar_url: o.avatar_filename.map(|name| format!("/avatars/{name}")),
-                    message: o.message?,
-                    like_count: o.liked_by.len(),
-                    liked_by_me: session.role == "participant"
-                        && session
-                            .subject_id
-                            .parse::<i16>()
-                            .ok()
-                            .is_some_and(|number| o.liked_by.contains(&number)),
+
+    let response = match phase.as_str() {
+        "writing" => {
+            // During writing, participants can read only their own submission.
+            // Administrators receive no greeting text through this endpoint.
+            let items = greetings
+                .drain(..)
+                .filter(|item| viewer_number == Some(item.slot_number))
+                .map(|item| WritingGreeting {
+                    id: item.id,
+                    ornament_number: item.slot_number,
+                    is_mine: true,
+                    message: item.message,
                 })
-            })
-            .collect(),
-    ))
+                .collect();
+            GreetingsResponse::Writing { items }
+        }
+        "voting" => {
+            // A session-specific deterministic permutation prevents the public
+            // card order and synthetic ordinal from revealing participant slots.
+            use std::hash::{Hash, Hasher};
+            greetings.sort_by_key(|item| {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                session.id.hash(&mut hasher);
+                item.id.hash(&mut hasher);
+                hasher.finish()
+            });
+            let items = greetings
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| VotingGreeting {
+                    id: item.id,
+                    ornament_number: i16::try_from(index + 1).unwrap_or(i16::MAX),
+                    message: item.message,
+                    liked_by_me: viewer_number.is_some() && item.liked_by_me,
+                    is_mine: viewer_number == Some(item.slot_number),
+                    can_like: viewer_number.is_some() && viewer_number != Some(item.slot_number),
+                })
+                .collect();
+            GreetingsResponse::Voting { items }
+        }
+        "presentation" => {
+            let items = greetings
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| PresentationGreeting {
+                    id: item.id,
+                    ornament_number: i16::try_from(index + 1).unwrap_or(i16::MAX),
+                    message: item.message,
+                    author: GreetingAuthor {
+                        display_name: format!("{} {}", item.surname, item.first_name),
+                        surname: item.surname,
+                        first_name: item.first_name,
+                        avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
+                    },
+                    like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
+                })
+                .collect();
+            GreetingsResponse::Presentation { items }
+        }
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Неизвестная фаза кампании",
+            ));
+        }
+    };
+    Ok(Json(response))
 }
 
 pub(crate) async fn toggle_greeting_like(
     State(state): State<AppState>,
     headers: HeaderMap,
     Extension(session): Extension<AuthSession>,
-    axum::extract::Path(target_number): axum::extract::Path<i16>,
+    axum::extract::Path(public_id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     if session.role != "participant" {
         return Err(ApiError::new(
@@ -84,25 +145,56 @@ pub(crate) async fn toggle_greeting_like(
             "Некорректная учётная запись участника",
         )
     })?;
-    if !(1..=35).contains(&target_number) {
+    let valid_public_id = public_id.len() == 36
+        && public_id
+            .bytes()
+            .enumerate()
+            .all(|(index, byte)| match index {
+                8 | 13 | 18 | 23 => byte == b'-',
+                _ => byte.is_ascii_hexdigit(),
+            });
+    if !valid_public_id {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "Некорректный номер поздравления",
+            "Некорректный идентификатор поздравления",
         ));
     }
-    let campaign_id = session
-        .campaign_id
-        .as_deref()
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
-    let Some((liked, like_count)) = state.store.toggle_greeting_like(campaign_id, voter_number, target_number).await.map_err(|error| {
-        tracing::error!(?error, campaign_id = %campaign_id, target_number, "greeting like toggle failed");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось сохранить отметку «Нравится»")
-    })? else {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Нельзя отметить собственное или неопубликованное поздравление"));
+    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let target_number = state
+        .store
+        .greeting_slot_by_public_id(campaign_id, &public_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "greeting ID lookup failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось найти поздравление",
+            )
+        })?;
+    let Some(target_number) = target_number else {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "Поздравление не найдено",
+        ));
     };
-    Ok(Json(
-        serde_json::json!({"liked": liked, "like_count": like_count}),
-    ))
+    let Some((liked, _like_count)) = state
+        .store
+        .toggle_greeting_like(campaign_id, voter_number, target_number)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "greeting like toggle failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось сохранить отметку «Нравится»",
+            )
+        })?
+    else {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Нельзя отметить собственное или неопубликованное поздравление",
+        ));
+    };
+    Ok(Json(serde_json::json!({"liked": liked})))
 }
 
 pub(crate) async fn submit(
@@ -234,19 +326,16 @@ pub(crate) async fn submit(
             })?;
         avatar_filename = Some(filename);
     }
-    let campaign_id = session
-        .campaign_id
-        .as_deref()
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
     let claimed = match state
         .store
-        .claim_greeting(
+        .submit_greeting(
             campaign_id,
             ornament,
             surname,
             first_name,
-            avatar_filename.as_deref(),
             message,
+            avatar_filename.as_deref(),
         )
         .await
     {

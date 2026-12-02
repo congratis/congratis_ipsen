@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use christmas_greetings::store::AuthSession;
+use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
 use congratis_domain::validate_campaign_size;
 use serde::{Deserialize, Serialize};
 
@@ -58,10 +58,7 @@ pub(crate) async fn campaign_summary(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<CampaignSummary>, ApiError> {
-    let campaign_id = session
-        .campaign_id
-        .as_deref()
-        .unwrap_or(christmas_greetings::store::LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
     let summary = crate::services::admin::campaign_summary(&state.store, campaign_id)
         .await
         .map_err(|error| {
@@ -163,32 +160,13 @@ pub(crate) async fn admin_create_named_campaign(
         payload.participant_count,
     )
     .await
-    .map_err(|error| match error {
-        crate::services::admin::CreateNamedCampaignError::Create(error) => {
-            tracing::error!(?error, "campaign creation failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось создать кампанию",
-            )
-        }
-        crate::services::admin::CreateNamedCampaignError::Invitations {
-            source,
-            cleanup_error,
-        } => {
-            tracing::error!(
-                ?source,
-                ?cleanup_error,
-                "campaign invitation creation failed; cleanup attempted"
-            );
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                if cleanup_error.is_some() {
-                    "Кампания создана, но приглашения не созданы; очистка не завершена, обратитесь к администратору"
-                } else {
-                    "Не удалось создать приглашения; кампания автоматически удалена"
-                },
-            )
-        }
+    .map_err(|error| {
+        let crate::services::admin::CreateNamedCampaignError::Create(error) = error;
+        tracing::error!(?error, "campaign creation failed");
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Не удалось создать кампанию",
+        )
     })?;
 
     let campaign_item = CampaignAdminItem {

@@ -1,8 +1,6 @@
 //! Реалтайм через Server-Sent Events.
 
-use crate::avatars::preload_avatar_images;
-use crate::data::{load_campaign, load_greetings, refresh_leaderboard, refresh_selected, upsert};
-use crate::models::{greeting_from_event, RealtimeGreeting};
+use crate::data::{load_campaign, load_greetings, refresh_selected};
 use crate::prelude::*;
 use crate::state::AppState;
 use wasm_bindgen::JsValue;
@@ -47,15 +45,6 @@ impl Drop for Subscription {
     }
 }
 
-fn parse_greeting(raw: &str) -> Option<(String, Greeting)> {
-    serde_json::from_str::<RealtimeGreeting>(raw)
-        .ok()
-        .map(|event| {
-            let campaign_id = event.campaign_id.clone();
-            (campaign_id, greeting_from_event(event))
-        })
-}
-
 fn reconcile(state: AppState) {
     spawn_local(async move {
         load_greetings(state.clone()).await;
@@ -87,40 +76,11 @@ pub(crate) fn connect_events(state: AppState) {
         ..state.clone()
     };
 
+    // The event intentionally carries no greeting text or author details.
+    // Reconcile from the phase-appropriate API projection instead of trusting SSE.
     let greeting_state = callback_state.clone();
-    subscription.listen("greeting", move |event: web_sys::Event| {
-        if let Ok(message) = event.dyn_into::<MessageEvent>() {
-            if let Some(raw) = message.data().as_string() {
-                if let Some((campaign_id, greeting)) = parse_greeting(&raw) {
-                    let is_admin = greeting_state
-                        .user
-                        .lock_ref()
-                        .as_ref()
-                        .is_some_and(|user| user.role.is_admin());
-                    // The admin's public tree is the legacy campaign; named campaign
-                    // greetings update only their own admin status lists.
-                    if !is_admin || campaign_id == congratis_domain::LEGACY_CAMPAIGN_ID {
-                        preload_avatar_images(std::slice::from_ref(&greeting));
-                        let mut greetings = greeting_state.greetings.get_cloned();
-                        upsert(&mut greetings, greeting);
-                        greeting_state.submitted_count.set(greetings.len());
-                        greeting_state.greetings.set(greetings);
-                    }
-
-                    let leaderboard_state = greeting_state.clone();
-                    spawn_local(async move {
-                        refresh_leaderboard(leaderboard_state).await;
-                    });
-
-                    if is_admin {
-                        let state = greeting_state.clone();
-                        spawn_local(async move {
-                            refresh_selected(state).await;
-                        });
-                    }
-                }
-            }
-        }
+    subscription.listen("greeting_submitted", move |_: web_sys::Event| {
+        reconcile(greeting_state.clone());
     });
 
     let resync_state = callback_state.clone();

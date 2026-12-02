@@ -51,7 +51,7 @@ SSE_PID=$!
 sleep 1
 
 echo "Submitting a greeting through the real API..."
-greeting='{"surname":"CI","first_name":"Participant","message":"Real HTTP and RethinkDB integration works"}'
+greeting='{"surname":"CI","first_name":"Participant","message":"Real HTTP and PostgreSQL transactional outbox integration works"}'
 request 201 --request POST "$BASE_URL/api/greetings" \
   --header 'Content-Type: application/json' --header "X-CSRF-Token: $csrf" \
   --cookie "$COOKIE_JAR" --data "$greeting"
@@ -63,15 +63,15 @@ request 409 --request POST "$BASE_URL/api/greetings" \
 
 echo "Verifying persisted greeting snapshot..."
 request 200 --get "$BASE_URL/api/greetings" --cookie "$COOKIE_JAR"
-jq -e 'length == 1 and .[0].ornament_number == 1 and .[0].display_name == "CI Participant" and .[0].message == "Real HTTP and RethinkDB integration works"' "$BODY" >/dev/null
+jq -e 'length == 1 and .[0].ornament_number == 1 and .[0].display_name == "CI Participant" and .[0].message == "Real HTTP and PostgreSQL transactional outbox integration works"' "$BODY" >/dev/null
 
-echo "Verifying live Changefeed-to-SSE delivery..."
+echo "Verifying live outbox-to-SSE delivery..."
 set +e
 wait "$SSE_PID"
 set -e
 grep -Fq 'event: greeting' "$SSE_BODY"
 grep -Fq '"display_name":"CI Participant"' "$SSE_BODY"
-grep -Fq '"message":"Real HTTP and RethinkDB integration works"' "$SSE_BODY"
+grep -Fq '"message":"Real HTTP and PostgreSQL transactional outbox integration works"' "$SSE_BODY"
 
 echo "Revoking the participant session..."
 request 204 --request POST "$BASE_URL/api/auth/logout" \
@@ -116,4 +116,4 @@ jq -e '.ornament_number == 2 and (.token | length == 64)' "$BODY" >/dev/null
 request 204 --request POST "$BASE_URL/api/admin/invitations/2/revoke" \
   --header "X-CSRF-Token: $admin_csrf" --cookie "$COOKIE_JAR"
 
-echo "Backend HTTP, admin and live SSE integration tests passed."
+echo "Backend HTTP, admin and PostgreSQL outbox/SSE integration tests passed."

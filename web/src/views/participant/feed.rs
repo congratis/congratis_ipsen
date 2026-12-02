@@ -1,20 +1,18 @@
 //! Вкладки ленты поздравлений и рейтинга по лайкам.
 
-use super::own_ornament;
 use crate::data::toggle_greeting_like;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
-use crate::icons::{icon_signal, Icon};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::components::{avatar_dom, choice_group, ChoiceLook, ChoiceSemantics};
 
-const FEED_TABS: [(bool, &str); 2] = [(false, "Лента"), (true, "Топ")];
+const FEED_TABS: [(bool, &str); 1] = [(false, "Лента")];
 
-/// Вкладки «Лента» и «Топ». Список рейтинга сортируется на клиенте.
+/// Вкладки «Лента» и «Топ ♥». Список рейтинга сортируется на клиенте.
 pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     let state = state.clone();
-    let own = own_ornament(user);
+    let _ = user;
     let top_tab = Mutable::new(false);
     html!("section", {
         .class(styles::feed_section())
@@ -50,7 +48,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                 html!("div", {
                     .class(styles::feed_items())
                     .children(items.into_iter()
-                        .map(|greeting| greeting_card(&state, greeting, own, top))
+                        .map(|greeting| greeting_card(&state, greeting, top))
                         .collect::<Vec<_>>())
                 })
             })
@@ -58,10 +56,19 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     })
 }
 
-fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bool) -> Dom {
-    let is_own = own == Some(greeting.ornament_number);
-    let can_like = own.is_some() && !is_own;
-    let label = format!("Открыть поздравление от {}", greeting.display_name);
+fn greeting_card(state: &AppState, greeting: Greeting, top: bool) -> Dom {
+    let is_own = greeting.is_mine;
+    let can_like = greeting.can_like;
+    let title = if greeting.display_name.is_empty() {
+        "Анонимное поздравление"
+    } else {
+        greeting.display_name.as_str()
+    };
+    let label = if greeting.display_name.is_empty() {
+        "Открыть поздравление".to_owned()
+    } else {
+        format!("Открыть поздравление от {}", greeting.display_name)
+    };
     html!("article", {
         .class(styles::feed_card())
         .child(html!("button", {
@@ -73,7 +80,7 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
                 .class(styles::feed_text())
                 .child(html!("b", {
                     .class(styles::feed_name())
-                    .text(&greeting.display_name)
+                    .text(title)
                 }))
                 .child(html!("span", {
                     .class(styles::feed_message())
@@ -88,9 +95,9 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
         }))
         .child(html!("button", {
             .attr("type", "button")
-            .attr("aria-label", &format!("{}Нравится: {} лайков", if greeting.liked_by_me { "Убрать отметку. " } else { "Нравится. " }, greeting.like_count))
+            .attr("aria-label", &format!("{}Нравится", if greeting.liked_by_me { "Убрать отметку. " } else { "" }))
             .attr("title", if is_own { "Своё поздравление нельзя лайкнуть" } else if !can_like { "Лайки доступны участникам" } else { "Нравится" })
-            .apply_if(!can_like, |builder| builder.attr("disabled", ""))
+            .apply_if(!can_like, |builder| builder.attr("hidden", "").attr("disabled", ""))
             .class(styles::feed_like_button())
             .style_signal("color", state.greetings.signal_ref({
                 let number = greeting.ornament_number;
@@ -98,20 +105,9 @@ fn greeting_card(state: &AppState, greeting: Greeting, own: Option<i16>, top: bo
             }))
             .child(html!("span", {
                 .class(styles::feed_like_icon())
-                .child(icon_signal(state.greetings.signal_ref({
-                    let number = greeting.ornament_number;
-                    move |items| if items.iter().find(|item| item.ornament_number == number).is_some_and(|item| item.liked_by_me) {
-                        Icon::Heart
-                    } else {
-                        Icon::HeartOutline
-                    }
-                })))
-            }))
-            .child(html!("small", {
-                .class(styles::feed_like_count())
                 .text_signal(state.greetings.signal_ref({
                     let number = greeting.ornament_number;
-                    move |items| items.iter().find(|item| item.ornament_number == number).map(|item| item.like_count.to_string()).unwrap_or_else(|| "0".to_owned())
+                    move |items| if items.iter().find(|item| item.ornament_number == number).is_some_and(|item| item.liked_by_me) { "♥" } else { "♡" }
                 }))
             }))
             .event(clone!(state => move |_: events::Click| {

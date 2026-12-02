@@ -126,23 +126,45 @@ impl PgOutboxDispatcher {
     }
 
     pub async fn run(self, events: broadcast::Sender<PgOutboxEvent>) -> Result<()> {
-        let mut listener = PgListener::connect_with(&self.pool)
-            .await
-            .context("connecting PostgreSQL outbox listener")?;
-        listener
-            .listen(OUTBOX_CHANNEL)
-            .await
-            .context("subscribing to PostgreSQL outbox notifications")?;
+        // LISTEN/NOTIFY is an optimization, not a dependency. If it cannot be
+        // established or later disconnects, ordered polling continues to drain
+        // the durable outbox without dropping committed events.
+        let mut listener = match PgListener::connect_with(&self.pool).await {
+            Ok(mut listener) => match listener.listen(OUTBOX_CHANNEL).await {
+                Ok(()) => Some(listener),
+                Err(error) => {
+                    tracing::warn!(
+                        ?error,
+                        "PostgreSQL outbox LISTEN failed; using polling fallback"
+                    );
+                    None
+                }
+            },
+            Err(error) => {
+                tracing::warn!(
+                    ?error,
+                    "PostgreSQL outbox listener unavailable; using polling fallback"
+                );
+                None
+            }
+        };
 
         let mut poll = tokio::time::interval(self.poll_interval);
         loop {
-            tokio::select! {
-                _ = poll.tick() => {}
-                notification = listener.recv() => {
-                    if let Err(error) = notification {
-                        tracing::warn!(?error, "PostgreSQL outbox listener receive failed; periodic polling remains active");
-                    }
+            if let Some(active_listener) = listener.as_mut() {
+                let receive_error = tokio::select! {
+                    _ = poll.tick() => None,
+                    notification = active_listener.recv() => notification.err(),
+                };
+                if let Some(error) = receive_error {
+                    tracing::warn!(
+                        ?error,
+                        "PostgreSQL outbox listener disconnected; switching to polling fallback"
+                    );
+                    listener = None;
                 }
+            } else {
+                poll.tick().await;
             }
 
             loop {
@@ -156,5 +178,243 @@ impl PgOutboxDispatcher {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{enqueue_outbox_event, OUTBOX_CHANNEL};
+    use crate::postgres::PgPoolConfig;
+    use serde_json::json;
+    use sqlx::{postgres::PgListener, PgPool};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    async fn test_pool() -> PgPool {
+        PgPoolConfig::from_env()
+            .expect("DATABASE_URL must be configured")
+            .connect_and_verify()
+            .await
+            .expect("PostgreSQL 18 schema must be migrated")
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn outbox_notifications_are_transactional() {
+        let pool = test_pool().await;
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let campaign_id = format!("pg4-outbox-{}-{suffix}", std::process::id());
+
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(&campaign_id)
+            .bind("PG4 outbox transaction test")
+            .execute(&pool)
+            .await
+            .expect("create outbox test campaign");
+
+        let mut listener = PgListener::connect_with(&pool)
+            .await
+            .expect("connect PostgreSQL notification listener");
+        listener
+            .listen(OUTBOX_CHANNEL)
+            .await
+            .expect("listen for outbox notifications");
+
+        let mut rolled_back = pool.begin().await.expect("begin rollback transaction");
+        let rolled_back_id = enqueue_outbox_event(
+            &mut rolled_back,
+            &campaign_id,
+            "test.rollback",
+            json!({"campaign_id": campaign_id, "case": "rollback"}),
+        )
+        .await
+        .expect("enqueue event in rollback transaction");
+        rolled_back.rollback().await.expect("rollback outbox event");
+
+        let rolled_back_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM event_outbox WHERE id = $1")
+                .bind(rolled_back_id)
+                .fetch_one(&pool)
+                .await
+                .expect("check rolled back outbox row");
+        assert_eq!(rolled_back_count, 0);
+        let rollback_notification = tokio::time::timeout(Duration::from_millis(150), async {
+            loop {
+                let notification = listener
+                    .recv()
+                    .await
+                    .expect("receive PostgreSQL notification");
+                if notification.payload() == rolled_back_id.to_string() {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(
+            rollback_notification.is_err(),
+            "rollback must not publish its own notification"
+        );
+
+        let mut committed = pool.begin().await.expect("begin commit transaction");
+        let committed_id = enqueue_outbox_event(
+            &mut committed,
+            &campaign_id,
+            "test.commit",
+            json!({"campaign_id": campaign_id, "case": "commit"}),
+        )
+        .await
+        .expect("enqueue event in commit transaction");
+        committed.commit().await.expect("commit outbox event");
+
+        let notification = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let notification = listener
+                    .recv()
+                    .await
+                    .expect("receive PostgreSQL notification");
+                if notification.payload() == committed_id.to_string() {
+                    break notification;
+                }
+            }
+        })
+        .await
+        .expect("committed event notification should arrive");
+        assert_eq!(notification.channel(), OUTBOX_CHANNEL);
+
+        let committed_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM event_outbox WHERE id = $1")
+                .bind(committed_id)
+                .fetch_one(&pool)
+                .await
+                .expect("check committed outbox row");
+        assert_eq!(committed_count, 1);
+
+        sqlx::query("DELETE FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .execute(&pool)
+            .await
+            .expect("remove outbox test campaign");
+        sqlx::query("DELETE FROM event_outbox WHERE id IN ($1, $2)")
+            .bind(rolled_back_id)
+            .bind(committed_id)
+            .execute(&pool)
+            .await
+            .expect("remove outbox test events");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn dispatcher_publishes_committed_events_and_marks_them_dispatched() {
+        use super::{PgOutboxDispatcher, PgOutboxEvent};
+        use tokio::sync::broadcast;
+
+        let pool = test_pool().await;
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let campaign_id = format!("pg4-dispatch-{}-{suffix}", std::process::id());
+
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(&campaign_id)
+            .bind("PG4 outbox dispatcher test")
+            .execute(&pool)
+            .await
+            .expect("create dispatcher test campaign");
+
+        let mut tx = pool.begin().await.expect("begin outbox transaction");
+        let event_id = enqueue_outbox_event(
+            &mut tx,
+            &campaign_id,
+            "test.dispatch",
+            json!({"campaign_id": campaign_id, "case": "dispatch"}),
+        )
+        .await
+        .expect("enqueue dispatcher test event");
+        tx.commit().await.expect("commit dispatcher test event");
+
+        let (sender, mut receiver) = broadcast::channel::<PgOutboxEvent>(8);
+        let dispatcher = PgOutboxDispatcher::new(pool.clone());
+        let mut delivered = false;
+
+        // Older pending rows are drained first; the test database is isolated
+        // in CI, and the target event is recognized by its stable outbox ID.
+        for _ in 0..32 {
+            if !dispatcher
+                .dispatch_pending_once(&sender)
+                .await
+                .expect("dispatch pending outbox event")
+            {
+                break;
+            }
+            while let Ok(event) = receiver.try_recv() {
+                if event.id == event_id {
+                    assert_eq!(event.event_type, "test.dispatch");
+                    assert!(event.belongs_to_campaign(&campaign_id));
+                    let sse = event.to_sse_event().expect("convert event to SSE");
+                    let encoded = format!("{sse:?}");
+                    assert!(encoded.contains(&event_id.to_string()));
+                    delivered = true;
+                }
+            }
+            if delivered {
+                break;
+            }
+        }
+
+        assert!(
+            delivered,
+            "committed outbox event must reach the dispatcher subscriber"
+        );
+
+        let dispatched_at: Option<chrono::DateTime<chrono::Utc>> =
+            sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
+                .bind(event_id)
+                .fetch_one(&pool)
+                .await
+                .expect("read dispatcher delivery state");
+        assert!(
+            dispatched_at.is_some(),
+            "delivered event must be marked dispatched"
+        );
+
+        // Other PostgreSQL integration tests may have independent pending events
+        // in the shared CI database. Only assert that this event ID is not replayed.
+        let _ = dispatcher
+            .dispatch_pending_once(&sender)
+            .await
+            .expect("dispatch any other pending outbox event");
+        while let Ok(event) = receiver.try_recv() {
+            assert_ne!(
+                event.id, event_id,
+                "an already dispatched event must not be published again"
+            );
+        }
+
+        sqlx::query("DELETE FROM event_outbox WHERE id = $1")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .expect("remove dispatcher test event");
+        sqlx::query("DELETE FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .execute(&pool)
+            .await
+            .expect("remove dispatcher test campaign");
+    }
+
+    #[test]
+    fn outbox_events_are_scoped_to_their_campaign() {
+        let event = super::PgOutboxEvent {
+            id: 7,
+            event_type: "greeting".to_owned(),
+            payload: json!({"campaign_id": "campaign-a"}),
+            created_at: chrono::Utc::now(),
+        };
+
+        assert!(event.belongs_to_campaign("campaign-a"));
+        assert!(!event.belongs_to_campaign("campaign-b"));
     }
 }
