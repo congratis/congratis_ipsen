@@ -35,7 +35,10 @@ pub(crate) async fn list_greetings(
         .await
         .map_err(|error| {
             tracing::error!(?error, campaign_id = %campaign_id, "failed to load campaign phase");
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить кампанию")
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить кампанию",
+            )
         })?
         .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
     let phase = campaign.phase;
@@ -163,20 +166,35 @@ pub(crate) async fn toggle_greeting_like(
         .await
         .map_err(|error| {
             tracing::error!(?error, campaign_id = %campaign_id, "greeting ID lookup failed");
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось найти поздравление")
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось найти поздравление",
+            )
         })?;
     let Some(target_number) = target_number else {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "Поздравление не найдено"));
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "Поздравление не найдено",
+        ));
     };
-    let Some((liked, _like_count)) = state.store.toggle_greeting_like(campaign_id, voter_number, target_number).await.map_err(|error| {
-        tracing::error!(?error, campaign_id = %campaign_id, "greeting like toggle failed");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось сохранить отметку «Нравится»")
-    })? else {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Нельзя отметить собственное или неопубликованное поздравление"));
+    let Some((liked, _like_count)) = state
+        .store
+        .toggle_greeting_like(campaign_id, voter_number, target_number)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "greeting like toggle failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось сохранить отметку «Нравится»",
+            )
+        })?
+    else {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Нельзя отметить собственное или неопубликованное поздравление",
+        ));
     };
-    Ok(Json(
-        serde_json::json!({"liked": liked}),
-    ))
+    Ok(Json(serde_json::json!({"liked": liked})))
 }
 
 pub(crate) async fn submit(
