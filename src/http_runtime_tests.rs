@@ -71,7 +71,10 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
 
     let token = format!("{:0<64}", hex::encode(suffix.as_bytes()));
     let token_hash = crate::features::auth::digest(&token);
-    let token_two = format!("{:0<64}", hex::encode(format!("{suffix}-second").as_bytes()));
+    let token_two = format!(
+        "{:0<64}",
+        hex::encode(format!("{suffix}-second").as_bytes())
+    );
     let token_two_hash = crate::features::auth::digest(&token_two);
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
         .bind(&campaign_id)
