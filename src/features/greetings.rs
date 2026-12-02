@@ -70,6 +70,7 @@ pub(crate) async fn list_greetings(
                     like_count: 0,
                     liked_by_me: false,
                     is_mine: true,
+                    can_like: false,
                 })
                 .collect()
         }
@@ -99,6 +100,7 @@ pub(crate) async fn list_greetings(
                         like_count: 0,
                         liked_by_me: viewer_number.is_some() && item.liked_by_me,
                         is_mine: viewer_number == Some(item.slot_number),
+                        can_like: viewer_number.is_some() && viewer_number != Some(item.slot_number),
                     }
                 })
                 .collect()
@@ -117,6 +119,7 @@ pub(crate) async fn list_greetings(
                 like_count: usize::try_from(item.like_count).unwrap_or(usize::MAX),
                 liked_by_me: false,
                 is_mine: viewer_number == Some(item.slot_number),
+                can_like: false,
             })
             .collect(),
         _ => {
