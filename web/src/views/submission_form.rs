@@ -1,7 +1,7 @@
 //! Форма отправки поздравления.
 
 use crate::api::post_json;
-use crate::data::load_greetings;
+use crate::data::{load_campaign, load_greetings};
 use crate::dialog::{close_submission, mount_modal, DialogClose, SUBMISSION_DIALOG_ID};
 use crate::draft::clear_draft;
 use crate::prelude::*;
@@ -137,6 +137,7 @@ fn dialog(state: &AppState) -> Dom {
                                 current.submission.avatar_data_url.set(None);
                                 current.submission.message.set(String::new());
                                 load_greetings(current.clone()).await;
+                                load_campaign(current.clone()).await;
                                 current.submission.submitting.set(false);
                                 close_submission(&current);
                             }

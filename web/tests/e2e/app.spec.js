@@ -22,6 +22,11 @@ function presentationResponse(items) {
   };
 }
 
+// Writing has a deliberately private DTO: only the participant's own greeting is returned.
+function writingResponse(items) {
+  return { phase: "writing", items };
+}
+
 test.beforeEach(async ({ page }) => {
   page.on("console", message => console.log("[console]", message.type(), message.text()));
   page.on("pageerror", error => {
@@ -98,6 +103,103 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
     route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 60000\n: connected\n\n" })
   );
 }
+
+
+test("writing phase shows the participant's own greeting without the team feed or presentation controls", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 7, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([{
+      id: "own-greeting",
+      ornament_number: 1,
+      is_mine: true,
+      message: "Пусть новый год принесёт радость!"
+    }]))
+  }));
+
+  await page.goto("/#invite=valid-invite-token");
+
+  await expect(page.locator("main[data-phase=writing]")).toBeVisible();
+  await expect(page.locator("[data-testid=writing-panel]")).toBeVisible();
+  await expect(page.locator("[data-testid=writing-greeting]")).toContainText("Пусть новый год принесёт радость!");
+  await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
+  await expect(page.locator("[data-testid=writing-progress]")).toContainText("7 из 20");
+});
+
+test("writing phase lets a participant open the greeting form while their ornament is empty", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([]))
+  }));
+
+  await page.goto("/#invite=valid-invite-token");
+
+  await expect(page.locator("[data-testid=writing-empty]")).toBeVisible();
+  await page.getByRole("button", { name: "Написать поздравление" }).click();
+  await expect(page.getByRole("dialog", { name: "Добавь своё пожелание" })).toBeVisible();
+});
+
+
+test("writing submission refreshes the private greeting and campaign-wide progress", async ({ page }) => {
+  await mockParticipantSession(page);
+  let submitted = false;
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      phase: "writing",
+      participant_count: 20,
+      submitted_count: submitted ? 1 : 0,
+      campaign_name: "Зимняя кампания"
+    })
+  }));
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(writingResponse(submitted ? [{
+          id: "own-greeting",
+          ornament_number: 1,
+          is_mine: true,
+          message: "Счастья и добра в новом году!"
+        }] : []))
+      });
+    }
+    submitted = true;
+    return route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Поздравление сохранено", ornament_number: 1 })
+    });
+  });
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByRole("button", { name: "Написать поздравление" }).click();
+  const dialog = page.getByRole("dialog", { name: "Добавь своё пожелание" });
+  await dialog.getByRole("textbox", { name: "Фамилия", exact: true }).fill("Иванов");
+  await dialog.getByRole("textbox", { name: "Имя", exact: true }).fill("Иван");
+  await dialog.getByRole("textbox", { name: "Твоё поздравление", exact: true }).fill("Счастья и добра в новом году!");
+  await dialog.getByRole("button", { name: "Опубликовать поздравление" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("[data-testid=writing-greeting]")).toContainText("Счастья и добра в новом году!");
+  await expect(page.locator("[data-testid=writing-progress]")).toContainText("1 из 20");
+});
 
 test("successful invite exchange opens the tree and clears the token from the address", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
