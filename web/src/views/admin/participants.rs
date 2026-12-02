@@ -365,7 +365,10 @@ const ADMIN_WRITING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
     (AdminTab::Settings, "Настройки"),
 ];
 
-fn tab_bar(active: &Mutable<AdminTab>, phase: congratis_api_types::campaigns::CampaignPhase) -> Dom {
+fn tab_bar(
+    active: &Mutable<AdminTab>,
+    phase: congratis_api_types::campaigns::CampaignPhase,
+) -> Dom {
     let options: &[(AdminTab, &str)] =
         if phase == congratis_api_types::campaigns::CampaignPhase::Writing {
             &ADMIN_WRITING_TAB_OPTIONS
