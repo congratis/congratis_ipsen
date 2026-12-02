@@ -29,7 +29,9 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let voting = state.greetings_projection.signal_cloned().map(|projection| {
         matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }))
     });
-    let voting_for_legend = voting.clone();
+    let voting_for_legend = state.greetings_projection.signal_cloned().map(|projection| {
+        matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }))
+    });
     html!("div", {
         .class(styles::tree_frame())
         .attr("data-testid", "scene")
@@ -43,7 +45,7 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
             .child_signal(map_ref! {
                 let count = state.campaign_count.signal(),
                 let own = own,
-                let voting = voting.clone() => (*count, *own, *voting)
+                let voting = voting => (*count, *own, *voting)
             }.map(clone!(state => move |(count, own, voting)| {
                 Some(hotspots(&state, own, count, voting))
             })))
