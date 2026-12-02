@@ -19,11 +19,17 @@ pub(crate) async fn admin_participants(
         .await
         .map_err(|error| {
             tracing::error!(?error, "participant campaign phase lookup failed");
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось загрузить кампанию")
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить кампанию",
+            )
         })?
         .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
     if campaign.phase == "voting" {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Список участников скрыт во время голосования"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Список участников скрыт во время голосования",
+        ));
     }
     let participants = services::admin::list_participants(&state.store)
         .await
