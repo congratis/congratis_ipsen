@@ -1,6 +1,6 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
-use crate::models::{CampaignAdminItem, CampaignPhase, InvitationLink, LeaderboardEntry, Participant};
+use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use congratis_api_types::greetings::GreetingsResponse;
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
@@ -262,7 +262,6 @@ pub(crate) struct AppState {
     pub(crate) greetings: Mutable<Vec<Greeting>>,
     /// Authoritative phase-specific API projection; kept typed until a phase view consumes it.
     pub(crate) greetings_projection: Mutable<Option<GreetingsResponse>>,
-    pub(crate) campaign_phase: Mutable<Option<CampaignPhase>>,
     pub(crate) pending_likes: Mutable<HashSet<i16>>,
     pub(crate) leaderboard: Mutable<Vec<LeaderboardEntry>>,
     pub(crate) campaign_title: Mutable<String>,
@@ -284,7 +283,6 @@ impl AppState {
             exchanging: Mutable::new(false),
             greetings: Mutable::new(Vec::new()),
             greetings_projection: Mutable::new(None),
-            campaign_phase: Mutable::new(None),
             pending_likes: Mutable::new(HashSet::new()),
             leaderboard: Mutable::new(Vec::new()),
             campaign_title: Mutable::new(String::new()),
