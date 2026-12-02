@@ -299,9 +299,18 @@ mod campaign_phase_tests {
 
     #[test]
     fn campaign_phases_serialize_with_stable_snake_case_names() {
-        assert_eq!(serde_json::to_string(&CampaignPhase::Writing).unwrap(), "\"writing\"");
-        assert_eq!(serde_json::to_string(&CampaignPhase::Voting).unwrap(), "\"voting\"");
-        assert_eq!(serde_json::to_string(&CampaignPhase::Presentation).unwrap(), "\"presentation\"");
+        assert_eq!(
+            serde_json::to_string(&CampaignPhase::Writing).unwrap(),
+            "\"writing\""
+        );
+        assert_eq!(
+            serde_json::to_string(&CampaignPhase::Voting).unwrap(),
+            "\"voting\""
+        );
+        assert_eq!(
+            serde_json::to_string(&CampaignPhase::Presentation).unwrap(),
+            "\"presentation\""
+        );
     }
 
     #[test]
@@ -322,7 +331,10 @@ mod campaign_phase_tests {
 
     #[test]
     fn unknown_database_phase_is_not_silently_coerced() {
-        assert_eq!(CampaignPhase::parse("writing"), Some(CampaignPhase::Writing));
+        assert_eq!(
+            CampaignPhase::parse("writing"),
+            Some(CampaignPhase::Writing)
+        );
         assert_eq!(CampaignPhase::parse("unknown"), None);
     }
 }
