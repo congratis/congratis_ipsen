@@ -805,15 +805,6 @@ pub(crate) fn adm_status(tone: &'static str) -> String {
     sx(&format!("display:inline-flex;width:max-content;max-width:100%;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:{background};color:{color};font-size:11px;font-weight:600"))
 }
 
-pub(crate) fn choice_group_pill() -> String {
-    sx("display:flex;align-items:center;gap:8px")
-}
-pub(crate) fn choice_pill() -> String {
-    sx("border:1px solid var(--line);border-radius:999px;padding:9px 15px;font:600 13px 'DM Sans',sans-serif;background:transparent;color:var(--cream)")
-}
-pub(crate) fn choice_pill_active() -> String {
-    sx("background:var(--gold);color:#17231c")
-}
 pub(crate) fn adm_tab_active() -> String {
     sx("border-bottom-color:var(--gold);color:var(--cream)")
 }
