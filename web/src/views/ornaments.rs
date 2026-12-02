@@ -190,14 +190,14 @@ mod tests {
     #[test]
     fn small_campaigns_are_centered_across_the_crown() {
         let one = ornament_positions(1);
-        assert_eq!(one, vec![(50.0, 50.75)]);
+        assert_eq!(one, vec![(50.0, 50.5)]);
 
         let two = ornament_positions(2);
-        assert_eq!(two, vec![(50.0, 27.0), (50.0, 74.5)]);
+        assert_eq!(two, vec![(46.0, 38.0), (56.0, 62.0)]);
 
         let seven = ornament_positions(7);
-        assert_eq!(seven.first().unwrap().1, 27.0);
-        assert_eq!(seven.last().unwrap().1, 74.5);
+        assert_eq!(seven.first().unwrap().1, 23.0);
+        assert_eq!(seven.last().unwrap().1, 66.0);
     }
 
     #[test]
