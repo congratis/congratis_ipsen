@@ -672,12 +672,10 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     sqlx::query("SET LOCAL lock_timeout = '100ms'")
         .execute(&mut *phase_writer)
         .await?;
-    let blocked_update = sqlx::query(
-        "UPDATE campaigns SET phase = 'presentation' WHERE id = $1",
-    )
-    .bind(&campaign_id)
-    .execute(&mut *phase_writer)
-    .await;
+    let blocked_update = sqlx::query("UPDATE campaigns SET phase = 'presentation' WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(&mut *phase_writer)
+        .await;
     let blocked_code = blocked_update
         .as_ref()
         .err()
@@ -693,11 +691,10 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .bind(&campaign_id)
         .execute(pool)
         .await?;
-    let serialized_phase: String =
-        sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
-            .bind(&campaign_id)
-            .fetch_one(pool)
-            .await?;
+    let serialized_phase: String = sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
+        .bind(&campaign_id)
+        .fetch_one(pool)
+        .await?;
     if serialized_phase != "presentation" {
         bail!("PG2 phase update did not complete after releasing the campaign lock");
     }
