@@ -209,7 +209,8 @@ pub(crate) async fn load_greetings(state: AppState) {
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
         let items = merge_greetings(items, state.greetings.get_cloned());
-        state.submitted_count.set(items.len());
+        // Campaign summary is authoritative for the total. In writing, the greeting
+        // projection intentionally contains only this participant's own greeting.
         // Start image requests before the participant opens a filled ornament.
         preload_avatar_images(&items);
         state.greetings.set(items);
