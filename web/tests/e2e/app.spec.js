@@ -932,7 +932,7 @@ test("live activity shows author avatar, increments count, and fills the matchin
   await expect(activity).not.toContainText("текст чужого поздравления");
 });
 
-test("SSE reconnect reconciles greetings and campaign progress after a dropped connection", async ({ page }) =>
+test("SSE reconnect reconciles greetings and campaign progress after a dropped connection", async ({ page }) => {
   await mockParticipantSession(page);
   let eventConnections = 0;
   let greetingReads = 0;
