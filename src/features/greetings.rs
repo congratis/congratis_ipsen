@@ -108,7 +108,7 @@ pub(crate) async fn list_greetings(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<GreetingsResponse>, ApiError> {
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.principal.campaign_scope();
     let campaign = state
         .store
         .get_campaign(campaign_id)
@@ -233,7 +233,7 @@ pub(crate) async fn toggle_greeting_like(
             "Некорректный идентификатор поздравления",
         ));
     }
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.principal.campaign_scope();
     let target_number = state
         .store
         .greeting_slot_by_public_id(campaign_id, &public_id)
@@ -414,7 +414,7 @@ pub(crate) async fn submit(
             })?;
         avatar_filename = Some(filename);
     }
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.principal.campaign_scope();
     let claimed = match state
         .store
         .submit_greeting(
