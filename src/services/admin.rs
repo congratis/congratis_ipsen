@@ -6,9 +6,9 @@
 
 use christmas_greetings::postgres::store::{ParticipantSummary, PgStore};
 use congratis_api_types::campaigns::CampaignPhase;
-use rand::{rngs::OsRng, RngCore};
+use crate::shared::crypto::{digest, random_secret};
+use congratis_domain::validate_campaign_size;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 
 /// Return all participants for the legacy administrator overview.
@@ -85,16 +85,6 @@ pub(crate) async fn campaign_summary(
     })
 }
 
-fn random_secret() -> String {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    hex::encode(bytes)
-}
-
-fn digest(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
-}
-
 /// Generate one-time invitation tokens and their persisted digests.
 fn issue_invitations(
     numbers: impl IntoIterator<Item = i16>,
@@ -125,9 +115,7 @@ pub(crate) async fn create_legacy_campaign(
     store: &PgStore,
     count: i16,
 ) -> anyhow::Result<Vec<CreatedInvitation>> {
-    if !(1..=35).contains(&count) {
-        anyhow::bail!("campaign size must be between 1 and 35");
-    }
+    validate_campaign_size(count).map_err(|_| anyhow::anyhow!("invalid campaign size"))?;
     let (hashes, invitations) = issue_invitations(1..=count);
     store
         .create_legacy_campaign_with_invitations(&hashes)
@@ -142,61 +130,40 @@ pub(crate) struct CreatedNamedCampaign {
     pub(crate) invitations: Vec<CreatedInvitation>,
 }
 
-pub(crate) enum CreateNamedCampaignError {
-    Create(anyhow::Error),
-}
-
 /// Create a named campaign and its invitation batch. If invitation insertion
 /// fails, attempt to remove the newly-created campaign and any partial rows.
 pub(crate) async fn create_named_campaign(
     store: &PgStore,
     name: &str,
     count: i16,
-) -> Result<CreatedNamedCampaign, CreateNamedCampaignError> {
-    if !(1..=35).contains(&count) {
-        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!(
-            "campaign size must be between 1 and 35"
-        )));
-    }
+) -> anyhow::Result<CreatedNamedCampaign> {
+    validate_campaign_size(count).map_err(|_| anyhow::anyhow!("invalid campaign size"))?;
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 {
-        return Err(CreateNamedCampaignError::Create(anyhow::anyhow!(
-            "campaign name must contain 1 to 100 characters"
-        )));
+        anyhow::bail!("campaign name must contain 1 to 100 characters");
     }
     let mut id_bytes = [0u8; 16];
     OsRng.fill_bytes(&mut id_bytes);
     id_bytes[6] = (id_bytes[6] & 0x0f) | 0x40;
     id_bytes[8] = (id_bytes[8] & 0x3f) | 0x80;
     let campaign_id = format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        id_bytes[0], id_bytes[1], id_bytes[2], id_bytes[3], id_bytes[4], id_bytes[5],
-        id_bytes[6], id_bytes[7], id_bytes[8], id_bytes[9], id_bytes[10], id_bytes[11],
-        id_bytes[12], id_bytes[13], id_bytes[14], id_bytes[15]
+        "{}-{}-{}-{}-{}",
+        hex::encode(&id_bytes[0..4]),
+        hex::encode(&id_bytes[4..6]),
+        hex::encode(&id_bytes[6..8]),
+        hex::encode(&id_bytes[8..10]),
+        hex::encode(&id_bytes[10..16]),
     );
-    let mut hashes = Vec::with_capacity(count as usize);
-    let mut invitations = Vec::with_capacity(count as usize);
-    for number in 1..=count {
-        let token = random_secret();
-        hashes.push((number, digest(&token)));
-        invitations.push(CreatedInvitation {
-            ornament_number: number,
-            token,
-        });
-    }
+    let (hashes, invitations) = issue_invitations(1..=count);
     store
         .create_campaign_with_invitations(&campaign_id, name, &hashes)
         .await
-        .map_err(CreateNamedCampaignError::Create)?;
+        .map_err(anyhow::Error::from)?;
     let campaign = store
         .get_campaign(&campaign_id)
         .await
         .map_err(CreateNamedCampaignError::Create)?
-        .ok_or_else(|| {
-            CreateNamedCampaignError::Create(anyhow::anyhow!(
-                "created campaign disappeared after commit"
-            ))
-        })?;
+        .ok_or_else(|| anyhow::anyhow!("created campaign disappeared after commit"))?;
     Ok(CreatedNamedCampaign {
         id: campaign.id,
         name: campaign.name,
@@ -207,6 +174,7 @@ pub(crate) async fn create_named_campaign(
 
 pub(crate) enum AddCampaignInvitationsError {
     Lookup(anyhow::Error),
+    InvalidCount,
     InsufficientSlots,
     Insert(anyhow::Error),
 }
@@ -217,8 +185,8 @@ pub(crate) async fn add_campaign_invitations(
     campaign_id: &str,
     count: i16,
 ) -> Result<Vec<CreatedInvitation>, AddCampaignInvitationsError> {
-    if !(1..=35).contains(&count) {
-        return Err(AddCampaignInvitationsError::InsufficientSlots);
+    if validate_campaign_size(count).is_err() {
+        return Err(AddCampaignInvitationsError::InvalidCount);
     }
     let existing = store
         .list_campaign_slots(campaign_id)
