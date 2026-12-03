@@ -48,20 +48,24 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     }))
                 }))
                 .child(open_tree_button(system))
-                .child(html!("button", {
-                    .class(styles::adm_unavailable_button())
-                    .attr("type", "button")
-                    .attr("disabled", "")
-                    .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
-                    .text("Скачать ссылки CSV")
-                }))
-                .child(html!("button", {
-                    .class(styles::adm_unavailable_button())
-                    .attr("type", "button")
-                    .attr("disabled", "")
-                    .attr("title", "Презентация именованной кампании от лица администратора пока не поддерживается.")
-                    .text("Запустить презентацию")
-                }))
+                .apply_if(phase == CampaignPhase::Writing, |builder| {
+                    builder.child(html!("button", {
+                        .class(styles::adm_unavailable_button())
+                        .attr("type", "button")
+                        .attr("disabled", "")
+                        .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
+                        .text("Скачать ссылки CSV")
+                    }))
+                })
+                .apply_if(phase == CampaignPhase::Presentation, |builder| {
+                    builder.child(html!("button", {
+                        .class(styles::adm_unavailable_button())
+                        .attr("type", "button")
+                        .attr("disabled", "")
+                        .attr("title", "Презентация именованной кампании от лица администратора пока не поддерживается.")
+                        .text("Запустить презентацию")
+                    }))
+                })
                 .child(html!("button", {
                     .class(styles::adm_header_button())
                     .text("Обновить")
@@ -79,92 +83,36 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
 
             }))
         }))
-        .apply_if(campaign.phase == CampaignPhase::Writing, |builder| {
-            builder.child(writing_phase_panel(
-                campaign.submitted_count,
-                campaign.participant_count,
-            ))
-        })
-        .apply_if(campaign.phase == CampaignPhase::Voting, |builder| {
-            builder.child(voting_phase_panel(campaign.submitted_count, campaign.participant_count))
-        })
-        .apply_if(campaign.phase == CampaignPhase::Presentation, |builder| {
-            builder.child(presentation_phase_panel(campaign.submitted_count, campaign.participant_count))
-        })
-        .child(html!("div", {
-            .class(styles::adm_kpis())
-            .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
-            .apply_if(campaign.phase == CampaignPhase::Writing, |builder| {
-                builder.child_signal(remote_list_with_loading(
-                    state.admin.campaign_participants.signal_cloned(),
-                    || kpi("Открыли ссылку", "—"),
-                    || kpi("Открыли ссылку", "0"),
-                    |items| {
-                        let stats = CampaignStats::from(items.as_slice());
-                        kpi("Открыли ссылку", &stats.activated.to_string())
-                    },
+        .apply_if(phase == CampaignPhase::Writing, |builder| {
+            builder
+                .child(writing_phase_panel(
+                    campaign.submitted_count,
+                    campaign.participant_count,
                 ))
-            })
-
-        }))
+                .child(html!("div", {
+                    .class(styles::adm_kpis())
+                    .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
+                    .child_signal(remote_list_with_loading(
+                        state.admin.campaign_participants.signal_cloned(),
+                        || kpi("Открыли ссылку", "—"),
+                        || kpi("Открыли ссылку", "0"),
+                        |items| {
+                            let stats = CampaignStats::from(items.as_slice());
+                            kpi("Открыли ссылку", &stats.activated.to_string())
+                        },
+                    ))
+                }))
+        })
     })
 }
-
-const MIN_GREETINGS_FOR_VOTING: usize = 3;
 
 fn writing_readiness(submitted: usize, total: usize) -> (usize, usize, bool) {
     let submitted = submitted.min(total);
-    (submitted, total, submitted >= MIN_GREETINGS_FOR_VOTING)
-}
-
-fn voting_phase_panel(submitted: usize, total: usize) -> Dom {
-    html!("section", {
-        .class(styles::adm_kpi())
-        .attr("data-testid", "admin-voting-phase-summary")
-        .attr("data-phase", "voting")
-        .style("display", "grid")
-        .style("gap", "10px")
-        .style("margin-bottom", "18px")
-        .style("padding", "18px")
-        .style("text-align", "left")
-        .child(html!("div", {.class(styles::eyebrow()).text("ЭТАП 2 ИЗ 3 · VOTING")}))
-        .child(html!("h2", {.style("margin", "0").text("Идёт анонимное голосование")}))
-        .child(html!("p", {
-            .class(styles::muted())
-            .style("margin", "0")
-            .text(&format!("В голосовании участвуют {} поздравлений.", submitted.min(total)))
-        }))
-        .child(html!("p", {
-            .class(styles::muted())
-            .style("margin", "0")
-            .text("Имена, список участников и распределение лайков не доступны администратору — это сохраняет анонимность.")
-        }))
-    })
-}
-
-fn presentation_phase_panel(submitted: usize, total: usize) -> Dom {
-    html!("section", {
-        .class(styles::adm_kpi())
-        .attr("data-testid", "admin-presentation-phase-summary")
-        .attr("data-phase", "presentation")
-        .style("display", "grid")
-        .style("gap", "10px")
-        .style("margin-bottom", "18px")
-        .style("padding", "18px")
-        .style("text-align", "left")
-        .child(html!("div", {.class(styles::eyebrow()).text("ЭТАП 3 ИЗ 3 · PRESENTATION")}))
-        .child(html!("h2", {.style("margin", "0").text("Презентация итогов")}))
-        .child(html!("p", {
-            .class(styles::muted())
-            .style("margin", "0")
-            .text(&format!("В кампании отправлено поздравлений: {} из {}.", submitted.min(total), total))
-        }))
-        .child(html!("p", {
-            .class(styles::muted())
-            .style("margin", "0")
-            .text("Административный API итогового рейтинга пока отсутствует; отображение результатов не подменяется неполными данными.")
-        }))
-    })
+    (
+        submitted,
+        total,
+        submitted >= congratis_domain::MIN_GREETINGS_FOR_VOTING,
+    )
 }
 
 fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
@@ -174,16 +122,22 @@ fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
         .checked_div(total)
         .unwrap_or(0)
         .min(100);
-    let remaining = MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
+    let remaining = congratis_domain::MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
     let remaining_word = match remaining {
         1 => "поздравление",
         2..=4 => "поздравления",
         _ => "поздравлений",
     };
     let readiness_text = if ready {
-        "Минимум для перехода к голосованию достигнут: 3 поздравления.".to_owned()
+        format!(
+            "Минимум для перехода к голосованию достигнут: {} поздравления.",
+            congratis_domain::MIN_GREETINGS_FOR_VOTING
+        )
     } else {
-        format!("Для перехода к голосованию нужно ещё {remaining} {remaining_word} (минимум — 3).")
+        format!(
+            "Для перехода к голосованию нужно ещё {remaining} {remaining_word} (минимум — {}).",
+            congratis_domain::MIN_GREETINGS_FOR_VOTING
+        )
     };
     let readiness_color = if ready { "#bfe0c5" } else { "#f2d98f" };
     html!("section", {
@@ -197,7 +151,7 @@ fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
         .style("text-align", "left")
         .child(html!("div", {
             .class(styles::eyebrow())
-            .text("ЭТАП 1 ИЗ 3 · WRITING")
+            .text(CampaignPhase::Writing.stage_label())
         }))
         .child(html!("h2", {
             .style("margin", "0")

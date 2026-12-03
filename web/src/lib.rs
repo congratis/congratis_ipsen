@@ -37,10 +37,7 @@ pub fn main() {
     watch_routes(state.clone());
 
     let app = render(state.clone());
-    if let Some(root) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("app"))
-    {
+    if let Some(root) = crate::browser::element_by_id::<web_sys::Element>("app") {
         append_dom(&root, app);
     }
 

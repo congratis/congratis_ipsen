@@ -28,23 +28,12 @@ use crate::views::components::{
 };
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
-    let active_tab = Mutable::new(AdminTab::Participants);
     html!("section", {
         .class(styles::adm_invite_list())
-        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state, active_tab => move |selected| {
-            let (state, active_tab) = (state.clone(), active_tab.clone());
+        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state => move |selected| {
+            let state = state.clone();
             selected.map(move |campaign| {
-                let default_tab = match campaign.phase {
-                    congratis_api_types::campaigns::CampaignPhase::Writing => AdminTab::Participants,
-                    congratis_api_types::campaigns::CampaignPhase::Voting => AdminTab::PhaseOverview,
-                    congratis_api_types::campaigns::CampaignPhase::Presentation => AdminTab::Leaderboard,
-                };
-                let allowed_tab = match campaign.phase {
-                    congratis_api_types::campaigns::CampaignPhase::Writing => matches!(active_tab.get(), AdminTab::Participants | AdminTab::Invitations | AdminTab::Settings),
-                    congratis_api_types::campaigns::CampaignPhase::Voting => matches!(active_tab.get(), AdminTab::PhaseOverview | AdminTab::Settings),
-                    congratis_api_types::campaigns::CampaignPhase::Presentation => matches!(active_tab.get(), AdminTab::Leaderboard | AdminTab::Settings),
-                };
-                if !allowed_tab { active_tab.set(default_tab); }
+                let active_tab = Mutable::new(phase_tabs(campaign.phase)[0].0);
                 let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
                 let campaign_ctx = CampaignCtx { state: state.clone(), id: campaign_id.clone() };
                 let campaign_for_tabs = campaign.clone();
@@ -74,7 +63,16 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                         }
                     })))
                     .child(tab_bar(&active_tab, campaign.phase))
-                    .child_signal(active_tab.signal_cloned().map(clone!(campaign_ctx, campaign_for_tabs => move |tab| {
+                    .child_signal(map_ref! {
+                        let phase = futures_signals::signal::always(campaign.phase),
+                        let tab = active_tab.signal_cloned() => {
+                            if allowed_tab(*phase, *tab) {
+                                *tab
+                            } else {
+                                phase_tabs(*phase)[0].0
+                            }
+                        }
+                    }.map(clone!(campaign_ctx, campaign_for_tabs => move |tab| {
                         Some(html!("div", {
                             .attr("id", "campaign-tabpanel")
                             .attr("role", "tabpanel")
@@ -258,7 +256,7 @@ fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
         .attr("data-phase", "voting")
         .child(html!("div", {
             .class(styles::eyebrow())
-            .text("ЭТАП 2 ИЗ 3 · VOTING")
+            .text(congratis_api_types::campaigns::CampaignPhase::Voting.stage_label())
         }))
         .child(html!("h2", {
             .style("margin", "0")
@@ -289,7 +287,7 @@ fn presentation_results_tab(campaign: &CampaignAdminItem) -> Dom {
         .attr("data-phase", "presentation")
         .child(html!("div", {
             .class(styles::eyebrow())
-            .text("ЭТАП 3 ИЗ 3 · PRESENTATION")
+            .text(congratis_api_types::campaigns::CampaignPhase::Presentation.stage_label())
         }))
         .child(html!("h2", {
             .style("margin", "0")
@@ -367,15 +365,23 @@ fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) 
     })
 }
 
+fn phase_tabs(
+    phase: congratis_api_types::campaigns::CampaignPhase,
+) -> &'static [(AdminTab, &'static str)] {
+    use congratis_api_types::campaigns::CampaignPhase;
+    match phase {
+        CampaignPhase::Writing => &ADMIN_WRITING_TAB_OPTIONS,
+        CampaignPhase::Voting => &ADMIN_VOTING_TAB_OPTIONS,
+        CampaignPhase::Presentation => &ADMIN_PRESENTATION_TAB_OPTIONS,
+    }
+}
+
+fn allowed_tab(phase: congratis_api_types::campaigns::CampaignPhase, tab: AdminTab) -> bool {
+    phase_tabs(phase).iter().any(|(allowed, _)| *allowed == tab)
+}
+
 fn admin_tab_index(tab: AdminTab, phase: congratis_api_types::campaigns::CampaignPhase) -> usize {
-    let options: &[(AdminTab, &str)] = match phase {
-        congratis_api_types::campaigns::CampaignPhase::Writing => &ADMIN_WRITING_TAB_OPTIONS,
-        congratis_api_types::campaigns::CampaignPhase::Voting => &ADMIN_VOTING_TAB_OPTIONS,
-        congratis_api_types::campaigns::CampaignPhase::Presentation => {
-            &ADMIN_PRESENTATION_TAB_OPTIONS
-        }
-    };
-    options
+    phase_tabs(phase)
         .iter()
         .position(|(option, _)| *option == tab)
         .unwrap_or_default()
@@ -401,16 +407,9 @@ fn tab_bar(
     active: &Mutable<AdminTab>,
     phase: congratis_api_types::campaigns::CampaignPhase,
 ) -> Dom {
-    let options: &[(AdminTab, &str)] = match phase {
-        congratis_api_types::campaigns::CampaignPhase::Writing => &ADMIN_WRITING_TAB_OPTIONS,
-        congratis_api_types::campaigns::CampaignPhase::Voting => &ADMIN_VOTING_TAB_OPTIONS,
-        congratis_api_types::campaigns::CampaignPhase::Presentation => {
-            &ADMIN_PRESENTATION_TAB_OPTIONS
-        }
-    };
     choice_group(
         "Разделы кампании",
-        options,
+        phase_tabs(phase),
         active,
         ChoiceLook::Underline,
         ChoiceSemantics::Tab {

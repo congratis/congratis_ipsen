@@ -4,6 +4,18 @@ pub const MIN_CAMPAIGN_PARTICIPANTS: i16 = 1;
 pub const MAX_CAMPAIGN_PARTICIPANTS: i16 = 35;
 pub const SECRET_HEX_LENGTH: usize = 64;
 pub const LEGACY_CAMPAIGN_ID: &str = "legacy-default";
+pub const MIN_GREETINGS_FOR_VOTING: usize = 3;
+pub const MAX_VOTING_LIKES: usize = 5;
+
+/// Voting budget excludes the participant's own greeting and is capped globally.
+pub const fn voting_like_limit(greeting_count: usize) -> usize {
+    let available = greeting_count.saturating_sub(1);
+    if available < MAX_VOTING_LIKES {
+        available
+    } else {
+        MAX_VOTING_LIKES
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValidationError {
@@ -56,6 +68,16 @@ mod tests {
             validate_campaign_size(36),
             Err(ValidationError::InvalidCampaignSize)
         );
+    }
+
+    #[test]
+    fn voting_like_budget_excludes_own_greeting_and_caps_at_five() {
+        assert_eq!(voting_like_limit(0), 0);
+        assert_eq!(voting_like_limit(1), 0);
+        assert_eq!(voting_like_limit(2), 1);
+        assert_eq!(voting_like_limit(6), 5);
+        assert_eq!(voting_like_limit(20), 5);
+        assert_eq!(MIN_GREETINGS_FOR_VOTING, 3);
     }
 
     #[test]

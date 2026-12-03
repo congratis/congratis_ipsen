@@ -27,7 +27,7 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
             let greetings = state.greetings.signal_cloned(),
             let pending = state.pending_likes.signal_cloned() => (greetings.clone(), pending.clone())
         }.map(clone!(state => move |(items, pending)| {
-            let limit = items.len().saturating_sub(1).min(5);
+            let limit = congratis_domain::voting_like_limit(items.len());
             let used = items.iter().filter(|item| item.liked_by_me).count();
             let remaining = limit.saturating_sub(used);
             let progress = format!("Использовано лайков: {used} из {limit}. Осталось: {remaining}");

@@ -44,7 +44,6 @@ pub(crate) fn remote_list_with_loading<T: 'static>(
 /// Визуальное оформление общей группы выбора.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChoiceLook {
-    Pill,
     Underline,
     Chip,
 }
@@ -52,7 +51,6 @@ pub(crate) enum ChoiceLook {
 impl ChoiceLook {
     fn group_class(self) -> String {
         match self {
-            Self::Pill => styles::choice_group_pill(),
             Self::Underline => styles::adm_tabs(),
             Self::Chip => styles::adm_filters(),
         }
@@ -60,7 +58,6 @@ impl ChoiceLook {
 
     fn button_class(self) -> String {
         match self {
-            Self::Pill => styles::choice_pill(),
             Self::Underline => styles::adm_tab(),
             Self::Chip => styles::adm_chip(),
         }
@@ -68,7 +65,6 @@ impl ChoiceLook {
 
     fn active_class(self) -> String {
         match self {
-            Self::Pill => styles::choice_pill_active(),
             Self::Underline => styles::adm_tab_active(),
             Self::Chip => styles::adm_chip_active(),
         }

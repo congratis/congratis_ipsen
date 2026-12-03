@@ -69,7 +69,7 @@ pub(crate) fn connect_events(state: AppState) {
 
     // Event callbacks share application data but must not retain the subscription that owns them.
     let callback_state = AppState {
-        realtime: crate::state::RealtimeState {
+        realtime: crate::realtime::RealtimeState {
             sse_connection: Rc::new(RefCell::new(None)),
             ..state.realtime.clone()
         },

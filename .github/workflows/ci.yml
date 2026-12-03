@@ -11,6 +11,7 @@ on:
       - feat/pg3-postgres-realtime
       - feat/pg4-postgres-runtime-cutover
       - fix/new_frontend
+      - 'refactor/**'
   pull_request:
     branches:
       - main
@@ -57,7 +58,9 @@ jobs:
             git fetch origin "+refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
             changed_paths="$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD")"
           else
-            changed_paths="$(git diff --name-only HEAD^ HEAD)"
+            git fetch origin "+refs/heads/main:refs/remotes/origin/main"
+            merge_base="$(git merge-base origin/main HEAD)"
+            changed_paths="$(git diff --name-only "$merge_base" HEAD)"
           fi
 
           while IFS= read -r path; do

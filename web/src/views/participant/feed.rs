@@ -1,54 +1,42 @@
-//! Вкладки ленты поздравлений и рейтинга по лайкам.
+//! Лента поздравлений участников.
 
 use crate::data::toggle_greeting_like;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use crate::views::components::{avatar_dom, choice_group, ChoiceLook, ChoiceSemantics};
+use crate::views::components::avatar_dom;
 
-const FEED_TABS: [(bool, &str); 1] = [(false, "Лента")];
-
-/// Вкладки «Лента» и «Топ ♥». Список рейтинга сортируется на клиенте.
+/// Лента опубликованных поздравлений.
 pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     let state = state.clone();
     let _ = user;
-    let top_tab = Mutable::new(false);
     html!("section", {
         .class(styles::feed_section())
         .attr("aria-label", "Поздравления команды")
         .child(html!("div", {
             .class(styles::feed_tabs())
-            .child(choice_group(
-                "Разделы поздравлений",
-                &FEED_TABS,
-                &top_tab,
-                ChoiceLook::Pill,
-                ChoiceSemantics::Toggle,
-            ))
+            .child(html!("span", {
+                .class(styles::choice_pill())
+                .class(styles::choice_pill_active())
+                .text("Лента")
+            }))
             .child(html!("span", {
                 .class(styles::feed_count())
                 .text_signal(state.greetings.signal_ref(|items| items.len()).map(|count| format!("{count} поздравлений")))
             }))
         }))
-        .child_signal(map_ref! {
-            let greetings = state.greetings.signal_cloned(),
-            let top = top_tab.signal() => (greetings.clone(), *top)
-        }.map(clone!(state => move |(greetings, top)| {
-            let mut items = greetings;
-            if top {
-                items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then_with(|| a.ornament_number.cmp(&b.ornament_number)));
-            }
+        .child_signal(state.greetings.signal_cloned().map(clone!(state => move |items| {
             Some(if items.is_empty() {
                 html!("p", {
                     .class(styles::feed_empty())
-                    .text(if top { "Пока нет поздравлений для рейтинга." } else { "Пока нет опубликованных поздравлений. Первое пожелание может появиться здесь." })
+                    .text("Пока нет опубликованных поздравлений. Первое пожелание может появиться здесь.")
                 })
             } else {
                 html!("div", {
                     .class(styles::feed_items())
                     .children(items.into_iter()
-                        .map(|greeting| greeting_card(&state, greeting, top))
+                        .map(|greeting| greeting_card(&state, greeting))
                         .collect::<Vec<_>>())
                 })
             })
@@ -56,7 +44,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
     })
 }
 
-fn greeting_card(state: &AppState, greeting: Greeting, top: bool) -> Dom {
+fn greeting_card(state: &AppState, greeting: Greeting) -> Dom {
     let is_own = greeting.is_mine;
     let can_like = greeting.can_like;
     let title = if greeting.display_name.is_empty() {
@@ -117,6 +105,5 @@ fn greeting_card(state: &AppState, greeting: Greeting, top: bool) -> Dom {
                 }
             }))
         }))
-        .apply_if(top, |b| b.attr("data-ranking", "true"))
     })
 }

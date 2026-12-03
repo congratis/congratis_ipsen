@@ -327,11 +327,7 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             .child(html!("span", {
                 .class(styles::adm_system_badge())
                 .attr("data-phase", campaign.phase.as_str())
-                .text(match campaign.phase {
-                    congratis_api_types::campaigns::CampaignPhase::Writing => "Сбор",
-                    congratis_api_types::campaigns::CampaignPhase::Voting => "Голосование",
-                    congratis_api_types::campaigns::CampaignPhase::Presentation => "Презентация",
-                })
+                .text(campaign.phase.label())
             }))
             .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))
         }))

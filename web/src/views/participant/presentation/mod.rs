@@ -68,7 +68,7 @@ pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option
 
 fn dialog(state: &AppState) -> Dom {
     let controls_visible = Mutable::new(true);
-    let controls_timeout = Rc::new(RefCell::new(None::<i32>));
+    let controls_timeout = Rc::new(crate::browser::TimeoutHandle::default());
     schedule_controls_hide(controls_visible.clone(), controls_timeout.clone());
 
     let reveal = clone!(controls_visible, controls_timeout => move || {
@@ -98,9 +98,7 @@ fn dialog(state: &AppState) -> Dom {
             }
             .dedupe_cloned()
             .map(clone!(state => move |(cursor, _slide_key)| {
-                let heading_was_focused = web_sys::window()
-                    .and_then(|window| window.document())
-                    .and_then(|document| document.active_element())
+                let heading_was_focused = crate::browser::active_element()
                     .is_some_and(|active| active.id() == "presentation-title");
                 if heading_was_focused {
                     focus_presentation_heading();
@@ -126,52 +124,26 @@ fn dialog(state: &AppState) -> Dom {
 }
 
 fn focus_presentation_heading() {
-    if let Some(window) = web_sys::window() {
-        let callback = Closure::once_into_js(move || {
-            let Some(window) = web_sys::window() else {
-                return;
-            };
-            let callback = Closure::once_into_js(move || {
-                if let Some(element) = web_sys::window()
-                    .and_then(|window| window.document())
-                    .and_then(|document| document.get_element_by_id("presentation-title"))
-                    .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-                {
-                    let _ = element.focus();
-                }
-            });
-            let _ = window.request_animation_frame(callback.unchecked_ref());
-        });
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
+    crate::browser::after_frames(2, || {
+        crate::browser::focus_id("presentation-title");
+    });
 }
 
-fn schedule_controls_hide(visible: Mutable<bool>, timeout: Rc<RefCell<Option<i32>>>) {
-    if let Some(id) = timeout.borrow_mut().take() {
-        if let Some(window) = web_sys::window() {
-            window.clear_timeout_with_handle(id);
-        }
-    }
+fn schedule_controls_hide(visible: Mutable<bool>, timeout: Rc<crate::browser::TimeoutHandle>) {
+    timeout.clear();
     let callback = Closure::once_into_js(move || {
-        let focused_inside = web_sys::window()
-            .and_then(|window| window.document())
-            .is_some_and(|document| {
-                let active = document.active_element();
-                let overlay = document.get_element_by_id("presentation-controls-overlay");
-                active
-                    .zip(overlay)
-                    .is_some_and(|(active, overlay)| overlay.contains(Some(active.as_ref())))
+        let focused_inside = crate::browser::active_element()
+            .zip(crate::browser::element_by_id::<web_sys::Element>(
+                "presentation-controls-overlay",
+            ))
+            .is_some_and(|(active, overlay)| {
+                crate::browser::element_contains(&overlay, active.as_ref())
             });
         if !focused_inside {
             visible.set(false);
         }
     });
-    if let Some(window) = web_sys::window() {
-        if let Ok(id) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-            callback.unchecked_ref(),
-            CONTROLS_HIDE_MS,
-        ) {
-            *timeout.borrow_mut() = Some(id);
-        }
+    if let Some(id) = crate::browser::set_timeout(&callback, CONTROLS_HIDE_MS) {
+        timeout.set(id);
     }
 }
