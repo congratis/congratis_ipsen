@@ -164,7 +164,9 @@ pub(crate) async fn list_greetings(
         "voting" => {
             // A session-specific deterministic permutation prevents the public
             // card order and synthetic ordinal from revealing participant slots.
-            greetings.sort_by_cached_key(|item| voting_order_key(&session.id, &item.id));
+            greetings.sort_by_cached_key(|item| {
+                (voting_order_key(&session.id, &item.id), item.id.clone())
+            });
             let items = greetings
                 .into_iter()
                 .enumerate()
