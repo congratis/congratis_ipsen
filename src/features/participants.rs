@@ -57,7 +57,7 @@ pub(crate) async fn admin_campaign_participants(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
 ) -> Result<Json<Vec<ParticipantSummary>>, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     let campaign = state
