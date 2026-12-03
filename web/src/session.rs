@@ -78,9 +78,11 @@ pub(crate) fn reset_session_state(state: &AppState) {
 }
 
 pub(crate) async fn load_session_data(state: AppState, user: &User) {
-    trace("data: loading campaign");
-    load_campaign(state.clone()).await;
-    trace("data: campaign loaded");
+    if !user.role.is_admin() {
+        trace("data: loading campaign");
+        load_campaign(state.clone()).await;
+        trace("data: campaign loaded");
+    }
     load_greetings(state.clone()).await;
     load_activity(state.clone()).await;
     trace("data: greetings and activity loaded");
@@ -88,7 +90,7 @@ pub(crate) async fn load_session_data(state: AppState, user: &User) {
         load_campaigns(state.clone()).await;
         trace("data: campaigns loaded");
     }
-    connect_events(state.clone());
+    connect_events(state.clone(), user.role.is_admin());
     connect_presence_events(state);
     trace("data: SSE and presence WebSockets connected");
 }
