@@ -163,7 +163,7 @@ pub(crate) async fn create_named_campaign(
     let campaign = store
         .get_campaign(&campaign_id)
         .await
-        .map_err(CreateNamedCampaignError::Create)?
+        ?
         .ok_or_else(|| anyhow::anyhow!("created campaign disappeared after commit"))?;
     Ok(CreatedNamedCampaign {
         id: campaign.id,
