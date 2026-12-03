@@ -195,7 +195,7 @@ pub(crate) async fn load_activity(state: AppState) {
                 items.push(item);
             }
         }
-        items.sort_by(|left, right| right.submitted_at.cmp(&left.submitted_at));
+        items.sort_by_key(|item| std::cmp::Reverse(item.submitted_at));
         state.activity.set(items);
         state
             .submitted_count
