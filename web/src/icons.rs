@@ -108,7 +108,13 @@ const VOLUME: &[Shape] = &[
 ];
 const MUTE: &[Shape] = &[fill(SPEAKER), stroke("M16 9.5l5 5M21 9.5l-5 5", "1.8")];
 const HEART_OUTLINE: &[Shape] = &[stroke(HEART_PATH, "2")];
-const EYE_OUTLINE: &[Shape] = &[stroke("M2.5 12s3.3-6 9.5-6 9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6z", "2"), stroke("M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "2")];
+const EYE_OUTLINE: &[Shape] = &[
+    stroke(
+        "M2.5 12s3.3-6 9.5-6 9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6z",
+        "2",
+    ),
+    stroke("M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "2"),
+];
 
 fn shape_dom(shape: &Shape) -> Dom {
     svg!("path", {
