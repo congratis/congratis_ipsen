@@ -86,7 +86,10 @@ fn tree_layout_in_image(count: usize) -> Vec<(f64, f64)> {
 }
 
 pub(crate) fn ornament_positions_in_image(count: usize) -> Vec<(f64, f64)> {
-    tree_layout_in_image(count)
+    ornament_positions(count)
+        .into_iter()
+        .map(frame_to_image)
+        .collect()
 }
 
 /// Те же точки в «% кадра 3:2» (обратный пересчёт `frame_to_image`).
