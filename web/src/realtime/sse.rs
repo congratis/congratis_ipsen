@@ -1,6 +1,8 @@
 //! Реалтайм через Server-Sent Events.
 
-use crate::data::{load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary};
+use crate::data::{
+    load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary,
+};
 use crate::prelude::*;
 use crate::state::AppState;
 use wasm_bindgen::JsValue;
