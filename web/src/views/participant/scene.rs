@@ -149,6 +149,8 @@ fn ornament(
             } else if mine {
                 remember_dialog_trigger(&state, &event);
                 show_form(state.clone());
+            } else if state.activity.lock_ref().iter().any(|item| item.ornament_number == number) {
+                set_note(&state, "Поздравление уже отправлено");
             } else if !voting {
                 set_note(&state, "Этот шар пока свободен");
             }

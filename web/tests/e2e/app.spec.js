@@ -52,6 +52,11 @@ test.beforeEach(async ({ page }) => {
   }));
   page.route("**/api/admin/campaigns/*/participants", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }));
+  page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
   page.route("**/api/leaderboard", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   page.route("**/api/campaign", route => route.fulfill({
     status: 200,
@@ -817,6 +822,48 @@ test("participant receives a published greeting through the SSE stream", async (
   await ornament.click();
   await expect(page.getByRole("heading", { name: "С теплом, Мария" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "С теплом, Мария" }).getByText("Счастья и радости!")).toBeVisible();
+});
+
+test("live activity shows author avatar, increments count, and fills the matching ornament without greeting text", async ({ page }) => {
+  await mockParticipantSession(page);
+  let activityReads = 0;
+  await page.route("**/api/activity", route => {
+    activityReads += 1;
+    const submitted = activityReads >= 2;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        submitted_count: submitted ? 1 : 0,
+        items: submitted ? [{
+          ornament_number: 2,
+          author: {
+            display_name: "Мария Иванова",
+            surname: "Иванова",
+            first_name: "Мария",
+            avatar_url: "/avatars/maria.png"
+          },
+          submitted_at: 1796200000
+        }] : []
+      })
+    });
+  });
+  await page.route("**/api/events", route => route.fulfill({
+    status: 200,
+    contentType: "text/event-stream",
+    headers: { "cache-control": "no-cache", connection: "keep-alive" },
+    body: "event: greeting_submitted\ndata: {}\n\n"
+  }));
+
+  await page.goto("/#invite=valid-invite-token");
+  const activity = page.locator('[data-testid="activity-item"][data-ornament-number="2"]');
+  await expect(activity).toBeVisible();
+  await expect(activity).toContainText("Мария Иванова");
+  await expect(activity).toContainText("отправил(-а) поздравление");
+  await expect(activity.locator('[data-testid="participant-avatar"]')).toHaveAttribute("src", "/avatars/maria.png");
+  await expect(page.locator('[data-testid="submitted-count"]')).toHaveText("1 / 20");
+  await expect(page.locator('[data-testid="ornament-2"]')).toHaveAttribute("data-filled", "true");
+  await expect(activity).not.toContainText("текст чужого поздравления");
 });
 
 test("SSE reconnect reconciles greetings and campaign progress after a dropped connection", async ({ page }) => {
