@@ -9,7 +9,8 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
 use congratis_api_types::greetings::{
-    GreetingAuthor, GreetingsResponse, PresentationGreeting, VotingGreeting, WritingGreeting,
+    ActivityFeed, GreetingActivity, GreetingAuthor, GreetingsResponse, PresentationGreeting,
+    VotingGreeting, WritingGreeting,
 };
 use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
@@ -22,6 +23,53 @@ pub(crate) struct SubmitGreeting {
     message: String,
     #[serde(default)]
     avatar_data_url: Option<String>,
+}
+
+pub(crate) async fn list_activity(
+    State(state): State<AppState>,
+    Extension(session): Extension<AuthSession>,
+) -> Result<Json<ActivityFeed>, ApiError> {
+    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign = state
+        .store
+        .get_campaign(campaign_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "activity campaign lookup failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить события",
+            )
+        })?
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
+    let records = state
+        .store
+        .list_campaign_activity(campaign_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "activity feed lookup failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить события",
+            )
+        })?;
+    let items = records
+        .into_iter()
+        .map(|item| GreetingActivity {
+            ornament_number: item.slot_number,
+            author: GreetingAuthor {
+                display_name: format!("{} {}", item.surname, item.first_name),
+                surname: item.surname,
+                first_name: item.first_name,
+                avatar_url: item.avatar_filename.map(|name| format!("/avatars/{name}")),
+            },
+            submitted_at: item.submitted_at.timestamp(),
+        })
+        .collect();
+    Ok(Json(ActivityFeed {
+        submitted_count: usize::try_from(campaign.submitted_count).unwrap_or(usize::MAX),
+        items,
+    }))
 }
 
 pub(crate) async fn list_greetings(

@@ -2,7 +2,7 @@
 
 use crate::api::{fetch_me, post_empty, post_json, ApiError};
 use crate::avatars::clear_avatar_preloads;
-use crate::data::{load_campaign, load_campaigns, load_greetings};
+use crate::data::{load_activity, load_campaign, load_campaigns, load_greetings};
 use crate::draft::restore_draft;
 use crate::prelude::*;
 use crate::realtime::presence::{connect_presence_events, disconnect_presence_events};
@@ -62,6 +62,7 @@ pub(crate) fn reset_session_state(state: &AppState) {
 
     state.user.set(None);
     state.greetings.set(Vec::new());
+    state.activity.set(Vec::new());
     state.greetings_projection.set(None);
     state.pending_likes.lock_mut().clear();
     state.leaderboard.set(Vec::new());
@@ -81,7 +82,8 @@ pub(crate) async fn load_session_data(state: AppState, user: &User) {
     load_campaign(state.clone()).await;
     trace("data: campaign loaded");
     load_greetings(state.clone()).await;
-    trace("data: greetings loaded");
+    load_activity(state.clone()).await;
+    trace("data: greetings and activity loaded");
     if user.role.is_admin() {
         load_campaigns(state.clone()).await;
         trace("data: campaigns loaded");

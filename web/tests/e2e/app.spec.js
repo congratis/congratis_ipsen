@@ -22,6 +22,22 @@ function presentationResponse(items) {
   };
 }
 
+function activityResponse(items, submittedCount = items.length) {
+  return {
+    submitted_count: submittedCount,
+    items: items.map((item, index) => ({
+      ornament_number: item.ornament_number,
+      author: {
+        display_name: item.display_name || "Участник",
+        surname: item.surname || "",
+        first_name: item.first_name || "",
+        avatar_url: item.avatar_url || null
+      },
+      submitted_at: item.submitted_at || items.length - index
+    }))
+  };
+}
+
 // Writing has a deliberately private DTO: only the participant's own greeting is returned.
 function writingResponse(items) {
   return {
@@ -63,6 +79,11 @@ test.beforeEach(async ({ page }) => {
   }));
   page.route("**/api/admin/campaigns/*/participants", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   page.route("**/api/greetings", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) }));
+  page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
   page.route("**/api/leaderboard", route => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   page.route("**/api/campaign", route => route.fulfill({
     status: 200,
@@ -241,6 +262,16 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
       { id: "10000000-0000-4000-8000-000000000001", ornament_number: 3, message: "Пусть сбудутся мечты!", is_mine: true, liked_by_me: false, can_like: false },
       { id: "10000000-0000-4000-8000-000000000004", ornament_number: 4, message: "Здоровья всей семье!", is_mine: false, liked_by_me: false, can_like: true }
     ]))
+  }));
+
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(activityResponse([
+      { ornament_number: 1, display_name: "Иван Иванов", surname: "Иванов", first_name: "Иван" },
+      { ornament_number: 2, display_name: "Мария Иванова", surname: "Иванова", first_name: "Мария" },
+      { ornament_number: 4, display_name: "Пётр Петров", surname: "Петров", first_name: "Пётр" }
+    ], 4))
   }));
 
   const privateEndpoints = [];
@@ -809,7 +840,29 @@ test("participant receives a published greeting through the SSE stream", async (
       body: JSON.stringify(presentationResponse(greetings))
     });
   });
+  await page.route("**/api/activity", route => {
+    const submitted = greetingReads >= 2;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(activityResponse(
+        submitted ? [{ ornament_number: 2, display_name: "Мария", surname: "Сидорова", first_name: "Мария" }] : [],
+        submitted ? 1 : 0
+      ))
+    });
+  });
   let campaignReads = 0;
+  await page.route("**/api/activity", route => {
+    const submitted = greetingReads >= 3;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(activityResponse(
+        submitted ? [{ ornament_number: 2, display_name: "Мария", surname: "Сидорова", first_name: "Мария" }] : [],
+        submitted ? 1 : 0
+      ))
+    });
+  });
   await page.route("**/api/campaign", route => {
     campaignReads += 1;
     return route.fulfill({
@@ -837,7 +890,49 @@ test("participant receives a published greeting through the SSE stream", async (
   await expect(page.getByRole("dialog", { name: "С теплом, Мария" }).getByText("Счастья и радости!")).toBeVisible();
 });
 
-test("SSE reconnect reconciles greetings and campaign progress after a dropped connection", async ({ page }) => {
+test("live activity shows author avatar, increments count, and fills the matching ornament without greeting text", async ({ page }) => {
+  await mockParticipantSession(page);
+  let activityReads = 0;
+  await page.route("**/api/activity", route => {
+    activityReads += 1;
+    const submitted = activityReads >= 3;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        submitted_count: submitted ? 1 : 0,
+        items: submitted ? [{
+          ornament_number: 2,
+          author: {
+            display_name: "Мария Иванова",
+            surname: "Иванова",
+            first_name: "Мария",
+            avatar_url: "/avatars/maria.png"
+          },
+          submitted_at: 1796200000
+        }] : []
+      })
+    });
+  });
+  await page.route("**/api/events", route => route.fulfill({
+    status: 200,
+    contentType: "text/event-stream",
+    headers: { "cache-control": "no-cache", connection: "keep-alive" },
+    body: "event: greeting_submitted\\ndata: {}\\n\\n"
+  }));
+
+  await page.goto("/#invite=valid-invite-token");
+  const activity = page.locator('[data-testid="activity-item"][data-ornament-number="2"]');
+  await expect(activity).toBeVisible();
+  await expect(activity).toContainText("Мария Иванова");
+  await expect(activity).toContainText("отправил(-а) поздравление");
+  await expect(activity.locator('[data-testid="participant-avatar"]')).toHaveAttribute("src", "/avatars/maria.png");
+  await expect(page.locator('[data-testid="submitted-count"]')).toHaveText("1 / 20");
+  await expect(page.locator('[data-testid="ornament-2"]')).toHaveAttribute("data-filled", "true");
+  await expect(activity).not.toContainText("текст чужого поздравления");
+});
+
+test("SSE reconnect reconciles greetings and campaign progress after a dropped connection", async ({ page }) =>
   await mockParticipantSession(page);
   let eventConnections = 0;
   let greetingReads = 0;
@@ -1019,6 +1114,24 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
       body: JSON.stringify(presentationResponse(greetings))
     });
   });
+  await page.route("**/api/activity", route => {
+    const items = publishUpdate
+      ? [
+          { ornament_number: 1, display_name: "Вера", surname: "Вера", first_name: "Вера" },
+          { ornament_number: 2, display_name: "Анна", surname: "Анна", first_name: "Анна" },
+          { ornament_number: 4, display_name: "Борис", surname: "Петров", first_name: "Борис" },
+          { ornament_number: 6, display_name: "Галина", surname: "Галина", first_name: "Галина" }
+        ]
+      : [
+          { ornament_number: 2, display_name: "Анна", surname: "Иванова", first_name: "Анна" },
+          { ornament_number: 4, display_name: "Борис", surname: "Петров", first_name: "Борис" }
+        ];
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(activityResponse(items, items.length))
+    });
+  });
   await page.route("**/api/events", route => {
     eventConnections += 1;
     return route.fulfill({
@@ -1133,6 +1246,14 @@ test("presentation mode navigates greetings and supports audio controls and sile
       ]))
     })
   );
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(activityResponse([
+      { ornament_number: 2, display_name: "Борис", surname: "Петров", first_name: "Борис" },
+      { ornament_number: 1, display_name: "Анна", surname: "Иванова", first_name: "Анна" }
+    ], 2))
+  }));
   await page.route("https://upload.wikimedia.org/**", route => route.abort());
 
   await page.goto("/#invite=valid-invite-token");
