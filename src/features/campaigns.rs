@@ -101,7 +101,7 @@ pub(crate) async fn admin_list_campaigns(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<CampaignAdminItem>>, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     let campaigns = crate::services::admin::list_campaigns(&state.store)
@@ -134,7 +134,7 @@ pub(crate) async fn admin_create_named_campaign(
     Extension(session): Extension<AuthSession>,
     Json(payload): Json<CreateNamedCampaign>,
 ) -> Result<(StatusCode, Json<CreateCampaignResponse>), ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -187,7 +187,7 @@ pub(crate) async fn admin_delete_campaign(
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
     Json(payload): Json<DeleteCampaign>,
 ) -> Result<StatusCode, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
