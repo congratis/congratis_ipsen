@@ -7,6 +7,7 @@
 use christmas_greetings::postgres::store::{ParticipantSummary, PgStore};
 use congratis_api_types::campaigns::CampaignPhase;
 use crate::shared::crypto::{digest, random_secret};
+use rand::{rngs::OsRng, RngCore};
 use congratis_domain::validate_campaign_size;
 use serde::Serialize;
 use std::{collections::HashSet, path::Path};
