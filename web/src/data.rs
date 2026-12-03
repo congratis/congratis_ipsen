@@ -463,6 +463,11 @@ pub(crate) async fn refresh_selected(state: AppState) {
     }
 }
 
+/// Campaign summaries are scoped to participant sessions; admin sessions have no campaign.
+pub(crate) const fn should_load_campaign_summary(is_admin: bool) -> bool {
+    !is_admin
+}
+
 pub(crate) async fn load_campaign(state: AppState) {
     let result = get_json::<CampaignSummary>("/api/campaign").await;
     if let Some(summary) =
@@ -498,6 +503,12 @@ mod reducer_tests {
             is_mine: false,
             can_like: false,
         }
+    }
+
+    #[test]
+    fn campaign_summary_is_loaded_only_for_participant_sessions() {
+        assert!(super::should_load_campaign_summary(false));
+        assert!(!super::should_load_campaign_summary(true));
     }
 
     #[test]
