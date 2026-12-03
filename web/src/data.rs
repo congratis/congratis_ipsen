@@ -187,11 +187,15 @@ pub(crate) async fn refresh_leaderboard(state: AppState) {
 /// Loads the text-free activity snapshot on entry and after SSE reconnects.
 pub(crate) async fn load_activity(state: AppState) {
     let result = get_json::<ActivityFeed>("/api/activity").await;
-    if let Some(snapshot) = report(&state, "Не удалось обновить ленту событий", result) {
+    if let Some(snapshot) = report(&state, "Не удалось обновить ленту событий", result)
+    {
         let previous = state.activity.get_cloned();
         let mut items = snapshot.items;
         for item in previous {
-            if !items.iter().any(|current| current.ornament_number == item.ornament_number) {
+            if !items
+                .iter()
+                .any(|current| current.ornament_number == item.ornament_number)
+            {
                 items.push(item);
             }
         }
