@@ -4,7 +4,7 @@
 //! codes, cookies, or response envelopes. Feature handlers remain the transport
 //! boundary and translate service failures into the public API contract.
 
-use christmas_greetings::postgres::store::{ParticipantSummary, PgStore, LEGACY_CAMPAIGN_ID};
+use christmas_greetings::postgres::store::{ParticipantSummary, PgStore};
 use congratis_api_types::campaigns::CampaignPhase;
 use rand::{rngs::OsRng, RngCore};
 use serde::Serialize;
@@ -244,14 +244,14 @@ pub(crate) async fn add_campaign_invitations(
 /// Reissue a legacy or campaign-scoped invitation and return its one-time token.
 pub(crate) async fn reissue_invitation(
     store: &PgStore,
-    campaign_id: Option<&str>,
+    campaign_id: &str,
     number: i16,
 ) -> anyhow::Result<Option<String>> {
     let token = random_secret();
     let token_hash = digest(&token);
     let changed = store
         .reissue_invitation(
-            campaign_id.unwrap_or(LEGACY_CAMPAIGN_ID),
+            campaign_id,
             number,
             &token_hash,
         )
@@ -262,11 +262,11 @@ pub(crate) async fn reissue_invitation(
 /// Revoke a legacy or campaign-scoped invitation.
 pub(crate) async fn revoke_invitation(
     store: &PgStore,
-    campaign_id: Option<&str>,
+    campaign_id: &str,
     number: i16,
 ) -> anyhow::Result<bool> {
     store
-        .revoke_invitation(campaign_id.unwrap_or(LEGACY_CAMPAIGN_ID), number)
+        .revoke_invitation(campaign_id, number)
         .await
 }
 
