@@ -49,21 +49,13 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                         &greeting.first_name,
                         greeting.avatar_url.clone(),
                     ))
-                    .child(html!("div", {
-                        .class(styles::feed_text())
-                        .child(html!("b", {
-                            .class(styles::feed_name())
-                            .text("Ваше поздравление")
-                        }))
-                        .child(html!("span", {
-                            .class(styles::feed_message())
-                            .text(&greeting.message)
-                        }))
-                    }))
                     .child(html!("button", {
-                        .class(styles::cta_secondary())
+                        .class(styles::writing_view_button())
                         .attr("type", "button")
-                        .text("Посмотреть своё поздравление")
+                        .attr("aria-label", "Посмотреть своё поздравление")
+                        .attr("title", "Посмотреть своё поздравление")
+                        .attr("data-testid", "writing-view-greeting")
+                        .child(crate::icons::icon(crate::icons::Icon::Eye))
                         .event(clone!(state, greeting => move |event: events::Click| {
                             remember_dialog_trigger(&state, &event);
                             state.selected.set(Some(greeting.clone()));

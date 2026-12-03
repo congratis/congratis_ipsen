@@ -23,11 +23,12 @@ pub(crate) enum Icon {
     /// Used by the upcoming anonymous voting card controls.
     #[allow(dead_code)]
     HeartOutline,
+    Eye,
 }
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Icon; 7] = [
+    pub(crate) const ALL: [Icon; 8] = [
         Icon::Play,
         Icon::Pause,
         Icon::Prev,
@@ -35,6 +36,7 @@ impl Icon {
         Icon::Volume,
         Icon::Mute,
         Icon::HeartOutline,
+        Icon::Eye,
     ];
 
     /// Стабильное имя для `data-icon`: удобно проверять в e2e-тестах.
@@ -47,6 +49,7 @@ impl Icon {
             Icon::Volume => "volume",
             Icon::Mute => "mute",
             Icon::HeartOutline => "heart-outline",
+            Icon::Eye => "eye",
         }
     }
 
@@ -59,6 +62,7 @@ impl Icon {
             Icon::Volume => VOLUME,
             Icon::Mute => MUTE,
             Icon::HeartOutline => HEART_OUTLINE,
+            Icon::Eye => EYE_OUTLINE,
         }
     }
 }
@@ -104,6 +108,13 @@ const VOLUME: &[Shape] = &[
 ];
 const MUTE: &[Shape] = &[fill(SPEAKER), stroke("M16 9.5l5 5M21 9.5l-5 5", "1.8")];
 const HEART_OUTLINE: &[Shape] = &[stroke(HEART_PATH, "2")];
+const EYE_OUTLINE: &[Shape] = &[
+    stroke(
+        "M2.5 12s3.3-6 9.5-6 9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6z",
+        "2",
+    ),
+    stroke("M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "2"),
+];
 
 fn shape_dom(shape: &Shape) -> Dom {
     svg!("path", {
