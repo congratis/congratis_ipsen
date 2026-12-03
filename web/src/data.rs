@@ -476,7 +476,9 @@ pub(crate) async fn load_campaign(state: AppState) {
         crate::util::report(&state, "Не удалось загрузить параметры кампании", result)
     {
         state.campaign_count.set_neq(summary.participant_count);
-        state.submitted_count.set_neq(summary.submitted_count);
+        state
+            .submitted_count
+            .set_neq(summary.submitted_count.max(state.submitted_count.get()));
         state.campaign_title.set_neq(summary.campaign_name);
     }
 }
