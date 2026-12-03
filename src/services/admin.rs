@@ -4,11 +4,11 @@
 //! codes, cookies, or response envelopes. Feature handlers remain the transport
 //! boundary and translate service failures into the public API contract.
 
+use crate::shared::crypto::{digest, random_secret};
 use christmas_greetings::postgres::store::{ParticipantSummary, PgStore};
 use congratis_api_types::campaigns::CampaignPhase;
-use crate::shared::crypto::{digest, random_secret};
-use rand::{rngs::OsRng, RngCore};
 use congratis_domain::validate_campaign_size;
+use rand::{rngs::OsRng, RngCore};
 use serde::Serialize;
 use std::{collections::HashSet, path::Path};
 
@@ -161,8 +161,7 @@ pub(crate) async fn create_named_campaign(
         .await?;
     let campaign = store
         .get_campaign(&campaign_id)
-        .await
-        ?
+        .await?
         .ok_or_else(|| anyhow::anyhow!("created campaign disappeared after commit"))?;
     Ok(CreatedNamedCampaign {
         id: campaign.id,
@@ -193,7 +192,8 @@ pub(crate) async fn add_campaign_invitations(
         .await
         .map_err(AddCampaignInvitationsError::Lookup)?;
     let occupied: HashSet<i16> = existing.into_iter().collect();
-    let available: Vec<i16> = (congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)
+    let available: Vec<i16> = (congratis_domain::MIN_CAMPAIGN_PARTICIPANTS
+        ..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)
         .filter(|number| !occupied.contains(number))
         .take(count as usize)
         .collect();
@@ -218,11 +218,7 @@ pub(crate) async fn reissue_invitation(
     let token = random_secret();
     let token_hash = digest(&token);
     let changed = store
-        .reissue_invitation(
-            campaign_id,
-            number,
-            &token_hash,
-        )
+        .reissue_invitation(campaign_id, number, &token_hash)
         .await?;
     Ok(changed.then_some(token))
 }
@@ -233,9 +229,7 @@ pub(crate) async fn revoke_invitation(
     campaign_id: &str,
     number: i16,
 ) -> anyhow::Result<bool> {
-    store
-        .revoke_invitation(campaign_id, number)
-        .await
+    store.revoke_invitation(campaign_id, number)
 }
 
 /// Errors produced while deleting a named campaign and its filesystem assets.
