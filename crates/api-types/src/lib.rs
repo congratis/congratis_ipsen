@@ -146,9 +146,13 @@ pub mod greetings {
     }
 
     /// Public activity metadata; greeting message bodies are deliberately excluded.
+    ///
+    /// `participant_number` is the original roster slot. It is intentionally
+    /// named differently from `VotingGreeting::ornament_number`, which is a
+    /// per-session synthetic card position and cannot be joined to this DTO.
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct GreetingActivity {
-        pub ornament_number: i16,
+        pub participant_number: i16,
         pub author: GreetingAuthor,
         pub submitted_at: i64,
     }
@@ -416,6 +420,41 @@ mod campaign_phase_tests {
             assert!(
                 item.get(forbidden).is_none(),
                 "unexpected field: {forbidden}"
+            );
+        }
+    }
+
+    #[test]
+    fn activity_author_metadata_cannot_be_joined_to_voting_cards_by_dto_fields() {
+        use super::greetings::{GreetingActivity, GreetingAuthor, VotingGreeting};
+
+        let voting = serde_json::to_value(VotingGreeting {
+            id: "opaque-greeting-id".into(),
+            ornament_number: 2,
+            message: "Anonymous greeting".into(),
+            liked_by_me: false,
+            is_mine: false,
+            can_like: true,
+        })
+        .unwrap();
+        let activity = serde_json::to_value(GreetingActivity {
+            participant_number: 7,
+            author: GreetingAuthor {
+                display_name: "Иванов Иван".into(),
+                surname: "Иванов".into(),
+                first_name: "Иван".into(),
+                avatar_url: None,
+            },
+            submitted_at: 1_700_000_000,
+        })
+        .unwrap();
+
+        let voting_fields = voting.as_object().unwrap();
+        let activity_fields = activity.as_object().unwrap();
+        for field in voting_fields.keys() {
+            assert!(
+                !activity_fields.contains_key(field),
+                "field {field} would create a join between anonymous cards and authors"
             );
         }
     }

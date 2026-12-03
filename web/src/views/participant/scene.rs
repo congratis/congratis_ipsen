@@ -94,7 +94,7 @@ fn ornament(
     let filled = clone!(state => move || {
         state
             .activity
-            .signal_ref(move |items| items.iter().any(|item| item.ornament_number == number))
+            .signal_ref(move |items| items.iter().any(|item| item.participant_number == number))
             .dedupe()
     });
     let presenting = clone!(state => move || {
@@ -152,7 +152,7 @@ fn ornament(
             } else if mine {
                 remember_dialog_trigger(&state, &event);
                 show_form(state.clone());
-            } else if state.activity.lock_ref().iter().any(|item| item.ornament_number == number) {
+            } else if state.activity.lock_ref().iter().any(|item| item.participant_number == number) {
                 set_note(&state, "Поздравление уже отправлено");
             } else if !voting {
                 set_note(&state, "Этот шар пока свободен");
@@ -235,7 +235,7 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
                     let number = (index + 1) as i16;
                     let filled = clone!(state => move || {
                         state.activity.signal_ref(move |items| {
-                            items.iter().any(|item| item.ornament_number == number)
+                            items.iter().any(|item| item.participant_number == number)
                         }).dedupe()
                     });
                     let presenting = clone!(state => move || {

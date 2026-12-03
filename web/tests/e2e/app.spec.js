@@ -26,7 +26,7 @@ function activityResponse(items, submittedCount = items.length) {
   return {
     submitted_count: submittedCount,
     items: items.map((item, index) => ({
-      ornament_number: item.ornament_number,
+      participant_number: item.participant_number ?? item.ornament_number,
       author: {
         display_name: item.display_name || "Участник",
         surname: item.surname || "",
@@ -897,7 +897,7 @@ test("live activity shows author avatar, increments count, and fills the matchin
       body: JSON.stringify({
         submitted_count: submitted ? 1 : 0,
         items: submitted ? [{
-          ornament_number: 2,
+          participant_number: 2,
           author: {
             display_name: "Мария Иванова",
             surname: "Иванова",
