@@ -100,6 +100,22 @@ Cookies: `congratis_session` (HttpOnly) и `congratis_csrf`; оба SameSite=Str
 
 ## Greetings and likes
 
+### Activity metadata and voting anonymity
+
+`GET /api/activity` is available in all campaign phases and intentionally exposes
+who submitted a greeting, the original `participant_number`, avatar metadata,
+and `submitted_at` for the live activity feed. This is a deliberate product
+compromise: during voting, participants may see who has submitted, but must not
+be able to associate an author with a voting card.
+
+The activity DTO does not contain a greeting ID or greeting text. Its
+`participant_number` is the original roster slot. By contrast,
+`VotingGreeting::ornament_number` is a synthetic, per-session card position.
+The voting DTO contains neither `participant_number`, author metadata, nor
+`submitted_at`. These projections have no common serialized field and no
+join key; do not add one in future changes. A serialization test enforces this
+field separation.
+
 ### Phase-specific greeting projections
 
 `GET /api/greetings` возвращает discriminated union с явным `phase`. Сервер использует отдельный DTO для каждой фазы; запрещено сериализовать общий DTO и надеяться, что клиент скроет поля.
