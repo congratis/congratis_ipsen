@@ -24,7 +24,18 @@ function presentationResponse(items) {
 
 // Writing has a deliberately private DTO: only the participant's own greeting is returned.
 function writingResponse(items) {
-  return { phase: "writing", items };
+  return {
+    phase: "writing",
+    items: items.map(item => ({
+      ...item,
+      author: item.author || {
+        display_name: "Иван Иванов",
+        surname: "Иванов",
+        first_name: "Иван",
+        avatar_url: null
+      }
+    }))
+  };
 }
 
 // Voting DTO deliberately has no author, avatar, like count, or participant identifiers.
@@ -124,7 +135,13 @@ test("writing phase shows the participant's own greeting without the team feed o
       id: "own-greeting",
       ornament_number: 1,
       is_mine: true,
-      message: "Пусть новый год принесёт радость!"
+      message: "Пусть новый год принесёт радость!",
+      author: {
+        display_name: "Иван Иванов",
+        surname: "Иванов",
+        first_name: "Иван",
+        avatar_url: "/avatars/ivan.jpg"
+      }
     }]))
   }));
 
@@ -133,6 +150,7 @@ test("writing phase shows the participant's own greeting without the team feed o
   await expect(page.locator("main[data-phase=writing]")).toBeVisible();
   await expect(page.locator("[data-testid=writing-panel]")).toBeVisible();
   await expect(page.locator("[data-testid=writing-greeting]")).toContainText("Пусть новый год принесёт радость!");
+  await expect(page.locator("[data-testid=writing-greeting] [data-testid=participant-avatar]")).toHaveAttribute("src", "/avatars/ivan.jpg");
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
   await expect(page.locator("[data-testid=writing-progress]")).toContainText("7 из 20");
