@@ -47,6 +47,13 @@ impl Principal {
         }
     }
 
+    pub fn participant_campaign_id(&self) -> Option<&str> {
+        match self {
+            Self::Admin { .. } => None,
+            Self::Participant { campaign_id, .. } => Some(campaign_id),
+        }
+    }
+
     pub fn subject_id(&self) -> String {
         match self {
             Self::Admin { subject } => subject.clone(),
