@@ -2,7 +2,7 @@
 
 use crate::api::{fetch_me, post_empty, post_json, ApiError};
 use crate::avatars::clear_avatar_preloads;
-use crate::data::{load_activity, load_campaign, load_campaigns, load_greetings};
+use crate::data::{load_activity, load_campaign, load_campaigns, load_greetings, should_load_campaign_summary};
 use crate::draft::restore_draft;
 use crate::prelude::*;
 use crate::realtime::presence::{connect_presence_events, disconnect_presence_events};
@@ -78,7 +78,7 @@ pub(crate) fn reset_session_state(state: &AppState) {
 }
 
 pub(crate) async fn load_session_data(state: AppState, user: &User) {
-    if !user.role.is_admin() {
+    if should_load_campaign_summary(user.role.is_admin()) {
         trace("data: loading campaign");
         load_campaign(state.clone()).await;
         trace("data: campaign loaded");
