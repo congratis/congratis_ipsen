@@ -145,6 +145,20 @@ pub mod greetings {
         pub avatar_data_url: Option<String>,
     }
 
+    /// Public activity metadata; greeting message bodies are deliberately excluded.
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct GreetingActivity {
+        pub ornament_number: i16,
+        pub author: GreetingAuthor,
+        pub submitted_at: i64,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct ActivityFeed {
+        pub submitted_count: usize,
+        pub items: Vec<GreetingActivity>,
+    }
+
     #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
     pub struct LikeResponse {
         pub liked: bool,

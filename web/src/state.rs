@@ -3,7 +3,7 @@
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
-use congratis_api_types::greetings::GreetingsResponse;
+use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
 use std::collections::HashSet;
 
 macro_rules! session_state {
@@ -231,6 +231,8 @@ pub(crate) struct AppState {
     pub(crate) auth_ready: Mutable<bool>,
     pub(crate) exchanging: Mutable<bool>,
     pub(crate) greetings: Mutable<Vec<Greeting>>,
+    /// Safe author-only activity snapshot, independent of the current greeting phase.
+    pub(crate) activity: Mutable<Vec<GreetingActivity>>,
     /// Authoritative phase-specific API projection; kept typed until a phase view consumes it.
     pub(crate) greetings_projection: Mutable<Option<GreetingsResponse>>,
     pub(crate) pending_likes: Mutable<HashSet<i16>>,
@@ -253,6 +255,7 @@ impl AppState {
             auth_ready: Mutable::new(false),
             exchanging: Mutable::new(false),
             greetings: Mutable::new(Vec::new()),
+            activity: Mutable::new(Vec::new()),
             greetings_projection: Mutable::new(None),
             pending_likes: Mutable::new(HashSet::new()),
             leaderboard: Mutable::new(Vec::new()),

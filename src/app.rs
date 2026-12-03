@@ -50,6 +50,7 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
         .route("/api/me", get(features::auth::me))
         .route("/api/events", get(features::runtime::sse_events))
         .route("/api/presence", get(features::runtime::presence_ws))
+        .route("/api/activity", get(features::greetings::list_activity))
         .route(
             "/api/greetings",
             get(features::greetings::list_greetings).post(features::greetings::submit),

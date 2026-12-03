@@ -1,6 +1,6 @@
 //! Реалтайм через Server-Sent Events.
 
-use crate::data::{load_campaign, load_greetings, refresh_selected};
+use crate::data::{load_activity, load_campaign, load_greetings, refresh_selected};
 use crate::prelude::*;
 use crate::state::AppState;
 use wasm_bindgen::JsValue;
@@ -48,6 +48,7 @@ impl Drop for Subscription {
 fn reconcile(state: AppState) {
     spawn_local(async move {
         load_greetings(state.clone()).await;
+        load_activity(state.clone()).await;
         load_campaign(state.clone()).await;
         if state
             .user
