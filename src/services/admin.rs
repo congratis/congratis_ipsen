@@ -158,8 +158,7 @@ pub(crate) async fn create_named_campaign(
     let (hashes, invitations) = issue_invitations(1..=count);
     store
         .create_campaign_with_invitations(&campaign_id, name, &hashes)
-        .await
-        .map_err(anyhow::Error::from)?;
+        .await?;
     let campaign = store
         .get_campaign(&campaign_id)
         .await
