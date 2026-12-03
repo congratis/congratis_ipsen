@@ -154,7 +154,6 @@ pub(crate) async fn admin_create_named_campaign(
     )
     .await
     .map_err(|error| {
-        let crate::services::admin::CreateNamedCampaignError::Create(error) = error;
         tracing::error!(?error, "campaign creation failed");
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
