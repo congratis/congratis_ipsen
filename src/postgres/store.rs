@@ -211,7 +211,7 @@ impl PgStore {
         campaign_id: &str,
     ) -> Result<Vec<GreetingActivityRecord>> {
         sqlx::query_as(
-            "SELECT slot_number, surname, first_name, avatar_filename, submitted_at \\
+            "SELECT slot_number, surname, first_name, avatar_filename, submitted_at \
              FROM greetings WHERE campaign_id = $1 ORDER BY submitted_at DESC, slot_number DESC",
         )
         .bind(campaign_id)
