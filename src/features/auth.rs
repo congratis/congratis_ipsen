@@ -291,8 +291,8 @@ pub(crate) async fn me(
 ) -> Result<Json<MeResponse>, ApiError> {
     let csrf = cookie_value(&headers, CSRF_COOKIE).unwrap_or_default();
     Ok(Json(MeResponse {
-        subject_id: session.subject_id,
-        role: session.role,
+        subject_id: session.principal.subject_id(),
+        role: session.principal.role().to_owned(),
         csrf_token: csrf,
     }))
 }
