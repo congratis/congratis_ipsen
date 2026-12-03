@@ -45,7 +45,7 @@ pub(crate) async fn campaign_summary(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<CampaignSummary>, ApiError> {
-    let campaign_id = session.campaign_id.as_deref().ok_or(ApiError::new(
+    let campaign_id = session.principal.participant_campaign_id().ok_or(ApiError::new(
         StatusCode::FORBIDDEN,
         "Для этой сессии кампания не назначена",
     ))?;
@@ -71,7 +71,7 @@ pub(crate) async fn admin_create_campaign(
     Extension(session): Extension<AuthSession>,
     Json(payload): Json<CreateCampaign>,
 ) -> Result<(StatusCode, Json<Vec<CreatedInvitation>>), ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
