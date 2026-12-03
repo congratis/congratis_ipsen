@@ -95,6 +95,25 @@ fn digest(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }
 
+/// Generate one-time invitation tokens and their persisted digests.
+fn issue_invitations(
+    numbers: impl IntoIterator<Item = i16>,
+) -> (Vec<(i16, String)>, Vec<CreatedInvitation>) {
+    numbers
+        .into_iter()
+        .map(|number| (number, random_secret()))
+        .map(|(number, token)| {
+            (
+                (number, digest(&token)),
+                CreatedInvitation {
+                    ornament_number: number,
+                    token,
+                },
+            )
+        })
+        .unzip()
+}
+
 #[derive(Serialize)]
 pub(crate) struct CreatedInvitation {
     pub(crate) ornament_number: i16,
@@ -109,16 +128,7 @@ pub(crate) async fn create_legacy_campaign(
     if !(1..=35).contains(&count) {
         anyhow::bail!("campaign size must be between 1 and 35");
     }
-    let mut hashes = Vec::with_capacity(count as usize);
-    let mut invitations = Vec::with_capacity(count as usize);
-    for number in 1..=count {
-        let token = random_secret();
-        hashes.push((number, digest(&token)));
-        invitations.push(CreatedInvitation {
-            ornament_number: number,
-            token,
-        });
-    }
+    let (hashes, invitations) = issue_invitations(1..=count);
     store
         .create_legacy_campaign_with_invitations(&hashes)
         .await?;
@@ -223,16 +233,7 @@ pub(crate) async fn add_campaign_invitations(
         return Err(AddCampaignInvitationsError::InsufficientSlots);
     }
 
-    let mut hashes = Vec::with_capacity(available.len());
-    let mut invitations = Vec::with_capacity(available.len());
-    for number in available {
-        let token = random_secret();
-        hashes.push((number, digest(&token)));
-        invitations.push(CreatedInvitation {
-            ornament_number: number,
-            token,
-        });
-    }
+    let (hashes, invitations) = issue_invitations(available);
     store
         .add_invitations(campaign_id, &hashes)
         .await
