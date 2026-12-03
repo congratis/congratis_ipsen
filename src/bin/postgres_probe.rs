@@ -790,12 +790,11 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         bail!("PG2 did not accept the replacement invitation token");
     }
 
-    if store
-        .toggle_greeting_like(&campaign_id, 1, 2)
-        .await?
-        .is_some()
-    {
-        bail!("PG2 accepted a like before the voting phase");
+    if !matches!(
+        store.toggle_greeting_like(&campaign_id, 1, 2).await?,
+        christmas_greetings::postgres::store::ToggleGreetingLikeOutcome::VotingUnavailable
+    ) {
+        bail!("PG2 did not reject a like with the voting-unavailable outcome before the voting phase");
     }
 
     sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
@@ -825,10 +824,23 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     ];
     let accepted = outcomes
         .iter()
-        .filter(|result| matches!(result, Ok(Some(_))))
+        .filter(|result| matches!(
+            result,
+            Ok(christmas_greetings::postgres::store::ToggleGreetingLikeOutcome::Updated { .. })
+        ))
         .count();
     if accepted != 5 {
         bail!("PG2 concurrent voting budget accepted {accepted} likes; expected exactly 5");
+    }
+    let rejected = outcomes
+        .iter()
+        .filter(|result| matches!(
+            result,
+            Ok(christmas_greetings::postgres::store::ToggleGreetingLikeOutcome::LikeLimitReached)
+        ))
+        .count();
+    if rejected != 2 {
+        bail!("PG2 concurrent voting budget rejected {rejected} likes; expected exactly 2");
     }
     for result in outcomes {
         result?;
