@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
+use christmas_greetings::postgres::store::AuthSession;
 use congratis_api_types::campaigns::{CampaignAdminItem, CampaignPhase, CampaignSummary};
 use congratis_domain::validate_campaign_size;
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,10 @@ pub(crate) async fn campaign_summary(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<CampaignSummary>, ApiError> {
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.campaign_id.as_deref().ok_or(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "Для этой сессии кампания не назначена",
+    ))?;
     let summary = crate::services::admin::campaign_summary(&state.store, campaign_id)
         .await
         .map_err(|error| {
