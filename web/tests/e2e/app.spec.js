@@ -26,7 +26,7 @@ function activityResponse(items, submittedCount = items.length) {
   return {
     submitted_count: submittedCount,
     items: items.map((item, index) => ({
-      ornament_number: item.ornament_number,
+      participant_number: item.participant_number ?? item.ornament_number,
       author: {
         display_name: item.display_name || "Участник",
         surname: item.surname || "",
