@@ -197,7 +197,9 @@ pub(crate) async fn load_activity(state: AppState) {
         }
         items.sort_by(|left, right| right.submitted_at.cmp(&left.submitted_at));
         state.activity.set(items);
-        state.submitted_count.set_neq(snapshot.submitted_count.max(state.submitted_count.get()));
+        state
+            .submitted_count
+            .set_neq(snapshot.submitted_count.max(state.submitted_count.get()));
     }
 }
 

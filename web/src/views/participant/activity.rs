@@ -26,7 +26,7 @@ pub(super) fn activity_feed(state: &AppState) -> Dom {
             }))
         }))
         .child_signal(state.activity.signal_cloned().map(|items| {
-            if items.is_empty() {
+            Some(if items.is_empty() {
                 html!("p", {
                     .class(styles::feed_empty())
                     .text("Пока никто не отправил поздравление.")
@@ -39,7 +39,11 @@ pub(super) fn activity_feed(state: &AppState) -> Dom {
                             .class(styles::feed_card())
                             .attr("data-testid", "activity-item")
                             .attr("data-ornament-number", &item.ornament_number.to_string())
-                            .child(avatar_dom(&item.author.surname, &item.author.first_name, item.author.avatar_url.clone()))
+                            .child(avatar_dom(
+                                &item.author.surname,
+                                &item.author.first_name,
+                                item.author.avatar_url.clone(),
+                            ))
                             .child(html!("span", {
                                 .class(styles::feed_text())
                                 .child(html!("b", {
@@ -54,7 +58,7 @@ pub(super) fn activity_feed(state: &AppState) -> Dom {
                         })
                     }).collect::<Vec<_>>())
                 })
-            }
+            })
         }))
     })
 }

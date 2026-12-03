@@ -3,7 +3,7 @@
 use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
-use congratis_api_types::greetings::{ActivityFeed, GreetingActivity, GreetingsResponse};
+use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
 use std::cell::Cell;
 use std::collections::HashSet;
 

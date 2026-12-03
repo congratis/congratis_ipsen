@@ -92,7 +92,10 @@ fn ornament(
 ) -> Dom {
     let mine = own == Some(number);
     let filled = clone!(state => move || {
-        state.activity.signal_ref(move |items| items.iter().any(|item| item.ornament_number == number)).dedupe()
+        state
+            .activity
+            .signal_ref(move |items| items.iter().any(|item| item.ornament_number == number))
+            .dedupe()
     });
     let presenting = clone!(state => move || {
         state.presentation.ornament_signal(&state.greetings).map(move |selected| selected == Some(number)).dedupe()
