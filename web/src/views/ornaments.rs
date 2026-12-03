@@ -68,7 +68,9 @@ fn tree_layout_in_image(count: usize) -> Vec<(f64, f64)> {
         0.0
     };
     let first_y = Y_TOP + (band - row_gap * (rows - 1) as f64) / 2.0;
-    let ys: Vec<f64> = (0..rows).map(|row| first_y + row_gap * row as f64).collect();
+    let ys: Vec<f64> = (0..rows)
+        .map(|row| first_y + row_gap * row as f64)
+        .collect();
     let mut step = MAX_COLUMN_GAP;
     for (columns, y) in counts.iter().zip(&ys) {
         if *columns > 1 {
