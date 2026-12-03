@@ -10,10 +10,10 @@ use axum::{
     Json,
 };
 use christmas_greetings::postgres::store::{AuthSession, NewAdminSession, NewParticipantSession};
+use congratis_api_types::auth::{MeResponse, Role};
+use crate::shared::crypto::{digest, random_secret};
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
-use rand::{rngs::OsRng, RngCore};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use serde::Deserialize;
 use std::env;
 
 const SESSION_COOKIE: &str = "congratis_session";
@@ -42,11 +42,6 @@ pub(crate) fn digest(value: &str) -> String {
 
 pub(crate) fn is_valid_secret(value: &str) -> bool {
     domain_is_valid_secret(value)
-}
-pub(crate) fn random_secret() -> String {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    hex::encode(bytes)
 }
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
@@ -231,7 +226,7 @@ pub(crate) async fn participant_exchange(
         StatusCode::OK,
         Json(MeResponse {
             subject_id: ornament.to_string(),
-            role: "participant".into(),
+            role: Role::Participant,
             csrf_token: raw_csrf.clone(),
         }),
     )
@@ -277,7 +272,7 @@ pub(crate) async fn admin_login(
         StatusCode::OK,
         Json(MeResponse {
             subject_id: "admin".into(),
-            role: "admin".into(),
+            role: Role::Admin,
             csrf_token: csrf.clone(),
         }),
     )
@@ -292,7 +287,7 @@ pub(crate) async fn me(
     let csrf = cookie_value(&headers, CSRF_COOKIE).unwrap_or_default();
     Ok(Json(MeResponse {
         subject_id: session.principal.subject_id(),
-        role: session.principal.role().to_owned(),
+        role: if session.principal.is_admin() { Role::Admin } else { Role::Participant },
         csrf_token: csrf,
     }))
 }
