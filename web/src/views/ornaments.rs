@@ -1,8 +1,9 @@
 //! Раскладка игрушек на ёлке.
 //!
-//! Координаты задаются в процентах кадра 3:2, затем пересчитываются в проценты
-//! исходной картинки 2752×1536. Это сохраняет привязку к веткам при любом размере
-//! контейнера: CSS масштабирует целиком картинку и слой шаров в одном world-элементе.
+//! `ornament_positions` отдаёт координаты в процентах кадра 3:2 (текущая сцена),
+//! рассчитанные ровными рядами по силуэту ёлки.
+//! `ornament_positions_in_image` пересчитывает их в проценты самой картинки: так
+//! считает сцена макета (`object-fit: cover` без JS, B2.2).
 
 /// Соотношение сторон картинки сцены (2752×1536).
 pub(crate) const IMAGE_ASPECT: f64 = 2752.0 / 1536.0;
@@ -16,6 +17,76 @@ pub(crate) fn frame_to_image(point: (f64, f64)) -> (f64, f64) {
     (50.0 + (point.0 - 50.0) * FRAME_TO_IMAGE_X, point.1)
 }
 
+/// Ось ёлки на картинке, % ширины.
+const AXIS_X: f64 = 51.7;
+/// Зона шаров по высоте картинки: от верхушки до нижних лап, % высоты.
+const Y_TOP: f64 = 14.0;
+const Y_BOTTOM: f64 = 61.5;
+/// Максимальные интервалы между рядами и шарами в ряду.
+const MAX_ROW_GAP: f64 = 9.5;
+const MAX_COLUMN_GAP: f64 = 5.0;
+
+/// Полуширина ёлки на высоте `y` (% ширины картинки); приближение по фото сцены.
+fn tree_half_width(y: f64) -> f64 {
+    3.2 + (y - 12.0) * 0.186
+}
+
+/// Число шаров в каждом ряду: треугольник 1, 2, 3, …; лишнее снимается снизу вверх.
+fn row_counts(count: usize) -> Vec<usize> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let mut rows = 1usize;
+    while rows * (rows + 1) / 2 < count {
+        rows += 1;
+    }
+    let mut counts: Vec<usize> = (1..=rows).collect();
+    let mut excess = counts.iter().sum::<usize>() - count;
+    let mut row = rows - 1;
+    while excess > 0 {
+        counts[row] -= 1;
+        excess -= 1;
+        row = if row == 0 { rows - 1 } else { row - 1 };
+    }
+    counts.retain(|columns| *columns > 0);
+    counts
+}
+
+/// Ровная раскладка по силуэту ёлки в процентах картинки: ряды с одинаковым
+/// шагом по вертикали, в рядах одинаковый шаг по горизонтали, ось симметрии одна.
+fn tree_layout_in_image(count: usize) -> Vec<(f64, f64)> {
+    let count = count.min(congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize);
+    let counts = row_counts(count);
+    let rows = counts.len();
+    if rows == 0 {
+        return Vec::new();
+    }
+    let band = Y_BOTTOM - Y_TOP;
+    let row_gap = if rows > 1 {
+        MAX_ROW_GAP.min(band / (rows - 1) as f64)
+    } else {
+        0.0
+    };
+    let first_y = Y_TOP + (band - row_gap * (rows - 1) as f64) / 2.0;
+    let ys: Vec<f64> = (0..rows)
+        .map(|row| first_y + row_gap * row as f64)
+        .collect();
+    let mut step = MAX_COLUMN_GAP;
+    for (columns, y) in counts.iter().zip(&ys) {
+        if *columns > 1 {
+            step = step.min(1.7 * tree_half_width(*y) / (*columns - 1) as f64);
+        }
+    }
+    let mut points = Vec::with_capacity(count);
+    for (columns, y) in counts.iter().zip(&ys) {
+        for column in 0..*columns {
+            let offset = column as f64 - (*columns as f64 - 1.0) / 2.0;
+            points.push((AXIS_X + offset * step, *y));
+        }
+    }
+    points
+}
+
 pub(crate) fn ornament_positions_in_image(count: usize) -> Vec<(f64, f64)> {
     ornament_positions(count)
         .into_iter()
@@ -23,128 +94,12 @@ pub(crate) fn ornament_positions_in_image(count: usize) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Распределяет количество шаров по всем уровням ёлки.
-///
-/// Раньше шары добавлялись сверху вниз: при 19 участниках они занимали только
-/// верхние шесть рядов, а нижняя половина ёлки оставалась пустой. Для любого
-/// количества от 8 до 35 теперь сначала резервируется по одному месту на каждом
-/// уровне, а остальные места распределяются пропорционально ширине ветвей.
-fn row_counts(count: usize) -> [usize; 8] {
-    const CAPACITY: [usize; 8] = [1, 2, 3, 4, 5, 6, 7, 7];
-    const EXTRA_WEIGHT: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 6];
-    const TOTAL_WEIGHT: usize = 27;
-
-    let mut rows = [1; 8];
-    let extra = count.saturating_sub(8);
-    let mut allocated = 0;
-
-    let mut remainders = Vec::with_capacity(rows.len());
-    for (index, weight) in EXTRA_WEIGHT.into_iter().enumerate() {
-        let weighted = extra * weight;
-        let whole = weighted / TOTAL_WEIGHT;
-        rows[index] += whole;
-        allocated += whole;
-        remainders.push((weighted % TOTAL_WEIGHT, index));
-    }
-
-    remainders.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
-    for (_, index) in remainders.into_iter().take(extra - allocated) {
-        rows[index] += 1;
-    }
-
-    debug_assert!(rows.iter().zip(CAPACITY).all(|(used, max)| *used <= max));
-    rows
-}
-
+/// Те же точки в «% кадра 3:2» (обратный пересчёт `frame_to_image`).
 pub(crate) fn ornament_positions(count: usize) -> Vec<(f64, f64)> {
-    const DEFAULT: [(f64, f64); 20] = [
-        (50.2, 18.3),
-        (46.2, 27.9),
-        (55.1, 28.7),
-        (41.5, 38.1),
-        (50.5, 38.5),
-        (59.1, 38.6),
-        (37.7, 49.8),
-        (46.5, 50.3),
-        (55.2, 50.5),
-        (63.8, 50.7),
-        (35.9, 60.4),
-        (45.0, 61.0),
-        (55.3, 61.1),
-        (64.5, 61.6),
-        (32.3, 72.5),
-        (42.7, 73.2),
-        (56.0, 73.6),
-        (66.0, 73.3),
-        (45.4, 85.2),
-        (59.7, 85.5),
-    ];
-    if count == 20 {
-        return DEFAULT.to_vec();
-    }
-
-    let count = count.min(congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize);
-    if count == 0 {
-        return Vec::new();
-    }
-
-    const ROW_Y: [f64; 8] = [17.5, 27.0, 36.5, 46.0, 55.5, 65.0, 74.5, 84.0];
-
-    // Для небольших кампаний используем компактную, но сбалансированную раскладку:
-    // шары остаются внутри кроны и не выстраиваются одной вертикальной колонной.
-    let small = match count {
-        1 => vec![(50.0, 50.5)],
-        2 => vec![(46.0, 38.0), (56.0, 62.0)],
-        3 => vec![(50.0, 27.0), (43.0, 50.0), (59.0, 74.0)],
-        4 => vec![(46.0, 30.0), (54.0, 30.0), (43.0, 58.0), (57.0, 58.0)],
-        5 => vec![
-            (50.0, 27.0),
-            (44.0, 42.0),
-            (56.0, 42.0),
-            (40.0, 62.0),
-            (60.0, 62.0),
-        ],
-        6 => vec![
-            (47.0, 27.0),
-            (53.0, 27.0),
-            (42.0, 45.0),
-            (58.0, 45.0),
-            (40.0, 66.0),
-            (60.0, 66.0),
-        ],
-        7 => vec![
-            (50.0, 23.0),
-            (44.0, 37.0),
-            (56.0, 37.0),
-            (40.0, 51.0),
-            (60.0, 51.0),
-            (42.0, 66.0),
-            (58.0, 66.0),
-        ],
-        _ => Vec::new(),
-    };
-    if count < ROW_Y.len() {
-        return small;
-    }
-
-    let rows = row_counts(count);
-    let mut points = Vec::with_capacity(count);
-    for (row, columns) in rows.into_iter().enumerate() {
-        let half_span = if columns <= 1 {
-            0.0
-        } else {
-            5.0 + row as f64 * 1.9
-        };
-        for column in 0..columns {
-            let offset = if columns <= 1 {
-                0.0
-            } else {
-                (column as f64 / (columns - 1) as f64) * 2.0 - 1.0
-            };
-            points.push((50.0 + offset * half_span, ROW_Y[row]));
-        }
-    }
-    points
+    tree_layout_in_image(count)
+        .into_iter()
+        .map(|(x, y)| (50.0 + (x - 50.0) / FRAME_TO_IMAGE_X, y))
+        .collect()
 }
 
 #[cfg(test)]
@@ -185,6 +140,30 @@ mod tests {
     }
 
     #[test]
+    fn rows_are_centered_and_inside_the_tree() {
+        for count in 1..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS as usize {
+            let points = ornament_positions_in_image(count);
+            for (x, y) in &points {
+                assert!(
+                    (x - AXIS_X).abs() <= tree_half_width(*y),
+                    "x={x} y={y} count={count}"
+                );
+            }
+            let mut ys: Vec<f64> = points.iter().map(|p| p.1).collect();
+            ys.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            for pair in ys.windows(3) {
+                assert!(((pair[1] - pair[0]) - (pair[2] - pair[1])).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn twenty_ornaments_use_rows_1_2_3_4_5_5() {
+        assert_eq!(row_counts(20), vec![1, 2, 3, 4, 5, 5]);
+        assert_eq!(row_counts(35), vec![1, 2, 3, 4, 5, 6, 7, 7]);
+    }
+
+    #[test]
     fn layout_is_deterministic() {
         assert_eq!(ornament_positions(13), ornament_positions(13));
     }
@@ -201,41 +180,5 @@ mod tests {
         assert_eq!(y, 33.0);
         assert!((x - (50.0 + 20.0 * FRAME_TO_IMAGE_X)).abs() < 1e-9);
         assert!(x < 70.0);
-    }
-
-    #[test]
-    fn small_campaigns_are_centered_across_the_crown() {
-        let one = ornament_positions(1);
-        assert_eq!(one, vec![(50.0, 50.5)]);
-
-        let two = ornament_positions(2);
-        assert_eq!(two, vec![(46.0, 38.0), (56.0, 62.0)]);
-
-        let seven = ornament_positions(7);
-        assert_eq!(seven.first().unwrap().1, 23.0);
-        assert_eq!(seven.last().unwrap().1, 66.0);
-    }
-
-    #[test]
-    fn non_default_campaign_sizes_use_every_tree_level() {
-        for count in [8, 9, 19, 21, 34, 35] {
-            let points = ornament_positions(count);
-            assert_eq!(points.len(), count);
-            assert_eq!(points.first().unwrap().1, 17.5, "count={count}");
-            assert_eq!(points.last().unwrap().1, 84.0, "count={count}");
-        }
-    }
-
-    #[test]
-    fn row_distribution_respects_tree_capacity() {
-        const CAPACITY: [usize; 8] = [1, 2, 3, 4, 5, 6, 7, 7];
-        for count in 8..=35 {
-            let rows = row_counts(count);
-            assert_eq!(rows.iter().sum::<usize>(), count);
-            assert!(rows
-                .iter()
-                .zip(CAPACITY)
-                .all(|(used, max)| *used >= 1 && *used <= max));
-        }
     }
 }
