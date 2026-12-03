@@ -45,10 +45,13 @@ pub(crate) async fn campaign_summary(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<CampaignSummary>, ApiError> {
-    let campaign_id = session.principal.participant_campaign_id().ok_or(ApiError::new(
-        StatusCode::FORBIDDEN,
-        "Для этой сессии кампания не назначена",
-    ))?;
+    let campaign_id = session
+        .principal
+        .participant_campaign_id()
+        .ok_or(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Для этой сессии кампания не назначена",
+        ))?;
     let summary = crate::services::admin::campaign_summary(&state.store, campaign_id)
         .await
         .map_err(|error| {
