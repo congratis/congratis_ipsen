@@ -187,7 +187,7 @@ pub(crate) async fn load_activity(state: AppState) {
         for item in previous {
             if !items
                 .iter()
-                .any(|current| current.ornament_number == item.ornament_number)
+                .any(|current| current.participant_number == item.participant_number)
             {
                 items.push(item);
             }
