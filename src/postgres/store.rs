@@ -4,6 +4,14 @@ use sqlx::PgPool;
 
 pub const LEGACY_CAMPAIGN_ID: &str = "legacy-default";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToggleGreetingLikeOutcome {
+    Updated { liked: bool, like_count: i64 },
+    VotingUnavailable,
+    LikeLimitReached,
+    GreetingUnavailable,
+}
+
 /// PostgreSQL repository used by the PG2 storage implementation.
 ///
 /// The application continues using the RethinkDB Store until the separately
@@ -812,12 +820,12 @@ impl PgStore {
         campaign_id: &str,
         voter_number: i16,
         target_number: i16,
-    ) -> Result<Option<(bool, i64)>> {
+    ) -> Result<ToggleGreetingLikeOutcome> {
         if !(1..=35).contains(&voter_number)
             || !(1..=35).contains(&target_number)
             || voter_number == target_number
         {
-            return Ok(None);
+            return Ok(ToggleGreetingLikeOutcome::GreetingUnavailable);
         }
 
         let mut tx = self.pool.begin().await?;
@@ -829,7 +837,7 @@ impl PgStore {
         if !matches!(campaign, Some((ref status, ref phase)) if status == "active" && phase == "voting")
         {
             tx.rollback().await?;
-            return Ok(None);
+            return Ok(ToggleGreetingLikeOutcome::VotingUnavailable);
         }
 
         let voter: Option<i16> = sqlx::query_scalar(
@@ -847,7 +855,7 @@ impl PgStore {
         .await?;
         if voter.is_none() {
             tx.rollback().await?;
-            return Ok(None);
+            return Ok(ToggleGreetingLikeOutcome::GreetingUnavailable);
         }
 
         let target_exists: bool = sqlx::query_scalar(
@@ -859,7 +867,7 @@ impl PgStore {
         .await?;
         if !target_exists {
             tx.rollback().await?;
-            return Ok(None);
+            return Ok(ToggleGreetingLikeOutcome::GreetingUnavailable);
         }
 
         let existing: bool = sqlx::query_scalar(
@@ -889,7 +897,9 @@ impl PgStore {
                     .bind(campaign_id)
                     .fetch_one(&mut *tx)
                     .await?;
-            let like_budget = submitted_authors.saturating_sub(1).min(5);
+            let like_budget = congratis_domain::voting_like_limit(
+                usize::try_from(submitted_authors).unwrap_or(usize::MAX),
+            );
             let current_likes: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM greeting_likes \
                  WHERE campaign_id = $1 AND voter_number = $2",
@@ -898,9 +908,9 @@ impl PgStore {
             .bind(voter_number)
             .fetch_one(&mut *tx)
             .await?;
-            if current_likes >= like_budget {
+            if usize::try_from(current_likes).unwrap_or(usize::MAX) >= like_budget {
                 tx.rollback().await?;
-                return Ok(None);
+                return Ok(ToggleGreetingLikeOutcome::LikeLimitReached);
             }
 
             sqlx::query(
@@ -924,7 +934,7 @@ impl PgStore {
         .await?;
 
         tx.commit().await?;
-        Ok(Some((liked, like_count)))
+        Ok(ToggleGreetingLikeOutcome::Updated { liked, like_count })
     }
 
     /// Exchanges a one-time invitation and creates its participant session

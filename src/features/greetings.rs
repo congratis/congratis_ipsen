@@ -7,7 +7,9 @@ use axum::{
     Json,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
+use christmas_greetings::postgres::store::{
+    AuthSession, ToggleGreetingLikeOutcome, LEGACY_CAMPAIGN_ID,
+};
 use congratis_api_types::greetings::{
     ActivityFeed, GreetingActivity, GreetingAuthor, GreetingsResponse, PresentationGreeting,
     VotingGreeting, WritingGreeting,
@@ -239,31 +241,7 @@ pub(crate) async fn toggle_greeting_like(
         ));
     }
 
-    // Enforce the same shared budget as the participant UI; clients cannot
-    // bypass the voting limit by calling this endpoint directly.
-    let campaign_greetings = state
-        .store
-        .list_campaign_greetings(campaign_id, Some(voter_number))
-        .await
-        .map_err(|error| {
-            tracing::error!(?error, campaign_id = %campaign_id, "failed to load voting budget");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось проверить лимит голосования",
-            )
-        })?;
-    let target_already_liked = campaign_greetings
-        .iter()
-        .any(|item| item.slot_number == target_number && item.liked_by_me);
-    let used_likes = campaign_greetings
-        .iter()
-        .filter(|item| item.liked_by_me)
-        .count();
-    let like_limit = congratis_domain::voting_like_limit(campaign_greetings.len());
-    if !target_already_liked && used_likes >= like_limit {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Лимит лайков исчерпан"));
-    }
-    let Some((liked, _like_count)) = state
+    let outcome = state
         .store
         .toggle_greeting_like(campaign_id, voter_number, target_number)
         .await
@@ -273,12 +251,24 @@ pub(crate) async fn toggle_greeting_like(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Не удалось сохранить отметку «Нравится»",
             )
-        })?
-    else {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "Нельзя отметить собственное или неопубликованное поздравление",
-        ));
+        })?;
+    let liked = match outcome {
+        ToggleGreetingLikeOutcome::Updated { liked, .. } => liked,
+        ToggleGreetingLikeOutcome::VotingUnavailable => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "Голосование сейчас недоступно",
+            ));
+        }
+        ToggleGreetingLikeOutcome::LikeLimitReached => {
+            return Err(ApiError::new(StatusCode::CONFLICT, "Лимит лайков исчерпан"));
+        }
+        ToggleGreetingLikeOutcome::GreetingUnavailable => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "Нельзя отметить собственное или неопубликованное поздравление",
+            ));
+        }
     };
     Ok(Json(serde_json::json!({"liked": liked})))
 }
