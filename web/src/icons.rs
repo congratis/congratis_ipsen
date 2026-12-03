@@ -28,7 +28,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Icon; 7] = [
+    pub(crate) const ALL: [Icon; 8] = [
         Icon::Play,
         Icon::Pause,
         Icon::Prev,
