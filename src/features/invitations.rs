@@ -120,6 +120,10 @@ pub(crate) async fn admin_add_campaign_invitations(
                 "Не удалось загрузить приглашения кампании",
             )
         }
+        crate::services::admin::AddCampaignInvitationsError::InvalidCount => ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Количество приглашений должно быть от 1 до 35",
+        ),
         crate::services::admin::AddCampaignInvitationsError::InsufficientSlots => ApiError::new(
             StatusCode::CONFLICT,
             "В кампании недостаточно свободных номеров шаров",
