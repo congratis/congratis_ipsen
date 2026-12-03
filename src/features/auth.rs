@@ -30,16 +30,6 @@ pub(crate) struct AdminLogin {
     username: String,
     password: String,
 }
-#[derive(Serialize)]
-pub(crate) struct MeResponse {
-    subject_id: String,
-    role: String,
-    csrf_token: String,
-}
-pub(crate) fn digest(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
-}
-
 pub(crate) fn is_valid_secret(value: &str) -> bool {
     domain_is_valid_secret(value)
 }
