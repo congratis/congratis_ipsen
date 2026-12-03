@@ -949,6 +949,17 @@ test("SSE reconnect reconciles greetings and campaign progress after a dropped c
       body: JSON.stringify(presentationResponse(greetings))
     });
   });
+  await page.route("**/api/activity", route => {
+    const submitted = eventConnections >= 2;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(activityResponse(
+        submitted ? [{ ornament_number: 2, display_name: "Мария", surname: "Сидорова", first_name: "Мария" }] : [],
+        submitted ? 1 : 0
+      ))
+    });
+  });
   await page.route("**/api/campaign", route => {
     campaignReads += 1;
     return route.fulfill({
