@@ -1,5 +1,9 @@
+FROM node:20-bookworm-slim AS node
+
 FROM rust:1-bookworm AS builder
-RUN apt-get update && apt-get install -y --no-install-recommends protobuf-compiler nodejs npm && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/ /usr/local/
+RUN apt-get update && apt-get install -y --no-install-recommends protobuf-compiler && rm -rf /var/lib/apt/lists/*
+RUN node --version && npm --version
 RUN rustup target add wasm32-unknown-unknown
 WORKDIR /app
 COPY Cargo.toml ./
@@ -11,7 +15,7 @@ RUN cargo build --release --bins --locked
 COPY frontend ./frontend
 COPY web ./web
 WORKDIR /app/web
-RUN npm ci --no-audit --no-fund \
+RUN npm ci --no-audit --no-fund --fetch-retries=5 --fetch-timeout=300000 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 \
     && npm run build \
     && cp index.html dist/index.html \
     && cp ../frontend/christmas-tree.webp dist/christmas-tree.webp \
