@@ -244,7 +244,10 @@ test("writing submission refreshes the private greeting and campaign-wide progre
   await dialog.getByRole("button", { name: "Опубликовать поздравление" }).click();
 
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator("[data-testid=writing-greeting]")).toContainText("Счастья и добра в новом году!");
+  const ownGreeting = page.locator("[data-testid=writing-greeting]");
+  await expect(ownGreeting).not.toContainText("Счастья и добра в новом году!");
+  await ownGreeting.getByTestId("writing-view-greeting").click();
+  await expect(page.getByText("Счастья и добра в новом году!", { exact: true })).toBeVisible();
   await expect(page.locator("[data-testid=writing-progress]")).toContainText("1 из 20");
 });
 
