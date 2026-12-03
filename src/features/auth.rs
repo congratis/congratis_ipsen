@@ -1,4 +1,4 @@
-use crate::{ApiError, AppState};
+use crate::{shared::errors::internal, ApiError, AppState};
 use argon2::{
     password_hash::{PasswordHash, PasswordVerifier},
     Argon2,
@@ -99,10 +99,7 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
         .store
         .get_app_auth_session(&digest(&raw))
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "session lookup failed");
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка проверки сессии")
-        })?
+        .map_err(internal("session lookup failed", "Ошибка проверки сессии"))?
         .ok_or(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия не найдена"))?;
     if session.revoked {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия отозвана"));
@@ -291,13 +288,10 @@ pub(crate) async fn logout(
         .store
         .revoke_auth_session(&session.id)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "session revocation failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось завершить сессию",
-            )
-        })?;
+        .map_err(internal(
+            "session revocation failed",
+            "Не удалось завершить сессию",
+        ))?;
     let mut response = StatusCode::NO_CONTENT.into_response();
     clear_cookies(&mut response, &state);
     Ok(response)
