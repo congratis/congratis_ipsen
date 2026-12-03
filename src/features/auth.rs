@@ -1,3 +1,4 @@
+use crate::shared::crypto::{digest, random_secret};
 use crate::{shared::errors::internal, ApiError, AppState};
 use argon2::{
     password_hash::{PasswordHash, PasswordVerifier},
@@ -11,7 +12,6 @@ use axum::{
 };
 use christmas_greetings::postgres::store::{AuthSession, NewAdminSession, NewParticipantSession};
 use congratis_api_types::auth::{MeResponse, Role};
-use crate::shared::crypto::{digest, random_secret};
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
 use serde::Deserialize;
 use std::env;
@@ -274,7 +274,11 @@ pub(crate) async fn me(
     let csrf = cookie_value(&headers, CSRF_COOKIE).unwrap_or_default();
     Ok(Json(MeResponse {
         subject_id: session.principal.subject_id(),
-        role: if session.principal.is_admin() { Role::Admin } else { Role::Participant },
+        role: if session.principal.is_admin() {
+            Role::Admin
+        } else {
+            Role::Participant
+        },
         csrf_token: csrf,
     }))
 }
