@@ -16,7 +16,39 @@ use congratis_api_types::greetings::{
 };
 use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::env;
+
+/// Stable, session-specific ordering key for anonymous voting cards.
+///
+/// Both identifiers are UUID strings of fixed length, so concatenating their
+/// UTF-8 bytes is unambiguous. SHA-256 provides the same ordering across Rust
+/// compiler and standard-library versions.
+fn voting_order_key(session_id: &str, greeting_id: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(session_id.as_bytes());
+    hasher.update(greeting_id.as_bytes());
+    hasher.finalize().into()
+}
+
+#[cfg(test)]
+mod voting_order_tests {
+    use super::voting_order_key;
+
+    #[test]
+    fn voting_order_key_is_stable_for_the_same_session_and_greeting() {
+        let first = voting_order_key("session-123", "greeting-456");
+        let second = voting_order_key("session-123", "greeting-456");
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn voting_order_key_is_scoped_to_session_and_greeting() {
+        let baseline = voting_order_key("session-123", "greeting-456");
+        assert_ne!(baseline, voting_order_key("session-789", "greeting-456"));
+        assert_ne!(baseline, voting_order_key("session-123", "greeting-789"));
+    }
+}
 
 #[derive(Deserialize)]
 pub(crate) struct SubmitGreeting {
@@ -132,13 +164,7 @@ pub(crate) async fn list_greetings(
         "voting" => {
             // A session-specific deterministic permutation prevents the public
             // card order and synthetic ordinal from revealing participant slots.
-            use std::hash::{Hash, Hasher};
-            greetings.sort_by_key(|item| {
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                session.id.hash(&mut hasher);
-                item.id.hash(&mut hasher);
-                hasher.finish()
-            });
+            greetings.sort_by_cached_key(|item| voting_order_key(&session.id, &item.id));
             let items = greetings
                 .into_iter()
                 .enumerate()
