@@ -897,7 +897,7 @@ test("live activity shows author avatar, increments count, and fills the matchin
       body: JSON.stringify({
         submitted_count: submitted ? 1 : 0,
         items: submitted ? [{
-          ornament_number: 2,
+          participant_number: 2,
           author: {
             display_name: "Мария Иванова",
             surname: "Иванова",
