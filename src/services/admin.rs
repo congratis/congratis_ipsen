@@ -194,7 +194,7 @@ pub(crate) async fn add_campaign_invitations(
         .await
         .map_err(AddCampaignInvitationsError::Lookup)?;
     let occupied: HashSet<i16> = existing.into_iter().collect();
-    let available: Vec<i16> = (1..=35)
+    let available: Vec<i16> = (congratis_domain::MIN_CAMPAIGN_PARTICIPANTS..=congratis_domain::MAX_CAMPAIGN_PARTICIPANTS)
         .filter(|number| !occupied.contains(number))
         .take(count as usize)
         .collect();
