@@ -45,23 +45,19 @@ impl Drop for Subscription {
     }
 }
 
-fn reconcile(state: AppState) {
+fn reconcile(state: AppState, is_admin: bool) {
     spawn_local(async move {
         load_greetings(state.clone()).await;
         load_activity(state.clone()).await;
-        load_campaign(state.clone()).await;
-        if state
-            .user
-            .lock_ref()
-            .as_ref()
-            .is_some_and(|user| user.role.is_admin())
-        {
+        if is_admin {
             refresh_selected(state).await;
+        } else {
+            load_campaign(state).await;
         }
     });
 }
 
-pub(crate) fn connect_events(state: AppState) {
+pub(crate) fn connect_events(state: AppState, is_admin: bool) {
     // Taking the previous subscription runs Drop before opening its replacement.
     state.realtime.sse_connection.borrow_mut().take();
     let Ok(mut subscription) = Subscription::new("/api/events") else {
@@ -81,25 +77,25 @@ pub(crate) fn connect_events(state: AppState) {
     // Reconcile from the phase-appropriate API projection instead of trusting SSE.
     let greeting_state = callback_state.clone();
     subscription.listen("greeting_submitted", move |_: web_sys::Event| {
-        reconcile(greeting_state.clone());
+        reconcile(greeting_state.clone(), is_admin);
     });
 
     let resync_state = callback_state.clone();
     subscription.listen("resync", move |_: web_sys::Event| {
-        reconcile(resync_state.clone());
+        reconcile(resync_state.clone(), is_admin);
     });
 
     // A committed phase transition changes the participant projection and available controls.
     let phase_state = callback_state.clone();
     subscription.listen("phase_changed", move |_: web_sys::Event| {
-        reconcile(phase_state.clone());
+        reconcile(phase_state.clone(), is_admin);
     });
 
     // EventSource fires "open" both on initial connection and after reconnects.
     // Reconcile against the API so missed notifications cannot leave stale progress.
     let open_state = callback_state;
     subscription.listen("open", move |_: web_sys::Event| {
-        reconcile(open_state.clone());
+        reconcile(open_state.clone(), is_admin);
     });
 
     *state.realtime.sse_connection.borrow_mut() = Some(subscription);
