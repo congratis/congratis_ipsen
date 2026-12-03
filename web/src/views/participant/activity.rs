@@ -38,7 +38,7 @@ pub(super) fn activity_feed(state: &AppState) -> Dom {
                         html!("article", {
                             .class(styles::feed_card())
                             .attr("data-testid", "activity-item")
-                            .attr("data-ornament-number", &item.participant_number.to_string())
+                            .attr("data-participant-number", &item.participant_number.to_string())
                             .child(avatar_dom(
                                 &item.author.surname,
                                 &item.author.first_name,
