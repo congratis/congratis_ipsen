@@ -90,7 +90,7 @@ pub(crate) async fn list_activity(
     let items = records
         .into_iter()
         .map(|item| GreetingActivity {
-            ornament_number: item.slot_number,
+            participant_number: item.slot_number,
             author: GreetingAuthor {
                 display_name: format!("{} {}", item.surname, item.first_name),
                 surname: item.surname,
