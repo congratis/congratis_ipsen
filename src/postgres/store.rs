@@ -544,11 +544,19 @@ impl PgStore {
         record
             .map(|record| {
                 let principal = match record.role.as_str() {
-                    "admin" => match (record.admin_subject, record.campaign_id, record.participant_number) {
+                    "admin" => match (
+                        record.admin_subject,
+                        record.campaign_id,
+                        record.participant_number,
+                    ) {
                         (Some(subject), None, None) => Principal::Admin { subject },
                         _ => anyhow::bail!("invalid administrator session principal"),
                     },
-                    "participant" => match (record.admin_subject, record.campaign_id, record.participant_number) {
+                    "participant" => match (
+                        record.admin_subject,
+                        record.campaign_id,
+                        record.participant_number,
+                    ) {
                         (None, Some(campaign_id), Some(slot)) => {
                             Principal::Participant { campaign_id, slot }
                         }
