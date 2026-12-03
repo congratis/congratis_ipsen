@@ -170,8 +170,11 @@ test("writing phase shows the participant's own greeting without the team feed o
 
   await expect(page.locator("main[data-phase=writing]")).toBeVisible();
   await expect(page.locator("[data-testid=writing-panel]")).toBeVisible();
-  await expect(page.locator("[data-testid=writing-greeting]")).toContainText("Пусть новый год принесёт радость!");
+  await expect(page.locator("[data-testid=writing-greeting]")).not.toContainText("Пусть новый год принесёт радость!");
   await expect(page.locator("[data-testid=writing-greeting] [data-testid=participant-avatar]")).toHaveAttribute("src", "/avatars/ivan.jpg");
+  const viewGreeting = page.getByTestId("writing-view-greeting");
+  await expect(viewGreeting).toHaveAttribute("aria-label", "Посмотреть своё поздравление");
+  await expect(viewGreeting.locator("svg[data-icon=eye]")).toBeVisible();
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
   await expect(page.locator("[data-testid=writing-progress]")).toContainText("7 из 20");
