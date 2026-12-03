@@ -1,6 +1,6 @@
 //! Реалтайм через Server-Sent Events.
 
-use crate::data::{load_activity, load_campaign, load_greetings, refresh_selected};
+use crate::data::{load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary};
 use crate::prelude::*;
 use crate::state::AppState;
 use wasm_bindgen::JsValue;
@@ -49,10 +49,10 @@ fn reconcile(state: AppState, is_admin: bool) {
     spawn_local(async move {
         load_greetings(state.clone()).await;
         load_activity(state.clone()).await;
-        if is_admin {
-            refresh_selected(state).await;
-        } else {
+        if should_load_campaign_summary(is_admin) {
             load_campaign(state).await;
+        } else {
+            refresh_selected(state).await;
         }
     });
 }
