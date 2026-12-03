@@ -2,7 +2,9 @@
 
 use crate::api::{fetch_me, post_empty, post_json, ApiError};
 use crate::avatars::clear_avatar_preloads;
-use crate::data::{load_activity, load_campaign, load_campaigns, load_greetings, should_load_campaign_summary};
+use crate::data::{
+    load_activity, load_campaign, load_campaigns, load_greetings, should_load_campaign_summary,
+};
 use crate::draft::restore_draft;
 use crate::prelude::*;
 use crate::realtime::presence::{connect_presence_events, disconnect_presence_events};
