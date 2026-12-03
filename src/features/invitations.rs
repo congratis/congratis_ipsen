@@ -55,7 +55,7 @@ pub(crate) async fn admin_revoke_invitation(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(number): axum::extract::Path<i16>,
 ) -> Result<StatusCode, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -96,7 +96,7 @@ pub(crate) async fn admin_add_campaign_invitations(
     ),
     ApiError,
 > {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -141,7 +141,7 @@ pub(crate) async fn admin_reissue_campaign_invitation(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path((campaign_id, number)): axum::extract::Path<(String, i16)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -181,7 +181,7 @@ pub(crate) async fn admin_revoke_campaign_invitation(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path((campaign_id, number)): axum::extract::Path<(String, i16)>,
 ) -> Result<StatusCode, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
