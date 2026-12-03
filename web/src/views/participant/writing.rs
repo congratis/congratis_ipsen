@@ -5,6 +5,7 @@ use crate::dialog::{open_dialog, remember_dialog_trigger};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
+use crate::views::components::avatar_dom;
 use crate::views::submission_form::show_form;
 
 pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
@@ -43,9 +44,21 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                 Some(greeting) => html!("article", {
                     .class(styles::feed_card())
                     .attr("data-testid", "writing-greeting")
+                    .child(avatar_dom(
+                        &greeting.surname,
+                        &greeting.first_name,
+                        greeting.avatar_url.clone(),
+                    ))
                     .child(html!("div", {
-                        .class(styles::feed_message())
-                        .text(&greeting.message)
+                        .class(styles::feed_text())
+                        .child(html!("b", {
+                            .class(styles::feed_name())
+                            .text("Ваше поздравление")
+                        }))
+                        .child(html!("span", {
+                            .class(styles::feed_message())
+                            .text(&greeting.message)
+                        }))
                     }))
                     .child(html!("button", {
                         .class(styles::cta_secondary())
