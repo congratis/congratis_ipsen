@@ -80,6 +80,15 @@ pub struct GreetingRecord {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
+pub struct GreetingActivityRecord {
+    pub slot_number: i16,
+    pub surname: String,
+    pub first_name: String,
+    pub avatar_filename: Option<String>,
+    pub submitted_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ParticipantRecord {
     pub slot_number: i16,
     pub activated: bool,
@@ -194,6 +203,21 @@ impl PgStore {
         .fetch_optional(&self.pool)
         .await
         .context("loading campaign")
+    }
+
+    /// A text-free projection for the participant activity feed.
+    pub async fn list_campaign_activity(
+        &self,
+        campaign_id: &str,
+    ) -> Result<Vec<GreetingActivityRecord>> {
+        sqlx::query_as(
+            "SELECT slot_number, surname, first_name, avatar_filename, submitted_at \
+             FROM greetings WHERE campaign_id = $1 ORDER BY submitted_at DESC, slot_number DESC",
+        )
+        .bind(campaign_id)
+        .fetch_all(&self.pool)
+        .await
+        .context("listing campaign greeting activity")
     }
 
     pub async fn list_campaign_greetings(

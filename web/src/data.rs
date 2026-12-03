@@ -7,7 +7,7 @@ use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
 use congratis_api_types::campaigns::CampaignPhase;
-use congratis_api_types::greetings::GreetingsResponse;
+use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
 use std::collections::{BTreeMap, HashMap};
 
 /// Обновляет лайк в локальном списке по ответу API.
@@ -181,6 +181,23 @@ pub(crate) async fn refresh_leaderboard(state: AppState) {
     if let Some(entries) = report(&state, "Не удалось обновить рейтинг", result)
     {
         state.leaderboard.set(entries);
+    }
+}
+
+/// Loads the text-free activity snapshot on entry and after SSE reconnects.
+pub(crate) async fn load_activity(state: AppState) {
+    let result = get_json::<ActivityFeed>("/api/activity").await;
+    if let Some(snapshot) = report(&state, "Не удалось обновить ленту событий", result) {
+        let previous = state.activity.get_cloned();
+        let mut items = snapshot.items;
+        for item in previous {
+            if !items.iter().any(|current| current.ornament_number == item.ornament_number) {
+                items.push(item);
+            }
+        }
+        items.sort_by(|left, right| right.submitted_at.cmp(&left.submitted_at));
+        state.activity.set(items);
+        state.submitted_count.set_neq(snapshot.submitted_count.max(state.submitted_count.get()));
     }
 }
 

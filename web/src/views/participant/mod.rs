@@ -1,5 +1,6 @@
 //! Экран участника (ёлка, лента, лидерборд).
 
+mod activity;
 mod cta;
 mod feed;
 mod greeting_dialog;
@@ -103,6 +104,7 @@ fn sidebar_content(
                 .text("Загружаем состояние кампании…")
             }))
         })
+        .child(activity::activity_feed(state))
         .child(html!("div", {
             .class(styles::note())
             .text_signal(state.note.signal_cloned())
