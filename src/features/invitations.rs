@@ -29,21 +29,22 @@ pub(crate) async fn admin_reissue_invitation(
             "Некорректный номер шара",
         ));
     }
-    let token = crate::services::admin::reissue_invitation(&state.store, LEGACY_CAMPAIGN_ID, number)
-        .await
-        .map_err(|error| {
-            tracing::error!(?error, "invitation reissue failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось перевыпустить приглашение",
-            )
-        })?
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "Приглашение уже активировано, использовано или номер не существует",
-            )
-        })?;
+    let token =
+        crate::services::admin::reissue_invitation(&state.store, LEGACY_CAMPAIGN_ID, number)
+            .await
+            .map_err(|error| {
+                tracing::error!(?error, "invitation reissue failed");
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Не удалось перевыпустить приглашение",
+                )
+            })?
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::CONFLICT,
+                    "Приглашение уже активировано, использовано или номер не существует",
+                )
+            })?;
     Ok(Json(
         serde_json::json!({"ornament_number":number,"token":token}),
     ))
@@ -65,15 +66,16 @@ pub(crate) async fn admin_revoke_invitation(
             "Некорректный номер шара",
         ));
     }
-    let changed = crate::services::admin::revoke_invitation(&state.store, LEGACY_CAMPAIGN_ID, number)
-        .await
-        .map_err(|error| {
-            tracing::error!(?error, "invitation revoke failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось отозвать приглашение",
-            )
-        })?;
+    let changed =
+        crate::services::admin::revoke_invitation(&state.store, LEGACY_CAMPAIGN_ID, number)
+            .await
+            .map_err(|error| {
+                tracing::error!(?error, "invitation revoke failed");
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Не удалось отозвать приглашение",
+                )
+            })?;
     if !changed {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
