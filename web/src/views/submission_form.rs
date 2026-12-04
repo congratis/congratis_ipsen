@@ -11,6 +11,24 @@ use crate::util::{set_note, set_submission_note};
 use crate::views::components::field;
 use futures_signals::signal::Signal;
 
+/// Нативное событие отмены диалога выбора файла.
+struct FilePickerCancel;
+
+impl dominator::traits::StaticEvent for FilePickerCancel {
+    const EVENT_TYPE: &'static str = "cancel";
+
+    fn unchecked_from_event(_: web_sys::Event) -> Self {
+        Self
+    }
+}
+
+fn clear_avatar_selection(state: &AppState) -> u32 {
+    let revision = state.submission.avatar_read_revision.get().wrapping_add(1);
+    state.submission.avatar_read_revision.set(revision);
+    state.submission.avatar_data_url.set(None);
+    revision
+}
+
 /// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
 pub(crate) fn show_form(state: AppState) {
     state.submission.open.set_neq(true);
@@ -80,10 +98,8 @@ fn dialog(state: &AppState) -> Dom {
                 .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
                 .event(clone!(form_state => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
-                    let revision = form_state.submission.avatar_read_revision.get().wrapping_add(1);
-                    form_state.submission.avatar_read_revision.set(revision);
-                    // Новое событие выбора, включая отмену диалога, инвалидирует прежний файл.
-                    form_state.submission.avatar_data_url.set(None);
+                    // Любое новое событие выбора инвалидирует предыдущий файл и его чтение.
+                    let revision = clear_avatar_selection(&form_state);
 
                     let Some(file) = input.files().and_then(|files| files.get(0)) else {
                         return;
@@ -114,6 +130,9 @@ fn dialog(state: &AppState) -> Dom {
                             Err(_) => {}
                         }
                     });
+                }))
+                .event(clone!(form_state => move |_: FilePickerCancel| {
+                    clear_avatar_selection(&form_state);
                 }))
             })) }))
             .child(field("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
