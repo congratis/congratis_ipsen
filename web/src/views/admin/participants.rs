@@ -6,7 +6,7 @@ use crate::data::{
     load_campaign_links, load_campaign_participants, load_campaigns, refresh_selected,
 };
 use crate::dialog::{open_admin_dialog, remember_dialog_trigger, restore_dialog_focus};
-use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantItemState};
+use crate::models::{CampaignAdminItem, InvitationLink, ParticipantItemState};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;

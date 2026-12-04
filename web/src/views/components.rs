@@ -4,9 +4,8 @@ use crate::dialog::{mount_modal, DialogClose};
 use crate::draft::persist_draft;
 use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
-use crate::state::{AppState, Remote};
+use crate::state::AppState;
 use crate::styles;
-use futures_signals::signal::Signal;
 
 /// Визуальное оформление общей группы выбора.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

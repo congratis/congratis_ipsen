@@ -409,6 +409,7 @@ fn focus_campaign_heading() {
 }
 
 pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
+    let empty_state = state.clone();
     let notice_hidden = Mutable::new(false);
     let notice_state = state.clone();
     let query_for_rows = search.clone();
@@ -461,9 +462,9 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                                 .class(styles::primary())
                                 .attr("type", "button")
                                 .text("Создать первую кампанию")
-                                .event(clone!(state => move |event: events::Click| {
-                                    remember_dialog_trigger(&state, &event);
-                                    open_admin_dialog(&state, "admin-create-campaign-dialog");
+                                .event(clone!(empty_state => move |event: events::Click| {
+                                    remember_dialog_trigger(&empty_state, &event);
+                                    open_admin_dialog(&empty_state, "admin-create-campaign-dialog");
                                 }))
                             }))
                         })),
