@@ -96,7 +96,7 @@ fn dialog_body(state: &AppState) -> Dom {
                     let surname = view.greeting.surname.signal_cloned(),
                     let first_name = view.greeting.first_name.signal_cloned(),
                     let avatar = view.greeting.avatar_url.signal_cloned() =>
-                        Some(avatar_dom(&surname, first_name, avatar.clone()))
+                        Some(avatar_dom(surname, first_name, avatar.clone()))
                 })
                 .child(html!("h2", {
                     .class(styles::dialog_title())
