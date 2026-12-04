@@ -613,7 +613,12 @@ fn participant_row(
     campaign_id: &str,
 ) -> Dom {
     let number = participant.ornament_number;
-    let status_signal = participant_status_signal(&participant);
+    let status_class_submitted = participant_status_signal(&participant).map(|status| status == Status::Submitted);
+    let status_class_filling = participant_status_signal(&participant).map(|status| status == Status::Filling);
+    let status_class_waiting = participant_status_signal(&participant).map(|status| matches!(status, Status::Online | Status::Activated | Status::Waiting));
+    let status_class_revoked = participant_status_signal(&participant).map(|status| status == Status::Revoked);
+    let status_label = participant_status_signal(&participant).map(|status| status.label());
+    let status_actions = participant_status_signal(&participant);
     let action_state = state.clone();
     let action_campaign_id = campaign_id.to_owned();
     let avatar_signal = map_ref! {
@@ -659,8 +664,11 @@ fn participant_row(
             .class(styles::adm_td())
             .class(styles::adm_td_status())
             .child(html!("span", {
-                .class_signal(status_signal.clone().map(|status| styles::adm_status(status.tone())))
-                .text_signal(status_signal.clone().map(|status| status.label()))
+                .class_signal(styles::adm_status("submitted"), status_class_submitted)
+                .class_signal(styles::adm_status("filling"), status_class_filling)
+                .class_signal(styles::adm_status("waiting"), status_class_waiting)
+                .class_signal(styles::adm_status("revoked"), status_class_revoked)
+                .text_signal(status_label)
             }))
         }))
         .child(html!("td", {
@@ -672,7 +680,7 @@ fn participant_row(
         .child(html!("td", {
             .class(styles::adm_td())
             .class(styles::adm_td_actions())
-            .child_signal(status_signal.map(move |participant_status| {
+            .child_signal(status_actions.map(move |participant_status| {
                 Some(actions_cell(&action_state, participant_status, number, &action_campaign_id))
             }))
         }))
