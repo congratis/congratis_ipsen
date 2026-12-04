@@ -126,7 +126,10 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
 
 #[cfg(test)]
 mod tests {
-    use super::PresenceMsg;
+    use super::{
+        next_presence_retry_delay, PresenceMsg, INITIAL_RECONNECT_DELAY_MS,
+        MAX_RECONNECT_DELAY_MS,
+    };
 
     #[test]
     fn reconnect_delay_grows_exponentially_and_is_capped() {
