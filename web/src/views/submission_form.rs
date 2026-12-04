@@ -88,6 +88,7 @@ fn dialog(state: &AppState) -> Dom {
                     let Some(file) = input.files().and_then(|files| files.get(0)) else {
                         return;
                     };
+                    let file = gloo_file::Blob::from(file);
                     if file.size() > 1024.0 * 1024.0 {
                         input.set_value("");
                         set_submission_note(&form_state, "Фотография должна быть не больше 1 МБ");
