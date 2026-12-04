@@ -5,7 +5,7 @@
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, confirm, copy_text, download_text, invite_url};
 use crate::data::{load_campaign_links, load_campaigns};
-use crate::dialog::open_dialog;
+use crate::dialog::open_admin_dialog;
 use crate::models::{CampaignAdminItem, CampaignLinks, InvitationLink, InvitationLinkItem};
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
@@ -443,7 +443,7 @@ fn reissue(ctx: &Ctx, number: i16, label: &str) {
                 ornament_number: number,
                 url: invite_url(&issued.token),
             }]);
-            open_dialog("admin-links-dialog");
+            open_admin_dialog(&ctx.state, "admin-links-dialog");
             return Ok(None);
         }
         Ok(Some(
