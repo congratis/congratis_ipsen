@@ -1173,9 +1173,7 @@ async fn verify_representative_query_plans(pool: &sqlx::PgPool) -> Result<()> {
         let mut stack = vec![&plan];
         let mut found = false;
         while let Some(node) = stack.pop() {
-            if node.get("Index Name").and_then(serde_json::Value::as_str)
-                == Some(expected_index)
-            {
+            if node.get("Index Name").and_then(serde_json::Value::as_str) == Some(expected_index) {
                 found = true;
                 break;
             }
