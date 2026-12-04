@@ -322,9 +322,23 @@ pub(crate) fn reconcile_campaigns(
             .iter()
             .find(|item| item.id == current.id)
             .cloned()
+            .map(|item| CampaignAdminItem {
+                // The selected campaign is a server snapshot too; its live counter
+                // is rendered from AdminPresence and must not trigger a selection update.
+                online_count: current.online_count,
+                ..item
+            })
             .unwrap_or_else(|| current.clone())
     });
-    let changed = previous != items.as_slice();
+    let changed = previous.len() != items.len()
+        || previous.iter().zip(&items).any(|(old, new)| {
+            old.id != new.id
+                || old.phase != new.phase
+                || old.name != new.name
+                || old.created_at != new.created_at
+                || old.participant_count != new.participant_count
+                || old.submitted_count != new.submitted_count
+        });
     Reconciled {
         items,
         selected,
@@ -345,6 +359,16 @@ pub(crate) async fn load_campaigns(state: AppState) {
     ) else {
         return;
     };
+    // Seed each campaign's keyed counter from the first server snapshot only.
+    // Once realtime data exists, refreshes must not overwrite it with an older snapshot.
+    {
+        let mut presence = state.admin.presence.campaign_online.lock_mut();
+        for campaign in &fetched {
+            if !presence.contains_key(&campaign.id) {
+                presence.insert_cloned(campaign.id.clone(), campaign.online_count);
+            }
+        }
+    }
     let previous = state.admin.campaigns.lock_ref().data().cloned();
     let first_load = previous.is_none();
     let previous = previous.unwrap_or_default();
@@ -729,7 +753,7 @@ mod reducer_tests {
             Some(&selected),
         );
 
-        assert_eq!(result.selected, Some(result.items[0].clone()));
+        assert_eq!(result.selected, Some(campaign("a", "New name", 1)));
         assert_eq!(result.items[0].online_count, 3);
         assert!(result.changed);
     }
