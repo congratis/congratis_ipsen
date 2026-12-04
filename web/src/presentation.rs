@@ -2,10 +2,9 @@
 
 use crate::api::get_json;
 use crate::dialog::{restore_dialog_focus, SUBMISSION_DIALOG_ID};
-use crate::state::ActiveDialog;
 use crate::models::LeaderboardEntry;
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::util::set_note;
 use gloo_timers::future::TimeoutFuture;
 use std::cell::Cell;
