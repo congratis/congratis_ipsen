@@ -7,7 +7,7 @@ use crate::draft::clear_draft;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use crate::util::set_note;
+use crate::util::{set_note, set_submission_note};
 use crate::views::components::field;
 use futures_signals::signal::Signal;
 
@@ -81,12 +81,12 @@ fn dialog(state: &AppState) -> Dom {
                 .event(clone!(form_state => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
                     let Some(file) = input.files().and_then(|files| files.get(0)) else { return; };
-                    if file.size() > 1024.0 * 1024.0 { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_note(&form_state, "Фотография должна быть не больше 1 МБ"); return; }
-                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_note(&form_state, "Поддерживаются только JPEG, PNG и WebP"); return; }
-                    let Ok(reader) = web_sys::FileReader::new() else { set_note(&form_state, "Не удалось прочитать фотографию"); return; };
+                    if file.size() > 1024.0 * 1024.0 { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_submission_note(&form_state, "Фотография должна быть не больше 1 МБ"); return; }
+                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_submission_note(&form_state, "Поддерживаются только JPEG, PNG и WebP"); return; }
+                    let Ok(reader) = web_sys::FileReader::new() else { set_submission_note(&form_state, "Не удалось прочитать фотографию"); return; };
                     let callback = Closure::<dyn FnMut(web_sys::Event)>::new(clone!(form_state => move |event: web_sys::Event| {
                         if let Some(reader) = event.target().and_then(|target| target.dyn_into::<web_sys::FileReader>().ok()) {
-                            if let Ok(value) = reader.result() { if let Some(data) = value.as_string() { form_state.submission.avatar_data_url.set(Some(data)); set_note(&form_state, "Фотография добавлена"); } }
+                            if let Ok(value) = reader.result() { if let Some(data) = value.as_string() { form_state.submission.avatar_data_url.set(Some(data)); set_submission_note(&form_state, "Фотография добавлена"); } }
                         }
                     }));
                     reader.set_onload(Some(callback.as_ref().unchecked_ref())); callback.forget();
@@ -97,7 +97,7 @@ fn dialog(state: &AppState) -> Dom {
             .child(html!("div", {
                 .class(styles::note())
             .attr("data-testid", "status-note")
-                .text_signal(state.note.signal_cloned())
+                .text_signal(state.submission.notice.signal_cloned())
             }))
             .child(html!("button", {
                 .class(styles::submission_submit())
@@ -109,12 +109,12 @@ fn dialog(state: &AppState) -> Dom {
                     let surname = form_state.submission.name.get_cloned();
                     let first_name = form_state.submission.first_name.get_cloned();
                     if surname.trim().is_empty() || surname.chars().count() > 80 || first_name.trim().is_empty() || first_name.chars().count() > 80 {
-                        set_note(&form_state, "Укажи фамилию и имя (до 80 символов каждое)");
+                        set_submission_note(&form_state, "Укажи фамилию и имя (до 80 символов каждое)");
                         return;
                     }
                     let message = form_state.submission.message.get_cloned();
                     if message.trim().is_empty() || message.chars().count() > 500 {
-                        set_note(&form_state, "Поздравление должно содержать от 1 до 500 символов");
+                        set_submission_note(&form_state, "Поздравление должно содержать от 1 до 500 символов");
                         return;
                     }
                     form_state.submission.submitting.set(true);
@@ -143,7 +143,7 @@ fn dialog(state: &AppState) -> Dom {
                             }
                             Err(error) => {
                                 current.submission.submitting.set(false);
-                                set_note(&current, error);
+                                set_submission_note(&current, error);
                             }
                         }
                     });
