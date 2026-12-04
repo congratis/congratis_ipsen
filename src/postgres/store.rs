@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use sqlx::PgPool;
 use congratis_domain::{plan_advance, PhaseAdvanceError};
+use sqlx::PgPool;
 
 pub const LEGACY_CAMPAIGN_ID: &str = "legacy-default";
 
@@ -21,7 +21,10 @@ pub enum ToggleGreetingLikeOutcome {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdvanceCampaignPhaseOutcome {
-    Advanced { previous: &'static str, phase: &'static str },
+    Advanced {
+        previous: &'static str,
+        phase: &'static str,
+    },
     NotFound,
     Inactive,
     Rejected(PhaseAdvanceError),
@@ -279,13 +282,12 @@ impl PgStore {
         expected_phase: &str,
     ) -> Result<AdvanceCampaignPhaseOutcome> {
         let mut tx = self.pool.begin().await?;
-        let campaign: Option<(String, String)> = sqlx::query_as(
-            "SELECT status, phase FROM campaigns WHERE id = $1 FOR UPDATE",
-        )
-        .bind(campaign_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .context("locking campaign for phase advance")?;
+        let campaign: Option<(String, String)> =
+            sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR UPDATE")
+                .bind(campaign_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .context("locking campaign for phase advance")?;
 
         let Some((status, current_phase)) = campaign else {
             tx.rollback().await?;
@@ -296,15 +298,14 @@ impl PgStore {
             return Ok(AdvanceCampaignPhaseOutcome::Inactive);
         }
 
-        let submitted: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM greetings WHERE campaign_id = $1",
-        )
-        .bind(campaign_id)
-        .fetch_one(&mut *tx)
-        .await
-        .context("counting submitted greetings for phase advance")?;
-        let submitted = usize::try_from(submitted)
-            .context("submitted greeting count does not fit usize")?;
+        let submitted: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM greetings WHERE campaign_id = $1")
+                .bind(campaign_id)
+                .fetch_one(&mut *tx)
+                .await
+                .context("counting submitted greetings for phase advance")?;
+        let submitted =
+            usize::try_from(submitted).context("submitted greeting count does not fit usize")?;
 
         let next_phase = match plan_advance(&current_phase, expected_phase, submitted) {
             Ok(phase) => phase,
@@ -341,14 +342,12 @@ impl PgStore {
             .context("revoking sessions for participants without greetings")?;
         }
 
-        sqlx::query(
-            "UPDATE campaigns SET phase = $2, updated_at = now() WHERE id = $1",
-        )
-        .bind(campaign_id)
-        .bind(next_phase)
-        .execute(&mut *tx)
-        .await
-        .context("persisting campaign phase advance")?;
+        sqlx::query("UPDATE campaigns SET phase = $2, updated_at = now() WHERE id = $1")
+            .bind(campaign_id)
+            .bind(next_phase)
+            .execute(&mut *tx)
+            .await
+            .context("persisting campaign phase advance")?;
 
         super::outbox::enqueue_outbox_event(
             &mut tx,
@@ -363,7 +362,11 @@ impl PgStore {
             .await
             .context("committing campaign phase advance")?;
         Ok(AdvanceCampaignPhaseOutcome::Advanced {
-            previous: if current_phase == "writing" { "writing" } else { "voting" },
+            previous: if current_phase == "writing" {
+                "writing"
+            } else {
+                "voting"
+            },
             phase: next_phase,
         })
     }
@@ -1220,9 +1223,7 @@ impl PgStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        may_exchange, AdvanceCampaignPhaseOutcome, NewParticipantSession, PgStore,
-    };
+    use super::{may_exchange, AdvanceCampaignPhaseOutcome, NewParticipantSession, PgStore};
     use crate::postgres::PgPoolConfig;
     use chrono::{Duration, Utc};
     use congratis_domain::PhaseAdvanceError;
@@ -1331,7 +1332,6 @@ mod tests {
         assert!(session.expires_at > session.created_at);
     }
 
-
     #[tokio::test]
     #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
     async fn writing_to_voting_deactivates_unused_slots_revokes_sessions_and_enqueues_outbox() {
@@ -1351,22 +1351,20 @@ mod tests {
             }
         );
 
-        let phase: String =
-            sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
-                .bind(&campaign_id)
-                .fetch_one(&pool)
-                .await
-                .expect("read campaign phase");
-        assert_eq!(phase, "voting");
-
-        let deactivated: Option<chrono::DateTime<Utc>> =
-            sqlx::query_scalar(
-                "SELECT deactivated_at FROM invitations WHERE campaign_id = $1 AND slot_number = 4",
-            )
+        let phase: String = sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
             .bind(&campaign_id)
             .fetch_one(&pool)
             .await
-            .expect("read unused invitation state");
+            .expect("read campaign phase");
+        assert_eq!(phase, "voting");
+
+        let deactivated: Option<chrono::DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT deactivated_at FROM invitations WHERE campaign_id = $1 AND slot_number = 4",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read unused invitation state");
         assert!(deactivated.is_some());
 
         let active_submitted_sessions: i64 = sqlx::query_scalar(
@@ -1418,20 +1416,17 @@ mod tests {
             .expect("evaluate insufficient phase advance");
         assert_eq!(
             outcome,
-            AdvanceCampaignPhaseOutcome::Rejected(
-                PhaseAdvanceError::NotEnoughGreetings {
-                    required: 3,
-                    actual: 2,
-                }
-            )
+            AdvanceCampaignPhaseOutcome::Rejected(PhaseAdvanceError::NotEnoughGreetings {
+                required: 3,
+                actual: 2,
+            })
         );
 
-        let phase: String =
-            sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
-                .bind(&campaign_id)
-                .fetch_one(&pool)
-                .await
-                .expect("read unchanged campaign phase");
+        let phase: String = sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read unchanged campaign phase");
         assert_eq!(phase, "writing");
 
         let deactivated: i64 = sqlx::query_scalar(
