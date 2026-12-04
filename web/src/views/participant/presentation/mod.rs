@@ -79,7 +79,7 @@ fn dialog(state: &AppState) -> Dom {
         .attr("id", "presentation-dialog")
         .after_inserted(mount_modal)
         .event(clone!(state => move |_: DialogClose| {
-            if state.active_dialog.get() == Some(ActiveDialog::Presentation) {
+            if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) {
                 exit_presentation(state.clone());
             }
         }))
