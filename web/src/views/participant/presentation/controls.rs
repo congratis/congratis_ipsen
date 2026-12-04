@@ -125,7 +125,7 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
     let state = state.clone();
     map_ref! {
         let playback = state.presentation.playback.signal(),
-        let greetings = state.greetings.signal_cloned() =>
+        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
             (resolve(greetings, playback.cursor) == Cursor::End, !greetings.is_empty())
     }
     .dedupe()
@@ -138,7 +138,8 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
                 .attr("data-testid", "presentation-repeat")
                 .text("↻ Повторить презентацию")
                 .event(clone!(state => move |_: events::Click| {
-                    let first_cursor = first(&state.greetings.lock_ref());
+                    let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                    let first_cursor = first(&greetings);
                     set_presentation_cursor(&state, first_cursor);
                     play_presentation_audio(state.clone());
                 }))
