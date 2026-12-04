@@ -62,11 +62,18 @@ pub(crate) async fn rate_limit_admin_login(
     request: Request,
     next: Next,
 ) -> Response {
-    let client_ip = request
+    let proxy_ip = state.config.trust_proxy.then(|| {
+        request
+            .headers()
+            .get("x-real-ip")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<IpAddr>().ok())
+    }).flatten();
+    let peer_ip = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(address)| address.ip())
-        .unwrap_or(IpAddr::UNSPECIFIED);
+        .map(|ConnectInfo(address)| address.ip());
+    let client_ip = proxy_ip.or(peer_ip).unwrap_or(IpAddr::UNSPECIFIED);
     let now = Instant::now();
     let mut attempts_by_ip = state.admin_login_attempts.lock().await;
     attempts_by_ip.retain(|_, attempts| {
