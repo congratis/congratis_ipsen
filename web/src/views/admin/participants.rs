@@ -26,7 +26,7 @@ struct CampaignCtx {
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::{
-    avatar_dom, choice_group, choice_group_with_label, choice_option_id, remote_list, table_shell,
+    avatar_dom, choice_group, choice_group_with_label, choice_option_id, table_shell,
     th, th_sr_only, ChoiceLook, ChoiceSemantics,
 };
 
@@ -554,12 +554,15 @@ pub(crate) fn participants_table(state: AppState, campaign_id: Rc<str>) -> Dom {
         ))
         .child(html!("p", {
             .class(styles::adm_table_foot())
-            .text_signal(state.admin.campaign_participants.signal_vec_cloned().to_signal_cloned().map(|rows| {
-                format!(
-                    "Показано {} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить",
-                    rows.len()
-                )
-            }))
+            .text_signal(map_ref! {
+                let rows = state.admin.campaign_participants.signal_vec_cloned().to_signal_cloned(),
+                let active_filter = filter.signal() =>
+                    let total = rows.len();
+                    let visible = rows.iter().filter(|row| active_filter.matches(status(&row.to_api()))).count();
+                    format!(
+                        "Показано {visible} из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
+                    )
+            })
         }))
     })
 }
