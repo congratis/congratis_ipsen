@@ -2,7 +2,6 @@
 
 use super::own_ornament;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
-use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
