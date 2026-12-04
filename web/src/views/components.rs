@@ -298,7 +298,7 @@ pub(crate) struct ModalCfg<'a> {
 
 /// Общая оболочка диалога. Содержимое и его DOM остаются ответственностью вызывающего view.
 pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) -> Dom {
-    let on_close = cfg.on_close.map(Rc::from);
+    let on_close: Option<Rc<dyn Fn()>> = cfg.on_close.map(Rc::from);
     let button_close = on_close.clone();
     let close_button = cfg.close_label.map(|label| {
         html!("button", {
