@@ -47,7 +47,10 @@ pub(crate) async fn restore_session(
     // immediately; campaign/feed/SSE initialization must not keep the app on
     // its startup loading screen.
     state.user.set(Some(user.clone()));
-    load_session_data(state.clone(), &user).await;
+    let state = state.clone();
+    spawn_local(async move {
+        load_session_data(state, &user).await;
+    });
     Ok(())
 }
 
@@ -140,14 +143,16 @@ async fn exchange_invitation(token: String) -> Result<User, ApiError> {
     post_json::<User>("/api/auth/participant/exchange", &body, None).await
 }
 
-async fn accept_invitation_session(state: AppState, user: User) {
+fn accept_invitation_session(state: AppState, user: User) {
     reset_session_state(&state);
     restore_draft(&state, &user.subject_id);
     state.user.set(Some(user.clone()));
 
-    // Keep the invitation route gated until its initial campaign/feed snapshot is
-    // ready. Otherwise forms and phase-specific screens can render against empty state.
-    load_session_data(state, &user).await;
+    // Authentication is complete once the exchanged user is installed. Load the
+    // initial snapshot in the background so auth_ready is never held by data/SSE work.
+    spawn_local(async move {
+        load_session_data(state, &user).await;
+    });
 }
 
 pub(crate) fn begin_invitation(state: AppState, token: String) {
@@ -171,7 +176,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         match result {
             Ok(user) => {
                 trace("exchange ok");
-                accept_invitation_session(state.clone(), user).await;
+                accept_invitation_session(state.clone(), user);
                 trace("invitation session accepted");
             }
             Err(error) => {
