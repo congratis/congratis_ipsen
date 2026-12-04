@@ -1,6 +1,5 @@
 -- Initial PostgreSQL schema for Congratis.
--- This migration is intentionally additive to the repository: the application
--- continues to use RethinkDB until the separately planned PG4 cutover.
+-- This schema is the authoritative persistent storage model for the application.
 
 CREATE TABLE campaigns (
     id TEXT PRIMARY KEY,
