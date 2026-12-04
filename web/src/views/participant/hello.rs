@@ -7,7 +7,7 @@ use crate::styles;
 
 pub(super) fn hello(state: &AppState, user: &User) -> Option<Dom> {
     let own = own_ornament(user)?;
-    let name = state.greetings.signal_ref(move |list| {
+    let name = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()).map(move |list| {
         list.iter()
             .find(|g| g.ornament_number == own)
             .map(|g| g.first_name.trim().to_string())
