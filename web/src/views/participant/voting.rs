@@ -92,7 +92,7 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
             .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| if liked { "Убрать лайк" } else { "Поставить лайк" }))
             .attr_signal("aria-pressed", greeting.liked_by_me.signal().map(|liked| if liked { "true" } else { "false" }))
             .attr("title", "Нравится")
-            .prop_signal("disabled", enabled.map(|enabled| !enabled))
+            .prop_signal("disabled", enabled.clone().map(|enabled| !enabled))
             .class(styles::feed_like_button())
             .child(html!("span", {
                 .class(styles::feed_like_icon())
