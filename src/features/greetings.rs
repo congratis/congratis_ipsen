@@ -15,7 +15,6 @@ use congratis_api_types::greetings::{
 use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::env;
 
 /// Stable, session-specific ordering key for anonymous voting cards.
 ///
@@ -396,7 +395,7 @@ pub(crate) async fn submit(
         let mut random = [0u8; 16];
         OsRng.fill_bytes(&mut random);
         let filename = format!("{}.png", hex::encode(random));
-        let directory = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
+        let directory = state.config.avatar_dir.clone();
         tokio::fs::create_dir_all(&directory).await.map_err(|_| {
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
