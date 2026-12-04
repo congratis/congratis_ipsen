@@ -315,7 +315,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                         }))
                     }))
                 }))
-            }))))) 
+            }))})))
     })
 }
 
