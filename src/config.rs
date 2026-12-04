@@ -27,6 +27,7 @@ impl Config {
         PasswordHash::new(&encoded_password_hash)
             .map_err(|error| anyhow::anyhow!("ADMIN_PASSWORD_HASH is invalid: {error}"))?;
         let trust_proxy = env::var("TRUST_PROXY")
+            .ok()
             .map(|value| value.parse::<bool>())
             .transpose()?
             .unwrap_or(false);
