@@ -218,12 +218,15 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
 #[cfg(test)]
 mod keyboard_layer_tests {
     use super::modal_layer;
-    use crate::state::ActiveDialog;
     use crate::presentation::Layer;
+    use crate::state::ActiveDialog;
 
     #[test]
     fn greeting_layer_has_priority_over_submission() {
-        assert_eq!(modal_layer(Some(ActiveDialog::Greeting(7))), Some(Layer::Greeting));
+        assert_eq!(
+            modal_layer(Some(ActiveDialog::Greeting(7))),
+            Some(Layer::Greeting)
+        );
     }
 
     #[test]
