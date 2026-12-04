@@ -81,7 +81,7 @@ fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
 
 pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
     let finale = matches!(
-        slide_content(&state.greetings.get_cloned(), cursor),
+        slide_content(&state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>(), cursor),
         Slide::Finale
     );
 
@@ -92,7 +92,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             let greetings = state.greetings.clone();
             let playback = state.presentation.playback.clone();
             map_ref! {
-                let greetings = greetings.signal_cloned(),
+                let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()),
                 let playback = playback.signal() => progress_position(greetings, playback.cursor)
             }
             .dedupe()
@@ -119,19 +119,21 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             }))
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
-        .child_signal(state.greetings.signal_cloned().map(move |greetings| {
+        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
+            let greetings = items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>();
             match slide_content(&greetings, cursor) {
                 Slide::Greeting(greeting) => Some(greeting_author(greeting)),
                 Slide::Empty | Slide::Finale => None,
             }
         }))
-        .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text_signal(state.greetings.signal_cloned().map(move |greetings| slide_key(&greetings, cursor).heading))}))
+        .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| slide_key(&items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>(), cursor).heading))}))
         .child(html!("q", {
             .class(styles::presentation_message(finale))
-            .class_signal(styles::presentation_quote(), state.greetings.signal_ref(move |greetings| {
-                matches!(slide_content(greetings, cursor), Slide::Greeting(_))
+            .class_signal(styles::presentation_quote(), state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
+                let greetings = items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                matches!(slide_content(&greetings, cursor), Slide::Greeting(_))
             }))
-            .text_signal(state.greetings.signal_cloned().map(move |greetings| slide_key(&greetings, cursor).message))
+            .text_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| slide_key(&items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>(), cursor).message))
         }))
         .child(html!("div", {
             .class(styles::presentation_counter())
