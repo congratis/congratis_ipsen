@@ -205,19 +205,11 @@ fn scene_legend(voting: bool) -> Dom {
 
 /// Декоративная сцена за слайдами презентации. Камера центрируется на текущем шаре.
 pub(super) fn presentation_scene(state: &AppState) -> Dom {
-    let count = state.campaign_count.get();
-    let points = ornament_positions_in_image(count);
-    let positions = points.clone();
-    let camera = state
-        .presentation
-        .ornament_signal(&state.greetings)
-        .map(move |selected| {
-            let (x, y, zoom) = selected
-                .and_then(|number| positions.get(number.saturating_sub(1) as usize).copied())
-                .map(|(x, y)| (x, y, 2.15))
-                .unwrap_or((50.0, 50.0, 1.0));
-            format!("translate(calc(25% - {x}%), calc(50% - {y}%)) scale({zoom})")
-        });
+    let camera = map_ref! {
+        let count = state.campaign_count.signal(),
+        let selected = state.presentation.ornament_signal(&state.greetings) =>
+            ornament_camera(*count, *selected)
+    };
     html!("div", {
         .class(styles::presentation_scene())
         .attr("aria-hidden", "true")
@@ -229,35 +221,51 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
                 .attr("src", "/christmas-tree.webp")
                 .attr("alt", "")
             }))
-            .child(html!("div", {
-                .class(styles::hotspots())
-                .children(points.iter().enumerate().map(|(index, (x, y))| {
-                    let number = (index + 1) as i16;
-                    let filled = clone!(state => move || {
-                        state.activity.signal_ref(move |items| {
-                            items.iter().any(|item| item.participant_number == number)
-                        }).dedupe()
-                    });
-                    let presenting = clone!(state => move || {
-                        state.presentation.ornament_signal(&state.greetings)
-                            .map(move |selected| selected == Some(number))
-                            .dedupe()
-                    });
-                    html!("span", {
-                        .class(styles::ornament(points.len() > 20))
-                        .class_signal(styles::ornament_presenting(), presenting())
-                        .style("left", &format!("{x}%"))
-                        .style("top", &format!("{y}%"))
-                        .style_signal("background", filled().map(styles::ornament_bg))
-                        .style_signal("outline", presenting().map(|active| active.then_some("3px solid #fff4a8")))
-                        .style_signal("outline-offset", presenting().map(|active| active.then_some("5px")))
-                        .style_signal("filter", presenting().map(|active| active.then_some("brightness(1.8)")))
-                        .style_signal("z-index", presenting().map(|active| active.then_some("8")))
-                        .style("pointer-events", "none")
-                        .text(&number.to_string())
-                    })
-                }))
-            }))
+            .child_signal(state.campaign_count.signal().dedupe().map(clone!(state => move |count| {
+                Some(presentation_hotspots(&state, count))
+            })))
+        }))
+    })
+}
+
+fn ornament_camera(count: usize, selected: Option<i16>) -> String {
+    let positions = ornament_positions_in_image(count);
+    let (x, y, zoom) = selected
+        .and_then(|number| positions.get(number.saturating_sub(1) as usize).copied())
+        .map(|(x, y)| (x, y, 2.15))
+        .unwrap_or((50.0, 50.0, 1.0));
+    format!("translate(calc(25% - {x}%), calc(50% - {y}%)) scale({zoom})")
+}
+
+fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
+    let points = ornament_positions_in_image(count);
+    html!("div", {
+        .class(styles::hotspots())
+        .children(points.iter().enumerate().map(|(index, (x, y))| {
+            let number = (index + 1) as i16;
+            let filled = clone!(state => move || {
+                state.activity.signal_ref(move |items| {
+                    items.iter().any(|item| item.participant_number == number)
+                }).dedupe()
+            });
+            let presenting = clone!(state => move || {
+                state.presentation.ornament_signal(&state.greetings)
+                    .map(move |selected| selected == Some(number))
+                    .dedupe()
+            });
+            html!("span", {
+                .class(styles::ornament(points.len() > 20))
+                .class_signal(styles::ornament_presenting(), presenting())
+                .style("left", &format!("{x}%"))
+                .style("top", &format!("{y}%"))
+                .style_signal("background", filled().map(styles::ornament_bg))
+                .style_signal("outline", presenting().map(|active| active.then_some("3px solid #fff4a8")))
+                .style_signal("outline-offset", presenting().map(|active| active.then_some("5px")))
+                .style_signal("filter", presenting().map(|active| active.then_some("brightness(1.8)")))
+                .style_signal("z-index", presenting().map(|active| active.then_some("8")))
+                .style("pointer-events", "none")
+                .text(&number.to_string())
+            })
         }))
     })
 }
