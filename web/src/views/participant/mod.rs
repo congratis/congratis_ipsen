@@ -33,17 +33,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     let sheet_open = Mutable::new(false);
     html!("main", {
         .attr("tabindex", "-1")
-        .attr_signal(
-            "data-phase",
-            state
-                .greetings_projection
-                .signal_ref(|projection| {
-                    projection
-                        .as_ref()
-                        .map(|response| response.phase().as_str())
-                        .unwrap_or("unknown")
-                }),
-        )
+        .attr_signal("data-phase", state.greetings_projection.signal_ref(|projection| projection.as_ref().map(|response| response.phase().as_str()).unwrap_or("unknown")))
         .class(styles::participant_shell())
         .apply_if(is_mine, |b| b.child(ipsen_brand()))
         .child(html!("div", {
