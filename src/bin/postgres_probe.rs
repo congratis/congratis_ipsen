@@ -759,6 +759,57 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         )
         .await?;
 
+    // Two simultaneous submits for one participant must create exactly one greeting and outbox event.
+    let concurrent_created_at = Utc::now();
+    let concurrent_session = NewParticipantSession {
+        id: format!("{:064x}", 1_009),
+        csrf_hash: format!("{:064x}", 2_009),
+        created_at: concurrent_created_at,
+        expires_at: concurrent_created_at + Duration::days(30),
+    };
+    if store
+        .exchange_invitation(&format!("{:064x}", 109), &concurrent_session)
+        .await?
+        != Some(9)
+    {
+        bail!("PG5 concurrent greeting fixture invitation could not be activated");
+    }
+    let (first_submit, second_submit) = tokio::join!(
+        store.submit_greeting(&campaign_id, 9, "Concurrent", "First", "First concurrent greeting", None),
+        store.submit_greeting(&campaign_id, 9, "Concurrent", "Second", "Second concurrent greeting", None),
+    );
+    let first_submit = first_submit?;
+    let second_submit = second_submit?;
+    if first_submit == second_submit {
+        bail!("PG5 concurrent greeting submissions did not produce exactly one winner");
+    }
+    let concurrent_greetings: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM greetings WHERE campaign_id = $1 AND slot_number = 9",
+    )
+    .bind(&campaign_id)
+    .fetch_one(pool)
+    .await?;
+    let concurrent_events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM event_outbox WHERE campaign_id = $1 AND event_type = 'greeting_submitted' AND payload->>'ornament_number' = '9'",
+    )
+    .bind(&campaign_id)
+    .fetch_one(pool)
+    .await?;
+    if concurrent_greetings != 1 || concurrent_events != 1 {
+        bail!("PG5 concurrent greeting race persisted {concurrent_greetings} greetings and {concurrent_events} events; expected one of each");
+    }
+    if !outbox_dispatcher
+        .dispatch_pending_once(&outbox_sender)
+        .await?
+    {
+        bail!("PG5 concurrent greeting did not produce a dispatchable outbox event");
+    }
+    let concurrent_event = outbox_receiver.recv().await?;
+    if concurrent_event.event_type != "greeting_submitted"
+        || concurrent_event.payload.get("ornament_number").and_then(serde_json::Value::as_i64) != Some(9)
+    {
+        bail!("PG5 concurrent greeting dispatched an unexpected event");
+    }
     let race_created_at = Utc::now();
     let race_session = NewParticipantSession {
         id: format!("{:064x}", 1_009),
