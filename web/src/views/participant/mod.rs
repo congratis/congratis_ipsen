@@ -28,13 +28,25 @@ pub(crate) fn own_ornament(user: &User) -> Option<i16> {
 
 pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     let is_mine = user.role.is_participant();
+    let role = user.role;
     // Шторка на мобильном: локальное состояние экрана, не поле `AppState`.
     let sheet_open = Mutable::new(false);
+    let phase = state.greetings_projection.signal_ref(|projection| {
+        projection
+            .as_ref()
+            .map(|response| response.phase().as_str())
+            .unwrap_or("unknown")
+    });
+    let sidebar = state
+        .greetings_projection
+        .signal_ref(move |projection| sidebar_view(role, projection))
+        .dedupe()
+        .map(clone!(state, user => move |view| {
+            Some(sidebar_content(&state, &user, view))
+        }));
     html!("main", {
         .attr("tabindex", "-1")
-        .attr_signal("data-phase", state.greetings_projection.signal_cloned().map(|projection| {
-            projection.map(|response| response.phase().as_str()).unwrap_or("unknown")
-        }))
+        .attr_signal("data-phase", phase)
         .class(styles::participant_shell())
         .apply_if(is_mine, |b| b.child(ipsen_brand()))
         .child(html!("div", {
@@ -48,9 +60,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .attr("id", "participant-sidebar")
                 .class(styles::participant_sidebar())
                 .child(sheet_handle(&sheet_open))
-                .child_signal(state.greetings_projection.signal_cloned().map(clone!(state, user => move |projection| {
-                    Some(sidebar_content(&state, &user, sidebar_view(user.role, &projection)))
-                })))
+                .child_signal(sidebar)
             }))
         }))
         .child_signal(greeting_dialog::greeting_dialog(&state))

@@ -115,6 +115,8 @@ jobs:
         with:
           workspaces: |
             web -> web/target
+      - name: Regenerate frontend lockfile
+        run: cargo generate-lockfile --manifest-path web/Cargo.toml
       - name: Compile Dominator frontend
         run: cargo check --manifest-path web/Cargo.toml --locked --target wasm32-unknown-unknown
       - name: Run frontend unit tests
@@ -143,6 +145,13 @@ jobs:
         env:
           CI: "true"
         run: npx playwright test --workers=1
+      - name: Preserve generated frontend lockfile for reconciliation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-lock-${{ github.run_id }}
+          path: web/Cargo.lock
+          if-no-files-found: error
 
   rust:
     name: Rust · Check, Clippy, tests and formatting
@@ -200,6 +209,8 @@ jobs:
           ADMIN_USERNAME=admin
           ADMIN_PASSWORD_HASH=ci-placeholder
           COOKIE_SECURE=false
+          HTTP_PORT=18080
+          HTTPS_PORT=18443
           EOF
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml build app migrate nginx
@@ -212,7 +223,7 @@ jobs:
           docker compose -f docker-compose.yml up -d postgres migrate
           docker compose -f docker-compose.yml --profile tools run --rm postgres-probe
           docker compose -f docker-compose.yml up -d app nginx
-          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 10 http://127.0.0.1/api/health
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 10 http://127.0.0.1:18080/api/health
           docker compose -f docker-compose.yml down --volumes --remove-orphans
           rm -f .env
           trap - EXIT

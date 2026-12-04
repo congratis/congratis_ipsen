@@ -1,11 +1,13 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{
-    CampaignAdminItem, CampaignLinks, InvitationLink, LeaderboardEntry, Participant,
+    CampaignAdminItem, CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink,
+    LeaderboardEntry, ParticipantItemState,
 };
 use crate::prelude::*;
-use crate::presentation::{resolve, Clock, Cursor, Playback};
+use crate::presentation::{resolve_numbers, Clock, Cursor, Playback};
 use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
+use futures_signals::signal_map::MutableBTreeMap;
 use std::collections::HashSet;
 
 macro_rules! session_state {
@@ -28,8 +30,6 @@ macro_rules! session_state {
 /// Презентация и фоновая музыка.
 #[derive(Clone)]
 pub(crate) struct PresentationState {
-    pub(crate) active: Mutable<bool>,
-
     /// Единый источник истины для часов презентации.
     pub(crate) playback: Mutable<Playback>,
     pub(crate) runtime: Rc<crate::presentation::PresentationRuntime>,
@@ -46,22 +46,22 @@ impl PresentationState {
     /// Орнамент подсвечивается только во время активной презентации.
     pub(crate) fn ornament_signal(
         &self,
-        greetings: &Mutable<Vec<Greeting>>,
+        greetings: &MutableVec<GreetingItemState>,
+        active_dialog: &Mutable<Option<ActiveDialog>>,
     ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
-        let active = self.active.clone();
+        let active_dialog = active_dialog.clone();
         let playback = self.playback.clone();
         let greetings = greetings.clone();
         map_ref! {
-            let active = active.signal(),
+            let active = active_dialog.signal_cloned().map(|dialog| matches!(dialog, Some(ActiveDialog::Presentation))),
             let playback = playback.signal(),
-            let greetings = greetings.signal_cloned() =>
-                current_ornament(*active, playback.cursor, greetings)
+            let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
+                current_ornament_numbers(*active, playback.cursor, greetings)
         }
         .dedupe()
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.active.set(false);
         self.bump_pause_revision();
         self.playback.set(Playback {
             cursor: Cursor::End,
@@ -72,7 +72,6 @@ impl PresentationState {
 
     pub(crate) fn new() -> Self {
         Self {
-            active: Mutable::new(false),
             playback: Mutable::new(Playback {
                 cursor: Cursor::End,
                 clock: Clock::Idle,
@@ -87,19 +86,33 @@ impl PresentationState {
 }
 
 /// Возвращает орнамент текущего слайда только при активной презентации.
-pub(crate) fn current_ornament(
+pub(crate) fn current_ornament_numbers(
     active: bool,
     cursor: Cursor,
-    greetings: &[Greeting],
+    ornament_numbers: &[i16],
 ) -> Option<i16> {
     if !active {
         return None;
     }
 
-    match resolve(greetings, cursor) {
+    match resolve_numbers(ornament_numbers, cursor) {
         Cursor::Greeting(number) => Some(number),
         Cursor::End => None,
     }
+}
+
+/// DTO-обёртка для чистых тестов и совместимых вызывающих участков.
+#[cfg(test)]
+pub(crate) fn current_ornament(
+    active: bool,
+    cursor: Cursor,
+    greetings: &[Greeting],
+) -> Option<i16> {
+    let ornament_numbers = greetings
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
+    current_ornament_numbers(active, cursor, &ornament_numbers)
 }
 
 // Форма поздравления участника.
@@ -107,9 +120,10 @@ session_state!(SubmissionState {
     name: String = String::new(),
     first_name: String = String::new(),
     avatar_data_url: Option<String> = None,
+    avatar_read_revision: u32 = 0,
     message: String = String::new(),
     submitting: bool = false,
-    open: bool = false,
+    notice: String = String::new(),
 });
 
 /// Типизированные разделы выбранной кампании.
@@ -154,6 +168,7 @@ impl<T> Remote<T> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn update(&mut self, f: impl FnOnce(&mut T)) {
         if let Self::Ready { data, .. } = self {
             f(data);
@@ -201,6 +216,25 @@ pub(crate) struct PhaseNotice {
     pub(crate) text: String,
 }
 
+/// Realtime presence is kept outside server snapshots so frequent updates do not rebuild
+/// the campaign list or overwrite authoritative campaign data.
+#[derive(Clone)]
+pub(crate) struct AdminPresence {
+    pub(crate) campaign_online: MutableBTreeMap<String, usize>,
+}
+
+impl AdminPresence {
+    pub(crate) fn reset_for_session(&self) {
+        self.campaign_online.lock_mut().clear();
+    }
+
+    pub(crate) fn new() -> Self {
+        Self {
+            campaign_online: MutableBTreeMap::new(),
+        }
+    }
+}
+
 /// Данные кампаний и независимые формы админки.
 #[derive(Clone)]
 pub(crate) struct AdminState {
@@ -208,9 +242,12 @@ pub(crate) struct AdminState {
     pub(crate) phase_busy: Mutable<Option<String>>,
     /// Итог последнего перехода фазы; переживает пересборку панели кампании.
     pub(crate) phase_notice: Mutable<Option<PhaseNotice>>,
-    pub(crate) campaigns: Mutable<Remote<Vec<CampaignAdminItem>>>,
+    pub(crate) campaigns: MutableVec<CampaignItemState>,
+    pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
-    pub(crate) campaign_participants: Mutable<Remote<Vec<Participant>>>,
+    pub(crate) campaign_participants: MutableVec<ParticipantItemState>,
+    pub(crate) campaign_participants_status: Mutable<Remote<()>>,
+    pub(crate) presence: AdminPresence,
     /// Страница «Ссылки»: постоянные ссылки и активность участников.
     pub(crate) campaign_links: Mutable<Remote<CampaignLinks>>,
     /// Кампания, которой принадлежит снимок `campaign_links`.
@@ -226,9 +263,12 @@ impl AdminState {
     pub(crate) fn reset_for_session(&self) {
         self.phase_busy.set(None);
         self.phase_notice.set(None);
-        self.campaigns.set(Remote::Loading);
+        self.campaigns.lock_mut().clear();
+        self.campaigns_status.set(Remote::Loading);
         self.selected_campaign.set(None);
-        self.campaign_participants.set(Remote::Loading);
+        self.campaign_participants.lock_mut().clear();
+        self.campaign_participants_status.set(Remote::Loading);
+        self.presence.reset_for_session();
         self.campaign_links.set(Remote::Loading);
         self.campaign_links_for.set(String::new());
         self.campaign_invite_count.set("5".into());
@@ -243,9 +283,12 @@ impl AdminState {
         Self {
             phase_busy: Mutable::new(None),
             phase_notice: Mutable::new(None),
-            campaigns: Mutable::new(Remote::Loading),
+            campaigns: MutableVec::new(),
+            campaigns_status: Mutable::new(Remote::Loading),
             selected_campaign: Mutable::new(None),
-            campaign_participants: Mutable::new(Remote::Loading),
+            campaign_participants: MutableVec::new(),
+            campaign_participants_status: Mutable::new(Remote::Loading),
+            presence: AdminPresence::new(),
             campaign_links: Mutable::new(Remote::Loading),
             campaign_links_for: Mutable::new(String::new()),
             campaign_invite_count: Mutable::new("5".into()),
@@ -258,12 +301,24 @@ impl AdminState {
     }
 }
 
+/// Единственный источник истины для модального слоя участника.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ActiveDialog {
+    Greeting(i16),
+    Submission,
+    Presentation,
+    Admin(String),
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
+    /// Invalidates asynchronous work started for an older authentication session.
+    pub(crate) session_revision: Mutable<u32>,
     pub(crate) user: Mutable<Option<User>>,
     pub(crate) auth_ready: Mutable<bool>,
     pub(crate) exchanging: Mutable<bool>,
-    pub(crate) greetings: Mutable<Vec<Greeting>>,
+    pub(crate) greetings: MutableVec<GreetingItemState>,
+    pub(crate) greetings_status: Mutable<Remote<()>>,
     /// Safe author-only activity snapshot, independent of the current greeting phase.
     pub(crate) activity: Mutable<Vec<GreetingActivity>>,
     /// Authoritative phase-specific API projection; kept typed until a phase view consumes it.
@@ -273,21 +328,27 @@ pub(crate) struct AppState {
     pub(crate) campaign_title: Mutable<String>,
     pub(crate) campaign_count: Mutable<usize>,
     pub(crate) submitted_count: Mutable<usize>,
-    pub(crate) selected: Mutable<Option<Greeting>>,
+    pub(crate) active_dialog: Mutable<Option<ActiveDialog>>,
     pub(crate) presentation: PresentationState,
     pub(crate) submission: SubmissionState,
     pub(crate) admin: AdminState,
     pub(crate) realtime: crate::realtime::RealtimeState,
     pub(crate) note: Mutable<String>,
+    /// Invalidates pending global-notice expiry callbacks.
+    pub(crate) note_revision: Mutable<u32>,
+    /// Keeps submission-notice expiry generations independent from session resets.
+    pub(crate) submission_notice_revision: Mutable<u32>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
 }
 impl AppState {
     pub(crate) fn new() -> Self {
         Self {
+            session_revision: Mutable::new(0),
             user: Mutable::new(None),
             auth_ready: Mutable::new(false),
             exchanging: Mutable::new(false),
-            greetings: Mutable::new(Vec::new()),
+            greetings: MutableVec::new(),
+            greetings_status: Mutable::new(Remote::Loading),
             activity: Mutable::new(Vec::new()),
             greetings_projection: Mutable::new(None),
             pending_likes: Mutable::new(HashSet::new()),
@@ -295,12 +356,14 @@ impl AppState {
             campaign_title: Mutable::new(String::new()),
             campaign_count: Mutable::new(0),
             submitted_count: Mutable::new(0),
-            selected: Mutable::new(None),
+            active_dialog: Mutable::new(None),
             presentation: PresentationState::new(),
             submission: SubmissionState::new(),
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
             note: Mutable::new(String::new()),
+            note_revision: Mutable::new(0),
+            submission_notice_revision: Mutable::new(0),
             dialog_return_focus: Mutable::new(None),
         }
     }
@@ -403,16 +466,13 @@ mod tests {
     }
 
     #[test]
-    fn session_reset_closes_submission_dialog_and_clears_form() {
+    fn session_reset_clears_submission_form_state() {
         let form = SubmissionState::new();
-        let open = form.open.clone();
         let message = form.message.clone();
-        form.open.set(true);
         form.message.set("draft".into());
 
         form.reset_for_session();
 
-        assert!(!open.get());
         assert!(message.get_cloned().is_empty());
     }
 

@@ -2,7 +2,8 @@
 
 use crate::prelude::*;
 use crate::presentation::{exit_presentation, key_action, KeyAction, Layer};
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
+use futures_signals::signal::Signal;
 
 pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
     let Some(button) = event
@@ -24,7 +25,7 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     // Wait for the closing dialog to be removed and for a newly opened
     // successor dialog to acquire the top layer before restoring focus.
     crate::browser::after_frames(2, move || {
-        if crate::browser::document_query_selector("dialog[open]").is_some() {
+        if current.active_dialog.get_cloned().is_some() {
             return;
         }
         let restored = if crate::browser::document_contains(element.as_ref()) {
@@ -47,26 +48,50 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
 
 pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
 
-/// Закрывает нативный диалог и возвращает фокус.
-/// Узлом, созданным через `child_signal`, владеет Dominator: ручной `remove()`
-/// не вызывает `discard` его слушателей и футур (утечка) и ломает его собственный
-/// `remove_child` (NotFoundError). Такие диалоги закрываются сменой состояния,
-/// например `close_submission`. Эта функция — для статических диалогов.
-pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
-    if let Some(dialog) = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(dialog_id) {
-        if let Ok(dialog) = dialog.dyn_into::<web_sys::HtmlDialogElement>() {
-            if dialog.open() {
-                dialog.close();
-            }
-        }
+/// Закрывает активную форму и инвалидирует незавершённое чтение файла.
+pub(crate) fn close_submission(state: &AppState) {
+    if state.active_dialog.get_cloned() == Some(ActiveDialog::Submission) {
+        state.active_dialog.set(None);
     }
+    state
+        .submission
+        .avatar_read_revision
+        .set(state.submission.avatar_read_revision.get().wrapping_add(1));
+    state.submission.notice.set(String::new());
+    state
+        .submission_notice_revision
+        .set(state.submission_notice_revision.get().wrapping_add(1));
     restore_dialog_focus(state);
 }
 
-/// Закрывает форму поздравления: узел удалит `child_signal`, фокус вернётся на кнопку-источник.
-pub(crate) fn close_submission(state: &AppState) {
-    state.submission.open.set_neq(false);
-    restore_dialog_focus(state);
+/// Активирует админский диалог по стабильному id.
+pub(crate) fn open_admin_dialog(state: &AppState, id: impl Into<String>) {
+    state
+        .active_dialog
+        .set(Some(ActiveDialog::Admin(id.into())));
+}
+
+/// Закрывает админский диалог, только если он всё ещё активен.
+pub(crate) fn close_admin_dialog(state: &AppState, id: &str) {
+    if state.active_dialog.get_cloned() == Some(ActiveDialog::Admin(id.to_owned())) {
+        state.active_dialog.set(None);
+        restore_dialog_focus(state);
+    }
+}
+
+/// Сигнал условного монтирования админского диалога.
+pub(crate) fn admin_dialog_signal(
+    state: &AppState,
+    id: impl Into<String>,
+    build: impl Fn() -> Dom + 'static,
+) -> impl Signal<Item = Option<Dom>> + 'static {
+    let id = id.into();
+    state
+        .active_dialog
+        .signal_cloned()
+        .map(move |active| active == Some(ActiveDialog::Admin(id.clone())))
+        .dedupe()
+        .map(move |open| open.then(&build))
 }
 
 /// Нативное событие `close` у `<dialog>`: в Dominator для него нет готового типа.
@@ -85,14 +110,6 @@ pub(crate) fn mount_modal(element: HtmlElement) {
     if let Ok(dialog) = element.dyn_into::<web_sys::HtmlDialogElement>() {
         show_and_focus(&dialog);
     }
-}
-
-fn focus_first_dialog_control(dialog_id: String) {
-    let Some(dialog) = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(&dialog_id)
-    else {
-        return;
-    };
-    show_and_focus(&dialog);
 }
 
 /// Показывает диалог модально и фокусирует первый контрол.
@@ -122,14 +139,6 @@ fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
         let _ = dialog.focus();
     }
 }
-/// Открывает модально и фокусирует первый контрол диалога после обновления DOM.
-pub(crate) fn open_dialog(dialog_id: impl Into<String>) {
-    let dialog_id = dialog_id.into();
-    // child_signal replaces the dialog node asynchronously; wait two frames so
-    // focus/showModal run against the final node, not the node being removed.
-    crate::browser::after_frames(2, move || focus_first_dialog_control(dialog_id));
-}
-
 static DIALOG_FOCUSABLE_SELECTOR: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true']):not([inert]):not([hidden] *):not([aria-hidden='true'] *):not([inert] *)";
 
@@ -167,8 +176,9 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
     (event.key() == "Tab").then_some(())?;
 
     let dialog = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(dialog_id)?;
+    // Opening is owned by the active-dialog state and mount_modal hook.
     if !dialog.open() {
-        let _ = dialog.show_modal();
+        return None;
     }
     let active = crate::browser::active_element()?;
 
@@ -212,14 +222,11 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
     }
     match action {
         KeyAction::CloseGreeting => {
-            state.selected.set(None);
+            state.active_dialog.set(None);
             restore_dialog_focus(state);
         }
         KeyAction::CloseSubmission => {
             close_submission(state);
-        }
-        KeyAction::CloseDialog(dialog_id) => {
-            close_dialog(state, &dialog_id);
         }
         KeyAction::TrapFocus(dialog_id) => {
             trap_dialog_focus(event, &dialog_id);
@@ -249,43 +256,70 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
 mod keyboard_layer_tests {
     use super::modal_layer;
     use crate::presentation::Layer;
+    use crate::state::ActiveDialog;
 
     #[test]
-    fn greeting_layer_has_priority_over_submission() {
-        assert_eq!(modal_layer(true, true), Some(Layer::Greeting));
+    fn active_greeting_maps_to_greeting_layer() {
+        assert_eq!(
+            modal_layer(Some(ActiveDialog::Greeting(7))),
+            Some(Layer::Greeting)
+        );
     }
 
     #[test]
-    fn submission_layer_is_selected_when_greeting_is_absent() {
-        assert_eq!(modal_layer(false, true), Some(Layer::Submission));
+    fn active_submission_maps_to_submission_layer() {
+        assert_eq!(
+            modal_layer(Some(ActiveDialog::Submission)),
+            Some(Layer::Submission)
+        );
     }
 
     #[test]
-    fn no_modal_layer_is_selected_when_both_are_absent() {
-        assert_eq!(modal_layer(false, false), None);
+    fn presentation_is_handled_as_its_own_keyboard_layer() {
+        assert_eq!(modal_layer(None), None);
+        assert_eq!(
+            modal_layer(Some(ActiveDialog::Admin("admin-links-dialog".to_owned()))),
+            Some(Layer::AdminDialog("admin-links-dialog".to_owned()))
+        );
+        assert_eq!(modal_layer(Some(ActiveDialog::Presentation)), None);
     }
 }
 
-/// Определяет приоритетный модальный слой без обращения к DOM.
-fn modal_layer(has_selected_greeting: bool, submission_open: bool) -> Option<Layer> {
-    if has_selected_greeting {
-        Some(Layer::Greeting)
-    } else if submission_open {
-        Some(Layer::Submission)
-    } else {
-        None
+/// Определяет активный слой исключительно по состоянию приложения.
+fn modal_layer(active: Option<ActiveDialog>) -> Option<Layer> {
+    match active {
+        Some(ActiveDialog::Greeting(_)) => Some(Layer::Greeting),
+        Some(ActiveDialog::Submission) => Some(Layer::Submission),
+        Some(ActiveDialog::Admin(id)) => Some(Layer::AdminDialog(id)),
+        Some(ActiveDialog::Presentation) | None => None,
     }
 }
 
-/// Проверяет, должен ли элемент сохранять нативную клавиатурную активацию.
+/// Проверяет, находится ли фокус в поле, где клавиши должны остаться нативным вводом.
 fn is_interactive(element: &Element) -> bool {
-    matches!(
-        element.tag_name().as_str(),
-        "INPUT" | "TEXTAREA" | "SELECT" | "BUTTON" | "A" | "SUMMARY"
-    ) || element.get_attribute("role").as_deref() == Some("button")
-        || element
+    match element.tag_name().as_str() {
+        "TEXTAREA" | "SELECT" => true,
+        "INPUT" => {
+            // Клавиатурные сочетания презентации не должны перехватывать ввод
+            // в редактируемые input, но кнопки, флажки и range-слайдеры не блокируют их.
+            !matches!(
+                element.get_attribute("type").as_deref().unwrap_or("text"),
+                "button"
+                    | "checkbox"
+                    | "color"
+                    | "file"
+                    | "hidden"
+                    | "image"
+                    | "radio"
+                    | "range"
+                    | "reset"
+                    | "submit"
+            )
+        }
+        _ => element
             .get_attribute("contenteditable")
-            .is_some_and(|value| value != "false")
+            .is_some_and(|value| value != "false"),
+    }
 }
 
 pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
@@ -299,18 +333,8 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 return;
             }
             let key = event.key();
-            let layer = modal_layer(
-                state.selected.get_cloned().is_some(),
-                state.submission.open.get(),
-            );
-
-            let layer = layer.or_else(|| {
-                crate::browser::document_query_selector("dialog[open]")
-                    .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
-                    .map(|dialog| dialog.id())
-                    .filter(|dialog_id| dialog_id != "presentation-dialog")
-                    .map(Layer::Dialog)
-            });
+            let active_dialog = state.active_dialog.get_cloned();
+            let layer = modal_layer(active_dialog.clone());
 
             if let Some(layer) = layer {
                 if let Some(action) = key_action(layer, &key) {
@@ -319,7 +343,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 return;
             }
 
-            if state.presentation.active.get() {
+            if active_dialog == Some(ActiveDialog::Presentation) {
                 let editing = event
                     .target()
                     .and_then(|target| target.dyn_into::<Element>().ok())

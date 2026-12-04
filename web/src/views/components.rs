@@ -1,5 +1,6 @@
 //! Переиспользуемые UI-компоненты.
 
+use crate::dialog::{mount_modal, DialogClose};
 use crate::draft::persist_draft;
 use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
@@ -19,22 +20,6 @@ pub(crate) fn remote_list<T: 'static>(
         Some(match remote {
             Remote::Loading => html!("p", {.class(styles::muted()).text(loading)}),
             Remote::Failed(error) => failed(error),
-            Remote::Ready { data, .. } if data.is_empty() => empty(),
-            Remote::Ready { data, .. } => ready(data),
-        })
-    })
-}
-
-/// Variante KPI: ошибки de carga primaria permanecen como indicador de carga.
-pub(crate) fn remote_list_with_loading<T: 'static>(
-    source: impl Signal<Item = Remote<Vec<T>>> + 'static,
-    loading: impl Fn() -> Dom + 'static,
-    empty: impl Fn() -> Dom + 'static,
-    ready: impl Fn(Vec<T>) -> Dom + 'static,
-) -> impl Signal<Item = Option<Dom>> {
-    source.map(move |remote| {
-        Some(match remote {
-            Remote::Loading | Remote::Failed(_) => loading(),
             Remote::Ready { data, .. } if data.is_empty() => empty(),
             Remote::Ready { data, .. } => ready(data),
         })
@@ -223,7 +208,7 @@ pub(crate) fn field(
         html!("label", { .class(styles::form_field_label()).text(label).child(html!("textarea", {
             .class(styles::form_field_input())
             .attr("rows", "4").attr("maxlength", "500").attr("placeholder", placeholder)
-            .prop("value", &value.get_cloned())
+            .prop_signal("value", value.signal_cloned())
             .event(clone!(value, draft_state, draft_subject_id => move |event: events::Input| {
                 if let Some(target) = event.target() {
                     if let Ok(input) = target.dyn_into::<HtmlTextAreaElement>() {
@@ -240,7 +225,7 @@ pub(crate) fn field(
         html!("label", { .class(styles::form_field_label()).text(label).child(html!("input", {
             .class(styles::form_field_input())
             .attr("type", "text").attr("maxlength", "80").attr("placeholder", placeholder)
-            .prop("value", &value.get_cloned())
+            .prop_signal("value", value.signal_cloned())
             .event(clone!(value, draft_state, draft_subject_id => move |event: events::Input| {
                 if let Some(target) = event.target() {
                     if let Ok(input) = target.dyn_into::<HtmlInputElement>() {
@@ -297,14 +282,16 @@ pub(crate) struct ModalCfg<'a> {
 
 /// Общая оболочка диалога. Содержимое и его DOM остаются ответственностью вызывающего view.
 pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) -> Dom {
-    let on_close = cfg.on_close;
+    let on_close: Option<Rc<dyn Fn()>> = cfg.on_close.map(Rc::from);
+    let button_close = on_close.clone();
     let close_button = cfg.close_label.map(|label| {
         html!("button", {
             .class(styles::close())
             .attr("type", "button")
             .attr("aria-label", label)
             .text("×")
-            .apply_if(on_close.is_some(), |button| {
+            .apply_if(button_close.is_some(), |button| {
+                let on_close = button_close.clone();
                 button.event(move |_: events::Click| {
                     if let Some(handler) = &on_close {
                         handler();
@@ -316,6 +303,12 @@ pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) ->
     html!("dialog", {
         .class(styles::overlay())
         .attr("id", cfg.id)
+        .after_inserted(mount_modal)
+        .event(move |_: DialogClose| {
+            if let Some(handler) = &on_close {
+                handler();
+            }
+        })
         .attr("aria-modal", "true")
         .attr("aria-labelledby", cfg.title_id)
         .apply_if(cfg.block_escape, |builder| {
@@ -362,7 +355,7 @@ pub(crate) fn admin_field(
             .apply_if(attrs.autocomplete.is_some(), |builder| {
                 builder.attr("autocomplete", attrs.autocomplete.unwrap_or_default())
             })
-            .prop("value", &value.get_cloned())
+            .prop_signal("value", value.signal_cloned())
             .event(clone!(value, error => move |event: events::Input| {
                 if let Some(next) = crate::browser::input_value(&event) {
                     value.set(next);

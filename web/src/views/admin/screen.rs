@@ -1,5 +1,6 @@
 //! Админка: рабочая область.
 
+use crate::dialog::admin_dialog_signal;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -30,8 +31,8 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                         empty_state("Выберите кампанию", "Откройте кампанию в списке слева, чтобы увидеть участников и приглашения.")
                     })
                 })))
-                .child_signal(state.admin.invite_urls.signal_cloned().map(clone!(state => move |links| {
-                    (!links.is_empty()).then(|| links_dialog(&state, links))
+                .child_signal(admin_dialog_signal(&state, "admin-links-dialog", clone!(state => move || {
+                    links_dialog(&state, state.admin.invite_urls.get_cloned())
                 })))
                 .child_signal(state.admin.invite_url.signal_cloned().map(|url| {
                     if url.is_empty() {

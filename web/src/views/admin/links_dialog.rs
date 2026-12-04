@@ -1,7 +1,7 @@
 //! Диалог «Ссылки готовы»: личные ссылки показываются только при выпуске.
 
 use crate::browser::{copy_text, download_text};
-use crate::dialog::close_dialog;
+use crate::dialog::close_admin_dialog;
 use crate::models::InvitationLink;
 use crate::prelude::*;
 use crate::state::AppState;
@@ -233,7 +233,7 @@ fn confirm_footer(state: AppState, dialog: Rc<LinksDialogState>) -> Dom {
             .event(clone!(state, dialog => move |_: events::Click| {
                 if !dialog.saved.get() { return; }
                 state.admin.invite_urls.set(Vec::new());
-                close_dialog(&state, "admin-links-dialog");
+                close_admin_dialog(&state, "admin-links-dialog");
             }))
         }))
     })
@@ -249,7 +249,9 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
             id: "admin-links-dialog",
             title_id: "admin-links-title",
             close_label: None,
-            on_close: None,
+            on_close: Some(Box::new(clone!(state => move || {
+                close_admin_dialog(&state, "admin-links-dialog");
+            }))),
             block_escape: true,
         },
         move |_close_button| {

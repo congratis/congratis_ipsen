@@ -1,6 +1,7 @@
 //! Мелкие общие хелперы.
 
 use crate::api::ApiError;
+use crate::prelude::*;
 use crate::state::AppState;
 use std::future::Future;
 use wasm_bindgen_futures::spawn_local;
@@ -11,8 +12,35 @@ pub(crate) fn trace(msg: &str) {
     }
 }
 
+const NOTICE_TTL_MS: i32 = 6_000;
+
+/// Устанавливает сообщение и автоматически убирает его, если за это время
+/// не появилось более новое уведомление.
+fn set_timed_notice(notice: Mutable<String>, revision: Mutable<u32>, value: impl ToString) {
+    let next_revision = revision.get().wrapping_add(1);
+    revision.set(next_revision);
+    notice.set(value.to_string());
+
+    let callback = Closure::once_into_js(move || {
+        if revision.get() == next_revision {
+            notice.set(String::new());
+        }
+    });
+    let _ = crate::browser::set_timeout(&callback, NOTICE_TTL_MS);
+}
+
+/// Глобальное уведомление для событий вне конкретной формы или операции.
 pub(crate) fn set_note(state: &AppState, value: impl ToString) {
-    state.note.set(value.to_string());
+    set_timed_notice(state.note.clone(), state.note_revision.clone(), value);
+}
+
+/// Сообщение, принадлежащее только форме поздравления.
+pub(crate) fn set_submission_note(state: &AppState, value: impl ToString) {
+    set_timed_notice(
+        state.submission.notice.clone(),
+        state.submission_notice_revision.clone(),
+        value,
+    );
 }
 
 pub(crate) fn report<T>(

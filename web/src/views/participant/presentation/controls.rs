@@ -98,7 +98,7 @@ fn volume_control(state: &AppState) -> Dom {
             .attr("step", "0.05")
             .attr("aria-label", "Громкость музыки")
             .attr("title", "Громкость музыки")
-            .prop("value", &state.presentation.music_volume.get().to_string())
+            .prop_signal("value", state.presentation.music_volume.signal().map(|volume| volume.to_string()))
             .event(clone!(state => move |event: events::Input| {
                 if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                     set_music_volume(&state, input.value_as_number());
@@ -125,7 +125,7 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
     let state = state.clone();
     map_ref! {
         let playback = state.presentation.playback.signal(),
-        let greetings = state.greetings.signal_cloned() =>
+        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
             (resolve(greetings, playback.cursor) == Cursor::End, !greetings.is_empty())
     }
     .dedupe()
@@ -138,7 +138,8 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
                 .attr("data-testid", "presentation-repeat")
                 .text("↻ Повторить презентацию")
                 .event(clone!(state => move |_: events::Click| {
-                    let first_cursor = first(&state.greetings.lock_ref());
+                    let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                    let first_cursor = first(&greetings);
                     set_presentation_cursor(&state, first_cursor);
                     play_presentation_audio(state.clone());
                 }))

@@ -17,6 +17,7 @@ gloo-timers = { version = "0.3", features = ["futures"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 gloo-net = { version = "0.6", features = ["http"] }
+gloo-file = { version = "0.3", features = ["futures"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 web-sys = { version = "0.3", features = ["Window", "Performance", "Document", "Location", "History", "EventSource", "WebSocket", "Event", "MessageEvent", "HtmlInputElement", "HtmlImageElement", "HtmlTextAreaElement", "File", "FileList", "FileReader", "Blob", "Url", "HtmlAudioElement", "HtmlMediaElement", "HtmlElement", "Storage", "KeyboardEvent", "NodeList", "Element", "HtmlDialogElement", "EventTarget", "Node", "Navigator", "Clipboard", "console"] }

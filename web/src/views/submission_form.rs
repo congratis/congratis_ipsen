@@ -5,25 +5,44 @@ use crate::data::{load_campaign, load_greetings};
 use crate::dialog::{close_submission, mount_modal, DialogClose, SUBMISSION_DIALOG_ID};
 use crate::draft::clear_draft;
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
-use crate::util::set_note;
+use crate::util::{set_note, set_submission_note};
 use crate::views::components::field;
 use futures_signals::signal::Signal;
 
-/// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
-pub(crate) fn show_form(state: AppState) {
-    state.submission.open.set_neq(true);
+/// Нативное событие отмены диалога выбора файла.
+struct FilePickerCancel;
+
+impl dominator::traits::StaticEvent for FilePickerCancel {
+    const EVENT_TYPE: &'static str = "cancel";
+
+    fn unchecked_from_event(_: web_sys::Event) -> Self {
+        Self
+    }
 }
 
-/// Диалог формы как реактивный потомок: Dominator создаёт узел при `open == true`
-/// и при `false` (в том числе при выходе из сессии) удаляет его вместе со слушателями.
+fn clear_avatar_selection(state: &AppState) -> u32 {
+    let revision = state.submission.avatar_read_revision.get().wrapping_add(1);
+    state.submission.avatar_read_revision.set(revision);
+    state.submission.avatar_data_url.set(None);
+    revision
+}
+
+/// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
+pub(crate) fn show_form(state: AppState) {
+    state.active_dialog.set(Some(ActiveDialog::Submission));
+}
+
+/// Диалог формы как реактивный потомок: Dominator создаёт узел только для активного
+/// состояния Submission и удаляет его вместе со слушателями при смене состояния.
 pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
     state
-        .submission
-        .open
-        .signal()
+        .active_dialog
+        .signal_cloned()
+        .map(|active| active == Some(ActiveDialog::Submission))
+        .dedupe()
         .map(clone!(state => move |open| open.then(|| dialog(&state))))
 }
 
@@ -39,7 +58,13 @@ fn dialog(state: &AppState) -> Dom {
         .class(styles::overlay())
         .attr("id", SUBMISSION_DIALOG_ID)
         .after_inserted(mount_modal)
-        .event(clone!(state => move |_: DialogClose| state.submission.open.set_neq(false)))
+        .event(clone!(state => move |_: DialogClose| {
+            if state.active_dialog.get_cloned() == Some(ActiveDialog::Submission) {
+                close_submission(&state);
+            } else {
+                crate::dialog::restore_dialog_focus(&state);
+            }
+        }))
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "submission-title")
         .event(clone!(form_state => move |event: events::KeyDown| {
@@ -80,28 +105,53 @@ fn dialog(state: &AppState) -> Dom {
                 .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
                 .event(clone!(form_state => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
-                    let Some(file) = input.files().and_then(|files| files.get(0)) else { return; };
-                    if file.size() > 1024.0 * 1024.0 { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_note(&form_state, "Фотография должна быть не больше 1 МБ"); return; }
-                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_note(&form_state, "Поддерживаются только JPEG, PNG и WebP"); return; }
-                    let Ok(reader) = web_sys::FileReader::new() else { set_note(&form_state, "Не удалось прочитать фотографию"); return; };
-                    let callback = Closure::<dyn FnMut(web_sys::Event)>::new(clone!(form_state => move |event: web_sys::Event| {
-                        if let Some(reader) = event.target().and_then(|target| target.dyn_into::<web_sys::FileReader>().ok()) {
-                            if let Ok(value) = reader.result() { if let Some(data) = value.as_string() { form_state.submission.avatar_data_url.set(Some(data)); set_note(&form_state, "Фотография добавлена"); } }
+                    // Любое новое событие выбора инвалидирует предыдущий файл и его чтение.
+                    let revision = clear_avatar_selection(&form_state);
+
+                    let Some(file) = input.files().and_then(|files| files.get(0)) else {
+                        return;
+                    };
+                    let file = gloo_file::Blob::from(file);
+                    if file.size() > 1024 * 1024 {
+                        input.set_value("");
+                        set_submission_note(&form_state, "Фотография должна быть не больше 1 МБ");
+                        return;
+                    }
+                    if !matches!(file.raw_mime_type().as_str(), "image/jpeg" | "image/png" | "image/webp") {
+                        input.set_value("");
+                        set_submission_note(&form_state, "Поддерживаются только JPEG, PNG и WebP");
+                        return;
+                    }
+
+                    let current = form_state.clone();
+                    spawn_local(async move {
+                        match gloo_file::futures::read_as_data_url(&file).await {
+                            Ok(data) if current.submission.avatar_read_revision.get() == revision => {
+                                current.submission.avatar_data_url.set(Some(data));
+                                set_submission_note(&current, "Фотография добавлена");
+                            }
+                            Ok(_) => {}
+                            Err(_) if current.submission.avatar_read_revision.get() == revision => {
+                                set_submission_note(&current, "Не удалось прочитать фотографию");
+                            }
+                            Err(_) => {}
                         }
-                    }));
-                    reader.set_onload(Some(callback.as_ref().unchecked_ref())); callback.forget();
-                    if reader.read_as_data_url(&file).is_err() { set_note(&form_state, "Не удалось прочитать фотографию"); }
+                    });
+                }))
+                .event(clone!(form_state => move |_: FilePickerCancel| {
+                    clear_avatar_selection(&form_state);
                 }))
             })) }))
             .child(field("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
             .child(html!("div", {
                 .class(styles::note())
             .attr("data-testid", "status-note")
-                .text_signal(state.note.signal_cloned())
+                .text_signal(state.submission.notice.signal_cloned())
             }))
             .child(html!("button", {
                 .class(styles::submission_submit())
                 .text("Опубликовать поздравление")
+                .prop_signal("disabled", state.submission.submitting.signal())
                                 .event(clone!(form_state => move |_: events::Click| {
                     if form_state.submission.submitting.get() {
                         return;
@@ -109,12 +159,12 @@ fn dialog(state: &AppState) -> Dom {
                     let surname = form_state.submission.name.get_cloned();
                     let first_name = form_state.submission.first_name.get_cloned();
                     if surname.trim().is_empty() || surname.chars().count() > 80 || first_name.trim().is_empty() || first_name.chars().count() > 80 {
-                        set_note(&form_state, "Укажи фамилию и имя (до 80 символов каждое)");
+                        set_submission_note(&form_state, "Укажи фамилию и имя (до 80 символов каждое)");
                         return;
                     }
                     let message = form_state.submission.message.get_cloned();
                     if message.trim().is_empty() || message.chars().count() > 500 {
-                        set_note(&form_state, "Поздравление должно содержать от 1 до 500 символов");
+                        set_submission_note(&form_state, "Поздравление должно содержать от 1 до 500 символов");
                         return;
                     }
                     form_state.submission.submitting.set(true);
@@ -143,7 +193,7 @@ fn dialog(state: &AppState) -> Dom {
                             }
                             Err(error) => {
                                 current.submission.submitting.set(false);
-                                set_note(&current, error);
+                                set_submission_note(&current, error);
                             }
                         }
                     });

@@ -1,11 +1,17 @@
 //! Содержимое слайда: прогресс-сегменты, текст, лайк, финал.
 
 use super::leaderboard::leaderboard;
+use crate::models::GreetingItemState;
 use crate::prelude::*;
-use crate::presentation::{is_paused, now, position, remaining, resolve, Cursor, SLIDE_MS};
+use crate::presentation::{
+    is_paused, now, position_numbers, remaining, resolve_numbers, Cursor, SLIDE_MS,
+};
+#[cfg(test)]
+use crate::presentation::{position, resolve};
 use crate::state::AppState;
 use crate::styles;
 
+#[cfg(test)]
 pub(super) enum Slide<'a> {
     Greeting(&'a Greeting),
     Empty,
@@ -13,6 +19,7 @@ pub(super) enum Slide<'a> {
 }
 
 /// Что показывать на слайде с заданной стабильной идентичностью.
+#[cfg(test)]
 pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_> {
     let cursor = resolve(greetings, cursor);
 
@@ -28,6 +35,7 @@ pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_>
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(test)]
 pub(super) struct SlideKey {
     heading: String,
     message: String,
@@ -35,6 +43,7 @@ pub(super) struct SlideKey {
 }
 
 /// Key excludes like fields so optimistic likes never rebuild slide content.
+#[cfg(test)]
 pub(super) fn slide_key(greetings: &[Greeting], cursor: Cursor) -> SlideKey {
     match slide_content(greetings, cursor) {
         Slide::Greeting(greeting) => SlideKey {
@@ -62,24 +71,8 @@ pub(super) fn slide_key(greetings: &[Greeting], cursor: Cursor) -> SlideKey {
     }
 }
 
-impl Slide<'_> {
-    /// Заголовок и текст содержимого слайда.
-    fn texts(&self) -> (String, String) {
-        match self {
-            Slide::Greeting(g) => (g.display_name.clone(), g.message.clone()),
-            Slide::Empty => (
-                "Ёлка ждёт добрых слов".into(),
-                "Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания.".into(),
-            ),
-            Slide::Finale => (
-                "С Новым годом!".into(),
-                "Спасибо, что поделились теплом и сделали этот год чуточку светлее.".into(),
-            ),
-        }
-    }
-}
-
 /// Позиция и размер прогресса вычисляются из текущего списка, а не снимка слайда.
+#[cfg(test)]
 fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
     (
         position(greetings, resolve(greetings, cursor)),
@@ -87,6 +80,7 @@ fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
     )
 }
 
+#[cfg(test)]
 fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
     let (index, count) = progress_position(greetings, cursor);
     match slide_content(greetings, cursor) {
@@ -96,15 +90,51 @@ fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SlideKind {
+    Greeting(i16),
+    Empty,
+    Finale,
+}
+
+fn slide_kind(numbers: &[i16], cursor: Cursor) -> SlideKind {
+    match resolve_numbers(numbers, cursor) {
+        Cursor::Greeting(number) => SlideKind::Greeting(number),
+        Cursor::End if numbers.is_empty() => SlideKind::Empty,
+        Cursor::End => SlideKind::Finale,
+    }
+}
+
+/// Identity used by the presentation host: visible text is bound to item signals,
+/// so only the resolved greeting and list size participate in host reconciliation.
+pub(super) fn slide_identity_key(numbers: &[i16], cursor: Cursor) -> (SlideKind, usize) {
+    (slide_kind(numbers, cursor), numbers.len())
+}
+
+fn progress_position_numbers(numbers: &[i16], cursor: Cursor) -> (usize, usize) {
+    (
+        position_numbers(numbers, resolve_numbers(numbers, cursor)),
+        numbers.len(),
+    )
+}
+
+fn counter_text_numbers(numbers: &[i16], cursor: Cursor) -> String {
+    let (index, count) = progress_position_numbers(numbers, cursor);
+    match slide_kind(numbers, cursor) {
+        SlideKind::Greeting(_) => format!("Поздравление {} из {}", index + 1, count),
+        SlideKind::Empty => "Пока пусто".to_owned(),
+        SlideKind::Finale => format!("Все {count} поздравлений просмотрены"),
+    }
+}
+
 pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
-    let greetings = state.greetings.get_cloned();
-    let content = slide_content(&greetings, cursor);
-    let author = match &content {
-        Slide::Greeting(greeting) => Some(*greeting),
-        _ => None,
-    };
-    let finale = matches!(content, Slide::Finale);
-    let (title, message) = content.texts();
+    let initial_numbers = state
+        .greetings
+        .lock_ref()
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
+    let finale = slide_kind(&initial_numbers, cursor) == SlideKind::Finale;
 
     html!("div", {
         .class(styles::presentation_content(finale))
@@ -113,8 +143,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             let greetings = state.greetings.clone();
             let playback = state.presentation.playback.clone();
             map_ref! {
-                let greetings = greetings.signal_cloned(),
-                let playback = playback.signal() => progress_position(greetings, playback.cursor)
+                let numbers = greetings.signal_vec_cloned().to_signal_cloned()
+                    .map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()),
+                let playback = playback.signal() => progress_position_numbers(numbers, playback.cursor)
             }
             .dedupe()
             .map(clone!(playback => move |(index, count)| {
@@ -140,12 +171,62 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             }))
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
-        .apply_if(author.is_some(), |b| b.child(greeting_author(author.unwrap())))
-        .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text(&title)}))
-        .child(html!("q", {
-            .class(styles::presentation_message(finale))
-            .apply_if(author.is_some(), |b| b.class(styles::presentation_quote()))
-            .text(&message)
+        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
+            let numbers = items.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+            match slide_kind(&numbers, cursor) {
+                SlideKind::Greeting(number) => items.into_iter()
+                    .find(|item| item.ornament_number == number)
+                    .map(|item| greeting_author(&item)),
+                SlideKind::Empty | SlideKind::Finale => None,
+            }
+        }))
+        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
+            let numbers = items.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+            match slide_kind(&numbers, cursor) {
+                SlideKind::Greeting(number) => items.into_iter()
+                    .find(|item| item.ornament_number == number)
+                    .map(|item| html!("h2", {
+                        .class(styles::presentation_title(finale))
+                        .attr("id", "presentation-title")
+                        .attr("tabindex", "-1")
+                        .attr("autofocus", "")
+                        .text_signal(item.display_name.signal_cloned())
+                    })),
+                SlideKind::Empty => Some(html!("h2", {
+                    .class(styles::presentation_title(finale))
+                    .attr("id", "presentation-title")
+                    .attr("tabindex", "-1")
+                    .attr("autofocus", "")
+                    .text("Ёлка ждёт добрых слов")
+                })),
+                SlideKind::Finale => Some(html!("h2", {
+                    .class(styles::presentation_title(finale))
+                    .attr("id", "presentation-title")
+                    .attr("tabindex", "-1")
+                    .attr("autofocus", "")
+                    .text("С Новым годом!")
+                })),
+            }
+        }))
+        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
+            let numbers = items.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+            match slide_kind(&numbers, cursor) {
+                SlideKind::Greeting(number) => items.into_iter()
+                    .find(|item| item.ornament_number == number)
+                    .map(|item| html!("q", {
+                        .class(styles::presentation_message(finale))
+                        .class(styles::presentation_quote())
+                        .text_signal(item.message.signal_cloned())
+                    })),
+                SlideKind::Empty => Some(html!("q", {
+                    .class(styles::presentation_message(finale))
+                    .text("Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания.")
+                })),
+                SlideKind::Finale => Some(html!("q", {
+                    .class(styles::presentation_message(finale))
+                    .text("Спасибо, что поделились теплом и сделали этот год чуточку светлее.")
+                })),
+            }
         }))
         .child(html!("div", {
             .class(styles::presentation_counter())
@@ -153,8 +234,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 let greetings = state.greetings.clone();
                 let playback = state.presentation.playback.clone();
                 map_ref! {
-                    let greetings = greetings.signal_cloned(),
-                    let playback = playback.signal() => counter_text(greetings, playback.cursor)
+                    let numbers = greetings.signal_vec_cloned().to_signal_cloned()
+                        .map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()),
+                    let playback = playback.signal() => counter_text_numbers(numbers, playback.cursor)
                 }
                 .dedupe_cloned()
             })
@@ -164,30 +246,28 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
 }
 
 /// Автор поздравления: фотография, если она есть, и спокойный текстовый fallback.
-fn greeting_author(greeting: &Greeting) -> Dom {
-    let initial = greeting
-        .display_name
-        .chars()
-        .next()
-        .unwrap_or('✦')
-        .to_uppercase()
-        .to_string();
-
+fn greeting_author(greeting: &GreetingItemState) -> Dom {
     html!("div", {
         .class(styles::presentation_author())
-        .child(if let Some(url) = greeting.avatar_url.as_deref() {
-            html!("img", {
-                .class(styles::presentation_avatar())
-                .attr("src", url)
-                .attr("alt", "")
-                .attr("aria-hidden", "true")
-            })
-        } else {
-            html!("div", {
-                .class(styles::presentation_avatar_fallback())
-                .attr("aria-hidden", "true")
-                .text(&initial)
-            })
+        .child_signal(map_ref! {
+            let avatar = greeting.avatar_url.signal_cloned(),
+            let name = greeting.display_name.signal_cloned() => {
+                if let Some(url) = avatar.as_deref() {
+                    Some(html!("img", {
+                        .class(styles::presentation_avatar())
+                        .attr("src", url)
+                        .attr("alt", "")
+                        .attr("aria-hidden", "true")
+                    }))
+                } else {
+                    let initial = name.chars().next().unwrap_or('✦').to_uppercase().to_string();
+                    Some(html!("div", {
+                        .class(styles::presentation_avatar_fallback())
+                        .attr("aria-hidden", "true")
+                        .text(&initial)
+                    }))
+                }
+            }
         })
     })
 }

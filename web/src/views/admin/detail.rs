@@ -7,7 +7,6 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::admin::phase_panel::phase_panel;
-use crate::views::components::remote_list_with_loading;
 
 use congratis_api_types::campaigns::CampaignPhase;
 
@@ -44,7 +43,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .text("‹ Кампании")
                     .event(clone!(participants_state => move |_: events::Click| {
                         participants_state.admin.selected_campaign.set(None);
-                        participants_state.admin.campaign_participants.set(crate::state::Remote::Loading);
+                        participants_state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                         restore_dialog_focus(&participants_state);
                     }))
                 }))
@@ -80,15 +79,18 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             builder.child(html!("div", {
                 .class(styles::adm_kpis())
                 .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
-                .child_signal(remote_list_with_loading(
-                    state.admin.campaign_participants.signal_cloned(),
-                    || kpi("Открыли ссылку", "—"),
-                    || kpi("Открыли ссылку", "0"),
-                    |items| {
-                        let stats = CampaignStats::from(items.as_slice());
-                        kpi("Открыли ссылку", &stats.activated.to_string())
-                    },
-                ))
+                .child_signal(state.admin.campaign_participants_status.signal_cloned().map(clone!(state => move |remote| {
+                    match remote {
+                        crate::state::Remote::Loading => Some(kpi("Открыли ссылку", "—")),
+                        crate::state::Remote::Failed(_) => Some(kpi("Открыли ссылку", "—")),
+                        crate::state::Remote::Ready { .. } => {
+                            let rows = state.admin.campaign_participants.lock_ref();
+                            let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                            let stats = CampaignStats::from(items.as_slice());
+                            Some(kpi("Открыли ссылку", &stats.activated.to_string()))
+                        }
+                    }
+                })))
             }))
         })
     })

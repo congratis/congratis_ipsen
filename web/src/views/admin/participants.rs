@@ -5,12 +5,13 @@ use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
 use crate::data::{
     load_campaign_links, load_campaign_participants, load_campaigns, refresh_selected,
 };
-use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
-use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
+use crate::dialog::{open_admin_dialog, remember_dialog_trigger, restore_dialog_focus};
+use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantItemState};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
+use futures_signals::signal::Signal;
 #[cfg(test)]
 use std::cmp::Reverse;
 use std::ops::RangeInclusive;
@@ -44,7 +45,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                 let notice_state = state.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
-                    .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id, phase => move |remote| {
+                    .child_signal(state.admin.campaign_participants_status.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id, phase => move |remote| {
                         if phase == congratis_api_types::campaigns::CampaignPhase::Voting {
                             None
                         } else {
@@ -99,7 +100,17 @@ fn participants_tab(ctx: CampaignCtx) -> Dom {
     let ready_ctx = ctx.clone();
     html!("div", {
         .child_signal(remote_list(
-            ctx.state.admin.campaign_participants.signal_cloned(),
+            ctx.state.admin.campaign_participants_status.signal_cloned().map(clone!(ctx => move |remote| {
+                match remote {
+                    crate::state::Remote::Loading => crate::state::Remote::Loading,
+                    crate::state::Remote::Failed(error) => crate::state::Remote::Failed(error),
+                    crate::state::Remote::Ready { stale_error, .. } => {
+                        let rows = ctx.state.admin.campaign_participants.lock_ref();
+                        let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                        crate::state::Remote::Ready { data: items, stale_error }
+                    }
+                }
+            })),
             "Загружаем участников…",
             |_| crate::views::admin::feedback::empty_state("Не удалось загрузить участников", "Повторите загрузку с помощью кнопки выше."),
             || crate::views::admin::feedback::empty_state("Участников пока нет", "После активации приглашений участники появятся здесь."),
@@ -145,7 +156,7 @@ fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
                 .class(styles::adm_list_input())
                 .attr("type", "number").attr("min", &congratis_domain::MIN_CAMPAIGN_PARTICIPANTS.to_string()).attr("max", &congratis_domain::MAX_CAMPAIGN_PARTICIPANTS.to_string()).attr("step", "1")
                 .attr("aria-label", "Количество новых приглашений")
-                .prop("value", &ctx.state.admin.campaign_invite_count.get_cloned())
+                .prop_signal("value", ctx.state.admin.campaign_invite_count.signal_cloned())
                 .event(bind(&ctx.state.admin.campaign_invite_count))
             }))
         }))
@@ -172,7 +183,7 @@ fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
                         url: invite_url(&invitation.token),
                     }).collect();
                     current.admin.invite_urls.set(links);
-                    open_dialog("admin-links-dialog");
+                    open_admin_dialog(&current, "admin-links-dialog");
                     load_campaign_participants(current.clone(), &campaign_id).await;
                     load_campaign_links(current.clone(), &campaign_id, false).await;
                     load_campaigns(current.clone()).await;
@@ -305,7 +316,7 @@ fn emergency_reissue_panel(state: &AppState, campaign: &CampaignAdminItem) -> Do
                 .attr("step", "1")
                 .attr("inputmode", "numeric")
                 .attr("aria-label", "Номер шара для аварийного сброса")
-                .prop("value", &slot_input.get_cloned())
+                .prop_signal("value", slot_input.signal_cloned())
                 .event(clone!(slot_input => move |event: events::Input| {
                     if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                         slot_input.set(input.value());
@@ -338,7 +349,7 @@ fn emergency_reissue_panel(state: &AppState, campaign: &CampaignAdminItem) -> Do
                         ornament_number: number,
                         url: invite_url(&data.token),
                     }]);
-                    open_dialog("admin-links-dialog");
+                    open_admin_dialog(&current, "admin-links-dialog");
                     refresh_selected(current).await;
                     Ok(None)
                 });
@@ -507,55 +518,78 @@ pub(crate) fn participants_table(
     participants: Vec<Participant>,
     campaign_id: Rc<str>,
 ) -> Dom {
-    let participants = Rc::new(
-        participants
-            .into_iter()
-            .map(|participant| {
-                let participant_status = status(&participant);
-                (participant, participant_status)
-            })
-            .collect::<Vec<_>>(),
-    );
     let total = participants.len();
-    let show_reminder = participants.iter().all(|(item, _)| !item.submitted);
+    let show_reminder = participants.iter().all(|item| !item.submitted);
+    let initial = participants
+        .iter()
+        .map(|participant| {
+            let participant_status = status(participant);
+            (participant.clone(), participant_status)
+        })
+        .collect::<Vec<_>>();
     let filter = state.admin.participant_filter.clone();
     html!("section", {
         .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state)))
-        .child(filter_bar(&filter, &participants))
-        .child_signal(filter.signal().map(clone!(state, participants, campaign_id => move |active| {
-            let rows = participants
-                .iter()
-                .filter(|(_, participant_status)| active.matches(*participant_status))
-                .collect::<Vec<_>>();
-            let shown = rows.len();
-            Some(html!("div", {
-                .child(table_shell(
-                        "Участники кампании",
-                        table_head(),
-                        html!("tbody", {
-                            .class(styles::adm_tbody())
-                            .apply_if(rows.is_empty(), |b| b.child(html!("tr", {
-                                .child(html!("td", {
-                                    .class(styles::adm_td())
-                                    .class(styles::muted())
-                                    .attr("colspan", "5")
-                                    .text("В этой группе пока никого нет")
-                                }))
-                            })))
-                            .children(rows.into_iter().map(|(participant, participant_status)| {
-                                participant_row(&state, participant, *participant_status, &campaign_id)
+        .child(filter_bar(&filter, &initial))
+        .child(html!("div", {
+            .child(table_shell(
+                "Участники кампании",
+                table_head(),
+                html!("tbody", {
+                    .class(styles::adm_tbody())
+                    .children_signal_vec(
+                        state.admin.campaign_participants.signal_vec_cloned()
+                            .filter_signal_cloned(clone!(filter => move |participant| {
+                                let participant_status = participant_status_signal(participant);
+                                map_ref! {
+                                    let status = participant_status,
+                                    let active = filter.signal() => active.matches(*status)
+                                }
                             }))
-                        }),
+                            .map(clone!(state, campaign_id => move |participant| {
+                                participant_row(&state, participant, &campaign_id)
+                            }))
+                    )
+                }),
+            ))
+            .child(html!("p", {
+                .class(styles::adm_table_foot())
+                .text(&format!(
+                    "Показано из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
                 ))
-                .child(html!("p", {
-                    .class(styles::adm_table_foot())
-                    .text(&format!(
-                        "Показано {shown} из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
-                    ))
-                }))
             }))
-        })))
+        }))
     })
+}
+
+fn participant_status_signal(
+    participant: &ParticipantItemState,
+) -> impl Signal<Item = Status> + 'static {
+    let submitted = participant.submitted.clone();
+    let filling = participant.filling.clone();
+    let online = participant.online.clone();
+    let activated = participant.activated.clone();
+    let revoked = participant.revoked.clone();
+    map_ref! {
+        let submitted = submitted.signal(),
+        let filling = filling.signal(),
+        let online = online.signal(),
+        let activated = activated.signal(),
+        let revoked = revoked.signal() =>
+            if *submitted {
+                Status::Submitted
+            } else if *filling {
+                Status::Filling
+            } else if *online {
+                Status::Online
+            } else if *activated {
+                Status::Activated
+            } else if *revoked {
+                Status::Revoked
+            } else {
+                Status::Waiting
+            }
+    }
 }
 
 fn table_head() -> Dom {
@@ -573,22 +607,31 @@ fn table_head() -> Dom {
     })
 }
 
-fn participant_row(
-    state: &AppState,
-    participant: &Participant,
-    participant_status: Status,
-    campaign_id: &str,
-) -> Dom {
+fn participant_row(state: &AppState, participant: ParticipantItemState, campaign_id: &str) -> Dom {
     let number = participant.ornament_number;
-    let name = participant.display_name().map(str::to_owned);
-    let named = participant.surname.is_some() || participant.first_name.is_some();
-    let avatar = participant.avatar_url();
-    let surname = participant.surname.clone().unwrap_or_default();
-    let first_name = participant.first_name.clone().unwrap_or_default();
-    let likes = if participant.submitted {
-        participant.like_count.to_string()
-    } else {
-        "—".to_owned()
+    let status_class_submitted =
+        participant_status_signal(&participant).map(|status| status == Status::Submitted);
+    let status_class_filling =
+        participant_status_signal(&participant).map(|status| status == Status::Filling);
+    let status_class_waiting = participant_status_signal(&participant)
+        .map(|status| matches!(status, Status::Online | Status::Activated | Status::Waiting));
+    let status_class_revoked =
+        participant_status_signal(&participant).map(|status| status == Status::Revoked);
+    let status_label = participant_status_signal(&participant).map(|status| status.label());
+    let status_actions = participant_status_signal(&participant);
+    let action_state = state.clone();
+    let action_campaign_id = campaign_id.to_owned();
+    let avatar_signal = map_ref! {
+        let surname = participant.surname.signal_cloned(),
+        let first_name = participant.first_name.signal_cloned(),
+        let avatar_filename = participant.avatar_filename.signal_cloned() =>
+            (surname.clone(), first_name.clone(), avatar_filename.clone())
+    };
+    let display_name = participant.display_name.signal_cloned();
+    let likes = map_ref! {
+        let submitted = participant.submitted.signal(),
+        let count = participant.like_count.signal() =>
+            if *submitted { count.to_string() } else { "—".to_owned() }
     };
     html!("tr", {
         .class(styles::adm_mobile_row())
@@ -599,26 +642,47 @@ fn participant_row(
             .class(styles::adm_td_participant())
             .child(html!("div", {
                 .class(styles::adm_name_cell())
-                .apply_if(named, |b| b.child(avatar_dom(&surname, &first_name, avatar)))
-                .child(match name {
-                    Some(name) => html!("strong", {.class(styles::adm_item_name()).text(&name)}),
-                    None => html!("span", {.class(styles::muted()).text(&format!("Шар №{number}"))}),
-                })
+                .child_signal(avatar_signal.map(|(surname, first_name, filename)| {
+                    let surname = surname.unwrap_or_default();
+                    let first_name = first_name.unwrap_or_default();
+                    let avatar = filename.map(|filename| format!("/avatars/{filename}"));
+                    if surname.is_empty() && first_name.is_empty() && avatar.is_none() {
+                        None
+                    } else {
+                        Some(avatar_dom(&surname, &first_name, avatar))
+                    }
+                }))
+                .child_signal(display_name.map(move |name| {
+                    Some(match name.filter(|name| !name.trim().is_empty()) {
+                        Some(name) => html!("strong", {.class(styles::adm_item_name()).text(&name)}),
+                        None => html!("span", {.class(styles::muted()).text(&format!("Шар №{number}"))}),
+                    })
+                }))
             }))
         }))
         .child(html!("td", {
             .class(styles::adm_td())
             .class(styles::adm_td_status())
             .child(html!("span", {
-                .class(styles::adm_status(participant_status.tone()))
-                .text(participant_status.label())
+                .class_signal(styles::adm_status("submitted"), status_class_submitted)
+                .class_signal(styles::adm_status("filling"), status_class_filling)
+                .class_signal(styles::adm_status("waiting"), status_class_waiting)
+                .class_signal(styles::adm_status("revoked"), status_class_revoked)
+                .text_signal(status_label)
             }))
         }))
-        .child(html!("td", {.class(styles::adm_td()).class(styles::adm_td_num()).class(styles::adm_td_likes()).text(&likes)}))
+        .child(html!("td", {
+            .class(styles::adm_td())
+            .class(styles::adm_td_num())
+            .class(styles::adm_td_likes())
+            .text_signal(likes)
+        }))
         .child(html!("td", {
             .class(styles::adm_td())
             .class(styles::adm_td_actions())
-            .child(actions_cell(state, participant_status, number, campaign_id))
+            .child_signal(status_actions.map(move |participant_status| {
+                Some(actions_cell(&action_state, participant_status, number, &action_campaign_id))
+            }))
         }))
     })
 }
@@ -714,7 +778,7 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                         ornament_number: number,
                         url,
                     }]);
-                    open_dialog("admin-links-dialog");
+                    open_admin_dialog(&current, "admin-links-dialog");
                     refresh_selected(current).await;
                     Ok(None)
                 });
@@ -777,15 +841,6 @@ impl Status {
             Self::Activated => "Ссылка открыта",
             Self::Revoked => "Отозвано",
             Self::Waiting => "Ссылка не открыта",
-        }
-    }
-
-    pub(crate) fn tone(self) -> &'static str {
-        match self {
-            Self::Submitted => "submitted",
-            Self::Filling => "filling",
-            Self::Online | Self::Activated | Self::Waiting => "waiting",
-            Self::Revoked => "revoked",
         }
     }
 }

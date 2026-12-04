@@ -5,6 +5,7 @@ pub(crate) use dominator::{append_dom, clone, events, html, routing, svg, Dom};
 pub(crate) use futures_signals::{
     map_ref,
     signal::{Mutable, SignalExt},
+    signal_vec::{MutableVec, SignalVecExt},
 };
 pub(crate) use gloo_net::http::Request;
 pub(crate) use serde::{Deserialize, Serialize};

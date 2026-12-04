@@ -1,14 +1,19 @@
 //! Загрузка данных с сервера и лайки.
 
-use crate::api::{get_json, post_json, ApiError};
+use crate::api::{get_json, post_json};
 use crate::avatars::preload_avatar_images;
-use crate::models::{CampaignAdminItem, CampaignSummary, LikeResponse, Participant};
+use crate::models::{
+    CampaignAdminItem, CampaignItemState, CampaignSummary, GreetingItemState, LikeResponse,
+    Participant, ParticipantItemState,
+};
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::HashMap;
 
 /// Обновляет лайк в локальном списке по ответу API.
 #[cfg(test)]
@@ -91,6 +96,7 @@ fn should_apply_phase_response(
 }
 
 /// Переносит выбранные realtime-поля со старого снимка на соответствующие свежие записи.
+#[cfg(test)]
 pub(crate) fn carry_over<T, K>(
     fresh: Vec<T>,
     old: &[T],
@@ -112,11 +118,11 @@ where
         .collect()
 }
 
-fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&mut Greeting)) {
+fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&GreetingItemState)) {
     if let Some(greeting) = state
         .greetings
-        .lock_mut()
-        .iter_mut()
+        .lock_ref()
+        .iter()
         .find(|greeting| greeting.ornament_number == number)
     {
         update(greeting);
@@ -129,7 +135,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         .lock_ref()
         .iter()
         .find(|greeting| greeting.ornament_number == ornament_number)
-        .cloned();
+        .map(GreetingItemState::to_api);
     let Some(previous) = previous else {
         return;
     };
@@ -140,8 +146,10 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     }
 
     let csrf = state.csrf();
+    let optimistic = toggled(&previous);
     update_greeting(&state, ornament_number, |greeting| {
-        *greeting = toggled(&previous);
+        greeting.like_count.set(optimistic.like_count);
+        greeting.liked_by_me.set(optimistic.liked_by_me);
     });
 
     let result = post_json::<LikeResponse>(
@@ -154,16 +162,16 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         Some(response) => {
             state.pending_likes.lock_mut().remove(&ornament_number);
             update_greeting(&state, ornament_number, |greeting| {
-                greeting.like_count = response.like_count;
-                greeting.liked_by_me = response.liked;
+                greeting.like_count.set(response.like_count);
+                greeting.liked_by_me.set(response.liked);
             });
         }
         None => {
             state.pending_likes.lock_mut().remove(&ornament_number);
             // Restore the exact pre-request snapshot, not an inversion of current state.
             update_greeting(&state, ornament_number, |greeting| {
-                greeting.like_count = previous.like_count;
-                greeting.liked_by_me = previous.liked_by_me;
+                greeting.like_count.set(previous.like_count);
+                greeting.liked_by_me.set(previous.liked_by_me);
             });
         }
     }
@@ -201,6 +209,10 @@ pub(crate) async fn load_activity(state: AppState) {
 }
 
 pub(crate) async fn load_greetings(state: AppState) {
+    let first_load = state.greetings_status.lock_ref().data().is_none();
+    if first_load {
+        state.greetings_status.set(Remote::Loading);
+    }
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
     if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
@@ -266,34 +278,49 @@ pub(crate) async fn load_greetings(state: AppState) {
         };
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
-        let items = merge_phase_greetings(items, state.greetings.get_cloned(), same_phase);
+        let live = state
+            .greetings
+            .lock_ref()
+            .iter()
+            .map(GreetingItemState::to_api)
+            .collect();
+        let items = merge_phase_greetings(items, live, same_phase);
         // Campaign summary is authoritative for the total. In writing, the greeting
         // projection intentionally contains only this participant's own greeting.
         // Start image requests before the participant opens a filled ornament.
         preload_avatar_images(&items);
-        state.greetings.set(items);
+
+        // Reconcile by immutable greeting id: retain each item's Mutable handles and
+        // emit only insert/move/remove diffs for the collection itself.
+        {
+            let mut current = state.greetings.lock_mut();
+            for (target_index, item) in items.iter().enumerate() {
+                if let Some(existing_index) =
+                    (target_index..current.len()).find(|&index| current[index].id == item.id)
+                {
+                    if existing_index != target_index {
+                        current.move_from_to(existing_index, target_index);
+                    }
+                    current[target_index].update_from(item);
+                } else {
+                    current.insert_cloned(target_index, GreetingItemState::new(item));
+                }
+            }
+            while current.len() > items.len() {
+                current.pop();
+            }
+        }
+        state.greetings_status.set(Remote::Ready {
+            data: (),
+            stale_error: None,
+        });
         if is_presentation {
             refresh_leaderboard(state.clone()).await;
         }
-    }
-}
-
-/// Обрабатывает ошибку загрузки удалённого списка, сохраняя последний доступный снимок.
-fn report_remote<T>(
-    state: &AppState,
-    remote: &Mutable<Remote<T>>,
-    context: &str,
-    result: Result<T, ApiError>,
-) -> Option<T> {
-    match result {
-        Ok(data) => Some(data),
-        Err(error) => {
-            let mut current = remote.lock_mut();
-            let previous = std::mem::take(&mut *current);
-            *current = previous.with_error(error.to_string());
-            set_note(state, format!("{context}: {error}. {STALE_DATA_NOTE}."));
-            None
-        }
+    } else if first_load {
+        state.greetings_status.set(Remote::Failed(
+            "Не удалось загрузить поздравления".to_owned(),
+        ));
     }
 }
 
@@ -315,20 +342,30 @@ pub(crate) fn reconcile_campaigns(
     fetched: Vec<CampaignAdminItem>,
     selected: Option<&CampaignAdminItem>,
 ) -> Reconciled {
-    let items = carry_over(
-        fetched,
-        previous,
-        |item| item.id.clone(),
-        |item, old| item.online_count = old.online_count,
-    );
+    // Realtime online counts live in AdminPresence, not in this server snapshot.
+    let items = fetched;
     let selected = selected.map(|current| {
         items
             .iter()
             .find(|item| item.id == current.id)
             .cloned()
+            .map(|item| CampaignAdminItem {
+                // The selected campaign is a server snapshot too; its live counter
+                // is rendered from AdminPresence and must not trigger a selection update.
+                online_count: current.online_count,
+                ..item
+            })
             .unwrap_or_else(|| current.clone())
     });
-    let changed = previous != items.as_slice();
+    let changed = previous.len() != items.len()
+        || previous.iter().zip(&items).any(|(old, new)| {
+            old.id != new.id
+                || old.phase != new.phase
+                || old.name != new.name
+                || old.created_at != new.created_at
+                || old.participant_count != new.participant_count
+                || old.submitted_count != new.submitted_count
+        });
     Reconciled {
         items,
         selected,
@@ -337,47 +374,82 @@ pub(crate) fn reconcile_campaigns(
 }
 
 pub(crate) async fn load_campaigns(state: AppState) {
-    if state.admin.campaigns.lock_ref().data().is_none() {
-        state.admin.campaigns.set(Remote::Loading);
+    let first_load = state.admin.campaigns_status.lock_ref().data().is_none();
+    if first_load {
+        state.admin.campaigns_status.set(Remote::Loading);
     }
-    let result = get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await;
-    let Some(fetched) = report_remote(
-        &state,
-        &state.admin.campaigns,
-        "Не удалось обновить кампании",
-        result,
-    ) else {
-        return;
+    let fetched = match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
+        Ok(items) => items,
+        Err(error) => {
+            let previous = std::mem::take(&mut *state.admin.campaigns_status.lock_mut());
+            state
+                .admin
+                .campaigns_status
+                .set(previous.with_error(error.to_string()));
+            set_note(
+                &state,
+                format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."),
+            );
+            return;
+        }
     };
-    let previous = state.admin.campaigns.lock_ref().data().cloned();
-    let first_load = previous.is_none();
-    let previous = previous.unwrap_or_default();
-    let selected = {
-        let selected = state.admin.selected_campaign.lock_ref();
-        (*selected).as_ref().cloned()
+
+    // Seed each campaign's keyed counter only once. Realtime owns subsequent updates.
+    let missing_presence = {
+        let presence = state.admin.presence.campaign_online.lock_ref();
+        fetched
+            .iter()
+            .filter(|campaign| !presence.contains_key(&campaign.id))
+            .map(|campaign| (campaign.id.clone(), campaign.online_count))
+            .collect::<Vec<_>>()
     };
+    if !missing_presence.is_empty() {
+        let mut presence = state.admin.presence.campaign_online.lock_mut();
+        for (campaign_id, online_count) in missing_presence {
+            presence.insert_cloned(campaign_id, online_count);
+        }
+    }
+
+    let previous = state
+        .admin
+        .campaigns
+        .lock_ref()
+        .iter()
+        .map(CampaignItemState::to_api)
+        .collect::<Vec<_>>();
+    let selected = state.admin.selected_campaign.lock_ref().clone();
     let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
 
     state
         .admin
         .selected_campaign
         .set_neq(reconciled.selected.clone());
-    // Не перестраиваем список без изменений: это сохраняет фокус и открытые меню.
-    if first_load
-        || reconciled.changed
-        || matches!(
-            &*state.admin.campaigns.lock_ref(),
-            Remote::Ready {
-                stale_error: Some(_),
-                ..
-            }
-        )
+
+    // Keyed reconciliation emits insert/move/remove diffs and updates stable row models
+    // in place, preserving each row's Mutable handles and its DOM subtree.
     {
-        state.admin.campaigns.set(Remote::Ready {
-            data: reconciled.items.clone(),
-            stale_error: None,
-        });
+        let mut current = state.admin.campaigns.lock_mut();
+        for (target_index, item) in reconciled.items.iter().enumerate() {
+            if let Some(existing_index) =
+                (target_index..current.len()).find(|&index| current[index].id == item.id)
+            {
+                if existing_index != target_index {
+                    current.move_from_to(existing_index, target_index);
+                }
+                current[target_index].update_from(item);
+            } else {
+                current.insert_cloned(target_index, CampaignItemState::new(item));
+            }
+        }
+        while current.len() > reconciled.items.len() {
+            current.pop();
+        }
     }
+    state.admin.campaigns_status.set(Remote::Ready {
+        data: (),
+        stale_error: None,
+    });
+
     // Автовыбор первой кампании выполняется только при самой первой загрузке.
     if first_load && selected.is_none() {
         if let Some(first) = reconciled.items.first() {
@@ -396,58 +468,77 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             .map(|campaign| campaign.phase)
     };
     let listed_phase = {
-        let campaigns = state.admin.campaigns.lock_ref();
-        campaigns
-            .data()
-            .and_then(|items| items.iter().find(|campaign| campaign.id == campaign_id))
-            .map(|campaign| campaign.phase)
+        state
+            .admin
+            .campaigns
+            .lock_ref()
+            .iter()
+            .find(|campaign| campaign.id == campaign_id)
+            .map(|campaign| campaign.phase.get())
     };
     if selected_phase.or(listed_phase) == Some(CampaignPhase::Voting) {
-        // The backend deliberately rejects roster access during anonymous voting.
-        // Clear any previous phase snapshot and avoid generating an expected 409.
-        state.admin.campaign_participants.set(Remote::Ready {
-            data: Vec::new(),
+        state.admin.campaign_participants.lock_mut().clear();
+        state.admin.campaign_participants_status.set(Remote::Ready {
+            data: (),
             stale_error: None,
         });
         return;
     }
     if state
         .admin
-        .campaign_participants
+        .campaign_participants_status
         .lock_ref()
         .data()
         .is_none()
     {
-        state.admin.campaign_participants.set(Remote::Loading);
+        state
+            .admin
+            .campaign_participants_status
+            .set(Remote::Loading);
     }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
-    let result = get_json::<Vec<Participant>>(&path).await;
-    let Some(items) = report_remote(
-        &state,
-        &state.admin.campaign_participants,
-        "Не удалось обновить участников кампании",
-        result,
-    ) else {
-        return;
+    let fetched = match get_json::<Vec<Participant>>(&path).await {
+        Ok(items) => items,
+        Err(error) => {
+            let previous =
+                std::mem::take(&mut *state.admin.campaign_participants_status.lock_mut());
+            state
+                .admin
+                .campaign_participants_status
+                .set(previous.with_error(error.to_string()));
+            set_note(
+                &state,
+                format!("Не удалось обновить участников кампании: {error}. {STALE_DATA_NOTE}."),
+            );
+            return;
+        }
     };
-    let previous = state
-        .admin
-        .campaign_participants
-        .lock_ref()
-        .data()
-        .cloned()
-        .unwrap_or_default();
-    let items = carry_over(
-        items,
-        &previous,
-        |item| item.ornament_number,
-        |item, old| {
-            item.online = old.online;
-            item.filling = old.filling;
-        },
-    );
-    state.admin.campaign_participants.set(Remote::Ready {
-        data: items,
+
+    // Preserve live presence from the current keyed rows; the roster response can lag SSE.
+    let mut current = state.admin.campaign_participants.lock_mut();
+    for (target_index, item) in fetched.iter().enumerate() {
+        if let Some(existing_index) = (target_index..current.len())
+            .find(|&index| current[index].ornament_number == item.ornament_number)
+        {
+            if existing_index != target_index {
+                current.move_from_to(existing_index, target_index);
+            }
+            let row = &current[target_index];
+            let online = row.online.get();
+            let filling = row.filling.get();
+            row.update_from(item);
+            row.online.set_neq(online);
+            row.filling.set_neq(filling);
+        } else {
+            current.insert_cloned(target_index, ParticipantItemState::new(item));
+        }
+    }
+    while current.len() > fetched.len() {
+        current.pop();
+    }
+    drop(current);
+    state.admin.campaign_participants_status.set(Remote::Ready {
+        data: (),
         stale_error: None,
     });
 }
@@ -714,11 +805,11 @@ mod reducer_tests {
     }
 
     #[test]
-    fn reconcile_campaigns_preserves_realtime_counts_and_reports_no_change() {
+    fn reconcile_campaigns_uses_fresh_server_counts_and_reports_no_change() {
         let previous = vec![campaign("a", "Alpha", 4)];
         let result = reconcile_campaigns(&previous, vec![campaign("a", "Alpha", 0)], None);
 
-        assert_eq!(result.items, previous);
+        assert_eq!(result.items, vec![campaign("a", "Alpha", 0)]);
         assert_eq!(result.selected, None);
         assert!(!result.changed);
     }
@@ -733,8 +824,8 @@ mod reducer_tests {
             Some(&selected),
         );
 
-        assert_eq!(result.selected, Some(result.items[0].clone()));
-        assert_eq!(result.items[0].online_count, 1);
+        assert_eq!(result.selected, Some(campaign("a", "New name", 1)));
+        assert_eq!(result.items[0].online_count, 3);
         assert!(result.changed);
     }
 

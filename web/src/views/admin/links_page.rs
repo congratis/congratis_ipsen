@@ -5,7 +5,7 @@
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, confirm, copy_text, download_text, invite_url};
 use crate::data::{load_campaign_links, load_campaigns};
-use crate::dialog::open_dialog;
+use crate::dialog::open_admin_dialog;
 use crate::models::{CampaignAdminItem, CampaignLinks, InvitationLink, InvitationLinkItem};
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
@@ -30,11 +30,6 @@ struct Ctx {
 
 pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
     let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
-    // Снимок другой кампании не показываем; тот же снимок переживает пересборку панели.
-    if *state.admin.campaign_links_for.lock_ref() != campaign.id {
-        state.admin.campaign_links_for.set(campaign.id.clone());
-        state.admin.campaign_links.set(Remote::Loading);
-    }
     let ctx = Ctx {
         state: state.clone(),
         campaign_id: campaign_id.clone(),
@@ -49,11 +44,41 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom 
         .global_event(clone!(ctx => move |event: events::KeyDown| {
             if event.key() == "Escape" { ctx.menu.set(None); }
         }))
-        .future(clone!(state, campaign_id => async move {
-            load_campaign_links(state.clone(), &campaign_id, true).await;
+        .future(state.admin.selected_campaign.signal_cloned().map(|selected| {
+            selected.map(|campaign| campaign.id)
+        }).dedupe_cloned().for_each(clone!(state => move |selected_id| {
+            let state = state.clone();
+            match selected_id {
+                Some(campaign_id)
+                    if *state.admin.campaign_links_for.lock_ref() != campaign_id =>
+                {
+                    // Повторное построение DOM для той же кампании не запускает загрузку заново.
+                    state.admin.campaign_links_for.set(campaign_id.clone());
+                    state.admin.campaign_links.set(Remote::Loading);
+                    let current = state.clone();
+                    spawn_local(async move {
+                        load_campaign_links(current, &campaign_id, true).await;
+                    });
+                }
+                None if !state.admin.campaign_links_for.lock_ref().is_empty() => {
+                    state.admin.campaign_links_for.set(String::new());
+                    state.admin.campaign_links.set(Remote::Loading);
+                }
+                _ => {}
+            }
+            async {}
+        })))
+        .future(clone!(state => async move {
             loop {
                 TimeoutFuture::new(REFRESH_MS).await;
-                load_campaign_links(state.clone(), &campaign_id, false).await;
+                let campaign_id = state.admin.selected_campaign.lock_ref()
+                    .as_ref()
+                    .map(|campaign| campaign.id.clone());
+                if let Some(campaign_id) = campaign_id {
+                    if *state.admin.campaign_links_for.lock_ref() == campaign_id {
+                        load_campaign_links(state.clone(), &campaign_id, false).await;
+                    }
+                }
             }
         }))
         .child(html!("div", {
@@ -418,7 +443,7 @@ fn reissue(ctx: &Ctx, number: i16, label: &str) {
                 ornament_number: number,
                 url: invite_url(&issued.token),
             }]);
-            open_dialog("admin-links-dialog");
+            open_admin_dialog(&current, "admin-links-dialog");
             return Ok(None);
         }
         Ok(Some(

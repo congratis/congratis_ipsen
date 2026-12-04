@@ -677,9 +677,16 @@ test("participant can submit a greeting only once even after a rapid double clic
   await page.getByRole("textbox", { name: "Имя", exact: true }).fill("Алексей");
   await page.getByRole("textbox", { name: "Твоё поздравление", exact: true }).fill("Счастья и добра в новом году!");
   const submit = page.getByRole("button", { name: "Опубликовать поздравление" });
-  await submit.click();
-  await submit.click();
+  // Dispatch both click events in the same task: the first handler must synchronously
+  // lock submission before a second event can start another request. A second Playwright
+  // click() would wait for the intentionally disabled button and time out.
+  await submit.evaluate(button => {
+    const click = () => button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    click();
+    click();
+  });
 
+  await expect(submit).toBeDisabled();
   await expect.poll(() => submissions).toBe(1);
 });
 

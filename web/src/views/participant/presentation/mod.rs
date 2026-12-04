@@ -4,10 +4,10 @@ mod controls;
 mod leaderboard;
 mod slide;
 
-use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::dialog::{mount_modal, remember_dialog_trigger, DialogClose};
 use crate::prelude::*;
-use crate::presentation::{start_presentation, step_next, step_prev, SLIDE_MS};
-use crate::state::AppState;
+use crate::presentation::{exit_presentation, start_presentation, step_next, step_prev, SLIDE_MS};
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use futures_signals::signal::Signal;
 
@@ -17,7 +17,8 @@ const CONTROLS_HIDE_MS: i32 = 3000;
 pub(super) fn presentation_panel(state: &AppState) -> Dom {
     let count = state
         .greetings
-        .signal_ref(|items| items.len())
+        .signal_vec_cloned()
+        .len()
         .map(|count| format!("{count} поздравлений готовы к просмотру"));
 
     html!("section", {
@@ -49,7 +50,6 @@ pub(super) fn presentation_panel(state: &AppState) -> Dom {
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 start_presentation(state.clone());
-                open_dialog("presentation-dialog");
             }))
         }))
     })
@@ -58,12 +58,11 @@ pub(super) fn presentation_panel(state: &AppState) -> Dom {
 pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
     state
-        .presentation
-        .active
-        .signal()
-        .map(clone!(state => move |active| {
-            active.then(|| dialog(&state))
-        }))
+        .active_dialog
+        .signal_cloned()
+        .map(|active| active == Some(ActiveDialog::Presentation))
+        .dedupe()
+        .map(clone!(state => move |open| open.then(|| dialog(&state))))
 }
 
 fn dialog(state: &AppState) -> Dom {
@@ -79,6 +78,12 @@ fn dialog(state: &AppState) -> Dom {
     html!("dialog", {
         .class(styles::presentation_overlay())
         .attr("id", "presentation-dialog")
+        .after_inserted(mount_modal)
+        .event(clone!(state => move |_: DialogClose| {
+            if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) {
+                exit_presentation(state.clone());
+            }
+        }))
         .attr("data-testid", "presentation-overlay")
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "presentation-title")
@@ -93,8 +98,8 @@ fn dialog(state: &AppState) -> Dom {
             .child(controls::tap_zone(false, "Следующее поздравление", state, step_next))
             .child_signal(map_ref! {
                 let playback = state.presentation.playback.signal(),
-                let greetings = state.greetings.signal_cloned() =>
-                    (playback.cursor, slide::slide_key(greetings, playback.cursor))
+                let ornament_numbers = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
+                    (playback.cursor, slide::slide_identity_key(ornament_numbers, playback.cursor))
             }
             .dedupe_cloned()
             .map(clone!(state => move |(cursor, _slide_key)| {
