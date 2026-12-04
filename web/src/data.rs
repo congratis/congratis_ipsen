@@ -461,7 +461,13 @@ pub(crate) async fn load_campaigns(state: AppState) {
 
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
     // A request may only start for the campaign that is still selected.
-    if !state.admin.selected_campaign.lock_ref().as_ref().is_some_and(|campaign| campaign.id == campaign_id) {
+    if !state
+        .admin
+        .selected_campaign
+        .lock_ref()
+        .as_ref()
+        .is_some_and(|campaign| campaign.id == campaign_id)
+    {
         return;
     }
 
@@ -469,15 +475,28 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
     // Never let equal ornament numbers make rows from different campaigns match.
     if *state.admin.campaign_participants_for.lock_ref() != campaign_id {
         state.admin.campaign_participants.lock_mut().clear();
-        state.admin.campaign_participants_for.set(campaign_id.to_owned());
-        state.admin.campaign_participants_status.set(Remote::Loading);
+        state
+            .admin
+            .campaign_participants_for
+            .set(campaign_id.to_owned());
+        state
+            .admin
+            .campaign_participants_status
+            .set(Remote::Loading);
     }
 
-    let selected_phase = state.admin.selected_campaign.lock_ref()
+    let selected_phase = state
+        .admin
+        .selected_campaign
+        .lock_ref()
         .as_ref()
         .filter(|campaign| campaign.id == campaign_id)
         .map(|campaign| campaign.phase);
-    let listed_phase = state.admin.campaigns.lock_ref().iter()
+    let listed_phase = state
+        .admin
+        .campaigns
+        .lock_ref()
+        .iter()
         .find(|campaign| campaign.id == campaign_id)
         .map(|campaign| campaign.phase.get());
     if selected_phase.or(listed_phase) == Some(CampaignPhase::Voting) {
@@ -489,8 +508,17 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
         return;
     }
 
-    if state.admin.campaign_participants_status.lock_ref().data().is_none() {
-        state.admin.campaign_participants_status.set(Remote::Loading);
+    if state
+        .admin
+        .campaign_participants_status
+        .lock_ref()
+        .data()
+        .is_none()
+    {
+        state
+            .admin
+            .campaign_participants_status
+            .set(Remote::Loading);
     }
 
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
@@ -498,7 +526,11 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
 
     // Discard both success and failure from a campaign that is no longer selected.
     let still_current = || {
-        state.admin.selected_campaign.lock_ref().as_ref()
+        state
+            .admin
+            .selected_campaign
+            .lock_ref()
+            .as_ref()
             .is_some_and(|campaign| campaign.id == campaign_id)
             && *state.admin.campaign_participants_for.lock_ref() == campaign_id
     };
@@ -509,8 +541,12 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
     let fetched = match fetched {
         Ok(items) => items,
         Err(error) => {
-            let previous = std::mem::take(&mut *state.admin.campaign_participants_status.lock_mut());
-            state.admin.campaign_participants_status.set(previous.with_error(error.to_string()));
+            let previous =
+                std::mem::take(&mut *state.admin.campaign_participants_status.lock_mut());
+            state
+                .admin
+                .campaign_participants_status
+                .set(previous.with_error(error.to_string()));
             set_note(
                 &state,
                 format!("Не удалось обновить участников кампании: {error}. {STALE_DATA_NOTE}."),
