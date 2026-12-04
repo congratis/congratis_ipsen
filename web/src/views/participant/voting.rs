@@ -117,6 +117,6 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                     }))
                 })
             })
-        }))
+        })))
     })
 }
