@@ -147,11 +147,19 @@ pub(crate) struct Playback {
 }
 
 fn greater_than(numbers: &[i16], number: i16) -> Option<i16> {
-    numbers.iter().copied().filter(|&candidate| candidate > number).min()
+    numbers
+        .iter()
+        .copied()
+        .filter(|&candidate| candidate > number)
+        .min()
 }
 
 fn less_than(numbers: &[i16], number: i16) -> Option<i16> {
-    numbers.iter().copied().filter(|&candidate| candidate < number).max()
+    numbers
+        .iter()
+        .copied()
+        .filter(|&candidate| candidate < number)
+        .max()
 }
 
 /// Нормализует отсутствующую идентичность до следующего доступного слайда.
@@ -164,7 +172,11 @@ pub(crate) fn resolve_numbers(numbers: &[i16], cursor: Cursor) -> Cursor {
 
 /// Первый слайд в порядке ornament_number, независимо от порядка списка.
 pub(crate) fn first_number(numbers: &[i16]) -> Cursor {
-    numbers.iter().copied().min().map_or(Cursor::End, Cursor::Greeting)
+    numbers
+        .iter()
+        .copied()
+        .min()
+        .map_or(Cursor::End, Cursor::Greeting)
 }
 
 /// Следующее поздравление в актуальном порядке; после последнего — финал.
@@ -181,44 +193,66 @@ pub(crate) fn next_number(numbers: &[i16], cursor: Cursor) -> Cursor {
 pub(crate) fn prev_number(numbers: &[i16], cursor: Cursor) -> Cursor {
     match cursor {
         Cursor::Greeting(number) => less_than(numbers, number).map_or(cursor, Cursor::Greeting),
-        Cursor::End => numbers.iter().copied().max().map_or(Cursor::End, Cursor::Greeting),
+        Cursor::End => numbers
+            .iter()
+            .copied()
+            .max()
+            .map_or(Cursor::End, Cursor::Greeting),
     }
 }
 
 /// Позиция для счётчика и прогресса; End равен длине списка.
 pub(crate) fn position_numbers(numbers: &[i16], cursor: Cursor) -> usize {
     match cursor {
-        Cursor::Greeting(number) => numbers.iter().filter(|&&candidate| candidate < number).count(),
+        Cursor::Greeting(number) => numbers
+            .iter()
+            .filter(|&&candidate| candidate < number)
+            .count(),
         Cursor::End => numbers.len(),
     }
 }
 
 // DTO wrappers remain useful for pure domain-facing tests and callers outside the keyed UI.
 pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
-    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    let numbers = greetings
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
     resolve_numbers(&numbers, cursor)
 }
 
 pub(crate) fn first(greetings: &[Greeting]) -> Cursor {
-    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    let numbers = greetings
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
     first_number(&numbers)
 }
 
 #[cfg(test)]
 pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
-    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    let numbers = greetings
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
     next_number(&numbers, cursor)
 }
 
 #[cfg(test)]
 pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
-    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    let numbers = greetings
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
     prev_number(&numbers, cursor)
 }
 
 #[cfg(test)]
 pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
-    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    let numbers = greetings
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
     position_numbers(&numbers, cursor)
 }
 
@@ -302,7 +336,9 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
             Clock::Paused { .. } => Clock::Paused {
                 remaining: SLIDE_MS,
             },
-            Clock::Idle if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) => start(now(), SLIDE_MS),
+            Clock::Idle if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) => {
+                start(now(), SLIDE_MS)
+            }
             Clock::Idle => Clock::Idle,
         }
     };
@@ -311,7 +347,12 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
 fn step_with(state: &AppState, step: fn(&[i16], Cursor) -> Cursor) {
     let cursor = state.presentation.playback.get().cursor;
     let target = {
-        let greetings = state.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+        let greetings = state
+            .greetings
+            .lock_ref()
+            .iter()
+            .map(|item| item.ornament_number)
+            .collect::<Vec<_>>();
         step(&greetings, resolve_numbers(&greetings, cursor))
     };
     if target != cursor {
@@ -386,7 +427,12 @@ pub(crate) fn start_presentation(state: AppState) {
     state.active_dialog.set(Some(ActiveDialog::Presentation));
     state.leaderboard.set(Vec::new());
     let first_cursor = {
-        let greetings = state.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+        let greetings = state
+            .greetings
+            .lock_ref()
+            .iter()
+            .map(|item| item.ornament_number)
+            .collect::<Vec<_>>();
         first_number(&greetings)
     };
     let clock = if matches!(first_cursor, Cursor::Greeting(_)) {

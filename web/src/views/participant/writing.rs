@@ -10,9 +10,15 @@ use crate::views::submission_form::show_form;
 
 pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
     let own = own_ornament(user);
-    let greeting = state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-        items.into_iter().find(|item| Some(item.ornament_number) == own)
-    });
+    let greeting = state
+        .greetings
+        .signal_vec_cloned()
+        .to_signal_cloned()
+        .map(move |items| {
+            items
+                .into_iter()
+                .find(|item| Some(item.ornament_number) == own)
+        });
     let progress = map_ref! {
         let submitted = state.submitted_count.signal(),
         let total = state.campaign_count.signal() => {

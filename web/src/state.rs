@@ -1,7 +1,8 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{
-    CampaignAdminItem, CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink, LeaderboardEntry, ParticipantItemState,
+    CampaignAdminItem, CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink,
+    LeaderboardEntry, ParticipantItemState,
 };
 use crate::prelude::*;
 use crate::presentation::{resolve_numbers, Clock, Cursor, Playback};
@@ -107,7 +108,10 @@ pub(crate) fn current_ornament(
     cursor: Cursor,
     greetings: &[Greeting],
 ) -> Option<i16> {
-    let ornament_numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    let ornament_numbers = greetings
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
     current_ornament_numbers(active, cursor, &ornament_numbers)
 }
 

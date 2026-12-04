@@ -3,8 +3,8 @@
 use crate::api::{get_json, post_json};
 use crate::avatars::preload_avatar_images;
 use crate::models::{
-    CampaignAdminItem, CampaignItemState, CampaignSummary, LikeResponse, Participant,
-    ParticipantItemState, GreetingItemState,
+    CampaignAdminItem, CampaignItemState, CampaignSummary, GreetingItemState, LikeResponse,
+    Participant, ParticipantItemState,
 };
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
@@ -278,7 +278,12 @@ pub(crate) async fn load_greetings(state: AppState) {
         };
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
-        let live = state.greetings.lock_ref().iter().map(GreetingItemState::to_api).collect();
+        let live = state
+            .greetings
+            .lock_ref()
+            .iter()
+            .map(GreetingItemState::to_api)
+            .collect();
         let items = merge_phase_greetings(items, live, same_phase);
         // Campaign summary is authoritative for the total. In writing, the greeting
         // projection intentionally contains only this participant's own greeting.
@@ -290,8 +295,8 @@ pub(crate) async fn load_greetings(state: AppState) {
         {
             let mut current = state.greetings.lock_mut();
             for (target_index, item) in items.iter().enumerate() {
-                if let Some(existing_index) = (target_index..current.len())
-                    .find(|&index| current[index].id == item.id)
+                if let Some(existing_index) =
+                    (target_index..current.len()).find(|&index| current[index].id == item.id)
                 {
                     if existing_index != target_index {
                         current.move_from_to(existing_index, target_index);
@@ -425,8 +430,8 @@ pub(crate) async fn load_campaigns(state: AppState) {
     {
         let mut current = state.admin.campaigns.lock_mut();
         for (target_index, item) in reconciled.items.iter().enumerate() {
-            if let Some(existing_index) = (target_index..current.len())
-                .find(|&index| current[index].id == item.id)
+            if let Some(existing_index) =
+                (target_index..current.len()).find(|&index| current[index].id == item.id)
             {
                 if existing_index != target_index {
                     current.move_from_to(existing_index, target_index);
@@ -479,14 +484,24 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
         });
         return;
     }
-    if state.admin.campaign_participants_status.lock_ref().data().is_none() {
-        state.admin.campaign_participants_status.set(Remote::Loading);
+    if state
+        .admin
+        .campaign_participants_status
+        .lock_ref()
+        .data()
+        .is_none()
+    {
+        state
+            .admin
+            .campaign_participants_status
+            .set(Remote::Loading);
     }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     let fetched = match get_json::<Vec<Participant>>(&path).await {
         Ok(items) => items,
         Err(error) => {
-            let previous = std::mem::take(&mut *state.admin.campaign_participants_status.lock_mut());
+            let previous =
+                std::mem::take(&mut *state.admin.campaign_participants_status.lock_mut());
             state
                 .admin
                 .campaign_participants_status

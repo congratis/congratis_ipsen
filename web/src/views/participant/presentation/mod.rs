@@ -17,7 +17,8 @@ const CONTROLS_HIDE_MS: i32 = 3000;
 pub(super) fn presentation_panel(state: &AppState) -> Dom {
     let count = state
         .greetings
-        .signal_vec_cloned().len()
+        .signal_vec_cloned()
+        .len()
         .map(|count| format!("{count} поздравлений готовы к просмотру"));
 
     html!("section", {

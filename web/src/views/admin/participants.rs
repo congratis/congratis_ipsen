@@ -11,10 +11,10 @@ use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
 use crate::util::{run, set_note};
+use futures_signals::signal::Signal;
 #[cfg(test)]
 use std::cmp::Reverse;
 use std::ops::RangeInclusive;
-use futures_signals::signal::Signal;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -607,16 +607,16 @@ fn table_head() -> Dom {
     })
 }
 
-fn participant_row(
-    state: &AppState,
-    participant: ParticipantItemState,
-    campaign_id: &str,
-) -> Dom {
+fn participant_row(state: &AppState, participant: ParticipantItemState, campaign_id: &str) -> Dom {
     let number = participant.ornament_number;
-    let status_class_submitted = participant_status_signal(&participant).map(|status| status == Status::Submitted);
-    let status_class_filling = participant_status_signal(&participant).map(|status| status == Status::Filling);
-    let status_class_waiting = participant_status_signal(&participant).map(|status| matches!(status, Status::Online | Status::Activated | Status::Waiting));
-    let status_class_revoked = participant_status_signal(&participant).map(|status| status == Status::Revoked);
+    let status_class_submitted =
+        participant_status_signal(&participant).map(|status| status == Status::Submitted);
+    let status_class_filling =
+        participant_status_signal(&participant).map(|status| status == Status::Filling);
+    let status_class_waiting = participant_status_signal(&participant)
+        .map(|status| matches!(status, Status::Online | Status::Activated | Status::Waiting));
+    let status_class_revoked =
+        participant_status_signal(&participant).map(|status| status == Status::Revoked);
     let status_label = participant_status_signal(&participant).map(|status| status.label());
     let status_actions = participant_status_signal(&participant);
     let action_state = state.clone();
@@ -843,7 +843,6 @@ impl Status {
             Self::Waiting => "Ссылка не открыта",
         }
     }
-
 }
 
 /// Определяет единственный актуальный статус участника с прежним приоритетом состояний.

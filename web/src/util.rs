@@ -16,11 +16,7 @@ const NOTICE_TTL_MS: i32 = 6_000;
 
 /// Устанавливает сообщение и автоматически убирает его, если за это время
 /// не появилось более новое уведомление.
-fn set_timed_notice(
-    notice: Mutable<String>,
-    revision: Mutable<u32>,
-    value: impl ToString,
-) {
+fn set_timed_notice(notice: Mutable<String>, revision: Mutable<u32>, value: impl ToString) {
     let next_revision = revision.get().wrapping_add(1);
     revision.set(next_revision);
     notice.set(value.to_string());

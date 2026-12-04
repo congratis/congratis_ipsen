@@ -41,7 +41,6 @@ impl From<&[Participant]> for CampaignStats {
     }
 }
 
-
 /// Reactive campaign row. Identity is stable across server refreshes; fields update in place.
 #[derive(Clone)]
 pub(crate) struct CampaignItemState {

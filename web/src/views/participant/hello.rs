@@ -7,9 +7,16 @@ use crate::styles;
 
 pub(super) fn hello(state: &AppState, user: &User) -> Option<Dom> {
     let own = own_ornament(user)?;
-    let name = state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-        items.into_iter().find(|item| item.ornament_number == own).map(|item| item.first_name.signal_cloned())
-    });
+    let name = state
+        .greetings
+        .signal_vec_cloned()
+        .to_signal_cloned()
+        .map(move |items| {
+            items
+                .into_iter()
+                .find(|item| item.ornament_number == own)
+                .map(|item| item.first_name.signal_cloned())
+        });
     Some(html!("h2", {
         .class(styles::hello())
         .child_signal(name.map(|name| {

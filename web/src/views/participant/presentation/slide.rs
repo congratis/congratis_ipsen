@@ -3,7 +3,9 @@
 use super::leaderboard::leaderboard;
 use crate::models::GreetingItemState;
 use crate::prelude::*;
-use crate::presentation::{is_paused, now, position_numbers, remaining, resolve_numbers, Cursor, SLIDE_MS};
+use crate::presentation::{
+    is_paused, now, position_numbers, remaining, resolve_numbers, Cursor, SLIDE_MS,
+};
 #[cfg(test)]
 use crate::presentation::{position, resolve};
 use crate::state::AppState;
@@ -110,7 +112,10 @@ pub(super) fn slide_identity_key(numbers: &[i16], cursor: Cursor) -> (SlideKind,
 }
 
 fn progress_position_numbers(numbers: &[i16], cursor: Cursor) -> (usize, usize) {
-    (position_numbers(numbers, resolve_numbers(numbers, cursor)), numbers.len())
+    (
+        position_numbers(numbers, resolve_numbers(numbers, cursor)),
+        numbers.len(),
+    )
 }
 
 fn counter_text_numbers(numbers: &[i16], cursor: Cursor) -> String {

@@ -6,7 +6,9 @@
 
 use crate::api::admin::{self as admin_api, AdvanceError};
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::dialog::{admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger};
+use crate::dialog::{
+    admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger,
+};
 use crate::models::CampaignAdminItem;
 use crate::prelude::*;
 use crate::state::{AppState, PhaseNotice, PhaseNoticeKind};

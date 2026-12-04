@@ -158,17 +158,23 @@ fn navigate_greeting(state: &AppState, next: bool) {
     };
     let greetings = state.greetings.lock_ref();
     let Some(index) = selected.and_then(|number| {
-        greetings.iter().position(|item| item.ornament_number == number)
+        greetings
+            .iter()
+            .position(|item| item.ornament_number == number)
     }) else {
         return;
     };
     let target = if next {
         greetings.get(index + 1)
     } else {
-        index.checked_sub(1).and_then(|previous| greetings.get(previous))
+        index
+            .checked_sub(1)
+            .and_then(|previous| greetings.get(previous))
     };
     if let Some(greeting) = target {
-        state.active_dialog.set(Some(ActiveDialog::Greeting(greeting.ornament_number)));
+        state
+            .active_dialog
+            .set(Some(ActiveDialog::Greeting(greeting.ornament_number)));
     }
 }
 

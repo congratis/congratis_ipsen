@@ -53,15 +53,22 @@ pub(crate) fn close_submission(state: &AppState) {
     if state.active_dialog.get_cloned() == Some(ActiveDialog::Submission) {
         state.active_dialog.set(None);
     }
-    state.submission.avatar_read_revision.set(state.submission.avatar_read_revision.get().wrapping_add(1));
+    state
+        .submission
+        .avatar_read_revision
+        .set(state.submission.avatar_read_revision.get().wrapping_add(1));
     state.submission.notice.set(String::new());
-    state.submission_notice_revision.set(state.submission_notice_revision.get().wrapping_add(1));
+    state
+        .submission_notice_revision
+        .set(state.submission_notice_revision.get().wrapping_add(1));
     restore_dialog_focus(state);
 }
 
 /// Активирует админский диалог по стабильному id.
 pub(crate) fn open_admin_dialog(state: &AppState, id: impl Into<String>) {
-    state.active_dialog.set(Some(ActiveDialog::Admin(id.into())));
+    state
+        .active_dialog
+        .set(Some(ActiveDialog::Admin(id.into())));
 }
 
 /// Закрывает админский диалог, только если он всё ещё активен.
@@ -261,7 +268,10 @@ mod keyboard_layer_tests {
 
     #[test]
     fn active_submission_maps_to_submission_layer() {
-        assert_eq!(modal_layer(Some(ActiveDialog::Submission)), Some(Layer::Submission));
+        assert_eq!(
+            modal_layer(Some(ActiveDialog::Submission)),
+            Some(Layer::Submission)
+        );
     }
 
     #[test]

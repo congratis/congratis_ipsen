@@ -56,7 +56,10 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
     })
 }
 
-fn like_enabled(state: &AppState, greeting: &GreetingItemState) -> impl Signal<Item = bool> + 'static {
+fn like_enabled(
+    state: &AppState,
+    greeting: &GreetingItemState,
+) -> impl Signal<Item = bool> + 'static {
     let own = greeting.is_mine.clone();
     let liked = greeting.liked_by_me.clone();
     let can_like = greeting.can_like.clone();

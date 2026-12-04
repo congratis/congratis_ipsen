@@ -3,14 +3,16 @@
 use crate::api::admin as admin_api;
 use crate::browser::invite_url;
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::dialog::{admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger};
+use crate::dialog::{
+    admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger,
+};
 use crate::models::{CampaignAdminItem, CampaignItemState, CampaignStats, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::run;
-use futures_signals::signal_map::SignalMapExt;
 use crate::views::components::{admin_field, modal, FieldAttrs, ModalCfg};
+use futures_signals::signal_map::SignalMapExt;
 
 fn step_button(value: &Mutable<i16>, delta: i16, min: i16, max: i16, label: &str) -> Dom {
     let symbol = if delta < 0 { "−" } else { "+" };
