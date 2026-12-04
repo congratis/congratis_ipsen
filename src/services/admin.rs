@@ -229,7 +229,7 @@ pub(crate) async fn revoke_invitation(
     campaign_id: &str,
     number: i16,
 ) -> anyhow::Result<bool> {
-    store.revoke_invitation(campaign_id, number)
+    store.revoke_invitation(campaign_id, number).await
 }
 
 /// Errors produced while deleting a named campaign and its filesystem assets.
