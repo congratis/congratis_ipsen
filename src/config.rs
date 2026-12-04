@@ -8,7 +8,7 @@ pub(crate) struct Config {
     pub(crate) avatar_dir: String,
     pub(crate) cookie_secure: bool,
     pub(crate) admin_username: String,
-    pub(crate) admin_password_hash: PasswordHash<'static>,
+    pub(crate) admin_password_hash: String,
 }
 
 impl Config {
@@ -23,9 +23,8 @@ impl Config {
             anyhow::bail!("ADMIN_USERNAME must not be empty");
         }
         let encoded_password_hash = env::var("ADMIN_PASSWORD_HASH")?;
-        let admin_password_hash = PasswordHash::new(&encoded_password_hash)
-            .map_err(|error| anyhow::anyhow!("ADMIN_PASSWORD_HASH is invalid: {error}"))?
-            .into_owned();
+        PasswordHash::new(&encoded_password_hash)
+            .map_err(|error| anyhow::anyhow!("ADMIN_PASSWORD_HASH is invalid: {error}"))?;
         let cookie_secure = env::var("COOKIE_SECURE")
             .map(|value| value != "false")
             .unwrap_or(true);
@@ -36,7 +35,7 @@ impl Config {
             avatar_dir,
             cookie_secure,
             admin_username,
-            admin_password_hash,
+            admin_password_hash: encoded_password_hash,
         })
     }
 }
