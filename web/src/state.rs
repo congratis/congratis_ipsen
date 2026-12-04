@@ -56,7 +56,7 @@ impl PresentationState {
             let active = active.signal(),
             let playback = playback.signal(),
             let greetings = greetings.signal_vec_cloned().to_signal_cloned() =>
-                current_ornament(*active, playback.cursor, greetings.into_iter().map(|item| item.to_api()).collect::<Vec<_>>())
+                current_ornament(*active, playback.cursor, &greetings.into_iter().map(|item| item.to_api()).collect::<Vec<_>>())
         }
         .dedupe()
     }
