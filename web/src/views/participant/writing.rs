@@ -1,9 +1,9 @@
 //! Участник в фазе writing: собственный шар, форма и личное поздравление.
 
 use super::own_ornament;
-use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::dialog::remember_dialog_trigger;
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::views::components::avatar_dom;
 use crate::views::submission_form::show_form;
@@ -56,8 +56,7 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                         .child(crate::icons::icon(crate::icons::Icon::Eye))
                         .event(clone!(state, greeting => move |event: events::Click| {
                             remember_dialog_trigger(&state, &event);
-                            state.selected.set(Some(greeting.to_api()));
-                            open_dialog("greeting-dialog");
+                            state.active_dialog.set(Some(ActiveDialog::Greeting(greeting.ornament_number)));
                         }))
                     }))
                 }),
