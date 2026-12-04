@@ -86,7 +86,7 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
         .child_signal(map_ref! {
             let own = greeting.is_mine.signal(),
             let can_like = greeting.can_like.signal() => !*own && *can_like
-        }.map(move |show_like| show_like.then(|| html!("button", {
+        }.map(clone!(enabled, greeting => move |show_like| show_like.then(|| html!("button", {
             .attr("type", "button")
             .attr("data-testid", "voting-like")
             .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| if liked { "Убрать лайк" } else { "Поставить лайк" }))
