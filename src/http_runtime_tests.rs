@@ -166,7 +166,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .uri("/api/me")
-                .header(header::COOKIE, &cookies)
+                .header(header::COOKIE, &presentation_reentry_cookies)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -517,8 +517,8 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
             Request::builder()
                 .method("POST")
                 .uri(format!("/api/greetings/{target_id}/like"))
-                .header(header::COOKIE, &cookies)
-                .header("x-csrf-token", &csrf)
+                .header(header::COOKIE, &presentation_reentry_cookies)
+                .header("x-csrf-token", &presentation_csrf)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -587,6 +587,12 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .await
         .unwrap();
     assert_eq!(presentation_reentry.status(), StatusCode::OK);
+    let presentation_reentry_cookies = cookie_header(&presentation_reentry);
+    let presentation_reentry_body = response_json(presentation_reentry).await;
+    let presentation_csrf = presentation_reentry_body["csrf_token"]
+        .as_str()
+        .expect("presentation re-entry CSRF token")
+        .to_owned();
     let old_voting_device = router
         .clone()
         .oneshot(
@@ -758,7 +764,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
             Request::builder()
                 .method("POST")
                 .uri("/api/auth/logout")
-                .header(header::COOKIE, &cookies)
+                .header(header::COOKIE, &presentation_reentry_cookies)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -772,8 +778,8 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
             Request::builder()
                 .method("POST")
                 .uri("/api/auth/logout")
-                .header(header::COOKIE, &cookies)
-                .header("x-csrf-token", &csrf)
+                .header(header::COOKIE, &presentation_reentry_cookies)
+                .header("x-csrf-token", &presentation_csrf)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -805,7 +811,9 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         )
         .await
         .unwrap();
-    assert_eq!(replay.status(), StatusCode::CONFLICT);
+    assert_eq!(replay.status(), StatusCode::OK);
+    let replay_body = response_json(replay).await;
+    assert_eq!(replay_body["subject_id"], "1");
 
     let session_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM auth_sessions WHERE campaign_id = $1 AND participant_number = 1",
@@ -813,8 +821,17 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     .bind(&campaign_id)
     .fetch_one(&pool)
     .await
-    .expect("read persisted participant session");
-    assert_eq!(session_count, 1, "exchange creates exactly one session");
+    .expect("read persisted participant sessions");
+    assert_eq!(session_count, 4, "every successful exchange creates a session");
+    let active_session_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM auth_sessions \\
+         WHERE campaign_id = $1 AND participant_number = 1 AND revoked_at IS NULL",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read active participant sessions");
+    assert_eq!(active_session_count, 1, "only the latest participant session remains active");
 
     sqlx::query("DELETE FROM campaigns WHERE id IN ($1, $2)")
         .bind(&campaign_id)
