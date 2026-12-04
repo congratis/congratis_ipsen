@@ -1,10 +1,12 @@
 //! Реалтайм через Server-Sent Events.
 
+use crate::api::{fetch_me, ApiError};
 use crate::data::{
     load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary,
 };
 use crate::prelude::*;
 use crate::state::AppState;
+use crate::util::set_note;
 use wasm_bindgen::JsValue;
 
 /// Обработчик события, удерживаемый до закрытия EventSource.
@@ -20,7 +22,7 @@ impl Subscription {
     fn new(url: &str) -> Result<Self, JsValue> {
         Ok(Self {
             source: EventSource::new(url)?,
-            handlers: Vec::with_capacity(4),
+            handlers: Vec::with_capacity(5),
         })
     }
 
@@ -91,6 +93,18 @@ pub(crate) fn connect_events(state: AppState, is_admin: bool) {
     let phase_state = callback_state.clone();
     subscription.listen("phase_changed", move |_: web_sys::Event| {
         reconcile(phase_state.clone(), is_admin);
+    });
+
+    // A revoked session is not exposed by EventSource as a readable HTTP response.
+    // Probe /api/me on connection errors so the previous device gets an explicit notice.
+    let error_state = callback_state.clone();
+    subscription.listen("error", move |_: web_sys::Event| {
+        let state = error_state.clone();
+        spawn_local(async move {
+            if matches!(fetch_me().await, Err(ApiError::SessionReplaced)) {
+                set_note(&state, ApiError::SessionReplaced);
+            }
+        });
     });
 
     // EventSource fires "open" both on initial connection and after reconnects.

@@ -470,12 +470,30 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         if exchanged != Some(*slot) {
             bail!("PG2 invitation exchange failed for participant {slot}: {exchanged:?}");
         }
-        if store
-            .exchange_invitation(token_hash, &session)
-            .await?
-            .is_some()
-        {
-            bail!("PG2 invitation was exchanged more than once for participant {slot}");
+        if *slot == 1 {
+            let rotated_at = Utc::now();
+            let rotated_session = NewParticipantSession {
+                id: format!("{:064x}", 3_000 + slot),
+                csrf_hash: format!("{:064x}", 4_000 + slot),
+                created_at: rotated_at,
+                expires_at: rotated_at + Duration::days(30),
+            };
+            if store
+                .exchange_invitation(token_hash, &rotated_session)
+                .await?
+                != Some(*slot)
+            {
+                bail!("PG2 activated invitation could not be exchanged again");
+            }
+            let old_session_revoked: bool = sqlx::query_scalar(
+                "SELECT revoked_at IS NOT NULL FROM auth_sessions WHERE id = $1",
+            )
+            .bind(&session.id)
+            .fetch_one(pool)
+            .await?;
+            if !old_session_revoked {
+                bail!("PG2 invitation re-exchange did not revoke the previous participant session");
+            }
         }
 
         let submitted = store
@@ -790,6 +808,16 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         bail!("PG2 did not accept the replacement invitation token");
     }
 
+    store
+        .add_invitations(&campaign_id, &[(11, format!("{:064x}", 111))])
+        .await?;
+    sqlx::query(
+        "UPDATE invitations SET deactivated_at = now() WHERE campaign_id = $1 AND slot_number = 11",
+    )
+    .bind(&campaign_id)
+    .execute(pool)
+    .await?;
+
     if !matches!(
         store.toggle_greeting_like(&campaign_id, 1, 2).await?,
         christmas_greetings::postgres::store::ToggleGreetingLikeOutcome::VotingUnavailable
@@ -808,6 +836,27 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         .get_campaign(&campaign_id)
         .await?
         .context("PG2 campaign disappeared after voting phase transition")?;
+    let voting_reentry_at = Utc::now();
+    let voting_reentry = NewParticipantSession {
+        id: format!("{:064x}", nonce + 5_001),
+        csrf_hash: format!("{:064x}", nonce + 5_002),
+        created_at: voting_reentry_at,
+        expires_at: voting_reentry_at + Duration::days(30),
+    };
+    if store
+        .exchange_invitation(&format!("{:064x}", 101), &voting_reentry)
+        .await?
+        != Some(1)
+    {
+        bail!("PG2 activated participant could not re-enter during voting");
+    }
+    if store
+        .exchange_invitation(&format!("{:064x}", 111), &voting_reentry)
+        .await?
+        .is_some()
+    {
+        bail!("PG2 unactivated participant was allowed to enter during voting");
+    }
     if campaign.phase != "voting" {
         bail!("PG2 campaign phase projection did not report voting: {campaign:?}");
     }
@@ -908,6 +957,64 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     if serialized_phase != "presentation" {
         bail!("PG2 phase update did not complete after releasing the campaign lock");
     }
+    let presentation_reentry_at = Utc::now();
+    let presentation_reentry = NewParticipantSession {
+        id: format!("{:064x}", nonce + 5_003),
+        csrf_hash: format!("{:064x}", nonce + 5_004),
+        created_at: presentation_reentry_at,
+        expires_at: presentation_reentry_at + Duration::days(30),
+    };
+    if store
+        .exchange_invitation(&format!("{:064x}", 101), &presentation_reentry)
+        .await?
+        != Some(1)
+    {
+        bail!("PG2 activated participant could not re-enter during presentation");
+    }
+    if store
+        .exchange_invitation(&format!("{:064x}", 111), &presentation_reentry)
+        .await?
+        .is_some()
+    {
+        bail!("PG2 deactivated participant was allowed to enter during presentation");
+    }
+
+    let replacement_hash = format!("{:064x}", 9_111);
+    if !store
+        .reissue_invitation(&campaign_id, 1, &replacement_hash)
+        .await?
+    {
+        bail!("PG2 administrator could not reissue an activated invitation during presentation");
+    }
+    let active_session_revoked: bool =
+        sqlx::query_scalar("SELECT revoked_at IS NOT NULL FROM auth_sessions WHERE id = $1")
+            .bind(&presentation_reentry.id)
+            .fetch_one(pool)
+            .await?;
+    if !active_session_revoked {
+        bail!("PG2 emergency invitation reissue did not revoke the active participant session");
+    }
+    if store
+        .exchange_invitation(&format!("{:064x}", 101), &presentation_reentry)
+        .await?
+        .is_some()
+    {
+        bail!("PG2 old invitation token remained valid after emergency reissue");
+    }
+    let replacement_session_at = Utc::now();
+    let replacement_session = NewParticipantSession {
+        id: format!("{:064x}", nonce + 5_005),
+        csrf_hash: format!("{:064x}", nonce + 5_006),
+        created_at: replacement_session_at,
+        expires_at: replacement_session_at + Duration::days(30),
+    };
+    if store
+        .exchange_invitation(&replacement_hash, &replacement_session)
+        .await?
+        != Some(1)
+    {
+        bail!("PG2 replacement invitation did not permit activated participant re-entry");
+    }
 
     let admin_created_at = Utc::now();
     let admin_session = NewAdminSession {
@@ -930,8 +1037,17 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     if !store.revoke_auth_session(&admin_session.id).await? {
         bail!("PG2 administrator session revocation did not update a row");
     }
-    if store.prune_auth_sessions(Utc::now()).await? != 1 {
-        bail!("PG2 session pruning did not remove the single revoked administrator session");
+    let revoked_session_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_sessions WHERE revoked_at IS NOT NULL")
+            .fetch_one(pool)
+            .await?;
+    if revoked_session_count != 5 {
+        bail!(
+            "PG2 session rotation and reissue left {revoked_session_count} revoked sessions; expected 5"
+        );
+    }
+    if store.prune_auth_sessions(Utc::now()).await? != revoked_session_count as u64 {
+        bail!("PG2 session pruning did not remove every revoked session");
     }
 
     let avatars = store

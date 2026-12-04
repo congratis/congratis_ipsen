@@ -209,7 +209,7 @@ pub(crate) async fn add_campaign_invitations(
     Ok(invitations)
 }
 
-/// Reissue a legacy or campaign-scoped invitation and return its one-time token.
+/// Reissue a legacy or campaign-scoped invitation and return its replacement token.
 pub(crate) async fn reissue_invitation(
     store: &PgStore,
     campaign_id: &str,

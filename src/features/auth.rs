@@ -188,7 +188,10 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
         .map_err(internal("session lookup failed", "Ошибка проверки сессии"))?
         .ok_or(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия не найдена"))?;
     if session.revoked {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия отозвана"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "Сессия отозвана. Вы вошли с другого устройства. Откройте свою ссылку ещё раз.",
+        ));
     }
     if session.expires_at <= chrono::Utc::now().timestamp() {
         let _ = state.store.revoke_auth_session(&session.id).await;
@@ -295,7 +298,7 @@ pub(crate) async fn participant_exchange(
         })?
         .ok_or(ApiError::new(
             StatusCode::CONFLICT,
-            "Приглашение недействительно или уже использовано",
+            "Приглашение отозвано или недействительно",
         ))?;
     let mut response = (
         StatusCode::OK,
