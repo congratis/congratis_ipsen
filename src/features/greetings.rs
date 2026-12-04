@@ -453,7 +453,7 @@ pub(crate) async fn submit(
     };
     if !claimed {
         if let Some(filename) = avatar_filename.as_deref() {
-            let directory = env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
+            let directory = state.config.avatar_dir.clone();
             if let Err(error) = remove_campaign_avatar_files(
                 std::path::Path::new(&directory),
                 &[filename.to_owned()],
