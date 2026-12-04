@@ -1497,7 +1497,6 @@ mod tests {
         .expect("count concurrent phase events");
         assert_eq!(events, 1);
 
-        let _ = suffix;
         cleanup_phase_fixture(&pool, &campaign_id).await;
     }
 }
