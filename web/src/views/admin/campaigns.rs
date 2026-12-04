@@ -242,20 +242,20 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                         }))
                     }))
                     .child(html!("li", {
-                        .text_signal(state.admin.campaign_participants_status.signal_ref(|_| {
+                        .text_signal(state.admin.campaign_participants_status.signal_ref(clone!(state => move |_| {
                             let rows = state.admin.campaign_participants.lock_ref();
                             let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
                             let count = CampaignStats::from(items.as_slice()).photos;
                             format!("{count} фотографий (файлы тоже удаляются)")
-                        }))
+                        })))
                     }))
                     .child(html!("li", {
-                        .text_signal(state.admin.campaign_participants_status.signal_ref(|_| {
+                        .text_signal(state.admin.campaign_participants_status.signal_ref(clone!(state => move |_| {
                             let rows = state.admin.campaign_participants.lock_ref();
                             let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
                             let count = CampaignStats::from(items.as_slice()).likes;
                             format!("{count} лайков")
-                        }))
+                        })))
                     }))
                     .child(html!("li", {.text(&format!("{invitation_count} приглашений: все ссылки перестанут работать"))}))
                 }))
