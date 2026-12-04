@@ -249,7 +249,9 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
             id: "admin-links-dialog",
             title_id: "admin-links-title",
             close_label: None,
-            on_close: None,
+            on_close: Some(Box::new(clone!(state => move || {
+                close_admin_dialog(&state, "admin-links-dialog");
+            }))),
             block_escape: true,
         },
         move |_close_button| {
