@@ -7,12 +7,11 @@ use axum::{
     Json,
 };
 use christmas_greetings::postgres::store::{AdvanceCampaignPhaseOutcome, AuthSession};
-use congratis_domain::PhaseAdvanceError;
 use congratis_api_types::campaigns::{
     AdvanceCampaignPhaseRequest, AdvanceCampaignPhaseResponse, CampaignAdminItem, CampaignPhase,
     CampaignSummary,
 };
-use congratis_domain::validate_campaign_size;
+use congratis_domain::{validate_campaign_size, PhaseAdvanceError};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -187,7 +186,6 @@ pub(crate) async fn admin_create_named_campaign(
     ))
 }
 
-
 #[derive(Serialize)]
 struct PhaseAdvanceErrorBody {
     code: &'static str,
@@ -265,8 +263,8 @@ pub(crate) async fn admin_advance_campaign_phase(
         Ok(AdvanceCampaignPhaseOutcome::Advanced { previous, phase }) => {
             let previous_phase = CampaignPhase::parse(previous)
                 .expect("store returns a validated previous campaign phase");
-            let phase = CampaignPhase::parse(phase)
-                .expect("store returns a validated next campaign phase");
+            let phase =
+                CampaignPhase::parse(phase).expect("store returns a validated next campaign phase");
             Json(AdvanceCampaignPhaseResponse {
                 campaign_id,
                 previous_phase,
