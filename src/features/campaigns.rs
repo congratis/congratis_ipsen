@@ -45,10 +45,13 @@ pub(crate) async fn campaign_summary(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<CampaignSummary>, ApiError> {
-    let campaign_id = session.campaign_id.as_deref().ok_or(ApiError::new(
-        StatusCode::FORBIDDEN,
-        "Для этой сессии кампания не назначена",
-    ))?;
+    let campaign_id = session
+        .principal
+        .participant_campaign_id()
+        .ok_or(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Для этой сессии кампания не назначена",
+        ))?;
     let summary = crate::services::admin::campaign_summary(&state.store, campaign_id)
         .await
         .map_err(|error| {
@@ -71,7 +74,7 @@ pub(crate) async fn admin_create_campaign(
     Extension(session): Extension<AuthSession>,
     Json(payload): Json<CreateCampaign>,
 ) -> Result<(StatusCode, Json<Vec<CreatedInvitation>>), ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -101,7 +104,7 @@ pub(crate) async fn admin_list_campaigns(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<CampaignAdminItem>>, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     let campaigns = crate::services::admin::list_campaigns(&state.store)
@@ -134,7 +137,7 @@ pub(crate) async fn admin_create_named_campaign(
     Extension(session): Extension<AuthSession>,
     Json(payload): Json<CreateNamedCampaign>,
 ) -> Result<(StatusCode, Json<CreateCampaignResponse>), ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -154,7 +157,6 @@ pub(crate) async fn admin_create_named_campaign(
     )
     .await
     .map_err(|error| {
-        let crate::services::admin::CreateNamedCampaignError::Create(error) = error;
         tracing::error!(?error, "campaign creation failed");
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -187,7 +189,7 @@ pub(crate) async fn admin_delete_campaign(
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
     Json(payload): Json<DeleteCampaign>,
 ) -> Result<StatusCode, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;

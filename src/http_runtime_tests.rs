@@ -70,12 +70,12 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     };
 
     let token = format!("{:0<64}", hex::encode(suffix.as_bytes()));
-    let token_hash = crate::features::auth::digest(&token);
+    let token_hash = crate::shared::crypto::digest(&token);
     let token_two = format!(
         "{:0<64}",
         hex::encode(format!("{suffix}-second").as_bytes())
     );
-    let token_two_hash = crate::features::auth::digest(&token_two);
+    let token_two_hash = crate::shared::crypto::digest(&token_two);
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
         .bind(&campaign_id)
         .bind(format!("PG4 HTTP {suffix}"))
@@ -83,9 +83,9 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .await
         .expect("create isolated campaign");
     let token_three = format!("{:0<64}", hex::encode(format!("{suffix}-3").as_bytes()));
-    let token_three_hash = crate::features::auth::digest(&token_three);
+    let token_three_hash = crate::shared::crypto::digest(&token_three);
     let token_four = format!("{:0<64}", hex::encode(format!("{suffix}-4").as_bytes()));
-    let token_four_hash = crate::features::auth::digest(&token_four);
+    let token_four_hash = crate::shared::crypto::digest(&token_four);
     let other_campaign_id = format!("pg4-http-other-{suffix}");
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
         .bind(&other_campaign_id)

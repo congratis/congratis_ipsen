@@ -11,7 +11,7 @@ use axum::{
     },
     Json,
 };
-use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
+use christmas_greetings::postgres::store::AuthSession;
 use congratis_api_types::presence::PresenceMsg;
 use futures::{stream, SinkExt};
 use std::{
@@ -75,16 +75,9 @@ async fn publish_presence(state: &AppState, campaign_id: &str, ornament_number: 
 }
 
 async fn presence_connection(mut socket: WebSocket, state: AppState, session: AuthSession) {
-    let is_admin = session.role == "admin";
-    let campaign_id = session
-        .campaign_id
-        .clone()
-        .unwrap_or_else(|| LEGACY_CAMPAIGN_ID.to_owned());
-    let ornament_number = if is_admin {
-        None
-    } else {
-        session.subject_id.parse::<i16>().ok()
-    };
+    let is_admin = session.principal.is_admin();
+    let campaign_id = session.principal.campaign_scope().to_owned();
+    let ornament_number = session.principal.participant_slot();
     let mut receiver = state.presence_events.subscribe();
 
     if let Some(number) = ornament_number {
@@ -220,9 +213,6 @@ pub(crate) async fn presence_ws(
     Extension(session): Extension<AuthSession>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    if session.role != "admin" && session.role != "participant" {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
-    }
     Ok(ws
         .on_upgrade(move |socket| presence_connection(socket, state, session))
         .into_response())
@@ -232,10 +222,8 @@ pub(crate) async fn sse_events(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, ApiError> {
-    let is_admin = session.role == "admin";
-    let campaign_id = session
-        .campaign_id
-        .unwrap_or_else(|| LEGACY_CAMPAIGN_ID.to_owned());
+    let is_admin = session.principal.is_admin();
+    let campaign_id = session.principal.campaign_scope().to_owned();
     let receiver = state.events.subscribe();
     let stream = stream::unfold(
         (receiver, campaign_id, is_admin),

@@ -7,9 +7,7 @@ use axum::{
     Json,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use christmas_greetings::postgres::store::{
-    AuthSession, ToggleGreetingLikeOutcome, LEGACY_CAMPAIGN_ID,
-};
+use christmas_greetings::postgres::store::{AuthSession, ToggleGreetingLikeOutcome};
 use congratis_api_types::greetings::{
     ActivityFeed, GreetingActivity, GreetingAuthor, GreetingsResponse, PresentationGreeting,
     VotingGreeting, WritingGreeting,
@@ -63,7 +61,7 @@ pub(crate) async fn list_activity(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<ActivityFeed>, ApiError> {
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.principal.campaign_scope();
     let campaign = state
         .store
         .get_campaign(campaign_id)
@@ -110,7 +108,7 @@ pub(crate) async fn list_greetings(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<GreetingsResponse>, ApiError> {
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.principal.campaign_scope();
     let campaign = state
         .store
         .get_campaign(campaign_id)
@@ -124,9 +122,7 @@ pub(crate) async fn list_greetings(
         })?
         .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
     let phase = campaign.phase;
-    let viewer_number = (session.role == "participant")
-        .then(|| session.subject_id.parse::<i16>().ok())
-        .flatten();
+    let viewer_number = session.principal.participant_slot();
     let mut greetings = state
         .store
         .list_campaign_greetings(campaign_id, viewer_number)
@@ -216,19 +212,13 @@ pub(crate) async fn toggle_greeting_like(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(public_id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    if session.role != "participant" {
+    let Some(voter_number) = session.principal.participant_slot() else {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Только участник может ставить лайки",
         ));
-    }
+    };
     verify_csrf(&headers, &session)?;
-    let voter_number = session.subject_id.parse::<i16>().map_err(|_| {
-        ApiError::new(
-            StatusCode::FORBIDDEN,
-            "Некорректная учётная запись участника",
-        )
-    })?;
     let valid_public_id = public_id.len() == 36
         && public_id
             .bytes()
@@ -243,7 +233,7 @@ pub(crate) async fn toggle_greeting_like(
             "Некорректный идентификатор поздравления",
         ));
     }
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.principal.campaign_scope();
     let target_number = state
         .store
         .greeting_slot_by_public_id(campaign_id, &public_id)
@@ -307,19 +297,13 @@ pub(crate) async fn submit(
     Extension(session): Extension<AuthSession>,
     Json(payload): Json<SubmitGreeting>,
 ) -> Result<impl IntoResponse, ApiError> {
-    if session.role != "participant" {
+    let Some(ornament) = session.principal.participant_slot() else {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Только участник может отправить поздравление",
         ));
-    }
+    };
     verify_csrf(&headers, &session)?;
-    let ornament: i16 = session.subject_id.parse().map_err(|_| {
-        ApiError::new(
-            StatusCode::FORBIDDEN,
-            "Некорректная учётная запись участника",
-        )
-    })?;
     let surname = payload.surname.trim();
     let first_name = payload.first_name.trim();
     let message = payload.message.trim();
@@ -430,7 +414,7 @@ pub(crate) async fn submit(
             })?;
         avatar_filename = Some(filename);
     }
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.principal.campaign_scope();
     let claimed = match state
         .store
         .submit_greeting(

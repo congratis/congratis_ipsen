@@ -4,7 +4,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
+use christmas_greetings::postgres::store::AuthSession;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -18,7 +18,7 @@ pub(crate) async fn leaderboard(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<LeaderboardEntry>>, ApiError> {
-    let campaign_id = session.campaign_id.as_deref().unwrap_or(LEGACY_CAMPAIGN_ID);
+    let campaign_id = session.principal.campaign_scope();
     let campaign = state
         .store
         .get_campaign(campaign_id)

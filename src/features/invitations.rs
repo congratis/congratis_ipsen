@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use christmas_greetings::postgres::store::AuthSession;
+use christmas_greetings::postgres::store::{AuthSession, LEGACY_CAMPAIGN_ID};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -19,7 +19,7 @@ pub(crate) async fn admin_reissue_invitation(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(number): axum::extract::Path<i16>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -29,21 +29,22 @@ pub(crate) async fn admin_reissue_invitation(
             "Некорректный номер шара",
         ));
     }
-    let token = crate::services::admin::reissue_invitation(&state.store, None, number)
-        .await
-        .map_err(|error| {
-            tracing::error!(?error, "invitation reissue failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось перевыпустить приглашение",
-            )
-        })?
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "Приглашение уже активировано, использовано или номер не существует",
-            )
-        })?;
+    let token =
+        crate::services::admin::reissue_invitation(&state.store, LEGACY_CAMPAIGN_ID, number)
+            .await
+            .map_err(|error| {
+                tracing::error!(?error, "invitation reissue failed");
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Не удалось перевыпустить приглашение",
+                )
+            })?
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::CONFLICT,
+                    "Приглашение уже активировано, использовано или номер не существует",
+                )
+            })?;
     Ok(Json(
         serde_json::json!({"ornament_number":number,"token":token}),
     ))
@@ -55,7 +56,7 @@ pub(crate) async fn admin_revoke_invitation(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(number): axum::extract::Path<i16>,
 ) -> Result<StatusCode, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -65,15 +66,16 @@ pub(crate) async fn admin_revoke_invitation(
             "Некорректный номер шара",
         ));
     }
-    let changed = crate::services::admin::revoke_invitation(&state.store, None, number)
-        .await
-        .map_err(|error| {
-            tracing::error!(?error, "invitation revoke failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось отозвать приглашение",
-            )
-        })?;
+    let changed =
+        crate::services::admin::revoke_invitation(&state.store, LEGACY_CAMPAIGN_ID, number)
+            .await
+            .map_err(|error| {
+                tracing::error!(?error, "invitation revoke failed");
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Не удалось отозвать приглашение",
+                )
+            })?;
     if !changed {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -96,7 +98,7 @@ pub(crate) async fn admin_add_campaign_invitations(
     ),
     ApiError,
 > {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -120,6 +122,10 @@ pub(crate) async fn admin_add_campaign_invitations(
                 "Не удалось загрузить приглашения кампании",
             )
         }
+        crate::services::admin::AddCampaignInvitationsError::InvalidCount => ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Количество приглашений должно быть от 1 до 35",
+        ),
         crate::services::admin::AddCampaignInvitationsError::InsufficientSlots => ApiError::new(
             StatusCode::CONFLICT,
             "В кампании недостаточно свободных номеров шаров",
@@ -141,7 +147,7 @@ pub(crate) async fn admin_reissue_campaign_invitation(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path((campaign_id, number)): axum::extract::Path<(String, i16)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -153,7 +159,7 @@ pub(crate) async fn admin_reissue_campaign_invitation(
     }
     let token = crate::services::admin::reissue_invitation(
         &state.store,
-        Some(&campaign_id),
+        &campaign_id,
         number,
     )
     .await
@@ -181,7 +187,7 @@ pub(crate) async fn admin_revoke_campaign_invitation(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path((campaign_id, number)): axum::extract::Path<(String, i16)>,
 ) -> Result<StatusCode, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     verify_csrf(&headers, &session)?;
@@ -193,7 +199,7 @@ pub(crate) async fn admin_revoke_campaign_invitation(
     }
     let changed = crate::services::admin::revoke_invitation(
         &state.store,
-        Some(&campaign_id),
+        &campaign_id,
         number,
     )
     .await

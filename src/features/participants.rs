@@ -1,4 +1,4 @@
-use crate::{services, ApiError, AppState};
+use crate::{services, shared::errors::internal, ApiError, AppState};
 use axum::{
     extract::{Extension, State},
     http::StatusCode,
@@ -10,20 +10,17 @@ pub(crate) async fn admin_participants(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Json<Vec<ParticipantSummary>>, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     let campaign = state
         .store
         .get_campaign(christmas_greetings::postgres::store::LEGACY_CAMPAIGN_ID)
         .await
-        .map_err(|error| {
-            tracing::error!(?error, "participant campaign phase lookup failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось загрузить кампанию",
-            )
-        })?
+        .map_err(internal(
+            "participant campaign phase lookup failed",
+            "Не удалось загрузить кампанию",
+        ))?
         .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
     if campaign.phase == "voting" {
         return Err(ApiError::new(
@@ -33,13 +30,10 @@ pub(crate) async fn admin_participants(
     }
     let participants = services::admin::list_participants(&state.store)
         .await
-        .map_err(|error| {
-            tracing::error!(?error, "participant listing failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось загрузить участников",
-            )
-        })?;
+        .map_err(internal(
+            "participant listing failed",
+            "Не удалось загрузить участников",
+        ))?;
     Ok(Json(
         participants
             .into_iter()
@@ -57,7 +51,7 @@ pub(crate) async fn admin_campaign_participants(
     Extension(session): Extension<AuthSession>,
     axum::extract::Path(campaign_id): axum::extract::Path<String>,
 ) -> Result<Json<Vec<ParticipantSummary>>, ApiError> {
-    if session.role != "admin" {
+    if !session.principal.is_admin() {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
     }
     let campaign = state

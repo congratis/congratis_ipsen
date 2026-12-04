@@ -22,16 +22,61 @@ pub struct PgStore {
     pool: PgPool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Principal {
+    Admin { subject: String },
+    Participant { campaign_id: String, slot: i16 },
+}
+
+impl Principal {
+    pub fn campaign_scope(&self) -> &str {
+        match self {
+            Self::Admin { .. } => LEGACY_CAMPAIGN_ID,
+            Self::Participant { campaign_id, .. } => campaign_id,
+        }
+    }
+
+    pub fn is_admin(&self) -> bool {
+        matches!(self, Self::Admin { .. })
+    }
+
+    pub fn participant_slot(&self) -> Option<i16> {
+        match self {
+            Self::Admin { .. } => None,
+            Self::Participant { slot, .. } => Some(*slot),
+        }
+    }
+
+    pub fn participant_campaign_id(&self) -> Option<&str> {
+        match self {
+            Self::Admin { .. } => None,
+            Self::Participant { campaign_id, .. } => Some(campaign_id),
+        }
+    }
+
+    pub fn subject_id(&self) -> String {
+        match self {
+            Self::Admin { subject } => subject.clone(),
+            Self::Participant { slot, .. } => slot.to_string(),
+        }
+    }
+
+    pub fn role(&self) -> &'static str {
+        match self {
+            Self::Admin { .. } => "admin",
+            Self::Participant { .. } => "participant",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AuthSession {
     pub id: String,
-    pub subject_id: String,
-    pub role: String,
+    pub principal: Principal,
     pub csrf_hash: String,
     pub created_at: i64,
     pub expires_at: i64,
     pub revoked: bool,
-    pub campaign_id: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -496,19 +541,39 @@ impl PgStore {
 
     pub async fn get_app_auth_session(&self, id: &str) -> Result<Option<AuthSession>> {
         let record = self.get_auth_session(id).await?;
-        Ok(record.map(|record| AuthSession {
-            subject_id: record
-                .admin_subject
-                .clone()
-                .unwrap_or_else(|| record.participant_number.unwrap_or_default().to_string()),
-            id: record.id,
-            role: record.role,
-            csrf_hash: record.csrf_hash,
-            created_at: record.created_at.timestamp(),
-            expires_at: record.expires_at.timestamp(),
-            revoked: record.revoked_at.is_some(),
-            campaign_id: record.campaign_id,
-        }))
+        record
+            .map(|record| {
+                let principal = match record.role.as_str() {
+                    "admin" => match (
+                        record.admin_subject,
+                        record.campaign_id,
+                        record.participant_number,
+                    ) {
+                        (Some(subject), None, None) => Principal::Admin { subject },
+                        _ => anyhow::bail!("invalid administrator session principal"),
+                    },
+                    "participant" => match (
+                        record.admin_subject,
+                        record.campaign_id,
+                        record.participant_number,
+                    ) {
+                        (None, Some(campaign_id), Some(slot)) => {
+                            Principal::Participant { campaign_id, slot }
+                        }
+                        _ => anyhow::bail!("invalid participant session principal"),
+                    },
+                    role => anyhow::bail!("unknown authentication session role: {role}"),
+                };
+                Ok(AuthSession {
+                    id: record.id,
+                    principal,
+                    csrf_hash: record.csrf_hash,
+                    created_at: record.created_at.timestamp(),
+                    expires_at: record.expires_at.timestamp(),
+                    revoked: record.revoked_at.is_some(),
+                })
+            })
+            .transpose()
     }
 
     pub async fn revoke_auth_session(&self, id: &str) -> Result<bool> {

@@ -1,4 +1,5 @@
-use crate::{ApiError, AppState};
+use crate::shared::crypto::{digest, random_secret};
+use crate::{shared::errors::internal, ApiError, AppState};
 use argon2::{
     password_hash::{PasswordHash, PasswordVerifier},
     Argon2,
@@ -10,10 +11,9 @@ use axum::{
     Json,
 };
 use christmas_greetings::postgres::store::{AuthSession, NewAdminSession, NewParticipantSession};
+use congratis_api_types::auth::{MeResponse, Role};
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
-use rand::{rngs::OsRng, RngCore};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use serde::Deserialize;
 use std::env;
 
 const SESSION_COOKIE: &str = "congratis_session";
@@ -30,23 +30,8 @@ pub(crate) struct AdminLogin {
     username: String,
     password: String,
 }
-#[derive(Serialize)]
-pub(crate) struct MeResponse {
-    subject_id: String,
-    role: String,
-    csrf_token: String,
-}
-pub(crate) fn digest(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
-}
-
 pub(crate) fn is_valid_secret(value: &str) -> bool {
     domain_is_valid_secret(value)
-}
-pub(crate) fn random_secret() -> String {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    hex::encode(bytes)
 }
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
@@ -114,10 +99,7 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
         .store
         .get_app_auth_session(&digest(&raw))
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "session lookup failed");
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка проверки сессии")
-        })?
+        .map_err(internal("session lookup failed", "Ошибка проверки сессии"))?
         .ok_or(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия не найдена"))?;
     if session.revoked {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия отозвана"));
@@ -231,7 +213,7 @@ pub(crate) async fn participant_exchange(
         StatusCode::OK,
         Json(MeResponse {
             subject_id: ornament.to_string(),
-            role: "participant".into(),
+            role: Role::Participant,
             csrf_token: raw_csrf.clone(),
         }),
     )
@@ -277,7 +259,7 @@ pub(crate) async fn admin_login(
         StatusCode::OK,
         Json(MeResponse {
             subject_id: "admin".into(),
-            role: "admin".into(),
+            role: Role::Admin,
             csrf_token: csrf.clone(),
         }),
     )
@@ -291,8 +273,12 @@ pub(crate) async fn me(
 ) -> Result<Json<MeResponse>, ApiError> {
     let csrf = cookie_value(&headers, CSRF_COOKIE).unwrap_or_default();
     Ok(Json(MeResponse {
-        subject_id: session.subject_id,
-        role: session.role,
+        subject_id: session.principal.subject_id(),
+        role: if session.principal.is_admin() {
+            Role::Admin
+        } else {
+            Role::Participant
+        },
         csrf_token: csrf,
     }))
 }
@@ -306,13 +292,10 @@ pub(crate) async fn logout(
         .store
         .revoke_auth_session(&session.id)
         .await
-        .map_err(|e| {
-            tracing::error!(?e, "session revocation failed");
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Не удалось завершить сессию",
-            )
-        })?;
+        .map_err(internal(
+            "session revocation failed",
+            "Не удалось завершить сессию",
+        ))?;
     let mut response = StatusCode::NO_CONTENT.into_response();
     clear_cookies(&mut response, &state);
     Ok(response)
