@@ -1096,6 +1096,8 @@ async fn verify_representative_query_plans(pool: &sqlx::PgPool) -> Result<()> {
         let mut found = false;
         while let Some(node) = stack.pop() {
             if node.get("Index Name").and_then(serde_json::Value::as_str) == Some(expected_index) { found = true; break; }
+            if let Some(root_plan) = node.get("Plan") { stack.push(root_plan); }
+            if let Some(children) = node.as_array() { stack.extend(children.iter()); }
             if let Some(children) = node.get("Plans").and_then(serde_json::Value::as_array) { stack.extend(children.iter()); }
         }
         if !found { bail!("{label} did not use index {expected_index}: {plan}"); }
