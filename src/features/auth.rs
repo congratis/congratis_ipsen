@@ -77,7 +77,9 @@ pub(crate) async fn rate_limit_admin_login(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(address)| address.ip());
-    let client_ip = proxy_ip.or(peer_ip).unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+    let client_ip = proxy_ip
+        .or(peer_ip)
+        .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
     let now = Instant::now();
     let mut attempts_by_ip = state.admin_login_attempts.lock().await;
     attempts_by_ip.retain(|_, attempts| {
@@ -333,7 +335,8 @@ pub(crate) async fn admin_login(
             "Неверный логин или пароль",
         ));
     }
-    let (session, csrf) = new_admin_session(&state, state.config.admin_username.clone(), ADMIN_TTL).await?;
+    let (session, csrf) =
+        new_admin_session(&state, state.config.admin_username.clone(), ADMIN_TTL).await?;
     let mut response = (
         StatusCode::OK,
         Json(MeResponse {
@@ -380,11 +383,13 @@ pub(crate) async fn logout(
     Ok(response)
 }
 
-
 #[cfg(test)]
 mod security_tests {
     use super::{constant_time_eq, record_login_attempt};
-    use std::{collections::VecDeque, time::{Duration, Instant}};
+    use std::{
+        collections::VecDeque,
+        time::{Duration, Instant},
+    };
 
     #[test]
     fn secret_comparison_checks_equal_and_unequal_values() {
