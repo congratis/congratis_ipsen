@@ -612,15 +612,16 @@ fn participant_row(
     campaign_id: &str,
 ) -> Dom {
     let number = participant.ornament_number;
-    let initial = participant.to_api();
-    let name = initial.display_name().map(str::to_owned);
-    let named = initial.surname.is_some() || initial.first_name.is_some();
-    let avatar = initial.avatar_url();
-    let surname = initial.surname.clone().unwrap_or_default();
-    let first_name = initial.first_name.clone().unwrap_or_default();
     let status_signal = participant_status_signal(&participant);
     let action_state = state.clone();
     let action_campaign_id = campaign_id.to_owned();
+    let avatar_signal = map_ref! {
+        let surname = participant.surname.signal_cloned(),
+        let first_name = participant.first_name.signal_cloned(),
+        let avatar_filename = participant.avatar_filename.signal_cloned() =>
+            (surname.clone(), first_name.clone(), avatar_filename.clone())
+    };
+    let display_name = participant.display_name.signal_cloned();
     let likes = map_ref! {
         let submitted = participant.submitted.signal(),
         let count = participant.like_count.signal() =>
@@ -635,11 +636,22 @@ fn participant_row(
             .class(styles::adm_td_participant())
             .child(html!("div", {
                 .class(styles::adm_name_cell())
-                .apply_if(named, |b| b.child(avatar_dom(&surname, &first_name, avatar)))
-                .child(match name {
-                    Some(name) => html!("strong", {.class(styles::adm_item_name()).text(&name)}),
-                    None => html!("span", {.class(styles::muted()).text(&format!("Шар №{number}"))}),
-                })
+                .child_signal(avatar_signal.map(|(surname, first_name, filename)| {
+                    let surname = surname.unwrap_or_default();
+                    let first_name = first_name.unwrap_or_default();
+                    let avatar = filename.map(|filename| format!("/avatars/{filename}"));
+                    if surname.is_empty() && first_name.is_empty() && avatar.is_none() {
+                        None
+                    } else {
+                        Some(avatar_dom(&surname, &first_name, avatar))
+                    }
+                }))
+                .child_signal(display_name.map(move |name| {
+                    Some(match name.filter(|name| !name.trim().is_empty()) {
+                        Some(name) => html!("strong", {.class(styles::adm_item_name()).text(&name)}),
+                        None => html!("span", {.class(styles::muted()).text(&format!("Шар №{number}"))}),
+                    })
+                }))
             }))
         }))
         .child(html!("td", {
