@@ -45,10 +45,13 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
                 .text("Пока нет поздравлений для голосования.")
             }))
         }))
-        .children_signal_vec(
-            state.greetings.signal_vec_cloned()
-                .map(clone!(state => move |greeting| voting_card(&state, greeting)))
-        )
+        .child(html!("div", {
+            .class(styles::feed_items())
+            .children_signal_vec(
+                state.greetings.signal_vec_cloned()
+                    .map(clone!(state => move |greeting| voting_card(&state, greeting)))
+            )
+        }))
     })
 }
 
@@ -80,7 +83,10 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                 .text_signal(greeting.message.signal_cloned())
             }))
         }))
-        .child_signal(greeting.is_mine.signal().map(move |own| (!own).then(|| html!("button", {
+        .child_signal(map_ref! {
+            let own = greeting.is_mine.signal(),
+            let can_like = greeting.can_like.signal() => !*own && *can_like
+        }.map(move |show_like| show_like.then(|| html!("button", {
             .attr("type", "button")
             .attr("data-testid", "voting-like")
             .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| if liked { "Убрать лайк" } else { "Поставить лайк" }))
