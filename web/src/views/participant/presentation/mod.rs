@@ -59,9 +59,9 @@ pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option
     state
         .active_dialog
         .signal()
-        .map(clone!(state => move |active| {
-            (active == Some(ActiveDialog::Presentation)).then(|| dialog(&state))
-        }))
+        .map(|active| active == Some(ActiveDialog::Presentation))
+        .dedupe()
+        .map(clone!(state => move |open| open.then(|| dialog(&state))))
 }
 
 fn dialog(state: &AppState) -> Dom {
