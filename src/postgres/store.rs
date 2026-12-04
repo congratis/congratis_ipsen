@@ -1488,7 +1488,10 @@ mod tests {
                 expires_at: created_at + Duration::days(30),
             };
             assert_eq!(
-                store.exchange_invitation(&token_hash, &session).await.expect("exchange invitation"),
+                store
+                    .exchange_invitation(&token_hash, &session)
+                    .await
+                    .expect("exchange invitation"),
                 Some(1)
             );
         }
@@ -1539,7 +1542,10 @@ mod tests {
             .await
             .expect("read moderator link projection");
         assert_eq!(records.len(), 4);
-        let voter = records.iter().find(|record| record.slot_number == 1).unwrap();
+        let voter = records
+            .iter()
+            .find(|record| record.slot_number == 1)
+            .unwrap();
         assert_eq!(voter.surname.as_deref(), Some("Test"));
         assert_eq!(voter.first_name.as_deref(), Some("Participant"));
         assert_eq!(voter.likes_given, 1);
