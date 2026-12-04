@@ -90,7 +90,7 @@ fn dialog(state: &AppState) -> Dom {
                         }
                     }));
                     reader.set_onload(Some(callback.as_ref().unchecked_ref())); callback.forget();
-                    if reader.read_as_data_url(&file).is_err() { set_note(&form_state, "Не удалось прочитать фотографию"); }
+                    if reader.read_as_data_url(&file).is_err() { set_submission_note(&form_state, "Не удалось прочитать фотографию"); }
                 }))
             })) }))
             .child(field("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
