@@ -49,7 +49,6 @@ pub(super) fn presentation_panel(state: &AppState) -> Dom {
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 start_presentation(state.clone());
-                state.active_dialog.set(Some(ActiveDialog::Presentation));
             }))
         }))
     })
