@@ -443,7 +443,7 @@ fn reissue(ctx: &Ctx, number: i16, label: &str) {
                 ornament_number: number,
                 url: invite_url(&issued.token),
             }]);
-            open_admin_dialog(&ctx.state, "admin-links-dialog");
+            open_admin_dialog(&current, "admin-links-dialog");
             return Ok(None);
         }
         Ok(Some(
