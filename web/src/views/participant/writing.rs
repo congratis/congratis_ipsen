@@ -10,7 +10,7 @@ use crate::views::submission_form::show_form;
 
 pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
     let own = own_ornament(user);
-    let greeting = state.greetings.signal_ref(move |items| {
+    let greeting = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()).map(move |items| {
         items
             .iter()
             .find(|item| Some(item.ornament_number) == own)
