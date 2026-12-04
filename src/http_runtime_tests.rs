@@ -851,3 +851,186 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .expect("remove isolated test campaigns");
     let _ = fs::remove_dir_all(avatar_dir);
 }
+
+
+#[tokio::test]
+#[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_requests() {
+    use christmas_greetings::postgres::store::NewAdminSession;
+    use chrono::{Duration, Utc};
+
+    let pool = PgPoolConfig::from_env()
+        .expect("DATABASE_URL must be configured")
+        .connect_and_verify()
+        .await
+        .expect("PostgreSQL 18 schema must be migrated");
+    let store = PgStore::new(pool.clone());
+    let suffix = unique_suffix();
+    let campaign_id = format!("phase-http-{suffix}");
+    let insufficient_id = format!("phase-http-insufficient-{suffix}");
+    let final_id = format!("phase-http-final-{suffix}");
+    let avatar_dir = std::env::temp_dir().join(format!("congratis-phase-http-{suffix}"));
+    let config = Config {
+        host: "127.0.0.1".to_owned(),
+        port: 0,
+        avatar_dir: avatar_dir.to_string_lossy().into_owned(),
+        cookie_secure: false,
+        admin_username: "admin".to_owned(),
+        admin_password_hash: "unused-test-hash".to_owned(),
+        trust_proxy: false,
+    };
+
+    for (id, phase, greeting_count) in [
+        (&campaign_id, "writing", 3_i16),
+        (&insufficient_id, "writing", 2_i16),
+        (&final_id, "presentation", 3_i16),
+    ] {
+        sqlx::query("INSERT INTO campaigns (id, name, phase) VALUES ($1, $2, $3)")
+            .bind(id)
+            .bind("HTTP phase advance test")
+            .bind(phase)
+            .execute(&pool)
+            .await
+            .expect("create isolated phase campaign");
+
+        for slot in 1_i16..=greeting_count {
+            let token_hash = crate::shared::crypto::digest(&format!("{id}-{slot}"));
+            sqlx::query(
+                "INSERT INTO invitations (campaign_id, slot_number, token_hash, activated_at) \
+                 VALUES ($1, $2, $3, now())",
+            )
+            .bind(id)
+            .bind(slot)
+            .bind(token_hash)
+            .execute(&pool)
+            .await
+            .expect("create phase invitation");
+            sqlx::query(
+                "INSERT INTO greetings (campaign_id, slot_number, surname, first_name, message) \
+                 VALUES ($1, $2, 'Test', 'Participant', 'A test greeting')",
+            )
+            .bind(id)
+            .bind(slot)
+            .execute(&pool)
+            .await
+            .expect("create phase greeting");
+        }
+    }
+
+    let raw_session = format!("{:064x}", suffix.bytes().fold(0_u128, |acc, byte| acc.wrapping_mul(257).wrapping_add(byte as u128)));
+    let raw_csrf = format!("{:064x}", suffix.bytes().rev().fold(0_u128, |acc, byte| acc.wrapping_mul(263).wrapping_add(byte as u128)));
+    let now = Utc::now();
+    let admin_session = NewAdminSession {
+        id: crate::shared::crypto::digest(&raw_session),
+        admin_subject: "admin".to_owned(),
+        csrf_hash: crate::shared::crypto::digest(&raw_csrf),
+        created_at: now,
+        expires_at: now + Duration::hours(1),
+    };
+    store
+        .create_admin_session(&admin_session)
+        .await
+        .expect("create HTTP test admin session");
+
+    let router = app::build_router(store, &config)
+        .await
+        .expect("build production Axum router");
+    let cookies = format!("congratis_session={raw_session}; congratis_csrf={raw_csrf}");
+
+    let missing_csrf = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/admin/campaigns/{campaign_id}/phase/advance"))
+                .header(header::COOKIE, format!("congratis_session={raw_session}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"expected_phase":"writing"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing_csrf.status(), StatusCode::FORBIDDEN);
+
+    let advance_request = |id: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/admin/campaigns/{id}/phase/advance"))
+            .header(header::COOKIE, &cookies)
+            .header("x-csrf-token", &raw_csrf)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"expected_phase":"writing"}).to_string()))
+            .unwrap()
+    };
+    let (first, second) = tokio::join!(
+        router.clone().oneshot(advance_request(&campaign_id)),
+        router.clone().oneshot(advance_request(&campaign_id)),
+    );
+    let first = first.unwrap();
+    let second = second.unwrap();
+    let statuses = [first.status(), second.status()];
+    assert_eq!(statuses.iter().filter(|status| **status == StatusCode::OK).count(), 1);
+    assert_eq!(statuses.iter().filter(|status| **status == StatusCode::CONFLICT).count(), 1);
+
+    let success = if statuses[0] == StatusCode::OK { first } else { second };
+    let success_body = response_json(success).await;
+    assert_eq!(success_body["campaign_id"], campaign_id);
+    assert_eq!(success_body["previous_phase"], "writing");
+    assert_eq!(success_body["phase"], "voting");
+
+    let mismatch = if statuses[0] == StatusCode::CONFLICT { first } else { second };
+    assert_eq!(response_json(mismatch).await["code"], "PHASE_MISMATCH");
+
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM event_outbox WHERE campaign_id = $1 AND event_type = 'phase_changed'",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count concurrent phase events");
+    assert_eq!(events, 1);
+
+    let insufficient = router
+        .clone()
+        .oneshot(advance_request(&insufficient_id))
+        .await
+        .unwrap();
+    assert_eq!(insufficient.status(), StatusCode::CONFLICT);
+    let insufficient_body = response_json(insufficient).await;
+    assert_eq!(insufficient_body["code"], "NOT_ENOUGH_GREETINGS");
+    assert_eq!(insufficient_body["details"]["required"], 3);
+    assert_eq!(insufficient_body["details"]["actual"], 2);
+
+    let already_final = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/admin/campaigns/{final_id}/phase/advance"))
+                .header(header::COOKIE, &cookies)
+                .header("x-csrf-token", &raw_csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"expected_phase":"presentation"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(already_final.status(), StatusCode::CONFLICT);
+    assert_eq!(response_json(already_final).await["code"], "ALREADY_FINAL");
+
+    sqlx::query("DELETE FROM event_outbox WHERE campaign_id = ANY($1)")
+        .bind(vec![campaign_id.clone(), insufficient_id.clone(), final_id.clone()])
+        .execute(&pool)
+        .await
+        .expect("remove phase HTTP outbox events");
+    sqlx::query("DELETE FROM auth_sessions WHERE id = $1")
+        .bind(&admin_session.id)
+        .execute(&pool)
+        .await
+        .expect("remove phase HTTP admin session");
+    sqlx::query("DELETE FROM campaigns WHERE id = ANY($1)")
+        .bind(vec![campaign_id, insufficient_id, final_id])
+        .execute(&pool)
+        .await
+        .expect("remove phase HTTP campaigns");
+    let _ = fs::remove_dir_all(avatar_dir);
+}
