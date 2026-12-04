@@ -80,7 +80,7 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                 .text_signal(greeting.message.signal_cloned())
             }))
         }))
-        .child_signal(greeting.is_mine.signal().map(|own| (!own).then(|| html!("button", {
+        .child_signal(greeting.is_mine.signal().map(move |own| (!own).then(|| html!("button", {
             .attr("type", "button")
             .attr("data-testid", "voting-like")
             .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| if liked { "Убрать лайк" } else { "Поставить лайк" }))
