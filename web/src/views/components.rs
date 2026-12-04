@@ -307,8 +307,9 @@ pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) ->
             .attr("aria-label", label)
             .text("×")
             .apply_if(button_close.is_some(), |button| {
+                let on_close = button_close.clone();
                 button.event(move |_: events::Click| {
-                    if let Some(handler) = &button_close {
+                    if let Some(handler) = &on_close {
                         handler();
                     }
                 })
