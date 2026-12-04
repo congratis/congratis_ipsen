@@ -80,18 +80,40 @@ fn dialog(state: &AppState) -> Dom {
                 .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
                 .event(clone!(form_state => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
-                    let Some(file) = input.files().and_then(|files| files.get(0)) else { return; };
-                    if file.size() > 1024.0 * 1024.0 { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_submission_note(&form_state, "Фотография должна быть не больше 1 МБ"); return; }
-                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") { input.set_value(""); form_state.submission.avatar_data_url.set(None); set_submission_note(&form_state, "Поддерживаются только JPEG, PNG и WebP"); return; }
-                    let Ok(reader) = web_sys::FileReader::new() else { set_submission_note(&form_state, "Не удалось прочитать фотографию"); return; };
-                    let callback = Closure::<dyn FnMut(web_sys::Event)>::new(clone!(form_state => move |event: web_sys::Event| {
-                        if let Some(reader) = event.target().and_then(|target| target.dyn_into::<web_sys::FileReader>().ok()) {
-                            if let Ok(value) = reader.result() { if let Some(data) = value.as_string() { form_state.submission.avatar_data_url.set(Some(data)); set_submission_note(&form_state, "Фотография добавлена"); } }
+                    let revision = form_state.submission.avatar_read_revision.get().wrapping_add(1);
+                    form_state.submission.avatar_read_revision.set(revision);
+                    // Новое событие выбора, включая отмену диалога, инвалидирует прежний файл.
+                    form_state.submission.avatar_data_url.set(None);
+
+                    let Some(file) = input.files().and_then(|files| files.get(0)) else {
+                        return;
+                    };
+                    if file.size() > 1024.0 * 1024.0 {
+                        input.set_value("");
+                        set_submission_note(&form_state, "Фотография должна быть не больше 1 МБ");
+                        return;
+                    }
+                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") {
+                        input.set_value("");
+                        set_submission_note(&form_state, "Поддерживаются только JPEG, PNG и WebP");
+                        return;
+                    }
+
+                    let current = form_state.clone();
+                    spawn_local(async move {
+                        match gloo_file::futures::read_as_data_url(&file).await {
+                            Ok(data) if current.submission.avatar_read_revision.get() == revision => {
+                                current.submission.avatar_data_url.set(Some(data));
+                                set_submission_note(&current, "Фотография добавлена");
+                            }
+                            Ok(_) => {}
+                            Err(_) if current.submission.avatar_read_revision.get() == revision => {
+                                set_submission_note(&current, "Не удалось прочитать фотографию");
+                            }
+                            Err(_) => {}
                         }
-                    }));
-                    reader.set_onload(Some(callback.as_ref().unchecked_ref())); callback.forget();
-                    if reader.read_as_data_url(&file).is_err() { set_submission_note(&form_state, "Не удалось прочитать фотографию"); }
-                }))
+                    });
+                })))
             })) }))
             .child(field("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
             .child(html!("div", {
@@ -102,6 +124,7 @@ fn dialog(state: &AppState) -> Dom {
             .child(html!("button", {
                 .class(styles::submission_submit())
                 .text("Опубликовать поздравление")
+                .prop_signal("disabled", state.submission.submitting.signal())
                                 .event(clone!(form_state => move |_: events::Click| {
                     if form_state.submission.submitting.get() {
                         return;
