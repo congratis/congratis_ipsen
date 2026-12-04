@@ -44,8 +44,8 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom 
         .global_event(clone!(ctx => move |event: events::KeyDown| {
             if event.key() == "Escape" { ctx.menu.set(None); }
         }))
-        .future(state.admin.selected_campaign.signal_ref(|selected| {
-            selected.as_ref().map(|campaign| campaign.id.clone())
+        .future(state.admin.selected_campaign.signal_cloned().map(|selected| {
+            selected.map(|campaign| campaign.id)
         }).dedupe().for_each(clone!(state => move |selected_id| {
             let state = state.clone();
             match selected_id {
