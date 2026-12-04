@@ -206,7 +206,11 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
             .text("Удалить кампанию…")
             .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_admin_dialog(&state, dialog_id.clone()); }))
         }))
-        .child_signal(admin_dialog_signal(&state, dialog_id.clone(), clone!(state, dialog_id, title_id, campaign_name, greetings_state, photos_state, likes_state, confirmation, confirmation_error, campaign_id => move || crate::views::components::modal(
+        .child_signal(admin_dialog_signal(&state, dialog_id.clone(), clone!(state, dialog_id, title_id, campaign_name, greetings_state, photos_state, likes_state, confirmation, confirmation_error, campaign_id => move || {
+            let greetings_state = greetings_state.clone();
+            let photos_state = photos_state.clone();
+            let likes_state = likes_state.clone();
+            crate::views::components::modal(
             crate::views::components::ModalCfg {
                 id: &dialog_id,
                 title_id: &title_id,
