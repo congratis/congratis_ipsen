@@ -1037,8 +1037,17 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     if !store.revoke_auth_session(&admin_session.id).await? {
         bail!("PG2 administrator session revocation did not update a row");
     }
-    if store.prune_auth_sessions(Utc::now()).await? != 1 {
-        bail!("PG2 session pruning did not remove the single revoked administrator session");
+    let revoked_session_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_sessions WHERE revoked_at IS NOT NULL")
+            .fetch_one(pool)
+            .await?;
+    if revoked_session_count != 5 {
+        bail!(
+            "PG2 session rotation and reissue left {revoked_session_count} revoked sessions; expected 5"
+        );
+    }
+    if store.prune_auth_sessions(Utc::now()).await? != revoked_session_count as u64 {
+        bail!("PG2 session pruning did not remove every revoked session");
     }
 
     let avatars = store
