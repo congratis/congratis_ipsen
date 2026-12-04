@@ -254,7 +254,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
             let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
             let playback = state.presentation.playback.signal(),
             let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
-                timer_target(*active, playback.clock, resolve_numbers(&greetings, playback.cursor))
+                timer_target(*active, playback.clock, resolve_numbers(greetings, playback.cursor))
         }
         .dedupe()
         .map_future(|target| async move {
