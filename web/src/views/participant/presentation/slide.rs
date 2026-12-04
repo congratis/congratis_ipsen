@@ -97,14 +97,10 @@ fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
 }
 
 pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
-    let greetings = state.greetings.get_cloned();
-    let content = slide_content(&greetings, cursor);
-    let author = match &content {
-        Slide::Greeting(greeting) => Some(*greeting),
-        _ => None,
-    };
-    let finale = matches!(content, Slide::Finale);
-    let (title, message) = content.texts();
+    let finale = matches!(
+        slide_content(&state.greetings.get_cloned(), cursor),
+        Slide::Finale
+    );
 
     html!("div", {
         .class(styles::presentation_content(finale))
@@ -140,12 +136,16 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             }))
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
-        .apply_if(author.is_some(), |b| b.child(greeting_author(author.unwrap())))
-        .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text(&title)}))
+        .child_signal(state.greetings.signal_cloned().map(move |greetings| {
+            match slide_content(&greetings, cursor) {
+                Slide::Greeting(greeting) => Some(greeting_author(greeting)),
+                Slide::Empty | Slide::Finale => None,
+            }
+        }))
+        .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text_signal(state.greetings.signal_cloned().map(move |greetings| slide_key(&greetings, cursor).heading))}))
         .child(html!("q", {
             .class(styles::presentation_message(finale))
-            .apply_if(author.is_some(), |b| b.class(styles::presentation_quote()))
-            .text(&message)
+            .text_signal(state.greetings.signal_cloned().map(move |greetings| slide_key(&greetings, cursor).message))
         }))
         .child(html!("div", {
             .class(styles::presentation_counter())
