@@ -141,7 +141,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 let greetings = state.greetings.clone();
                 let playback = state.presentation.playback.clone();
                 map_ref! {
-                    let greetings = greetings.signal_cloned(),
+                    let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()),
                     let playback = playback.signal() => counter_text(greetings, playback.cursor)
                 }
                 .dedupe_cloned()
