@@ -5,8 +5,9 @@ use argon2::{
     Argon2,
 };
 use axum::{
-    extract::{Extension, State},
+    extract::{ConnectInfo, Extension, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::Next,
     response::{IntoResponse, Response},
     Json,
 };
@@ -14,12 +15,97 @@ use christmas_greetings::postgres::store::{AuthSession, NewAdminSession, NewPart
 use congratis_api_types::auth::{MeResponse, Role};
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
 use serde::Deserialize;
-use std::env;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::VecDeque,
+    net::{IpAddr, SocketAddr},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
 
 const SESSION_COOKIE: &str = "congratis_session";
 const CSRF_COOKIE: &str = "congratis_csrf";
 const PARTICIPANT_TTL: i64 = 60 * 60 * 24 * 30;
 const ADMIN_TTL: i64 = 60 * 60 * 8;
+const ADMIN_LOGIN_LIMIT: usize = 5;
+const ADMIN_LOGIN_WINDOW: Duration = Duration::from_secs(60);
+
+fn constant_time_eq(left: &str, right: &str) -> bool {
+    let left = Sha256::digest(left.as_bytes());
+    let right = Sha256::digest(right.as_bytes());
+    bool::from(left[..].ct_eq(&right[..]))
+}
+
+fn record_login_attempt(attempts: &mut VecDeque<Instant>, now: Instant) -> Option<u64> {
+    while attempts
+        .front()
+        .is_some_and(|oldest| now.duration_since(*oldest) >= ADMIN_LOGIN_WINDOW)
+    {
+        attempts.pop_front();
+    }
+
+    if attempts.len() >= ADMIN_LOGIN_LIMIT {
+        return attempts.front().map(|oldest| {
+            ADMIN_LOGIN_WINDOW
+                .saturating_sub(now.duration_since(*oldest))
+                .as_secs()
+                .max(1)
+        });
+    }
+
+    attempts.push_back(now);
+    None
+}
+
+pub(crate) async fn rate_limit_admin_login(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let proxy_ip = state
+        .config
+        .trust_proxy
+        .then(|| {
+            request
+                .headers()
+                .get("x-real-ip")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse::<IpAddr>().ok())
+        })
+        .flatten();
+    let peer_ip = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(address)| address.ip());
+    let client_ip = proxy_ip
+        .or(peer_ip)
+        .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+    let now = Instant::now();
+    let mut attempts_by_ip = state.admin_login_attempts.lock().await;
+    attempts_by_ip.retain(|_, attempts| {
+        while attempts
+            .front()
+            .is_some_and(|oldest| now.duration_since(*oldest) >= ADMIN_LOGIN_WINDOW)
+        {
+            attempts.pop_front();
+        }
+        !attempts.is_empty()
+    });
+    let attempts = attempts_by_ip.entry(client_ip).or_default();
+    if let Some(retry_after) = record_login_attempt(attempts, now) {
+        let mut response = ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Слишком много попыток входа. Повторите позже.",
+        )
+        .into_response();
+        if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        return response;
+    }
+    drop(attempts_by_ip);
+    next.run(request).await
+}
 
 #[derive(Deserialize)]
 pub(crate) struct ParticipantExchange {
@@ -45,7 +131,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         })
 }
 fn secure_suffix(state: &AppState) -> &'static str {
-    if state.cookie_secure {
+    if state.config.cookie_secure {
         "; Secure"
     } else {
         ""
@@ -137,7 +223,9 @@ pub(crate) fn verify_csrf(headers: &HeaderMap, session: &AuthSession) -> Result<
             StatusCode::FORBIDDEN,
             "Отсутствует CSRF token",
         ))?;
-    if cookie != supplied || digest(supplied) != session.csrf_hash {
+    let cookie_matches = constant_time_eq(&cookie, supplied);
+    let session_matches = constant_time_eq(&digest(supplied), &session.csrf_hash);
+    if !(cookie_matches & session_matches) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Некорректный CSRF token",
@@ -231,30 +319,24 @@ pub(crate) async fn admin_login(
     State(state): State<AppState>,
     Json(payload): Json<AdminLogin>,
 ) -> Result<Response, ApiError> {
-    let username = env::var("ADMIN_USERNAME").unwrap_or_default();
-    let encoded_hash = env::var("ADMIN_PASSWORD_HASH").unwrap_or_default();
-    if username.is_empty() || encoded_hash.is_empty() || payload.username != username {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Неверный логин или пароль",
-        ));
-    }
-    let parsed = PasswordHash::new(&encoded_hash).map_err(|_| {
+    let username_matches = constant_time_eq(&payload.username, &state.config.admin_username);
+    let parsed = PasswordHash::new(&state.config.admin_password_hash).map_err(|_| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Некорректная конфигурация пароля администратора",
         )
     })?;
-    if Argon2::default()
+    let password_matches = Argon2::default()
         .verify_password(payload.password.as_bytes(), &parsed)
-        .is_err()
-    {
+        .is_ok();
+    if !(username_matches & password_matches) {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Неверный логин или пароль",
         ));
     }
-    let (session, csrf) = new_admin_session(&state, username, ADMIN_TTL).await?;
+    let (session, csrf) =
+        new_admin_session(&state, state.config.admin_username.clone(), ADMIN_TTL).await?;
     let mut response = (
         StatusCode::OK,
         Json(MeResponse {
@@ -299,4 +381,42 @@ pub(crate) async fn logout(
     let mut response = StatusCode::NO_CONTENT.into_response();
     clear_cookies(&mut response, &state);
     Ok(response)
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::{constant_time_eq, record_login_attempt};
+    use std::{
+        collections::VecDeque,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn secret_comparison_checks_equal_and_unequal_values() {
+        assert!(constant_time_eq("same-secret", "same-secret"));
+        assert!(!constant_time_eq("same-secret", "other-secret"));
+        assert!(!constant_time_eq("short", "a-much-longer-value"));
+    }
+
+    #[test]
+    fn admin_login_limit_allows_five_attempts_per_minute() {
+        let start = Instant::now();
+        let mut attempts = VecDeque::new();
+
+        for offset in 0..5 {
+            assert_eq!(
+                record_login_attempt(&mut attempts, start + Duration::from_secs(offset)),
+                None
+            );
+        }
+
+        assert_eq!(
+            record_login_attempt(&mut attempts, start + Duration::from_secs(5)),
+            Some(55)
+        );
+        assert_eq!(
+            record_login_attempt(&mut attempts, start + Duration::from_secs(60)),
+            None
+        );
+    }
 }

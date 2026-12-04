@@ -15,6 +15,7 @@ use christmas_greetings::postgres::store::AuthSession;
 use congratis_api_types::presence::PresenceMsg;
 use futures::{stream, SinkExt};
 use std::{
+    collections::HashMap,
     convert::Infallible,
     time::{Duration, Instant},
 };
@@ -95,15 +96,18 @@ async fn presence_connection(mut socket: WebSocket, state: AppState, session: Au
         publish_presence(&state, &campaign_id, number).await;
     } else if is_admin {
         let snapshot = state.presence.lock().await.clone();
+        let online_counts = snapshot.iter().fold(
+            HashMap::<String, usize>::new(),
+            |mut counts, ((campaign, _), record)| {
+                if record.connections > 0 {
+                    *counts.entry(campaign.clone()).or_default() += 1;
+                }
+                counts
+            },
+        );
+        let now = chrono::Utc::now().timestamp();
         for ((campaign, number), record) in snapshot {
-            let now = chrono::Utc::now().timestamp();
-            let online_count = state
-                .presence
-                .lock()
-                .await
-                .iter()
-                .filter(|((id, _), value)| id == &campaign && value.connections > 0)
-                .count();
+            let online_count = online_counts.get(&campaign).copied().unwrap_or_default();
             let update = PresenceMsg::Presence {
                 campaign_id: campaign,
                 ornament_number: number,

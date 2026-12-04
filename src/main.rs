@@ -9,7 +9,12 @@ use config::Config;
 use christmas_greetings::postgres::{outbox::PgOutboxEvent, store::PgStore};
 use congratis_api_types::presence::PresenceMsg;
 pub(crate) use shared::errors::ApiError;
-use std::{collections::HashMap, net::SocketAddr, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Instant,
+};
 use tokio::sync::{broadcast, Mutex};
 use tracing_subscriber::EnvFilter;
 
@@ -19,7 +24,8 @@ pub(crate) struct AppState {
     pub(crate) events: broadcast::Sender<PgOutboxEvent>,
     pub(crate) presence_events: broadcast::Sender<PresenceMsg>,
     pub(crate) presence: Arc<Mutex<HashMap<(String, i16), features::runtime::PresenceRecord>>>,
-    pub(crate) cookie_secure: bool,
+    pub(crate) config: Config,
+    pub(crate) admin_login_attempts: Arc<Mutex<HashMap<IpAddr, VecDeque<Instant>>>>,
 }
 
 #[tokio::main]
@@ -37,7 +43,11 @@ async fn main() -> anyhow::Result<()> {
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("Congratis backend listening on {addr}");
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 

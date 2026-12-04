@@ -194,7 +194,7 @@ pub(crate) async fn admin_delete_campaign(
     }
     verify_csrf(&headers, &session)?;
 
-    let avatar_dir = std::env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
+    let avatar_dir = state.config.avatar_dir.clone();
     crate::services::admin::delete_campaign(
         &state.store,
         &campaign_id,

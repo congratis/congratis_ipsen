@@ -51,6 +51,7 @@ services:
       RUST_LOG: ${RUST_LOG:-info}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       AVATAR_DIR: /data/avatars
+      TRUST_PROXY: "true"
     depends_on:
       migrate:
         condition: service_completed_successfully
