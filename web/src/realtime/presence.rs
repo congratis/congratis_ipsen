@@ -90,7 +90,7 @@ pub(crate) fn watch_presence_events(state: AppState) {
 fn apply_presence_update(state: &AppState, message: PresenceMsg) {
     match message {
         PresenceMsg::Count { online_count } => {
-            state.realtime.online_count.set(online_count);
+            state.realtime.online_count.set_neq(online_count);
         }
         PresenceMsg::Presence {
             campaign_id,
