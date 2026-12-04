@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use congratis_domain::{plan_advance, PhaseAdvanceError};
 use sqlx::PgPool;
 
 pub const LEGACY_CAMPAIGN_ID: &str = "legacy-default";
@@ -16,6 +17,17 @@ pub enum ToggleGreetingLikeOutcome {
     VotingUnavailable,
     LikeLimitReached,
     GreetingUnavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdvanceCampaignPhaseOutcome {
+    Advanced {
+        previous: &'static str,
+        phase: &'static str,
+    },
+    NotFound,
+    Inactive,
+    Rejected(PhaseAdvanceError),
 }
 
 /// PostgreSQL repository used by the application runtime.
@@ -259,6 +271,104 @@ impl PgStore {
         .fetch_optional(&self.pool)
         .await
         .context("loading campaign")
+    }
+
+    /// Advances exactly one campaign phase and commits its cleanup and realtime
+    /// event atomically. The campaign row is the serialization point shared with
+    /// greeting submissions and voting operations.
+    pub async fn advance_campaign_phase(
+        &self,
+        campaign_id: &str,
+        expected_phase: &str,
+    ) -> Result<AdvanceCampaignPhaseOutcome> {
+        let mut tx = self.pool.begin().await?;
+        let campaign: Option<(String, String)> =
+            sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR UPDATE")
+                .bind(campaign_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .context("locking campaign for phase advance")?;
+
+        let Some((status, current_phase)) = campaign else {
+            tx.rollback().await?;
+            return Ok(AdvanceCampaignPhaseOutcome::NotFound);
+        };
+        if status != "active" {
+            tx.rollback().await?;
+            return Ok(AdvanceCampaignPhaseOutcome::Inactive);
+        }
+
+        let submitted: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM greetings WHERE campaign_id = $1")
+                .bind(campaign_id)
+                .fetch_one(&mut *tx)
+                .await
+                .context("counting submitted greetings for phase advance")?;
+        let submitted =
+            usize::try_from(submitted).context("submitted greeting count does not fit usize")?;
+
+        let next_phase = match plan_advance(&current_phase, expected_phase, submitted) {
+            Ok(phase) => phase,
+            Err(error) => {
+                tx.rollback().await?;
+                return Ok(AdvanceCampaignPhaseOutcome::Rejected(error));
+            }
+        };
+
+        if current_phase == "writing" {
+            sqlx::query(
+                "UPDATE invitations AS i SET deactivated_at = COALESCE(i.deactivated_at, now()) \
+                 WHERE i.campaign_id = $1 AND i.revoked_at IS NULL \
+                   AND i.deactivated_at IS NULL \
+                   AND NOT EXISTS (SELECT 1 FROM greetings g \
+                                   WHERE g.campaign_id = i.campaign_id \
+                                     AND g.slot_number = i.slot_number)",
+            )
+            .bind(campaign_id)
+            .execute(&mut *tx)
+            .await
+            .context("deactivating invitations without submitted greetings")?;
+
+            sqlx::query(
+                "UPDATE auth_sessions AS s SET revoked_at = COALESCE(s.revoked_at, now()) \
+                 WHERE s.campaign_id = $1 AND s.role = 'participant' AND s.revoked_at IS NULL \
+                   AND NOT EXISTS (SELECT 1 FROM greetings g \
+                                   WHERE g.campaign_id = s.campaign_id \
+                                     AND g.slot_number = s.participant_number)",
+            )
+            .bind(campaign_id)
+            .execute(&mut *tx)
+            .await
+            .context("revoking sessions for participants without greetings")?;
+        }
+
+        sqlx::query("UPDATE campaigns SET phase = $2, updated_at = now() WHERE id = $1")
+            .bind(campaign_id)
+            .bind(next_phase)
+            .execute(&mut *tx)
+            .await
+            .context("persisting campaign phase advance")?;
+
+        super::outbox::enqueue_outbox_event(
+            &mut tx,
+            campaign_id,
+            "phase_changed",
+            serde_json::json!({ "phase": next_phase }),
+        )
+        .await
+        .context("enqueueing campaign phase change")?;
+
+        tx.commit()
+            .await
+            .context("committing campaign phase advance")?;
+        Ok(AdvanceCampaignPhaseOutcome::Advanced {
+            previous: if current_phase == "writing" {
+                "writing"
+            } else {
+                "voting"
+            },
+            phase: next_phase,
+        })
     }
 
     /// A text-free projection for the participant activity feed.
@@ -1113,8 +1223,88 @@ impl PgStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{may_exchange, NewParticipantSession};
+    use super::{may_exchange, AdvanceCampaignPhaseOutcome, NewParticipantSession, PgStore};
+    use crate::postgres::PgPoolConfig;
     use chrono::{Duration, Utc};
+    use congratis_domain::PhaseAdvanceError;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    async fn test_pool() -> sqlx::PgPool {
+        PgPoolConfig::from_env()
+            .expect("DATABASE_URL must be configured")
+            .connect_and_verify()
+            .await
+            .expect("PostgreSQL 18 schema must be migrated")
+    }
+
+    async fn phase_fixture(pool: &sqlx::PgPool, submitted: i16) -> (String, u128) {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let campaign_id = format!("phase-advance-{}-{suffix}", std::process::id());
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(&campaign_id)
+            .bind("Phase advance integration test")
+            .execute(pool)
+            .await
+            .expect("create phase test campaign");
+
+        for slot in 1_i16..=4 {
+            sqlx::query(
+                "INSERT INTO invitations (campaign_id, slot_number, token_hash, activated_at) \
+                 VALUES ($1, $2, $3, now())",
+            )
+            .bind(&campaign_id)
+            .bind(slot)
+            .bind(format!("{:064x}", suffix + slot as u128))
+            .execute(pool)
+            .await
+            .expect("create phase test invitation");
+
+            let session_id = format!("{:064x}", suffix + 10_000 + slot as u128);
+            let csrf_hash = format!("{:064x}", suffix + 20_000 + slot as u128);
+            sqlx::query(
+                "INSERT INTO auth_sessions \
+                 (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at) \
+                 VALUES ($1, 'participant', $2, $3, $4, now(), now() + interval '30 days')",
+            )
+            .bind(session_id)
+            .bind(&campaign_id)
+            .bind(slot)
+            .bind(csrf_hash)
+            .execute(pool)
+            .await
+            .expect("create phase test participant session");
+
+            if slot <= submitted {
+                sqlx::query(
+                    "INSERT INTO greetings (campaign_id, slot_number, surname, first_name, message) \
+                     VALUES ($1, $2, 'Test', 'Participant', 'A test greeting')",
+                )
+                .bind(&campaign_id)
+                .bind(slot)
+                .execute(pool)
+                .await
+                .expect("create submitted phase test greeting");
+            }
+        }
+
+        (campaign_id, suffix)
+    }
+
+    async fn cleanup_phase_fixture(pool: &sqlx::PgPool, campaign_id: &str) {
+        sqlx::query("DELETE FROM event_outbox WHERE campaign_id = $1")
+            .bind(campaign_id)
+            .execute(pool)
+            .await
+            .expect("remove phase test outbox events");
+        sqlx::query("DELETE FROM campaigns WHERE id = $1")
+            .bind(campaign_id)
+            .execute(pool)
+            .await
+            .expect("remove phase test campaign");
+    }
 
     #[test]
     fn invitation_exchange_requires_active_campaign_and_allows_activated_participants_in_later_phases(
@@ -1140,5 +1330,167 @@ mod tests {
         };
 
         assert!(session.expires_at > session.created_at);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn writing_to_voting_deactivates_unused_slots_revokes_sessions_and_enqueues_outbox() {
+        let pool = test_pool().await;
+        let (campaign_id, _) = phase_fixture(&pool, 3).await;
+        let store = PgStore::new(pool.clone());
+
+        let outcome = store
+            .advance_campaign_phase(&campaign_id, "writing")
+            .await
+            .expect("advance campaign phase");
+        assert_eq!(
+            outcome,
+            AdvanceCampaignPhaseOutcome::Advanced {
+                previous: "writing",
+                phase: "voting",
+            }
+        );
+
+        let phase: String = sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read campaign phase");
+        assert_eq!(phase, "voting");
+
+        let deactivated: Option<chrono::DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT deactivated_at FROM invitations WHERE campaign_id = $1 AND slot_number = 4",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read unused invitation state");
+        assert!(deactivated.is_some());
+
+        let active_submitted_sessions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth_sessions \
+             WHERE campaign_id = $1 AND participant_number BETWEEN 1 AND 3 AND revoked_at IS NULL",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count submitted participant sessions");
+        assert_eq!(active_submitted_sessions, 3);
+
+        let revoked_unused_sessions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth_sessions \
+             WHERE campaign_id = $1 AND participant_number = 4 AND revoked_at IS NOT NULL",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count revoked unused participant sessions");
+        assert_eq!(revoked_unused_sessions, 1);
+
+        let event: (String, serde_json::Value, Option<chrono::DateTime<Utc>>) = sqlx::query_as(
+            "SELECT event_type, payload, dispatched_at FROM event_outbox \
+                 WHERE campaign_id = $1 AND event_type = 'phase_changed'",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read phase changed outbox event");
+        assert_eq!(event.0, "phase_changed");
+        assert_eq!(event.1, serde_json::json!({"phase": "voting"}));
+        assert!(event.2.is_none(), "dispatcher owns post-commit delivery");
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn insufficient_greetings_leave_campaign_and_outbox_unchanged() {
+        let pool = test_pool().await;
+        let (campaign_id, _) = phase_fixture(&pool, 2).await;
+        let store = PgStore::new(pool.clone());
+
+        let outcome = store
+            .advance_campaign_phase(&campaign_id, "writing")
+            .await
+            .expect("evaluate insufficient phase advance");
+        assert_eq!(
+            outcome,
+            AdvanceCampaignPhaseOutcome::Rejected(PhaseAdvanceError::NotEnoughGreetings {
+                required: 3,
+                actual: 2,
+            })
+        );
+
+        let phase: String = sqlx::query_scalar("SELECT phase FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read unchanged campaign phase");
+        assert_eq!(phase, "writing");
+
+        let deactivated: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM invitations WHERE campaign_id = $1 AND deactivated_at IS NOT NULL",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count deactivated invitations");
+        assert_eq!(deactivated, 0);
+
+        let events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM event_outbox WHERE campaign_id = $1 AND event_type = 'phase_changed'",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count phase events");
+        assert_eq!(events, 0);
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn concurrent_phase_advance_commits_only_one_transition_and_event() {
+        let pool = test_pool().await;
+        let (campaign_id, _) = phase_fixture(&pool, 3).await;
+        let store = PgStore::new(pool.clone());
+
+        let (first, second) = tokio::join!(
+            store.advance_campaign_phase(&campaign_id, "writing"),
+            store.advance_campaign_phase(&campaign_id, "writing"),
+        );
+        let outcomes = [
+            first.expect("first concurrent phase advance"),
+            second.expect("second concurrent phase advance"),
+        ];
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| matches!(outcome, AdvanceCampaignPhaseOutcome::Advanced { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| matches!(
+                    outcome,
+                    AdvanceCampaignPhaseOutcome::Rejected(PhaseAdvanceError::PhaseMismatch)
+                ))
+                .count(),
+            1
+        );
+
+        let events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM event_outbox WHERE campaign_id = $1 AND event_type = 'phase_changed'",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count concurrent phase events");
+        assert_eq!(events, 1);
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
     }
 }
