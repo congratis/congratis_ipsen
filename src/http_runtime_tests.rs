@@ -161,6 +161,23 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .expect("CSRF token in exchange response")
         .to_owned();
 
+    let participant_cannot_read_moderator_links = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/admin/campaigns/{campaign_id}/links"))
+                .header(header::COOKIE, &cookies)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        participant_cannot_read_moderator_links.status(),
+        StatusCode::FORBIDDEN,
+        "participant sessions must never access the moderator-only links projection"
+    );
+
     let me = router
         .clone()
         .oneshot(
