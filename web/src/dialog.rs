@@ -223,7 +223,7 @@ mod keyboard_layer_tests {
     use crate::state::ActiveDialog;
 
     #[test]
-    fn greeting_layer_has_priority_over_submission() {
+    fn active_greeting_maps_to_greeting_layer() {
         assert_eq!(
             modal_layer(Some(ActiveDialog::Greeting(7))),
             Some(Layer::Greeting)
@@ -231,12 +231,12 @@ mod keyboard_layer_tests {
     }
 
     #[test]
-    fn submission_layer_is_selected_when_greeting_is_absent() {
+    fn active_submission_maps_to_submission_layer() {
         assert_eq!(modal_layer(Some(ActiveDialog::Submission)), Some(Layer::Submission));
     }
 
     #[test]
-    fn no_modal_layer_is_selected_when_both_are_absent() {
+    fn presentation_is_handled_as_its_own_keyboard_layer() {
         assert_eq!(modal_layer(None), None);
         assert_eq!(modal_layer(Some(ActiveDialog::Presentation)), None);
     }
