@@ -84,7 +84,7 @@ pub(crate) fn admin_dialog_signal(
         .signal_cloned()
         .map(move |active| active == Some(ActiveDialog::Admin(id.clone())))
         .dedupe()
-        .map(move |open| open.then(|| build()))
+        .map(move |open| open.then(&build))
 }
 
 /// Нативное событие `close` у `<dialog>`: в Dominator для него нет готового типа.
