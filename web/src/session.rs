@@ -140,11 +140,16 @@ async fn exchange_invitation(token: String) -> Result<User, ApiError> {
     post_json::<User>("/api/auth/participant/exchange", &body, None).await
 }
 
-async fn accept_invitation_session(state: AppState, user: User) {
+fn accept_invitation_session(state: AppState, user: User) {
     reset_session_state(&state);
     restore_draft(&state, &user.subject_id);
     state.user.set(Some(user.clone()));
-    load_session_data(state, &user).await;
+
+    // Authentication is complete once the exchanged user is installed. Do not keep
+    // the invitation route in its loading state while campaign/feed requests settle.
+    spawn_local(async move {
+        load_session_data(state, &user).await;
+    });
 }
 
 pub(crate) fn begin_invitation(state: AppState, token: String) {
@@ -168,7 +173,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         match result {
             Ok(user) => {
                 trace("exchange ok");
-                accept_invitation_session(state.clone(), user).await;
+                accept_invitation_session(state.clone(), user);
                 trace("invitation session accepted");
             }
             Err(error) => {
