@@ -3,10 +3,13 @@
 use super::leaderboard::leaderboard;
 use crate::models::GreetingItemState;
 use crate::prelude::*;
-use crate::presentation::{is_paused, now, position, position_numbers, remaining, resolve, resolve_numbers, Cursor, SLIDE_MS};
+use crate::presentation::{is_paused, now, position_numbers, remaining, resolve_numbers, Cursor, SLIDE_MS};
+#[cfg(test)]
+use crate::presentation::{position, resolve};
 use crate::state::AppState;
 use crate::styles;
 
+#[cfg(test)]
 pub(super) enum Slide<'a> {
     Greeting(&'a Greeting),
     Empty,
@@ -14,6 +17,7 @@ pub(super) enum Slide<'a> {
 }
 
 /// Что показывать на слайде с заданной стабильной идентичностью.
+#[cfg(test)]
 pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_> {
     let cursor = resolve(greetings, cursor);
 
@@ -29,6 +33,7 @@ pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_>
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(test)]
 pub(super) struct SlideKey {
     heading: String,
     message: String,
@@ -36,6 +41,7 @@ pub(super) struct SlideKey {
 }
 
 /// Key excludes like fields so optimistic likes never rebuild slide content.
+#[cfg(test)]
 pub(super) fn slide_key(greetings: &[Greeting], cursor: Cursor) -> SlideKey {
     match slide_content(greetings, cursor) {
         Slide::Greeting(greeting) => SlideKey {
@@ -64,6 +70,7 @@ pub(super) fn slide_key(greetings: &[Greeting], cursor: Cursor) -> SlideKey {
 }
 
 /// Позиция и размер прогресса вычисляются из текущего списка, а не снимка слайда.
+#[cfg(test)]
 fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
     (
         position(greetings, resolve(greetings, cursor)),
@@ -71,6 +78,7 @@ fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
     )
 }
 
+#[cfg(test)]
 fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
     let (index, count) = progress_position(greetings, cursor);
     match slide_content(greetings, cursor) {
