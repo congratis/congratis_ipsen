@@ -47,8 +47,9 @@ pub(crate) async fn restore_session(
     // immediately; campaign/feed/SSE initialization must not keep the app on
     // its startup loading screen.
     state.user.set(Some(user.clone()));
+    let state = state.clone();
     spawn_local(async move {
-        load_session_data(state.clone(), &user).await;
+        load_session_data(state, &user).await;
     });
     Ok(())
 }
