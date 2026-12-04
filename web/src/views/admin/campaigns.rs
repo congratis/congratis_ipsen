@@ -324,7 +324,7 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
     let campaign_id = campaign.id.clone();
     let campaign_for_manage = campaign.clone();
     let campaign_online_count = map_ref! {
-        let presence = state.admin.presence.campaign_online.signal_map().key_cloned(campaign.id.clone()),
+        let presence = state.admin.presence.campaign_online.signal_map_cloned().key_cloned(campaign.id.clone()),
         let initial = campaign.online_count.signal() =>
             presence.unwrap_or(*initial)
     };
@@ -337,7 +337,12 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
     let progress = map_ref! {
         let submitted = campaign.submitted_count.signal(),
         let participants = campaign.participant_count.signal() =>
-            submitted.saturating_mul(100).checked_div(participants).unwrap_or(0).min(100)
+            submitted.saturating_mul(100).checked_div(*participants).unwrap_or(0).min(100)
+    };
+    let progress_width = map_ref! {
+        let submitted = campaign.submitted_count.signal(),
+        let participants = campaign.participant_count.signal() =>
+            format!("{}%", submitted.saturating_mul(100).checked_div(*participants).unwrap_or(0).min(100))
     };
     html!("article", {
         .class(styles::adm_item())
@@ -370,7 +375,7 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
             .attr("aria-valuemax", "100")
             .child(html!("span", {
                 .class(styles::adm_progress_fill())
-                .style_signal("width", progress.clone().map(|value| format!("{value}%")))
+                .style_signal("width", progress_width)
             }))
         }))
         .child(html!("small", {
