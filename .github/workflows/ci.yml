@@ -115,6 +115,8 @@ jobs:
         with:
           workspaces: |
             web -> web/target
+      - name: Regenerate frontend lockfile
+        run: cargo generate-lockfile --manifest-path web/Cargo.toml
       - name: Compile Dominator frontend
         run: cargo check --manifest-path web/Cargo.toml --locked --target wasm32-unknown-unknown
       - name: Run frontend unit tests
@@ -143,6 +145,13 @@ jobs:
         env:
           CI: "true"
         run: npx playwright test --workers=1
+      - name: Preserve generated frontend lockfile for reconciliation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-lock-${{ github.run_id }}
+          path: web/Cargo.lock
+          if-no-files-found: error
 
   rust:
     name: Rust · Check, Clippy, tests and formatting
