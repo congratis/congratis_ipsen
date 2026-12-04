@@ -54,7 +54,6 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
 
 fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
     let number = greeting.ornament_number;
-    let limit = congratis_domain::voting_like_limit(state.greetings.lock_ref().len());
     let pending = state.pending_likes.clone();
     let enabled = map_ref! {
         let own = greeting.is_mine.signal(),
@@ -63,7 +62,11 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
         let in_flight = pending.signal_cloned().map(move |items| items.contains(&number)),
         let used = state.greetings.signal_vec_cloned()
             .filter_signal_cloned(|item| item.liked_by_me.signal())
-            .len() => !*own && *can_like && (*liked || *used < limit) && !*in_flight
+            .len(),
+        let total = state.greetings.signal_vec_cloned().len() => {
+            let limit = congratis_domain::voting_like_limit(*total);
+            !*own && *can_like && (*liked || *used < limit) && !*in_flight
+        }
     };
     html!("article", {
         .class(styles::feed_card())
@@ -82,8 +85,8 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
             .attr("data-testid", "voting-like")
             .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| if liked { "Убрать лайк" } else { "Поставить лайк" }))
             .attr_signal("aria-pressed", greeting.liked_by_me.signal().map(|liked| if liked { "true" } else { "false" }))
-            .attr_signal("title", enabled.clone().map(|enabled| if enabled { "Нравится" } else { "Лимит лайков исчерпан" }))
-            .prop_signal("disabled", enabled.clone().map(|enabled| !enabled))
+            .attr("title", "Нравится")
+            .prop_signal("disabled", enabled.map(|enabled| !enabled))
             .class(styles::feed_like_button())
             .child(html!("span", {
                 .class(styles::feed_like_icon())
