@@ -453,14 +453,14 @@ impl ParticipantFilter {
     }
 }
 
-fn count_matching(items: &[(Participant, Status)], filter: ParticipantFilter) -> usize {
+fn count_matching(items: &[Status], filter: ParticipantFilter) -> usize {
     items
         .iter()
-        .filter(|(_, participant_status)| filter.matches(*participant_status))
+        .filter(|participant_status| filter.matches(**participant_status))
         .count()
 }
 
-fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[(Participant, Status)]) -> Dom {
+fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[Status]) -> Dom {
     choice_group_with_label(
         "Фильтр участников",
         &FILTERS,
@@ -518,20 +518,21 @@ pub(crate) fn participants_table(state: AppState, campaign_id: Rc<str>) -> Dom {
     html!("section", {
         // These controls are derived from the live keyed collection, not a DTO
         // snapshot captured when the table was first built.
-        .child_signal(state.admin.campaign_participants.signal_vec_cloned().to_signal_cloned().map(
-            clone!(state, filter_state => move |rows| {
-                let participants = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
-                let initial = participants.iter().map(|participant| {
-                    let participant_status = status(participant);
-                    (participant.clone(), participant_status)
-                }).collect::<Vec<_>>();
-                let show_reminder = participants.iter().all(|item| !item.submitted);
-                Some(html!("div", {
-                    .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state)))
-                    .child(filter_bar(&filter_state, &initial))
+        .child_signal(
+            state
+                .admin
+                .campaign_participants
+                .signal_vec_cloned()
+                .map_signal(|participant| participant_status_signal(&participant))
+                .to_signal_cloned()
+                .map(clone!(state, filter_state => move |statuses| {
+                    let show_reminder = statuses.iter().all(|status| *status != Status::Submitted);
+                    Some(html!("div", {
+                        .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state)))
+                        .child(filter_bar(&filter_state, &statuses))
+                    }))
                 }))
-            })
-        ))
+        )
         .child(table_shell(
             "Участники кампании",
             table_head(),
@@ -555,12 +556,17 @@ pub(crate) fn participants_table(state: AppState, campaign_id: Rc<str>) -> Dom {
         .child(html!("p", {
             .class(styles::adm_table_foot())
             .text_signal(map_ref! {
-                let rows = state.admin.campaign_participants.signal_vec_cloned().to_signal_cloned(),
+                let statuses = state
+                    .admin
+                    .campaign_participants
+                    .signal_vec_cloned()
+                    .map_signal(|participant| participant_status_signal(&participant))
+                    .to_signal_cloned(),
                 let active_filter = filter.signal() => {
-                    let total = rows.len();
-                    let visible = rows
+                    let total = statuses.len();
+                    let visible = statuses
                         .iter()
-                        .filter(|row| active_filter.matches(status(&row.to_api())))
+                        .filter(|status| active_filter.matches(**status))
                         .count();
                     format!(
                         "Показано {visible} из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
