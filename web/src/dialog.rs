@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use crate::presentation::{exit_presentation, key_action, KeyAction, Layer};
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 
 pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
     let Some(button) = event
@@ -24,7 +24,7 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     // Wait for the closing dialog to be removed and for a newly opened
     // successor dialog to acquire the top layer before restoring focus.
     crate::browser::after_frames(2, move || {
-        if crate::browser::document_query_selector("dialog[open]").is_some() {
+        if current.active_dialog.get().is_some() {
             return;
         }
         let restored = if crate::browser::document_contains(element.as_ref()) {
@@ -63,9 +63,11 @@ pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
     restore_dialog_focus(state);
 }
 
-/// Закрывает форму поздравления: узел удалит `child_signal`, фокус вернётся на кнопку-источник.
+/// Закрывает активную форму и инвалидирует незавершённое чтение файла.
 pub(crate) fn close_submission(state: &AppState) {
-    state.submission.open.set_neq(false);
+    if state.active_dialog.get() == Some(ActiveDialog::Submission) {
+        state.active_dialog.set(None);
+    }
     state.submission.avatar_read_revision.set(state.submission.avatar_read_revision.get().wrapping_add(1));
     state.submission.notice.set(String::new());
     state.submission_notice_revision.set(state.submission_notice_revision.get().wrapping_add(1));
@@ -88,14 +90,6 @@ pub(crate) fn mount_modal(element: HtmlElement) {
     if let Ok(dialog) = element.dyn_into::<web_sys::HtmlDialogElement>() {
         show_and_focus(&dialog);
     }
-}
-
-fn focus_first_dialog_control(dialog_id: String) {
-    let Some(dialog) = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(&dialog_id)
-    else {
-        return;
-    };
-    show_and_focus(&dialog);
 }
 
 /// Показывает диалог модально и фокусирует первый контрол.
@@ -125,14 +119,6 @@ fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
         let _ = dialog.focus();
     }
 }
-/// Открывает модально и фокусирует первый контрол диалога после обновления DOM.
-pub(crate) fn open_dialog(dialog_id: impl Into<String>) {
-    let dialog_id = dialog_id.into();
-    // child_signal replaces the dialog node asynchronously; wait two frames so
-    // focus/showModal run against the final node, not the node being removed.
-    crate::browser::after_frames(2, move || focus_first_dialog_control(dialog_id));
-}
-
 static DIALOG_FOCUSABLE_SELECTOR: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true']):not([inert]):not([hidden] *):not([aria-hidden='true'] *):not([inert] *)";
 
@@ -215,7 +201,7 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
     }
     match action {
         KeyAction::CloseGreeting => {
-            state.selected.set(None);
+            state.active_dialog.set(None);
             restore_dialog_focus(state);
         }
         KeyAction::CloseSubmission => {
@@ -319,8 +305,8 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
             }
             let key = event.key();
             let layer = modal_layer(
-                state.selected.get_cloned().is_some(),
-                state.submission.open.get(),
+                matches!(state.active_dialog.get(), Some(ActiveDialog::Greeting(_))),
+                state.active_dialog.get() == Some(ActiveDialog::Submission),
             );
 
             let layer = layer.or_else(|| {
