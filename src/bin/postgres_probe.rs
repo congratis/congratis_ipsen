@@ -1082,7 +1082,9 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
 async fn verify_representative_query_plans(pool: &sqlx::PgPool) -> Result<()> {
     // Verify index usability independently of the tiny fixture's row counts.
     let mut tx = pool.begin().await?;
-    sqlx::query("SET LOCAL enable_seqscan = off").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await?;
     let cases = [
         ("campaign invitation lookup", "EXPLAIN (FORMAT JSON) SELECT slot_number FROM invitations WHERE campaign_id = 'legacy-default' AND slot_number = 1", "invitations_pkey"),
         ("campaign greeting lookup", "EXPLAIN (FORMAT JSON) SELECT slot_number FROM greetings WHERE campaign_id = 'legacy-default' AND slot_number = 1", "greetings_pkey"),
@@ -1090,22 +1092,36 @@ async fn verify_representative_query_plans(pool: &sqlx::PgPool) -> Result<()> {
         ("pending outbox polling", "EXPLAIN (FORMAT JSON) SELECT id FROM event_outbox WHERE dispatched_at IS NULL ORDER BY id LIMIT 100", "event_outbox_pending_idx"),
     ];
     for (label, statement, expected_index) in cases {
-        let plan: serde_json::Value = sqlx::query_scalar(statement).fetch_one(&mut *tx).await
+        let plan: serde_json::Value = sqlx::query_scalar(statement)
+            .fetch_one(&mut *tx)
+            .await
             .with_context(|| format!("explaining {label}"))?;
         let mut stack = vec![&plan];
         let mut found = false;
         while let Some(node) = stack.pop() {
-            if node.get("Index Name").and_then(serde_json::Value::as_str) == Some(expected_index) { found = true; break; }
-            if let Some(root_plan) = node.get("Plan") { stack.push(root_plan); }
-            if let Some(children) = node.as_array() { stack.extend(children.iter()); }
-            if let Some(children) = node.get("Plans").and_then(serde_json::Value::as_array) { stack.extend(children.iter()); }
+            if node.get("Index Name").and_then(serde_json::Value::as_str)
+                == Some(expected_index)
+            {
+                found = true;
+                break;
+            }
+            if let Some(root_plan) = node.get("Plan") {
+                stack.push(root_plan);
+            }
+            if let Some(children) = node.as_array() {
+                stack.extend(children.iter());
+            }
+            if let Some(children) = node.get("Plans").and_then(serde_json::Value::as_array) {
+                stack.extend(children.iter());
+            }
         }
-        if !found { bail!("{label} did not use index {expected_index}: {plan}"); }
+        if !found {
+            bail!("{label} did not use index {expected_index}: {plan}");
+        }
     }
     tx.rollback().await?;
     Ok(())
 }
-
 #[tokio::main]
 async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
