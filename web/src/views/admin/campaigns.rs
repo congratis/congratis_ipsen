@@ -3,7 +3,7 @@
 use crate::api::admin as admin_api;
 use crate::browser::invite_url;
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::dialog::{close_dialog, open_dialog, remember_dialog_trigger};
+use crate::dialog::{admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger};
 use crate::models::{CampaignAdminItem, CampaignItemState, CampaignStats, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
@@ -72,15 +72,15 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
             .class(styles::adm_new_campaign_button())
             .attr("type", "button")
             .text("+ Новая кампания")
-            .event(clone!(state => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog("admin-create-campaign-dialog"); }))
+            .event(clone!(state => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_admin_dialog(&state, "admin-create-campaign-dialog"); }))
         }))
-        .child(modal(
+        .child_signal(admin_dialog_signal(&state, "admin-create-campaign-dialog", clone!(state, name_error => move || modal(
             ModalCfg {
                 id: "admin-create-campaign-dialog",
                 title_id: "admin-create-campaign-title",
                 close_label: Some("Закрыть создание кампании"),
                 on_close: Some(Box::new(clone!(state => move || {
-                    close_dialog(&state, "admin-create-campaign-dialog");
+                    close_admin_dialog(&state, "admin-create-campaign-dialog");
                 }))),
                 block_escape: false,
             },
@@ -148,7 +148,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                         .class(styles::adm_item_button())
                         .attr("type", "button")
                         .text("Отмена")
-                        .event(clone!(state => move |_: events::Click| close_dialog(&state, "admin-create-campaign-dialog")))
+                        .event(clone!(state => move |_: events::Click| close_admin_dialog(&state, "admin-create-campaign-dialog")))
                     }))
                     .child(html!("button", {
                         .class(styles::primary())
@@ -173,16 +173,16 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                                     url: invite_url(&invitation.token),
                                 }).collect();
                                 current.admin.invite_urls.set(links);
-                                open_dialog("admin-links-dialog");
+                                open_admin_dialog(&current, "admin-links-dialog");
                                 current.admin.campaign_form.campaign_name.set(String::new());
                                 load_campaigns(current.clone()).await;
-                                close_dialog(&current, "admin-create-campaign-dialog");
+                                close_admin_dialog(&current, "admin-create-campaign-dialog");
                                 Ok(Some(format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name)))
                             });
                         }))
                     }))
                 }))
-            })))
+            })))))
     })
 }
 
