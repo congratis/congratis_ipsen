@@ -540,7 +540,7 @@ pub(crate) fn participants_table(
                     .children_signal_vec(
                         state.admin.campaign_participants.signal_vec_cloned()
                             .filter_signal_cloned(clone!(filter => move |participant| {
-                                let participant_status = participant_status_signal(&participant);
+                                let participant_status = participant_status_signal(participant);
                                 map_ref! {
                                     let status = participant_status,
                                     let active = filter.signal() => active.matches(*status)
