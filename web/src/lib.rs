@@ -24,8 +24,8 @@ mod views;
 use crate::app::{render, watch_routes};
 use crate::dialog::install_dialog_keyboard_handler;
 use crate::prelude::*;
-use crate::session::restore_session;
 use crate::realtime::presence::watch_presence_events;
+use crate::session::restore_session;
 use crate::state::AppState;
 use crate::util::set_note;
 

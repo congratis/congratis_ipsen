@@ -4,8 +4,8 @@ pub(crate) mod presence;
 pub(crate) mod sse;
 
 use crate::prelude::Mutable;
-use std::cell::RefCell;
 use gloo_timers::callback::Timeout;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Состояние соединений и ограничителей активности, изолированное от доменного AppState.

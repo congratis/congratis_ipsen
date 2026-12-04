@@ -30,7 +30,11 @@ fn disconnect_presence_socket(state: &AppState) {
 
 pub(crate) fn disconnect_presence_events(state: &AppState) {
     // Dropping Timeout cancels a pending retry instead of leaving a detached timer alive.
-    state.realtime.presence_reconnect_timeout.borrow_mut().take();
+    state
+        .realtime
+        .presence_reconnect_timeout
+        .borrow_mut()
+        .take();
     *state.realtime.presence_retry_delay_ms.borrow_mut() = INITIAL_RECONNECT_DELAY_MS;
     disconnect_presence_socket(state);
 }
@@ -51,7 +55,11 @@ fn schedule_presence_reconnect(state: AppState) {
 
     let retry_state = state.clone();
     let timeout = Timeout::new(delay, move || {
-        retry_state.realtime.presence_reconnect_timeout.borrow_mut().take();
+        retry_state
+            .realtime
+            .presence_reconnect_timeout
+            .borrow_mut()
+            .take();
         if retry_state.user.lock_ref().is_some() {
             connect_presence_events(retry_state);
         }
@@ -61,18 +69,22 @@ fn schedule_presence_reconnect(state: AppState) {
 
 /// One lifetime-bound watcher owns the connection: logout/session reset cancels retries.
 pub(crate) fn watch_presence_events(state: AppState) {
-    spawn_local(state.user.signal_ref(|user| user.is_some()).dedupe().for_each(
-        move |authenticated| {
-            let state = state.clone();
-            async move {
-                if authenticated {
-                    connect_presence_events(state);
-                } else {
-                    disconnect_presence_events(&state);
+    spawn_local(
+        state
+            .user
+            .signal_ref(|user| user.is_some())
+            .dedupe()
+            .for_each(move |authenticated| {
+                let state = state.clone();
+                async move {
+                    if authenticated {
+                        connect_presence_events(state);
+                    } else {
+                        disconnect_presence_events(&state);
+                    }
                 }
-            }
-        },
-    ));
+            }),
+    );
 }
 
 fn apply_presence_update(state: &AppState, message: PresenceMsg) {
@@ -127,8 +139,7 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
 #[cfg(test)]
 mod tests {
     use super::{
-        next_presence_retry_delay, PresenceMsg, INITIAL_RECONNECT_DELAY_MS,
-        MAX_RECONNECT_DELAY_MS,
+        next_presence_retry_delay, PresenceMsg, INITIAL_RECONNECT_DELAY_MS, MAX_RECONNECT_DELAY_MS,
     };
 
     #[test]
@@ -136,7 +147,10 @@ mod tests {
         assert_eq!(next_presence_retry_delay(INITIAL_RECONNECT_DELAY_MS), 5_000);
         assert_eq!(next_presence_retry_delay(5_000), 10_000);
         assert_eq!(next_presence_retry_delay(30_000), MAX_RECONNECT_DELAY_MS);
-        assert_eq!(next_presence_retry_delay(MAX_RECONNECT_DELAY_MS), MAX_RECONNECT_DELAY_MS);
+        assert_eq!(
+            next_presence_retry_delay(MAX_RECONNECT_DELAY_MS),
+            MAX_RECONNECT_DELAY_MS
+        );
     }
 
     #[test]
