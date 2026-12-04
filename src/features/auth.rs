@@ -77,7 +77,7 @@ pub(crate) async fn rate_limit_admin_login(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(address)| address.ip());
-    let client_ip = proxy_ip.or(peer_ip).unwrap_or(IpAddr::UNSPECIFIED);
+    let client_ip = proxy_ip.or(peer_ip).unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
     let now = Instant::now();
     let mut attempts_by_ip = state.admin_login_attempts.lock().await;
     attempts_by_ip.retain(|_, attempts| {
@@ -333,7 +333,7 @@ pub(crate) async fn admin_login(
             "Неверный логин или пароль",
         ));
     }
-    let (session, csrf) = new_admin_session(&state, username.clone(), ADMIN_TTL).await?;
+    let (session, csrf) = new_admin_session(&state, state.config.admin_username.clone(), ADMIN_TTL).await?;
     let mut response = (
         StatusCode::OK,
         Json(MeResponse {
