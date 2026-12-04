@@ -6,7 +6,7 @@
 
 use crate::api::admin::{self as admin_api, AdvanceError};
 use crate::data::{load_campaign_participants, load_campaigns};
-use crate::dialog::{close_dialog, open_dialog, remember_dialog_trigger};
+use crate::dialog::{admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger};
 use crate::models::CampaignAdminItem;
 use crate::prelude::*;
 use crate::state::{AppState, PhaseNotice, PhaseNoticeKind};
@@ -142,7 +142,7 @@ fn advance(state: &AppState, campaign: &CampaignAdminItem, dialog_id: Option<Str
         let result = admin_api::advance_phase(&id, expected, &csrf).await;
         finished.set(true);
         if let Some(dialog_id) = &dialog_id {
-            close_dialog(&state, dialog_id);
+            close_admin_dialog(&state, dialog_id);
         }
         let refresh = match &result {
             Ok(done) => {
@@ -332,12 +332,12 @@ fn voting_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
                 .event(clone!(state, dialog_id => move |event: events::Click| {
                     if state.admin.phase_busy.lock_ref().is_some() { return; }
                     remember_dialog_trigger(&state, &event);
-                    open_dialog(dialog_id.clone());
+                    open_admin_dialog(&state, dialog_id.clone());
                 }))
             }))
             .child(html!("span", {.class(styles::ph_hint()).text("Потребуется подтверждение")}))
         }))
-        .child(confirm_dialog(state, campaign, &dialog_id, &title_id))
+        .child_signal(admin_dialog_signal(state, dialog_id.clone(), clone!(state, campaign, dialog_id, title_id => move || confirm_dialog(&state, &campaign, &dialog_id, &title_id))))
     })
 }
 
@@ -350,7 +350,7 @@ fn confirm_dialog(
     let dialog_owned = dialog_id.to_owned();
     let cancel = clone!(state, dialog_owned => move || {
         if state.admin.phase_busy.lock_ref().is_none() {
-            close_dialog(&state, &dialog_owned);
+            close_admin_dialog(&state, &dialog_owned);
         }
     });
     modal(
