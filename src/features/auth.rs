@@ -1,7 +1,7 @@
 use crate::shared::crypto::{digest, random_secret};
 use crate::{shared::errors::internal, ApiError, AppState};
 use argon2::{
-    password_hash::{PasswordHash, PasswordVerifier},
+    password_hash::PasswordVerifier,
     Argon2,
 };
 use axum::{
@@ -14,7 +14,6 @@ use christmas_greetings::postgres::store::{AuthSession, NewAdminSession, NewPart
 use congratis_api_types::auth::{MeResponse, Role};
 use congratis_domain::is_valid_secret as domain_is_valid_secret;
 use serde::Deserialize;
-use std::env;
 
 const SESSION_COOKIE: &str = "congratis_session";
 const CSRF_COOKIE: &str = "congratis_csrf";
@@ -45,7 +44,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         })
 }
 fn secure_suffix(state: &AppState) -> &'static str {
-    if state.cookie_secure {
+    if state.config.cookie_secure {
         "; Secure"
     } else {
         ""
@@ -231,22 +230,16 @@ pub(crate) async fn admin_login(
     State(state): State<AppState>,
     Json(payload): Json<AdminLogin>,
 ) -> Result<Response, ApiError> {
-    let username = env::var("ADMIN_USERNAME").unwrap_or_default();
-    let encoded_hash = env::var("ADMIN_PASSWORD_HASH").unwrap_or_default();
-    if username.is_empty() || encoded_hash.is_empty() || payload.username != username {
+    let username = &state.config.admin_username;
+    if payload.username != *username {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Неверный логин или пароль",
         ));
     }
-    let parsed = PasswordHash::new(&encoded_hash).map_err(|_| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Некорректная конфигурация пароля администратора",
-        )
-    })?;
+    let parsed = &state.config.admin_password_hash;
     if Argon2::default()
-        .verify_password(payload.password.as_bytes(), &parsed)
+        .verify_password(payload.password.as_bytes(), parsed)
         .is_err()
     {
         return Err(ApiError::new(
@@ -254,7 +247,7 @@ pub(crate) async fn admin_login(
             "Неверный логин или пароль",
         ));
     }
-    let (session, csrf) = new_admin_session(&state, username, ADMIN_TTL).await?;
+    let (session, csrf) = new_admin_session(&state, username.clone(), ADMIN_TTL).await?;
     let mut response = (
         StatusCode::OK,
         Json(MeResponse {
