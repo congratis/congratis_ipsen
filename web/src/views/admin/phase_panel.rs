@@ -488,4 +488,3 @@ mod tests {
         assert_eq!(step_kind(Presentation, Presentation), "done");
     }
 }
-
