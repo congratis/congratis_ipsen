@@ -3,6 +3,7 @@
 use crate::prelude::*;
 use crate::presentation::{exit_presentation, key_action, KeyAction, Layer};
 use crate::state::{ActiveDialog, AppState};
+use futures_signals::signal::Signal;
 
 pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
     let Some(button) = event
