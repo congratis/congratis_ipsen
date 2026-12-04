@@ -55,7 +55,7 @@ impl PresentationState {
             let active = active_dialog.signal_cloned().map(|dialog| matches!(dialog, Some(ActiveDialog::Presentation))),
             let playback = playback.signal(),
             let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
-                current_ornament_numbers(*active, playback.cursor, &greetings)
+                current_ornament_numbers(*active, playback.cursor, greetings)
         }
         .dedupe()
     }
