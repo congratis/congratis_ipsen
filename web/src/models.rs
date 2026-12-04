@@ -27,6 +27,42 @@ pub(crate) struct CampaignStats {
     pub(crate) activated: usize,
 }
 
+/// Live aggregate over participant row state, including in-place row mutations.
+pub(crate) fn campaign_stats_signal(
+    participants: &MutableVec<ParticipantItemState>,
+) -> impl futures_signals::signal::Signal<Item = CampaignStats> + 'static {
+    participants
+        .signal_vec_cloned()
+        .map_signal(|participant| {
+            let submitted = participant.submitted.clone();
+            let avatar = participant.avatar_filename.clone();
+            let likes = participant.like_count.clone();
+            let activated = participant.activated.clone();
+            map_ref! {
+                let submitted = submitted.signal(),
+                let avatar = avatar.signal_cloned(),
+                let likes = likes.signal(),
+                let activated = activated.signal() =>
+                    (
+                        *submitted as usize,
+                        avatar.is_some() as usize,
+                        *likes,
+                        *activated as usize,
+                    )
+            }
+        })
+        .to_signal_cloned()
+        .map(|items| {
+            items.iter().fold(CampaignStats::default(), |mut stats, item| {
+                stats.greetings += item.0;
+                stats.photos += item.1;
+                stats.likes += item.2;
+                stats.activated += item.3;
+                stats
+            })
+        })
+}
+
 impl From<&[Participant]> for CampaignStats {
     fn from(participants: &[Participant]) -> Self {
         participants
