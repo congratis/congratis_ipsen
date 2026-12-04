@@ -47,22 +47,6 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
 
 pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
 
-/// Закрывает нативный диалог и возвращает фокус.
-/// Узлом, созданным через `child_signal`, владеет Dominator: ручной `remove()`
-/// не вызывает `discard` его слушателей и футур (утечка) и ломает его собственный
-/// `remove_child` (NotFoundError). Такие диалоги закрываются сменой состояния,
-/// например `close_submission`. Эта функция — для статических диалогов.
-pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
-    if let Some(dialog) = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(dialog_id) {
-        if let Ok(dialog) = dialog.dyn_into::<web_sys::HtmlDialogElement>() {
-            if dialog.open() {
-                dialog.close();
-            }
-        }
-    }
-    restore_dialog_focus(state);
-}
-
 /// Закрывает активную форму и инвалидирует незавершённое чтение файла.
 pub(crate) fn close_submission(state: &AppState) {
     if state.active_dialog.get() == Some(ActiveDialog::Submission) {
@@ -207,9 +191,6 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
         KeyAction::CloseSubmission => {
             close_submission(state);
         }
-        KeyAction::CloseDialog(dialog_id) => {
-            close_dialog(state, &dialog_id);
-        }
         KeyAction::TrapFocus(dialog_id) => {
             trap_dialog_focus(event, &dialog_id);
         }
@@ -237,32 +218,32 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
 #[cfg(test)]
 mod keyboard_layer_tests {
     use super::modal_layer;
+    use crate::state::ActiveDialog;
     use crate::presentation::Layer;
 
     #[test]
     fn greeting_layer_has_priority_over_submission() {
-        assert_eq!(modal_layer(true, true), Some(Layer::Greeting));
+        assert_eq!(modal_layer(Some(ActiveDialog::Greeting(7))), Some(Layer::Greeting));
     }
 
     #[test]
     fn submission_layer_is_selected_when_greeting_is_absent() {
-        assert_eq!(modal_layer(false, true), Some(Layer::Submission));
+        assert_eq!(modal_layer(Some(ActiveDialog::Submission)), Some(Layer::Submission));
     }
 
     #[test]
     fn no_modal_layer_is_selected_when_both_are_absent() {
-        assert_eq!(modal_layer(false, false), None);
+        assert_eq!(modal_layer(None), None);
+        assert_eq!(modal_layer(Some(ActiveDialog::Presentation)), None);
     }
 }
 
-/// Определяет приоритетный модальный слой без обращения к DOM.
-fn modal_layer(has_selected_greeting: bool, submission_open: bool) -> Option<Layer> {
-    if has_selected_greeting {
-        Some(Layer::Greeting)
-    } else if submission_open {
-        Some(Layer::Submission)
-    } else {
-        None
+/// Определяет активный слой исключительно по состоянию приложения.
+fn modal_layer(active: Option<ActiveDialog>) -> Option<Layer> {
+    match active {
+        Some(ActiveDialog::Greeting(_)) => Some(Layer::Greeting),
+        Some(ActiveDialog::Submission) => Some(Layer::Submission),
+        Some(ActiveDialog::Presentation) | None => None,
     }
 }
 
@@ -304,18 +285,8 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 return;
             }
             let key = event.key();
-            let layer = modal_layer(
-                matches!(state.active_dialog.get(), Some(ActiveDialog::Greeting(_))),
-                state.active_dialog.get() == Some(ActiveDialog::Submission),
-            );
-
-            let layer = layer.or_else(|| {
-                crate::browser::document_query_selector("dialog[open]")
-                    .and_then(|dialog| dialog.dyn_into::<web_sys::HtmlDialogElement>().ok())
-                    .map(|dialog| dialog.id())
-                    .filter(|dialog_id| dialog_id != "presentation-dialog")
-                    .map(Layer::Dialog)
-            });
+            let active_dialog = state.active_dialog.get();
+            let layer = modal_layer(active_dialog);
 
             if let Some(layer) = layer {
                 if let Some(action) = key_action(layer, &key) {
@@ -324,7 +295,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 return;
             }
 
-            if state.presentation.active.get() {
+            if active_dialog == Some(ActiveDialog::Presentation) {
                 let editing = event
                     .target()
                     .and_then(|target| target.dyn_into::<Element>().ok())
