@@ -412,7 +412,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
             .attr("type", "search")
             .attr("placeholder", "Поиск кампании")
             .attr("aria-label", "Поиск кампании")
-            .prop("value", &search.get_cloned())
+            .prop_signal("value", search.signal_cloned())
             .event(clone!(search => move |event: events::Input| {
                 if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                     search.set(input.value());
