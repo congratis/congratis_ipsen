@@ -166,7 +166,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .uri("/api/me")
-                .header(header::COOKIE, &presentation_reentry_cookies)
+                .header(header::COOKIE, &cookies)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -420,6 +420,10 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     let reentry_cookies = cookie_header(&reentry);
     let reentry_body = response_json(reentry).await;
     assert_eq!(reentry_body["subject_id"], "1");
+    let reentry_csrf = reentry_body["csrf_token"]
+        .as_str()
+        .expect("voting re-entry CSRF token")
+        .to_owned();
 
     let old_device = router
         .clone()
@@ -517,8 +521,8 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
             Request::builder()
                 .method("POST")
                 .uri(format!("/api/greetings/{target_id}/like"))
-                .header(header::COOKIE, &presentation_reentry_cookies)
-                .header("x-csrf-token", &presentation_csrf)
+                .header(header::COOKIE, &reentry_cookies)
+                .header("x-csrf-token", &reentry_csrf)
                 .body(Body::empty())
                 .unwrap(),
         )
