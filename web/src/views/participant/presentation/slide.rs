@@ -140,7 +140,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             map_ref! {
                 let numbers = greetings.signal_vec_cloned().to_signal_cloned()
                     .map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()),
-                let playback = playback.signal() => progress_position_numbers(&numbers, playback.cursor)
+                let playback = playback.signal() => progress_position_numbers(numbers, playback.cursor)
             }
             .dedupe()
             .map(clone!(playback => move |(index, count)| {
@@ -231,7 +231,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 map_ref! {
                     let numbers = greetings.signal_vec_cloned().to_signal_cloned()
                         .map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()),
-                    let playback = playback.signal() => counter_text_numbers(&numbers, playback.cursor)
+                    let playback = playback.signal() => counter_text_numbers(numbers, playback.cursor)
                 }
                 .dedupe_cloned()
             })
