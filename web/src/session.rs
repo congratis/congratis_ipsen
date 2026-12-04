@@ -42,12 +42,14 @@ pub(crate) async fn restore_session(
     if user.role.is_participant() {
         restore_draft(state, &user.subject_id);
     }
-    load_session_data(state.clone(), &user).await;
 
-    // A newer exchange/restore invalidates this continuation and its session-data loads.
-    if still_free(state) {
-        state.user.set(Some(user));
-    }
+    // Authentication is established by /api/me. Render the authenticated route
+    // immediately; campaign/feed/SSE initialization must not keep the app on
+    // its startup loading screen.
+    state.user.set(Some(user.clone()));
+    spawn_local(async move {
+        load_session_data(state.clone(), &user).await;
+    });
     Ok(())
 }
 
