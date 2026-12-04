@@ -10,6 +10,16 @@ use crate::views::landing::{landing_screen, loading_screen};
 use crate::views::participant::participant_tree;
 
 pub(crate) fn watch_routes(state: AppState) {
+    // Process an invitation already present at startup before lib.rs starts restoring
+    // a cookie session. The signal watcher below is asynchronous, so relying on its
+    // first emission leaves a race in which restore_session can begin first.
+    let initial_url = web_sys::window()
+        .and_then(|window| window.location().href().ok())
+        .unwrap_or_default();
+    if let Route::Invitation(token) = Route::from_url(&initial_url) {
+        begin_invitation(state.clone(), token);
+    }
+
     let signal = map_ref! {
         let url = routing::url().signal_cloned(),
         let user = state.user.signal_cloned(),
