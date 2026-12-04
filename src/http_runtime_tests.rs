@@ -89,6 +89,8 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     let token_three_hash = crate::shared::crypto::digest(&token_three);
     let token_four = format!("{:0<64}", hex::encode(format!("{suffix}-4").as_bytes()));
     let token_four_hash = crate::shared::crypto::digest(&token_four);
+    let token_five = format!("{:0<64}", hex::encode(format!("{suffix}-5").as_bytes()));
+    let token_five_hash = crate::shared::crypto::digest(&token_five);
     let other_campaign_id = format!("pg4-http-other-{suffix}");
     sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
         .bind(&other_campaign_id)
@@ -97,15 +99,16 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .await
         .expect("create second isolated campaign");
     sqlx::query(
-        "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, 1, $2), ($1, 2, $3), ($1, 3, $4)",
+        "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, 1, $2), ($1, 2, $3), ($1, 3, $4), ($1, 4, $5)",
     )
     .bind(&campaign_id)
     .bind(&token_hash)
     .bind(&token_two_hash)
     .bind(&token_four_hash)
+    .bind(&token_five_hash)
     .execute(&pool)
     .await
-    .expect("create one-time invitations");
+    .expect("create reusable participant invitations");
 
     let router = app::build_router(store, &config)
         .await
@@ -387,11 +390,77 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .expect("third participant CSRF token")
         .to_owned();
 
+    let activated_at_before_reentry: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "SELECT activated_at FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read first activation timestamp");
+
     sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
         .bind(&campaign_id)
         .execute(&pool)
         .await
         .expect("advance isolated campaign to voting phase");
+
+    let reentry = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reentry.status(), StatusCode::OK);
+    let reentry_cookies = cookie_header(&reentry);
+    let reentry_body = response_json(reentry).await;
+    assert_eq!(reentry_body["subject_id"], "1");
+
+    let old_device = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/me")
+                .header(header::COOKIE, &cookies)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(old_device.status(), StatusCode::UNAUTHORIZED);
+    let old_device_body = response_json(old_device).await;
+    assert!(old_device_body["message"]
+        .as_str()
+        .unwrap()
+        .contains("Вы вошли с другого устройства"));
+
+    let unactivated_voting_exchange = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token_five}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unactivated_voting_exchange.status(), StatusCode::CONFLICT);
+
+    let activated_at_after_reentry: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "SELECT activated_at FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read activation timestamp after re-entry");
+    assert_eq!(activated_at_after_reentry, activated_at_before_reentry);
 
     let submit_during_voting = router
         .clone()
@@ -504,6 +573,46 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .execute(&pool)
         .await
         .expect("advance isolated campaign to presentation phase");
+
+    let presentation_reentry = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(presentation_reentry.status(), StatusCode::OK);
+    let old_voting_device = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/me")
+                .header(header::COOKIE, &reentry_cookies)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(old_voting_device.status(), StatusCode::UNAUTHORIZED);
+
+    let unactivated_presentation_exchange = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token_five}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unactivated_presentation_exchange.status(), StatusCode::CONFLICT);
 
     let like_during_presentation = router
         .clone()
