@@ -1,12 +1,23 @@
 //! Участник в фазе voting: анонимная лента и личный бюджет лайков.
 
 use crate::data::toggle_greeting_like;
+use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 
 pub(super) fn voting_panel(state: &AppState) -> Dom {
     let state = state.clone();
+    let budget = map_ref! {
+        let total = state.greetings.signal_vec_cloned().len(),
+        let used = state.greetings.signal_vec_cloned()
+            .filter_signal_cloned(|greeting| greeting.liked_by_me.signal())
+            .len() => {
+                let limit = congratis_domain::voting_like_limit(*total);
+                let used = (*used).min(limit);
+                format!("Использовано лайков: {used} из {limit}. Осталось: {}", limit.saturating_sub(used))
+            }
+    };
     html!("section", {
         .class(styles::feed_section())
         .attr("aria-label", "Анонимные поздравления")
@@ -23,76 +34,65 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
             .class(styles::lead())
             .text("Прочитайте поздравления команды и отметьте те, которые особенно понравились. Авторы останутся неизвестны до презентации.")
         }))
-        .child_signal(map_ref! {
-            let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()),
-            let pending = state.pending_likes.signal_cloned() => (greetings.clone(), pending.clone())
-        }.map(clone!(state => move |(items, pending)| {
-            let limit = congratis_domain::voting_like_limit(items.len());
-            let used = items.iter().filter(|item| item.liked_by_me).count();
-            let remaining = limit.saturating_sub(used);
-            let progress = format!("Использовано лайков: {used} из {limit}. Осталось: {remaining}");
-            Some(html!("div", {
-                .child(html!("p", {
-                    .class(styles::muted())
-                    .attr("data-testid", "voting-budget")
-                    .text(&progress)
-                }))
-                .apply_if(items.is_empty(), |builder| {
-                    builder.child(html!("p", {
-                        .class(styles::feed_empty())
-                        .text("Пока нет поздравлений для голосования.")
-                    }))
-                })
-                .apply_if(!items.is_empty(), |builder| {
-                    builder.child(html!("div", {
-                        .class(styles::feed_items())
-                        .children(items.into_iter().map(|greeting| {
-                            let is_own = greeting.is_mine;
-                            let liked = greeting.liked_by_me;
-                            let in_flight = pending.contains(&greeting.ornament_number);
-                            let can_add = greeting.can_like && used < limit;
-                            let enabled = !is_own && (liked || can_add) && !in_flight;
-                            let number = greeting.ornament_number;
-                            html!("article", {
-                                .class(styles::feed_card())
-                                .attr("data-testid", "voting-card")
-                                .attr("data-own", if is_own { "true" } else { "false" })
-                                .child(html!("div", {
-                                    .class(styles::feed_text())
-                                    .style("flex", "1")
-                                    .child(html!("span", {
-                                        .class(styles::feed_message())
-                                        .text(&greeting.message)
-                                    }))
-                                }))
-                                .apply_if(!is_own, |builder| {
-                                    builder.child(html!("button", {
-                                        .attr("type", "button")
-                                        .attr("data-testid", "voting-like")
-                                        .attr("aria-label", if liked { "Убрать лайк" } else { "Поставить лайк" })
-                                        .attr("aria-pressed", if liked { "true" } else { "false" })
-                                        .attr("title", if liked { "Убрать лайк" } else if used >= limit { "Лимит лайков исчерпан" } else { "Нравится" })
-                                        .apply_if(!enabled, |button| button.attr("disabled", ""))
-                                        .class(styles::feed_like_button())
-                                        .child(html!("span", {
-                                            .class(styles::feed_like_icon())
-                                            .text(if liked { "♥" } else { "♡" })
-                                        }))
-                                        .event(clone!(state => move |_: events::Click| {
-                                            if enabled {
-                                                let state = state.clone();
-                                                spawn_local(async move {
-                                                    toggle_greeting_like(state, number).await;
-                                                });
-                                            }
-                                        }))
-                                    }))
-                                })
-                            })
-                        }).collect::<Vec<_>>())
-                    }))
-                })
+        .child(html!("p", {
+            .class(styles::muted())
+            .attr("data-testid", "voting-budget")
+            .text_signal(budget)
+        }))
+        .child_signal(state.greetings.signal_vec_cloned().len().map(|count| {
+            (count == 0).then(|| html!("p", {
+                .class(styles::feed_empty())
+                .text("Пока нет поздравлений для голосования.")
             }))
-        })))
+        }))
+        .children_signal_vec(
+            state.greetings.signal_vec_cloned()
+                .map(clone!(state => move |greeting| voting_card(&state, greeting)))
+        )
+    })
+}
+
+fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
+    let number = greeting.ornament_number;
+    let limit = congratis_domain::voting_like_limit(state.greetings.lock_ref().len());
+    let pending = state.pending_likes.clone();
+    let enabled = map_ref! {
+        let own = greeting.is_mine.signal(),
+        let liked = greeting.liked_by_me.signal(),
+        let can_like = greeting.can_like.signal(),
+        let in_flight = pending.signal_cloned().map(move |items| items.contains(&number)),
+        let used = state.greetings.signal_vec_cloned()
+            .filter_signal_cloned(|item| item.liked_by_me.signal())
+            .len() => !*own && *can_like && (*liked || *used < limit) && !*in_flight
+    };
+    html!("article", {
+        .class(styles::feed_card())
+        .attr("data-testid", "voting-card")
+        .attr_signal("data-own", greeting.is_mine.signal().map(|own| if own { "true" } else { "false" }))
+        .child(html!("div", {
+            .class(styles::feed_text())
+            .style("flex", "1")
+            .child(html!("span", {
+                .class(styles::feed_message())
+                .text_signal(greeting.message.signal_cloned())
+            }))
+        }))
+        .child_signal(greeting.is_mine.signal().map(|own| (!own).then(|| html!("button", {
+            .attr("type", "button")
+            .attr("data-testid", "voting-like")
+            .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| if liked { "Убрать лайк" } else { "Поставить лайк" }))
+            .attr_signal("aria-pressed", greeting.liked_by_me.signal().map(|liked| if liked { "true" } else { "false" }))
+            .attr_signal("title", enabled.clone().map(|enabled| if enabled { "Нравится" } else { "Лимит лайков исчерпан" }))
+            .prop_signal("disabled", enabled.clone().map(|enabled| !enabled))
+            .class(styles::feed_like_button())
+            .child(html!("span", {
+                .class(styles::feed_like_icon())
+                .text_signal(greeting.liked_by_me.signal().map(|liked| if liked { "♥" } else { "♡" }))
+            }))
+            .event(clone!(state => move |_: events::Click| {
+                let state = state.clone();
+                spawn_local(async move { toggle_greeting_like(state, number).await; });
+            }))
+        }))))
     })
 }
