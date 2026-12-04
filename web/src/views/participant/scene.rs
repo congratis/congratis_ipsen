@@ -12,20 +12,22 @@ use crate::views::submission_form::show_form;
 
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let fallback_own = own_ornament(user);
-    let projection = state.greetings_projection.clone();
-    let own = state.greetings.signal_ref(move |items| {
-        if matches!(
-            projection.get_cloned(),
-            Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. })
-        ) {
-            items
-                .iter()
-                .find(|greeting| greeting.is_mine)
-                .map(|greeting| greeting.ornament_number)
-        } else {
-            fallback_own
+    let own = map_ref! {
+        let items = state.greetings.signal_cloned(),
+        let projection = state.greetings_projection.signal_cloned() => {
+            if matches!(
+                projection,
+                Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. })
+            ) {
+                items
+                    .iter()
+                    .find(|greeting| greeting.is_mine)
+                    .map(|greeting| greeting.ornament_number)
+            } else {
+                fallback_own
+            }
         }
-    });
+    };
     let voting = state
         .greetings_projection
         .signal_cloned()
