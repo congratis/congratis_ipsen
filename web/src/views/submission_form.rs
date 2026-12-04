@@ -105,12 +105,12 @@ fn dialog(state: &AppState) -> Dom {
                         return;
                     };
                     let file = gloo_file::Blob::from(file);
-                    if file.size() > 1024.0 * 1024.0 {
+                    if file.size() > 1024 * 1024 {
                         input.set_value("");
                         set_submission_note(&form_state, "Фотография должна быть не больше 1 МБ");
                         return;
                     }
-                    if !matches!(file.type_().as_str(), "image/jpeg" | "image/png" | "image/webp") {
+                    if !matches!(file.raw_mime_type().as_str(), "image/jpeg" | "image/png" | "image/webp") {
                         input.set_value("");
                         set_submission_note(&form_state, "Поддерживаются только JPEG, PNG и WebP");
                         return;
