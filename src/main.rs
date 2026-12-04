@@ -19,7 +19,7 @@ pub(crate) struct AppState {
     pub(crate) events: broadcast::Sender<PgOutboxEvent>,
     pub(crate) presence_events: broadcast::Sender<PresenceMsg>,
     pub(crate) presence: Arc<Mutex<HashMap<(String, i16), features::runtime::PresenceRecord>>>,
-    pub(crate) cookie_secure: bool,
+    pub(crate) config: Config,
 }
 
 #[tokio::main]
