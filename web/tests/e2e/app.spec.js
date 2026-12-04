@@ -519,15 +519,19 @@ test("a participant can exchange the same personal invitation again", async ({ p
 
 test("a device with a rotated participant session shows the recovery instruction", async ({ page }) => {
   await mockParticipantSession(page);
-  await page.route("**/api/me", route =>
-    route.fulfill({
+  let meCalls = 0;
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    return route.fulfill({
       status: 401,
       contentType: "application/json",
       body: JSON.stringify({
-        message: "Сессия отозвана. Вы вошли с другого устройства. Откройте свою ссылку ещё раз."
+        message: meCalls === 1
+          ? "Требуется авторизация"
+          : "Сессия отозвана. Вы вошли с другого устройства. Откройте свою ссылку ещё раз."
       })
-    })
-  );
+    });
+  });
   await page.route("**/api/events", route => route.abort());
 
   await page.goto("/#invite=reusable-personal-token");
