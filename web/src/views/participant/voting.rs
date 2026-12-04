@@ -51,7 +51,7 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
                 state.greetings.signal_vec_cloned()
                     .map(clone!(state => move |greeting| voting_card(&state, greeting)))
             )
-        }))
+        })))
     })
 }
 
