@@ -483,16 +483,3 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
         }))
     })
 }
-
-/// Фильтрует кампании по имени без изменения исходного списка.
-pub(crate) fn filter_campaigns(items: &[CampaignAdminItem], query: &str) -> Vec<CampaignAdminItem> {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return items.to_vec();
-    }
-    items
-        .iter()
-        .filter(|campaign| campaign.name.to_lowercase().contains(&query))
-        .cloned()
-        .collect()
-}
