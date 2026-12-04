@@ -126,7 +126,7 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
     map_ref! {
         let playback = state.presentation.playback.signal(),
         let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
-            (resolve(&greetings, playback.cursor) == Cursor::End, !greetings.is_empty())
+            (resolve(greetings, playback.cursor) == Cursor::End, !greetings.is_empty())
     }
     .dedupe()
     .map(clone!(state => move |(at_end, has_greetings)| {
