@@ -99,37 +99,58 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
             filling,
             online_count,
         } => {
-            if state
+            // Campaign counters have their own keyed signal. Do not mutate the
+            // campaign snapshot: campaigns_panel can then preserve its existing DOM.
+            let previous_count = state
+                .admin
+                .presence
+                .campaign_online
+                .lock_ref()
+                .get(&campaign_id)
+                .copied();
+            if previous_count != Some(online_count) {
+                state
+                    .admin
+                    .presence
+                    .campaign_online
+                    .lock_mut()
+                    .insert_cloned(campaign_id.clone(), online_count);
+            }
+
+            // Participant status is still part of the selected roster snapshot.
+            // Avoid lock_mut() (and its notification) unless a matching row changes.
+            let selected_matches = state
                 .admin
                 .selected_campaign
                 .lock_ref()
                 .as_ref()
-                .is_some_and(|campaign| campaign.id == campaign_id)
-            {
-                state
+                .is_some_and(|campaign| campaign.id == campaign_id);
+            if selected_matches {
+                let participant_changed = state
                     .admin
                     .campaign_participants
-                    .lock_mut()
-                    .update(|items| {
-                        items
-                            .iter_mut()
-                            .filter(|item| item.ornament_number == ornament_number)
-                            .for_each(|item| {
+                    .lock_ref()
+                    .data()
+                    .is_some_and(|items| {
+                        items.iter().any(|item| {
+                            item.ornament_number == ornament_number
+                                && (item.online != online || item.filling != filling)
+                        })
+                    });
+                if participant_changed {
+                    state
+                        .admin
+                        .campaign_participants
+                        .lock_mut()
+                        .update(|items| {
+                            if let Some(item) = items
+                                .iter_mut()
+                                .find(|item| item.ornament_number == ornament_number)
+                            {
                                 item.online = online;
                                 item.filling = filling;
-                            });
-                    });
-            }
-
-            state.admin.campaigns.lock_mut().update(|items| {
-                if let Some(item) = items.iter_mut().find(|item| item.id == campaign_id) {
-                    item.online_count = online_count;
-                }
-            });
-
-            if let Some(selected) = state.admin.selected_campaign.lock_mut().as_mut() {
-                if selected.id == campaign_id {
-                    selected.online_count = online_count;
+                            }
+                        });
                 }
             }
         }
