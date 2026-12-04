@@ -7,7 +7,6 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::views::admin::phase_panel::phase_panel;
-use crate::views::components::remote_list_with_loading;
 
 use congratis_api_types::campaigns::CampaignPhase;
 
