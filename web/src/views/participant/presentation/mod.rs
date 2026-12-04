@@ -58,7 +58,7 @@ pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option
     let state = state.clone();
     state
         .active_dialog
-        .signal()
+        .signal_cloned()
         .map(|active| active == Some(ActiveDialog::Presentation))
         .dedupe()
         .map(clone!(state => move |open| open.then(|| dialog(&state))))
