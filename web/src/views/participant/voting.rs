@@ -5,6 +5,7 @@ use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
+use futures_signals::signal::Signal;
 
 pub(super) fn voting_panel(state: &AppState) -> Dom {
     let state = state.clone();
