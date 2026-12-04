@@ -98,7 +98,7 @@ fn volume_control(state: &AppState) -> Dom {
             .attr("step", "0.05")
             .attr("aria-label", "Громкость музыки")
             .attr("title", "Громкость музыки")
-            .prop("value", &state.presentation.music_volume.get().to_string())
+            .prop_signal("value", state.presentation.music_volume.signal().map(|volume| volume.to_string()))
             .event(clone!(state => move |event: events::Input| {
                 if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                     set_music_volume(&state, input.value_as_number());
