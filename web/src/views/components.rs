@@ -8,24 +8,6 @@ use crate::state::{AppState, Remote};
 use crate::styles;
 use futures_signals::signal::Signal;
 
-/// Отображает список, явно различая загрузку, ошибку, пустые данные и данные.
-pub(crate) fn remote_list<T: 'static>(
-    source: impl Signal<Item = Remote<Vec<T>>> + 'static,
-    loading: &'static str,
-    failed: impl Fn(String) -> Dom + 'static,
-    empty: impl Fn() -> Dom + 'static,
-    ready: impl Fn(Vec<T>) -> Dom + 'static,
-) -> impl Signal<Item = Option<Dom>> {
-    source.map(move |remote| {
-        Some(match remote {
-            Remote::Loading => html!("p", {.class(styles::muted()).text(loading)}),
-            Remote::Failed(error) => failed(error),
-            Remote::Ready { data, .. } if data.is_empty() => empty(),
-            Remote::Ready { data, .. } => ready(data),
-        })
-    })
-}
-
 /// Визуальное оформление общей группы выбора.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChoiceLook {
