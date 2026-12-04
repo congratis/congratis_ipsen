@@ -517,6 +517,24 @@ test("a participant can exchange the same personal invitation again", async ({ p
   await expect.poll(() => exchanges).toBe(2);
 });
 
+test("a device with a rotated participant session shows the recovery instruction", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/me", route =>
+    route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({
+        message: "Сессия отозвана. Вы вошли с другого устройства. Откройте свою ссылку ещё раз."
+      })
+    })
+  );
+  await page.route("**/api/events", route => route.abort());
+
+  await page.goto("/#invite=reusable-personal-token");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toBeVisible();
+});
+
 test("failed invalid invite exchange clears the token from the address", async ({ page }) => {
   await mockParticipantSession(page, { exchangeStatus: 409 });
   await page.goto("/#invite=one-time-token");
