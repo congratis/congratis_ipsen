@@ -30,11 +30,6 @@ struct Ctx {
 
 pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
     let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
-    // Снимок другой кампании не показываем; тот же снимок переживает пересборку панели.
-    if *state.admin.campaign_links_for.lock_ref() != campaign.id {
-        state.admin.campaign_links_for.set(campaign.id.clone());
-        state.admin.campaign_links.set(Remote::Loading);
-    }
     let ctx = Ctx {
         state: state.clone(),
         campaign_id: campaign_id.clone(),
@@ -49,13 +44,30 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom 
         .global_event(clone!(ctx => move |event: events::KeyDown| {
             if event.key() == "Escape" { ctx.menu.set(None); }
         }))
-        .future(clone!(state, campaign_id => async move {
-            load_campaign_links(state.clone(), &campaign_id, true).await;
-            loop {
-                TimeoutFuture::new(REFRESH_MS).await;
-                load_campaign_links(state.clone(), &campaign_id, false).await;
+        .future(state.admin.selected_campaign.signal_ref(|selected| {
+            selected.as_ref().map(|campaign| campaign.id.clone())
+        }).dedupe().for_each(clone!(state => move |selected_id| {
+            let state = state.clone();
+            if let Some(campaign_id) = selected_id {
+                // Переключение кампании — единственное место, где меняется владелец снимка.
+                state.admin.campaign_links_for.set(campaign_id.clone());
+                state.admin.campaign_links.set(Remote::Loading);
+                spawn_local(async move {
+                    load_campaign_links(state.clone(), &campaign_id, true).await;
+                    loop {
+                        TimeoutFuture::new(REFRESH_MS).await;
+                        if *state.admin.campaign_links_for.lock_ref() != campaign_id {
+                            break;
+                        }
+                        load_campaign_links(state.clone(), &campaign_id, false).await;
+                    }
+                });
+            } else {
+                state.admin.campaign_links_for.set(String::new());
+                state.admin.campaign_links.set(Remote::Loading);
             }
-        }))
+            async {}
+        })))
         .child(html!("div", {
             .class(styles::lk_top())
             .child(html!("div", {
