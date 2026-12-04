@@ -140,8 +140,9 @@ fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<
     (event.key() == "Tab").then_some(())?;
 
     let dialog = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(dialog_id)?;
+    // Opening is owned by the active-dialog state and mount_modal hook.
     if !dialog.open() {
-        let _ = dialog.show_modal();
+        return None;
     }
     let active = crate::browser::active_element()?;
 
