@@ -21,7 +21,7 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
             .text("Моё поздравление")
             .event(clone!(state => move |event: events::Click| {
                 if let Some(number) = own {
-                    if let Some(greeting) = state.greetings.lock_ref().iter().find(|item| item.ornament_number == number).cloned() {
+                    if let Some(greeting) = state.greetings.lock_ref().iter().find(|item| item.ornament_number == number).map(|item| item.to_api()) {
                         remember_dialog_trigger(&state, &event);
                         state.selected.set(Some(greeting));
                         open_dialog("greeting-dialog");
