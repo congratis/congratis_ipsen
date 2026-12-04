@@ -255,6 +255,18 @@ pub mod campaigns {
         pub campaign: CampaignAdminItem,
         pub invitations: Vec<super::invitations::CreatedInvitation>,
     }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct AdvanceCampaignPhaseRequest {
+        pub expected_phase: String,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct AdvanceCampaignPhaseResponse {
+        pub campaign_id: String,
+        pub previous_phase: CampaignPhase,
+        pub phase: CampaignPhase,
+    }
 }
 
 pub mod invitations {

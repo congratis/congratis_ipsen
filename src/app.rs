@@ -76,6 +76,10 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
             delete(features::campaigns::admin_delete_campaign),
         )
         .route(
+            "/api/admin/campaigns/{campaign_id}/phase/advance",
+            post(features::campaigns::admin_advance_campaign_phase),
+        )
+        .route(
             "/api/admin/campaigns/{campaign_id}/participants",
             get(features::participants::admin_campaign_participants),
         )

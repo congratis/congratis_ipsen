@@ -1,13 +1,17 @@
 use crate::features::auth::verify_csrf;
 use crate::{ApiError, AppState};
 use axum::{
-    extract::{Extension, State},
+    extract::{Extension, Path, State},
     http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
-use christmas_greetings::postgres::store::AuthSession;
-use congratis_api_types::campaigns::{CampaignAdminItem, CampaignPhase, CampaignSummary};
-use congratis_domain::validate_campaign_size;
+use christmas_greetings::postgres::store::{AdvanceCampaignPhaseOutcome, AuthSession};
+use congratis_api_types::campaigns::{
+    AdvanceCampaignPhaseRequest, AdvanceCampaignPhaseResponse, CampaignAdminItem, CampaignPhase,
+    CampaignSummary,
+};
+use congratis_domain::{validate_campaign_size, PhaseAdvanceError};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -180,6 +184,117 @@ pub(crate) async fn admin_create_named_campaign(
             invitations: created.invitations,
         }),
     ))
+}
+
+#[derive(Serialize)]
+struct PhaseAdvanceErrorBody {
+    code: &'static str,
+    message: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<PhaseAdvanceErrorDetails>,
+}
+
+#[derive(Serialize)]
+struct PhaseAdvanceErrorDetails {
+    required: usize,
+    actual: usize,
+}
+
+fn phase_conflict(code: &'static str, message: &'static str) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(PhaseAdvanceErrorBody {
+            code,
+            message,
+            details: None,
+        }),
+    )
+        .into_response()
+}
+
+fn phase_advance_error(error: PhaseAdvanceError) -> Response {
+    let (code, message, details) = match error {
+        PhaseAdvanceError::PhaseMismatch => (
+            "PHASE_MISMATCH",
+            "Фаза кампании уже изменилась. Обновите данные и повторите попытку.",
+            None,
+        ),
+        PhaseAdvanceError::AlreadyFinal => (
+            "ALREADY_FINAL",
+            "Кампания уже находится в финальной фазе.",
+            None,
+        ),
+        PhaseAdvanceError::NotEnoughGreetings { required, actual } => (
+            "NOT_ENOUGH_GREETINGS",
+            "Недостаточно отправленных поздравлений для начала голосования.",
+            Some(PhaseAdvanceErrorDetails { required, actual }),
+        ),
+    };
+    (
+        StatusCode::CONFLICT,
+        Json(PhaseAdvanceErrorBody {
+            code,
+            message,
+            details,
+        }),
+    )
+        .into_response()
+}
+
+pub(crate) async fn admin_advance_campaign_phase(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Extension(session): Extension<AuthSession>,
+    Path(campaign_id): Path<String>,
+    Json(payload): Json<AdvanceCampaignPhaseRequest>,
+) -> Response {
+    if !session.principal.is_admin() {
+        return ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав").into_response();
+    }
+    if let Err(error) = verify_csrf(&headers, &session) {
+        return error.into_response();
+    }
+
+    match state
+        .store
+        .advance_campaign_phase(&campaign_id, &payload.expected_phase)
+        .await
+    {
+        Ok(AdvanceCampaignPhaseOutcome::Advanced { previous, phase }) => {
+            let previous_phase = CampaignPhase::parse(previous)
+                .expect("store returns a validated previous campaign phase");
+            let phase =
+                CampaignPhase::parse(phase).expect("store returns a validated next campaign phase");
+            Json(AdvanceCampaignPhaseResponse {
+                campaign_id,
+                previous_phase,
+                phase,
+            })
+            .into_response()
+        }
+        Ok(AdvanceCampaignPhaseOutcome::NotFound) => (
+            StatusCode::NOT_FOUND,
+            Json(PhaseAdvanceErrorBody {
+                code: "CAMPAIGN_NOT_FOUND",
+                message: "Кампания не найдена.",
+                details: None,
+            }),
+        )
+            .into_response(),
+        Ok(AdvanceCampaignPhaseOutcome::Inactive) => phase_conflict(
+            "CAMPAIGN_INACTIVE",
+            "Нельзя изменить фазу неактивной кампании.",
+        ),
+        Ok(AdvanceCampaignPhaseOutcome::Rejected(error)) => phase_advance_error(error),
+        Err(error) => {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign phase advance failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось изменить фазу кампании",
+            )
+            .into_response()
+        }
+    }
 }
 
 pub(crate) async fn admin_delete_campaign(
