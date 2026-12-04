@@ -22,6 +22,7 @@ test("guest landing shows the locked tree, validates invitation input and keeps 
   expect(response.headers()["content-type"]).toContain("image/webp");
 
   await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect(page.getByText(/Ссылка личная, не пересылайте/)).toBeVisible();
   await page.getByRole("button", { name: "Открыть приглашение" }).click();
   await expect(page.getByText("Вставь корректную ссылку или код приглашения")).toBeVisible();
 
