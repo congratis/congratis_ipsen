@@ -782,8 +782,9 @@ impl PgStore {
         }
 
         sqlx::query(
-            "UPDATE invitations SET token_hash = $3, created_at = now(), revoked_at = NULL \\
-             WHERE campaign_id = $1 AND slot_number = $2",
+            "UPDATE invitations SET token_hash = $3, \\
+             created_at = CASE WHEN activated_at IS NULL THEN now() ELSE created_at END, \\
+             revoked_at = NULL WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(campaign_id)
         .bind(slot_number)
