@@ -102,6 +102,6 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                 let state = state.clone();
                 spawn_local(async move { toggle_greeting_like(state, number).await; });
             }))
-        }))))
+        })))))
     })
 }
