@@ -296,11 +296,12 @@ impl AdminState {
 }
 
 /// Единственный источник истины для модального слоя участника.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ActiveDialog {
     Greeting(i16),
     Submission,
     Presentation,
+    Admin(String),
 }
 
 #[derive(Clone)]
