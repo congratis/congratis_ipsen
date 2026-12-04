@@ -842,7 +842,7 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         expires_at: voting_reentry_at + Duration::days(30),
     };
     if store
-        .exchange_invitation(&format!("{:064x}", 1_001), &voting_reentry)
+        .exchange_invitation(&format!("{:064x}", 101), &voting_reentry)
         .await?
         != Some(1)
     {
