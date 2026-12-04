@@ -411,7 +411,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
                 .method("POST")
                 .uri("/api/auth/participant/exchange")
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(json!({"token": token}).to_string()))
+                .body(Body::from(json!({"token": token.clone()}).to_string()))
                 .unwrap(),
         )
         .await
@@ -581,7 +581,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
                 .method("POST")
                 .uri("/api/auth/participant/exchange")
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(json!({"token": token}).to_string()))
+                .body(Body::from(json!({"token": token.clone()}).to_string()))
                 .unwrap(),
         )
         .await
@@ -607,7 +607,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
                 .method("POST")
                 .uri("/api/auth/participant/exchange")
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(json!({"token": token_five}).to_string()))
+                .body(Body::from(json!({"token": token_five.clone()}).to_string()))
                 .unwrap(),
         )
         .await
@@ -797,7 +797,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
                 .method("POST")
                 .uri("/api/auth/participant/exchange")
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(json!({"token": token}).to_string()))
+                .body(Body::from(json!({"token": token.clone()}).to_string()))
                 .unwrap(),
         )
         .await
