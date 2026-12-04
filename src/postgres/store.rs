@@ -1336,7 +1336,7 @@ mod tests {
     #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
     async fn writing_to_voting_deactivates_unused_slots_revokes_sessions_and_enqueues_outbox() {
         let pool = test_pool().await;
-        let (campaign_id, suffix) = phase_fixture(&pool, 3).await;
+        let (campaign_id, _) = phase_fixture(&pool, 3).await;
         let store = PgStore::new(pool.clone());
 
         let outcome = store
@@ -1402,7 +1402,6 @@ mod tests {
         assert_eq!(event.1, serde_json::json!({"phase": "voting"}));
         assert!(event.2.is_none(), "dispatcher owns post-commit delivery");
 
-        let _ = suffix;
         cleanup_phase_fixture(&pool, &campaign_id).await;
     }
 
