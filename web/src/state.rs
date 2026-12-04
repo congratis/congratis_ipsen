@@ -1,7 +1,7 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{
-    CampaignAdminItem, CampaignItemState, CampaignLinks, InvitationLink, LeaderboardEntry, Participant,
+    CampaignAdminItem, CampaignItemState, CampaignLinks, InvitationLink, LeaderboardEntry, Participant, ParticipantItemState,
 };
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
@@ -233,7 +233,8 @@ pub(crate) struct AdminState {
     pub(crate) campaigns: MutableVec<CampaignItemState>,
     pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
-    pub(crate) campaign_participants: Mutable<Remote<Vec<Participant>>>,
+    pub(crate) campaign_participants: MutableVec<ParticipantItemState>,
+    pub(crate) campaign_participants_status: Mutable<Remote<()>>,
     pub(crate) presence: AdminPresence,
     /// Страница «Ссылки»: постоянные ссылки и активность участников.
     pub(crate) campaign_links: Mutable<Remote<CampaignLinks>>,
@@ -253,7 +254,8 @@ impl AdminState {
         self.campaigns.lock_mut().clear();
         self.campaigns_status.set(Remote::Loading);
         self.selected_campaign.set(None);
-        self.campaign_participants.set(Remote::Loading);
+        self.campaign_participants.lock_mut().clear();
+        self.campaign_participants_status.set(Remote::Loading);
         self.presence.reset_for_session();
         self.campaign_links.set(Remote::Loading);
         self.campaign_links_for.set(String::new());
@@ -272,7 +274,8 @@ impl AdminState {
             campaigns: MutableVec::new(),
             campaigns_status: Mutable::new(Remote::Loading),
             selected_campaign: Mutable::new(None),
-            campaign_participants: Mutable::new(Remote::Loading),
+            campaign_participants: MutableVec::new(),
+            campaign_participants_status: Mutable::new(Remote::Loading),
             presence: AdminPresence::new(),
             campaign_links: Mutable::new(Remote::Loading),
             campaign_links_for: Mutable::new(String::new()),
