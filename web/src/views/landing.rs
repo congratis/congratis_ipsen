@@ -76,7 +76,7 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
             }))
             .child(html!("p", {
                 .class(styles::guest_invitation_description())
-                .text("Вставь персональную ссылку или код приглашения, чтобы открыть ёлку команды.")
+                .text("Вставь персональную ссылку или код приглашения, чтобы открыть ёлку команды. Ссылка личная, не пересылайте.")
             }))
             .child(html!("label", {
                 .class(styles::guest_invitation_label())
