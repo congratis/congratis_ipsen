@@ -85,6 +85,7 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.submission.reset_for_session();
     state.realtime.reset_for_session();
     state.note.set(String::new());
+    state.note_revision.set(state.note_revision.get().wrapping_add(1));
 }
 
 pub(crate) async fn load_session_data(state: AppState, user: &User) {
