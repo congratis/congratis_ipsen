@@ -250,7 +250,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                             let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
                             let count = CampaignStats::from(items.as_slice()).photos;
                             format!("{count} фотографий (файлы тоже удаляются)")
-                        })))
+                        }))
                     }))
                     .child(html!("li", {
                         .text_signal(likes_state.admin.campaign_participants_status.signal_ref(move |_| {
@@ -258,7 +258,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                             let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
                             let count = CampaignStats::from(items.as_slice()).likes;
                             format!("{count} лайков")
-                        })))
+                        }))
                     }))
                     .child(html!("li", {.text(&format!("{invitation_count} приглашений: все ссылки перестанут работать"))}))
                 }))
