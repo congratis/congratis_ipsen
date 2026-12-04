@@ -517,7 +517,6 @@ fn line_icon(paths: &[&'static str], size: u32) -> Dom {
     })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::csv_cell;
