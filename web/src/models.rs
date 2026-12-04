@@ -40,6 +40,187 @@ impl From<&[Participant]> for CampaignStats {
     }
 }
 
+
+/// Reactive campaign row. Identity is stable across server refreshes; fields update in place.
+#[derive(Clone)]
+pub(crate) struct CampaignItemState {
+    pub(crate) id: String,
+    pub(crate) name: Mutable<String>,
+    pub(crate) phase: Mutable<congratis_api_types::campaigns::CampaignPhase>,
+    pub(crate) created_at: Mutable<i64>,
+    pub(crate) participant_count: Mutable<usize>,
+    pub(crate) submitted_count: Mutable<usize>,
+    pub(crate) online_count: Mutable<usize>,
+}
+
+impl CampaignItemState {
+    pub(crate) fn new(item: &CampaignAdminItem) -> Self {
+        Self {
+            id: item.id.clone(),
+            name: Mutable::new(item.name.clone()),
+            phase: Mutable::new(item.phase),
+            created_at: Mutable::new(item.created_at),
+            participant_count: Mutable::new(item.participant_count),
+            submitted_count: Mutable::new(item.submitted_count),
+            online_count: Mutable::new(item.online_count),
+        }
+    }
+
+    pub(crate) fn update_from(&self, item: &CampaignAdminItem) {
+        self.name.set_neq(item.name.clone());
+        self.phase.set_neq(item.phase);
+        self.created_at.set_neq(item.created_at);
+        self.participant_count.set_neq(item.participant_count);
+        self.submitted_count.set_neq(item.submitted_count);
+        self.online_count.set_neq(item.online_count);
+    }
+
+    pub(crate) fn to_api(&self) -> CampaignAdminItem {
+        CampaignAdminItem {
+            id: self.id.clone(),
+            name: self.name.get_cloned(),
+            phase: self.phase.get(),
+            created_at: self.created_at.get(),
+            participant_count: self.participant_count.get(),
+            submitted_count: self.submitted_count.get(),
+            online_count: self.online_count.get(),
+        }
+    }
+}
+
+/// Reactive participant row. Presence and greeting metadata have independent signals.
+#[derive(Clone)]
+pub(crate) struct ParticipantItemState {
+    pub(crate) ornament_number: i16,
+    pub(crate) activated: Mutable<bool>,
+    pub(crate) submitted: Mutable<bool>,
+    pub(crate) revoked: Mutable<bool>,
+    pub(crate) online: Mutable<bool>,
+    pub(crate) filling: Mutable<bool>,
+    pub(crate) display_name: Mutable<Option<String>>,
+    pub(crate) surname: Mutable<Option<String>>,
+    pub(crate) first_name: Mutable<Option<String>>,
+    pub(crate) avatar_filename: Mutable<Option<String>>,
+    pub(crate) created_at: Mutable<i64>,
+    pub(crate) used_at: Mutable<Option<i64>>,
+    pub(crate) like_count: Mutable<usize>,
+}
+
+impl ParticipantItemState {
+    pub(crate) fn new(item: &Participant) -> Self {
+        Self {
+            ornament_number: item.ornament_number,
+            activated: Mutable::new(item.activated),
+            submitted: Mutable::new(item.submitted),
+            revoked: Mutable::new(item.revoked),
+            online: Mutable::new(item.online),
+            filling: Mutable::new(item.filling),
+            display_name: Mutable::new(item.display_name.clone()),
+            surname: Mutable::new(item.surname.clone()),
+            first_name: Mutable::new(item.first_name.clone()),
+            avatar_filename: Mutable::new(item.avatar_filename.clone()),
+            created_at: Mutable::new(item.created_at),
+            used_at: Mutable::new(item.used_at),
+            like_count: Mutable::new(item.like_count),
+        }
+    }
+
+    pub(crate) fn update_from(&self, item: &Participant) {
+        self.activated.set_neq(item.activated);
+        self.submitted.set_neq(item.submitted);
+        self.revoked.set_neq(item.revoked);
+        self.online.set_neq(item.online);
+        self.filling.set_neq(item.filling);
+        self.display_name.set_neq(item.display_name.clone());
+        self.surname.set_neq(item.surname.clone());
+        self.first_name.set_neq(item.first_name.clone());
+        self.avatar_filename.set_neq(item.avatar_filename.clone());
+        self.created_at.set_neq(item.created_at);
+        self.used_at.set_neq(item.used_at);
+        self.like_count.set_neq(item.like_count);
+    }
+
+    pub(crate) fn to_api(&self) -> Participant {
+        Participant {
+            ornament_number: self.ornament_number,
+            activated: self.activated.get(),
+            submitted: self.submitted.get(),
+            revoked: self.revoked.get(),
+            online: self.online.get(),
+            filling: self.filling.get(),
+            display_name: self.display_name.get_cloned(),
+            surname: self.surname.get_cloned(),
+            first_name: self.first_name.get_cloned(),
+            avatar_filename: self.avatar_filename.get_cloned(),
+            created_at: self.created_at.get(),
+            used_at: self.used_at.get(),
+            like_count: self.like_count.get(),
+        }
+    }
+}
+
+/// Reactive greeting row. Like and text changes no longer replace the greeting collection.
+#[derive(Clone)]
+pub(crate) struct GreetingItemState {
+    pub(crate) id: String,
+    pub(crate) ornament_number: i16,
+    pub(crate) display_name: Mutable<String>,
+    pub(crate) surname: Mutable<String>,
+    pub(crate) first_name: Mutable<String>,
+    pub(crate) avatar_url: Mutable<Option<String>>,
+    pub(crate) message: Mutable<String>,
+    pub(crate) like_count: Mutable<usize>,
+    pub(crate) liked_by_me: Mutable<bool>,
+    pub(crate) is_mine: Mutable<bool>,
+    pub(crate) can_like: Mutable<bool>,
+}
+
+impl GreetingItemState {
+    pub(crate) fn new(item: &congratis_api_types::greetings::Greeting) -> Self {
+        Self {
+            id: item.id.clone(),
+            ornament_number: item.ornament_number,
+            display_name: Mutable::new(item.display_name.clone()),
+            surname: Mutable::new(item.surname.clone()),
+            first_name: Mutable::new(item.first_name.clone()),
+            avatar_url: Mutable::new(item.avatar_url.clone()),
+            message: Mutable::new(item.message.clone()),
+            like_count: Mutable::new(item.like_count),
+            liked_by_me: Mutable::new(item.liked_by_me),
+            is_mine: Mutable::new(item.is_mine),
+            can_like: Mutable::new(item.can_like),
+        }
+    }
+
+    pub(crate) fn update_from(&self, item: &congratis_api_types::greetings::Greeting) {
+        self.display_name.set_neq(item.display_name.clone());
+        self.surname.set_neq(item.surname.clone());
+        self.first_name.set_neq(item.first_name.clone());
+        self.avatar_url.set_neq(item.avatar_url.clone());
+        self.message.set_neq(item.message.clone());
+        self.like_count.set_neq(item.like_count);
+        self.liked_by_me.set_neq(item.liked_by_me);
+        self.is_mine.set_neq(item.is_mine);
+        self.can_like.set_neq(item.can_like);
+    }
+
+    pub(crate) fn to_api(&self) -> congratis_api_types::greetings::Greeting {
+        congratis_api_types::greetings::Greeting {
+            id: self.id.clone(),
+            ornament_number: self.ornament_number,
+            display_name: self.display_name.get_cloned(),
+            surname: self.surname.get_cloned(),
+            first_name: self.first_name.get_cloned(),
+            avatar_url: self.avatar_url.get_cloned(),
+            message: self.message.get_cloned(),
+            like_count: self.like_count.get(),
+            liked_by_me: self.liked_by_me.get(),
+            is_mine: self.is_mine.get(),
+            can_like: self.can_like.get(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod campaign_stats_tests {
     use super::{CampaignStats, Participant};
