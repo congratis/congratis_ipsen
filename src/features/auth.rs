@@ -217,9 +217,9 @@ pub(crate) fn verify_csrf(headers: &HeaderMap, session: &AuthSession) -> Result<
             StatusCode::FORBIDDEN,
             "Отсутствует CSRF token",
         ))?;
-    if !constant_time_eq(&cookie, supplied)
-        || !constant_time_eq(&digest(supplied), &session.csrf_hash)
-    {
+    let cookie_matches = constant_time_eq(&cookie, supplied);
+    let session_matches = constant_time_eq(&digest(supplied), &session.csrf_hash);
+    if !(cookie_matches & session_matches) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "Некорректный CSRF token",
@@ -313,23 +313,17 @@ pub(crate) async fn admin_login(
     State(state): State<AppState>,
     Json(payload): Json<AdminLogin>,
 ) -> Result<Response, ApiError> {
-    let username = &state.config.admin_username;
-    if !constant_time_eq(&payload.username, username) {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Неверный логин или пароль",
-        ));
-    }
+    let username_matches = constant_time_eq(&payload.username, &state.config.admin_username);
     let parsed = PasswordHash::new(&state.config.admin_password_hash).map_err(|_| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Некорректная конфигурация пароля администратора",
         )
     })?;
-    if Argon2::default()
+    let password_matches = Argon2::default()
         .verify_password(payload.password.as_bytes(), &parsed)
-        .is_err()
-    {
+        .is_ok();
+    if !(username_matches & password_matches) {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Неверный логин или пароль",
