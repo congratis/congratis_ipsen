@@ -305,7 +305,7 @@ fn emergency_reissue_panel(state: &AppState, campaign: &CampaignAdminItem) -> Do
                 .attr("step", "1")
                 .attr("inputmode", "numeric")
                 .attr("aria-label", "Номер шара для аварийного сброса")
-                .prop("value", &slot_input.get_cloned())
+                .prop_signal("value", slot_input.signal_cloned())
                 .event(clone!(slot_input => move |event: events::Input| {
                     if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
                         slot_input.set(input.value());
