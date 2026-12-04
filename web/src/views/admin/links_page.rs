@@ -46,7 +46,7 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom 
         }))
         .future(state.admin.selected_campaign.signal_cloned().map(|selected| {
             selected.map(|campaign| campaign.id)
-        }).dedupe().for_each(clone!(state => move |selected_id| {
+        }).dedupe_cloned().for_each(clone!(state => move |selected_id| {
             let state = state.clone();
             match selected_id {
                 Some(campaign_id)
