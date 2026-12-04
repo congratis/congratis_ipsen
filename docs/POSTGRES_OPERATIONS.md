@@ -39,7 +39,7 @@ docker compose exec -T postgres sh -c \
   > "$backup"
 
 test -s "$backup"
-pg_restore --list "$backup" >/dev/null
+docker compose exec -T postgres pg_restore --list - < "$backup" >/dev/null
 sha256sum "$backup" > "$backup.sha256"
 printf 'Created %s\n' "$backup"
 ```
