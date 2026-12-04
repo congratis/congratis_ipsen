@@ -33,10 +33,13 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
                 .text("Пока нет опубликованных поздравлений. Первое пожелание может появиться здесь.")
             }))
         }))
-        .children_signal_vec(
-            state.greetings.signal_vec_cloned()
-                .map(clone!(state => move |greeting| greeting_card(&state, greeting)))
-        )
+        .child(html!("div", {
+            .class(styles::feed_items())
+            .children_signal_vec(
+                state.greetings.signal_vec_cloned()
+                    .map(clone!(state => move |greeting| greeting_card(&state, greeting)))
+            )
+        }))
     })
 }
 
