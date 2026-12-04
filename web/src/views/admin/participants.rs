@@ -556,12 +556,16 @@ pub(crate) fn participants_table(state: AppState, campaign_id: Rc<str>) -> Dom {
             .class(styles::adm_table_foot())
             .text_signal(map_ref! {
                 let rows = state.admin.campaign_participants.signal_vec_cloned().to_signal_cloned(),
-                let active_filter = filter.signal() =>
+                let active_filter = filter.signal() => {
                     let total = rows.len();
-                    let visible = rows.iter().filter(|row| active_filter.matches(status(&row.to_api()))).count();
+                    let visible = rows
+                        .iter()
+                        .filter(|row| active_filter.matches(status(&row.to_api())))
+                        .count();
                     format!(
                         "Показано {visible} из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
                     )
+                }
             })
         }))
     })
