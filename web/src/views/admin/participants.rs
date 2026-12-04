@@ -6,7 +6,7 @@ use crate::data::{
     load_campaign_links, load_campaign_participants, load_campaigns, refresh_selected,
 };
 use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
-use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
+use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantItemState, ParticipantView};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
@@ -517,55 +517,78 @@ pub(crate) fn participants_table(
     participants: Vec<Participant>,
     campaign_id: Rc<str>,
 ) -> Dom {
-    let participants = Rc::new(
-        participants
-            .into_iter()
-            .map(|participant| {
-                let participant_status = status(&participant);
-                (participant, participant_status)
-            })
-            .collect::<Vec<_>>(),
-    );
     let total = participants.len();
-    let show_reminder = participants.iter().all(|(item, _)| !item.submitted);
+    let show_reminder = participants.iter().all(|item| !item.submitted);
+    let initial = participants
+        .iter()
+        .map(|participant| {
+            let participant_status = status(participant);
+            (participant.clone(), participant_status)
+        })
+        .collect::<Vec<_>>();
     let filter = state.admin.participant_filter.clone();
     html!("section", {
         .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state)))
-        .child(filter_bar(&filter, &participants))
-        .child_signal(filter.signal().map(clone!(state, participants, campaign_id => move |active| {
-            let rows = participants
-                .iter()
-                .filter(|(_, participant_status)| active.matches(*participant_status))
-                .collect::<Vec<_>>();
-            let shown = rows.len();
-            Some(html!("div", {
-                .child(table_shell(
-                        "Участники кампании",
-                        table_head(),
-                        html!("tbody", {
-                            .class(styles::adm_tbody())
-                            .apply_if(rows.is_empty(), |b| b.child(html!("tr", {
-                                .child(html!("td", {
-                                    .class(styles::adm_td())
-                                    .class(styles::muted())
-                                    .attr("colspan", "5")
-                                    .text("В этой группе пока никого нет")
-                                }))
-                            })))
-                            .children(rows.into_iter().map(|(participant, participant_status)| {
-                                participant_row(&state, participant, *participant_status, &campaign_id)
+        .child(filter_bar(&filter, &initial))
+        .child(html!("div", {
+            .child(table_shell(
+                "Участники кампании",
+                table_head(),
+                html!("tbody", {
+                    .class(styles::adm_tbody())
+                    .children_signal_vec(
+                        state.admin.campaign_participants.signal_vec_cloned()
+                            .filter_signal_cloned(clone!(filter => move |participant| {
+                                let participant_status = participant_status_signal(&participant);
+                                map_ref! {
+                                    let status = participant_status,
+                                    let active = filter.signal() => active.matches(*status)
+                                }
                             }))
-                        }),
+                            .map(clone!(state, campaign_id => move |participant| {
+                                participant_row(&state, participant, &campaign_id)
+                            }))
+                    )
+                }),
+            ))
+            .child(html!("p", {
+                .class(styles::adm_table_foot())
+                .text(&format!(
+                    "Показано из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
                 ))
-                .child(html!("p", {
-                    .class(styles::adm_table_foot())
-                    .text(&format!(
-                        "Показано {shown} из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
-                    ))
-                }))
             }))
-        })))
+        }))
     })
+}
+
+fn participant_status_signal(
+    participant: &ParticipantItemState,
+) -> impl Signal<Item = Status> + 'static {
+    let submitted = participant.submitted.clone();
+    let filling = participant.filling.clone();
+    let online = participant.online.clone();
+    let activated = participant.activated.clone();
+    let revoked = participant.revoked.clone();
+    map_ref! {
+        let submitted = submitted.signal(),
+        let filling = filling.signal(),
+        let online = online.signal(),
+        let activated = activated.signal(),
+        let revoked = revoked.signal() =>
+            if *submitted {
+                Status::Submitted
+            } else if *filling {
+                Status::Filling
+            } else if *online {
+                Status::Online
+            } else if *activated {
+                Status::Activated
+            } else if *revoked {
+                Status::Revoked
+            } else {
+                Status::Waiting
+            }
+    }
 }
 
 fn table_head() -> Dom {
@@ -585,20 +608,21 @@ fn table_head() -> Dom {
 
 fn participant_row(
     state: &AppState,
-    participant: &Participant,
-    participant_status: Status,
+    participant: ParticipantItemState,
     campaign_id: &str,
 ) -> Dom {
     let number = participant.ornament_number;
-    let name = participant.display_name().map(str::to_owned);
-    let named = participant.surname.is_some() || participant.first_name.is_some();
-    let avatar = participant.avatar_url();
-    let surname = participant.surname.clone().unwrap_or_default();
-    let first_name = participant.first_name.clone().unwrap_or_default();
-    let likes = if participant.submitted {
-        participant.like_count.to_string()
-    } else {
-        "—".to_owned()
+    let initial = participant.to_api();
+    let name = initial.display_name().map(str::to_owned);
+    let named = initial.surname.is_some() || initial.first_name.is_some();
+    let avatar = initial.avatar_url();
+    let surname = initial.surname.clone().unwrap_or_default();
+    let first_name = initial.first_name.clone().unwrap_or_default();
+    let status_signal = participant_status_signal(&participant);
+    let likes = map_ref! {
+        let submitted = participant.submitted.signal(),
+        let count = participant.like_count.signal() =>
+            if *submitted { count.to_string() } else { "—".to_owned() }
     };
     html!("tr", {
         .class(styles::adm_mobile_row())
@@ -620,15 +644,22 @@ fn participant_row(
             .class(styles::adm_td())
             .class(styles::adm_td_status())
             .child(html!("span", {
-                .class(styles::adm_status(participant_status.tone()))
-                .text(participant_status.label())
+                .class_signal(status_signal.clone().map(|status| styles::adm_status(status.tone())))
+                .text_signal(status_signal.clone().map(|status| status.label()))
             }))
         }))
-        .child(html!("td", {.class(styles::adm_td()).class(styles::adm_td_num()).class(styles::adm_td_likes()).text(&likes)}))
+        .child(html!("td", {
+            .class(styles::adm_td())
+            .class(styles::adm_td_num())
+            .class(styles::adm_td_likes())
+            .text_signal(likes)
+        }))
         .child(html!("td", {
             .class(styles::adm_td())
             .class(styles::adm_td_actions())
-            .child(actions_cell(state, participant_status, number, campaign_id))
+            .child_signal(status_signal.map(clone!(state, campaign_id => move |participant_status| {
+                Some(actions_cell(state, participant_status, number, &campaign_id))
+            })))
         }))
     })
 }
