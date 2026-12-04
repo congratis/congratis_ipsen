@@ -288,7 +288,7 @@ fn writing_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
                 .class(styles::ph_primary())
                 .attr("type", "button")
                 .attr("data-testid", "admin-advance-to-voting")
-                .prop_signal("disabled", busy_signal(state).map(move |busy| busy || !ready))
+                .prop_signal("disabled", busy_signal(&state).map(move |busy| busy || !ready))
                 .attr_signal("aria-busy", busy_signal(state).map(|busy| busy.then_some("true")))
                 .text_signal(busy_signal(state).map(|busy| if busy { "Переходим…" } else { "Перейти к голосованию" }))
                 .event(clone!(state, campaign => move |_: events::Click| advance(&state, &campaign, None)))
@@ -308,6 +308,8 @@ fn writing_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
 }
 
 fn voting_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+    let state = (*state).clone();
+    let campaign = campaign.clone();
     let dialog_id = format!("phase-confirm-{}", campaign.id);
     let title_id = format!("{dialog_id}-title");
     html!("div", {
@@ -337,7 +339,7 @@ fn voting_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
             }))
             .child(html!("span", {.class(styles::ph_hint()).text("Потребуется подтверждение")}))
         }))
-        .child_signal(admin_dialog_signal(state, dialog_id.clone(), clone!(state, campaign, dialog_id, title_id => move || confirm_dialog(&state, &campaign, &dialog_id, &title_id))))
+        .child_signal(admin_dialog_signal(&state, dialog_id.clone(), clone!(state, campaign, dialog_id, title_id => move || confirm_dialog(&state, &campaign, &dialog_id, &title_id))))
     })
 }
 
