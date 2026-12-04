@@ -1119,7 +1119,8 @@ mod tests {
     use chrono::{Duration, Utc};
 
     #[test]
-    fn invitation_exchange_requires_active_campaign_and_allows_activated_participants_in_later_phases() {
+    fn invitation_exchange_requires_active_campaign_and_allows_activated_participants_in_later_phases(
+    ) {
         assert!(may_exchange("active", "writing", false));
         assert!(may_exchange("active", "writing", true));
         assert!(!may_exchange("active", "voting", false));
