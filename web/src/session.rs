@@ -119,7 +119,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         trace("invite: exchange started");
         let result = exchange_invitation(token).await;
 
-        // The invitation token is single-use and is no longer needed after the exchange attempt.
+        // The reusable invitation token stays in the URL fragment only until this exchange attempt.
         // Always leave the invitation route so a failed exchange cannot be restarted by watch_routes.
         routing::replace_url("/");
 
@@ -133,7 +133,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
                 trace(&format!("exchange error: {error}"));
                 set_note(
                     &state,
-                    format!("Не удалось активировать приглашение: {error}"),
+                    format!("Не удалось войти по приглашению: {error}"),
                 );
                 // Keep exchanging=true while restoring a pre-existing cookie session,
                 // so the landing page is not rendered between the failed exchange and recovery.
