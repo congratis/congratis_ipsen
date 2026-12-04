@@ -4,7 +4,7 @@ use crate::models::{
     CampaignAdminItem, CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink, LeaderboardEntry, ParticipantItemState,
 };
 use crate::prelude::*;
-use crate::presentation::{resolve, Clock, Cursor, Playback};
+use crate::presentation::{resolve, resolve_numbers, Clock, Cursor, Playback};
 use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
 use futures_signals::signal_map::MutableBTreeMap;
 use std::collections::HashSet;
@@ -56,7 +56,7 @@ impl PresentationState {
             let active = active.signal(),
             let playback = playback.signal(),
             let greetings = greetings.signal_vec_cloned().to_signal_cloned() =>
-                current_ornament(*active, playback.cursor, &greetings.into_iter().map(|item| item.to_api()).collect::<Vec<_>>())
+                current_ornament_numbers(*active, playback.cursor, &greetings)
         }
         .dedupe()
     }
@@ -88,19 +88,29 @@ impl PresentationState {
 }
 
 /// Возвращает орнамент текущего слайда только при активной презентации.
-pub(crate) fn current_ornament(
+pub(crate) fn current_ornament_numbers(
     active: bool,
     cursor: Cursor,
-    greetings: &[Greeting],
+    ornament_numbers: &[i16],
 ) -> Option<i16> {
     if !active {
         return None;
     }
 
-    match resolve(greetings, cursor) {
+    match resolve_numbers(ornament_numbers, cursor) {
         Cursor::Greeting(number) => Some(number),
         Cursor::End => None,
     }
+}
+
+/// DTO-обёртка для чистых тестов и совместимых вызывающих участков.
+pub(crate) fn current_ornament(
+    active: bool,
+    cursor: Cursor,
+    greetings: &[Greeting],
+) -> Option<i16> {
+    let ornament_numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    current_ornament_numbers(active, cursor, &ornament_numbers)
 }
 
 // Форма поздравления участника.
