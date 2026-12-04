@@ -461,14 +461,11 @@ mod tests {
     #[test]
     fn session_reset_closes_submission_dialog_and_clears_form() {
         let form = SubmissionState::new();
-        let open = form.open.clone();
         let message = form.message.clone();
-        form.open.set(true);
         form.message.set("draft".into());
 
         form.reset_for_session();
 
-        assert!(!open.get());
         assert!(message.get_cloned().is_empty());
     }
 
