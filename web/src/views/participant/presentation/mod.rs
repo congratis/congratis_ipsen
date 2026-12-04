@@ -4,9 +4,9 @@ mod controls;
 mod leaderboard;
 mod slide;
 
-use crate::dialog::remember_dialog_trigger;
+use crate::dialog::{mount_modal, remember_dialog_trigger, DialogClose};
 use crate::prelude::*;
-use crate::presentation::{start_presentation, step_next, step_prev, SLIDE_MS};
+use crate::presentation::{exit_presentation, start_presentation, step_next, step_prev, SLIDE_MS};
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use futures_signals::signal::Signal;
@@ -58,11 +58,10 @@ pub(super) fn presentation_panel(state: &AppState) -> Dom {
 pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
     state
-        .presentation
-        .active
+        .active_dialog
         .signal()
         .map(clone!(state => move |active| {
-            active.then(|| dialog(&state))
+            (active == Some(ActiveDialog::Presentation)).then(|| dialog(&state))
         }))
 }
 
@@ -79,6 +78,8 @@ fn dialog(state: &AppState) -> Dom {
     html!("dialog", {
         .class(styles::presentation_overlay())
         .attr("id", "presentation-dialog")
+        .after_inserted(mount_modal)
+        .event(clone!(state => move |_: DialogClose| exit_presentation(state.clone())))
         .attr("data-testid", "presentation-overlay")
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "presentation-title")
