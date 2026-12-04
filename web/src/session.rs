@@ -16,6 +16,13 @@ pub(crate) async fn restore_session(
     state: &AppState,
     during_exchange: bool,
 ) -> Result<(), ApiError> {
+    // A delayed startup restore must never invalidate a session that an invitation
+    // exchange has already installed. Failed exchanges opt in explicitly via
+    // during_exchange so they can recover the pre-existing cookie session.
+    if !during_exchange && (state.exchanging.get() || state.user.lock_ref().is_some()) {
+        return Ok(());
+    }
+
     let revision = state.session_revision.get().wrapping_add(1);
     state.session_revision.set(revision);
 
