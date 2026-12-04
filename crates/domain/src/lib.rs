@@ -109,7 +109,6 @@ mod tests {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhaseAdvanceError {
     PhaseMismatch,
@@ -169,7 +168,10 @@ mod phase_advance_tests {
         for actual in 0..3 {
             assert_eq!(
                 plan_advance("writing", "writing", actual),
-                Err(PhaseAdvanceError::NotEnoughGreetings { required: 3, actual })
+                Err(PhaseAdvanceError::NotEnoughGreetings {
+                    required: 3,
+                    actual
+                })
             );
         }
     }
