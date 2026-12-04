@@ -1936,3 +1936,75 @@ test("admin phase advance reports PHASE_MISMATCH, NOT_ENOUGH_GREETINGS and gener
   await expect(page.getByTestId("admin-phase-notice")).toContainText("Не удалось изменить фазу кампании");
   await expect(page.getByTestId("admin-advance-to-voting")).toBeEnabled();
 });
+
+
+test("admin can see participant identities, entry counts and likes on the links page during voting", async ({ page }) => {
+  const campaign = phaseCampaign({ phase: "voting", submitted_count: 2 });
+  const links = {
+    phase: "voting",
+    likes_limit: 5,
+    items: [
+      {
+        ornament_number: 1,
+        activated: true,
+        submitted: true,
+        revoked: false,
+        surname: "Иванов",
+        first_name: "Иван",
+        avatar_filename: null,
+        created_at: 1,
+        activated_at: 2,
+        entry_count: 4,
+        last_entry_at: 3,
+        likes_given: 2,
+        token: "stable-token-one"
+      },
+      {
+        ornament_number: 2,
+        activated: true,
+        submitted: true,
+        revoked: false,
+        surname: "Петрова",
+        first_name: "Анна",
+        avatar_filename: null,
+        created_at: 1,
+        activated_at: 2,
+        entry_count: 1,
+        last_entry_at: 3,
+        likes_given: 1,
+        token: "stable-token-two"
+      }
+    ]
+  };
+
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([campaign]) })
+  );
+  await page.route("**/api/admin/campaigns/phase-campaign/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns/phase-campaign/links", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(links) })
+  );
+
+  await page.goto("/#/admin");
+  const card = page.locator("[data-testid=admin-item]").filter({ hasText: campaign.name });
+  await card.getByRole("button", { name: "Участники и приглашения" }).click();
+  await page.getByRole("tab", { name: "Ссылки" }).click();
+
+  const linksPage = page.getByTestId("admin-links-page");
+  await expect(linksPage).toBeVisible();
+  const first = linksPage.locator('[data-testid="admin-link-row"][data-slot="1"]');
+  await expect(first).toContainText("Иванов Иван");
+  await expect(first).toContainText("4");
+  await expect(first).toContainText("2 из 5");
+  await expect(first.getByRole("button", { name: "Скопировать ссылку: Иванов Иван" })).toBeEnabled();
+  await expect(linksPage.locator('[data-testid="admin-link-row"]')).toHaveCount(2);
+  await expect(linksPage.getByRole("button", { name: "Скачать ссылки CSV" })).toBeVisible();
+});
