@@ -203,7 +203,17 @@ jobs:
           EOF
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml build app migrate nginx
-          rm .env
+          cleanup() { docker compose -f docker-compose.yml down --volumes --remove-orphans; rm -f .env; }
+          trap cleanup EXIT
+          admin_password='CI-Only-Admin-Password-2026'
+          admin_hash="$(docker compose -f docker-compose.yml run --rm --no-deps -e ADMIN_PASSWORD="$admin_password" app hash-admin-password)"
+          sed -i "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH=$admin_hash|" .env
+          docker compose -f docker-compose.yml up -d --wait --wait-timeout 180 postgres migrate app nginx
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1/api/health
+          docker compose -f docker-compose.yml --profile tools run --rm postgres-probe
+          docker compose -f docker-compose.yml down --volumes --remove-orphans
+          rm -f .env
+          trap - EXIT
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Compile all workspace targets
