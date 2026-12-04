@@ -329,7 +329,7 @@ fn voting_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
                 .class(styles::ph_primary())
                 .attr("type", "button")
                 .attr("data-testid", "admin-advance-to-presentation")
-                .prop_signal("disabled", busy_signal(state))
+                .prop_signal("disabled", busy_signal(&state))
                 .text("Перейти к презентации")
                 .event(clone!(state, dialog_id => move |event: events::Click| {
                     if state.admin.phase_busy.lock_ref().is_some() { return; }
