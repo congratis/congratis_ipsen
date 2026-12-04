@@ -46,7 +46,6 @@ pub(crate) const SLIDE_MS: u32 = 4000;
 pub(crate) enum Layer {
     Greeting,
     Submission,
-    Dialog(String),
     Presentation { editing: bool },
 }
 
@@ -54,7 +53,6 @@ pub(crate) enum Layer {
 pub(crate) enum KeyAction {
     CloseGreeting,
     CloseSubmission,
-    CloseDialog(String),
     TrapFocus(String),
     ExitPresentation,
     Prev,
@@ -74,8 +72,6 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
         (Greeting, "Tab") => Some(TrapFocus("greeting-dialog".to_owned())),
         (Submission, "Escape") => Some(CloseSubmission),
         (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID.to_owned())),
-        (Dialog(id), "Escape") => Some(CloseDialog(id)),
-        (Dialog(id), "Tab") => Some(TrapFocus(id)),
         (Presentation { .. }, "Escape") => Some(ExitPresentation),
         (Presentation { editing: true }, _) => None,
         (Presentation { .. }, "ArrowLeft") => Some(Prev),
@@ -585,14 +581,6 @@ mod navigation_tests {
         assert_eq!(
             key_action(Layer::Submission, "Tab"),
             Some(KeyAction::TrapFocus(SUBMISSION_DIALOG_ID.to_owned()))
-        );
-        assert_eq!(
-            key_action(Layer::Dialog("share-dialog".to_owned()), "Escape"),
-            Some(KeyAction::CloseDialog("share-dialog".to_owned()))
-        );
-        assert_eq!(
-            key_action(Layer::Dialog("share-dialog".to_owned()), "Tab"),
-            Some(KeyAction::TrapFocus("share-dialog".to_owned()))
         );
     }
 
