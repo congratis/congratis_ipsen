@@ -1,10 +1,10 @@
 //! Диалог поздравления с навигацией назад/вперёд.
 
-use crate::dialog::restore_dialog_focus;
+use crate::dialog::{mount_modal, restore_dialog_focus, DialogClose};
 use crate::icons::{icon, Icon};
 use crate::models::GreetingItemState;
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::views::components::avatar_dom;
 use futures_signals::signal::Signal;
@@ -31,10 +31,13 @@ fn dialog_view(greetings: &[GreetingItemState], selected: Option<i16>) -> Option
 }
 
 fn dialog_view_signal(state: &AppState) -> impl Signal<Item = Option<DialogView>> {
-    let selected = state.selected.clone();
+    let active_dialog = state.active_dialog.clone();
     let greetings = state.greetings.clone();
     map_ref! {
-        let selected = selected.signal_ref(|value| value.as_ref().map(|item| item.ornament_number)),
+        let selected = active_dialog.signal_ref(|active| match active {
+            Some(ActiveDialog::Greeting(number)) => Some(*number),
+            _ => None,
+        }),
         let greetings = greetings.signal_vec_cloned().to_signal_cloned() =>
             dialog_view(&greetings, *selected)
     }
@@ -43,8 +46,8 @@ fn dialog_view_signal(state: &AppState) -> impl Signal<Item = Option<DialogView>
 pub(super) fn greeting_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
     state
-        .selected
-        .signal_ref(|selected| selected.is_some())
+        .active_dialog
+        .signal_ref(|active| matches!(active, Some(ActiveDialog::Greeting(_))))
         .dedupe()
         .map(clone!(state => move |is_open| {
             is_open.then(|| dialog_shell(&state))
@@ -56,6 +59,13 @@ fn dialog_shell(state: &AppState) -> Dom {
     html!("dialog", {
         .class(styles::overlay())
         .attr("id", "greeting-dialog")
+        .after_inserted(mount_modal)
+        .event(clone!(state => move |_: DialogClose| {
+            if matches!(state.active_dialog.get(), Some(ActiveDialog::Greeting(_))) {
+                state.active_dialog.set(None);
+            }
+            restore_dialog_focus(&state);
+        }))
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "greeting-title")
         .child(dialog_body(state))
@@ -64,7 +74,7 @@ fn dialog_shell(state: &AppState) -> Dom {
 
 fn dialog_body(state: &AppState) -> Dom {
     let close = clone!(state => move |_: events::Click| {
-        state.selected.set(None);
+        state.active_dialog.set(None);
         restore_dialog_focus(&state);
     });
     let previous_state = state.clone();
@@ -142,11 +152,10 @@ fn dialog_body(state: &AppState) -> Dom {
 }
 
 fn navigate_greeting(state: &AppState, next: bool) {
-    let selected = state
-        .selected
-        .lock_ref()
-        .as_ref()
-        .map(|greeting| greeting.ornament_number);
+    let selected = match state.active_dialog.get() {
+        Some(ActiveDialog::Greeting(number)) => Some(number),
+        _ => None,
+    };
     let greetings = state.greetings.lock_ref();
     let Some(index) = selected.and_then(|number| {
         greetings.iter().position(|item| item.ornament_number == number)
@@ -159,7 +168,7 @@ fn navigate_greeting(state: &AppState, next: bool) {
         index.checked_sub(1).and_then(|previous| greetings.get(previous))
     };
     if let Some(greeting) = target {
-        state.selected.set(Some(greeting.to_api()));
+        state.active_dialog.set(Some(ActiveDialog::Greeting(greeting.ornament_number)));
     }
 }
 
