@@ -9,6 +9,7 @@ pub(crate) struct Config {
     pub(crate) cookie_secure: bool,
     pub(crate) admin_username: String,
     pub(crate) admin_password_hash: String,
+    pub(crate) trust_proxy: bool,
 }
 
 impl Config {
@@ -25,6 +26,10 @@ impl Config {
         let encoded_password_hash = env::var("ADMIN_PASSWORD_HASH")?;
         PasswordHash::new(&encoded_password_hash)
             .map_err(|error| anyhow::anyhow!("ADMIN_PASSWORD_HASH is invalid: {error}"))?;
+        let trust_proxy = env::var("TRUST_PROXY")
+            .map(|value| value.parse::<bool>())
+            .transpose()?
+            .unwrap_or(false);
         let cookie_secure = env::var("COOKIE_SECURE")
             .map(|value| value != "false")
             .unwrap_or(true);
@@ -36,6 +41,7 @@ impl Config {
             cookie_secure,
             admin_username,
             admin_password_hash: encoded_password_hash,
+            trust_proxy,
         })
     }
 }
