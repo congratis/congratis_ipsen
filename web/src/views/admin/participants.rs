@@ -97,25 +97,24 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
 }
 
 fn participants_tab(ctx: CampaignCtx) -> Dom {
-    let ready_ctx = ctx.clone();
+    let state = ctx.state.clone();
     html!("div", {
-        .child_signal(remote_list(
-            ctx.state.admin.campaign_participants_status.signal_cloned().map(clone!(ctx => move |remote| {
-                match remote {
-                    crate::state::Remote::Loading => crate::state::Remote::Loading,
-                    crate::state::Remote::Failed(error) => crate::state::Remote::Failed(error),
-                    crate::state::Remote::Ready { stale_error, .. } => {
-                        let rows = ctx.state.admin.campaign_participants.lock_ref();
-                        let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
-                        crate::state::Remote::Ready { data: items, stale_error }
-                    }
-                }
-            })),
-            "Загружаем участников…",
-            |_| crate::views::admin::feedback::empty_state("Не удалось загрузить участников", "Повторите загрузку с помощью кнопки выше."),
-            || crate::views::admin::feedback::empty_state("Участников пока нет", "После активации приглашений участники появятся здесь."),
-            move |items| participants_table(ready_ctx.state.clone(), items, ready_ctx.id.clone()),
-        ))
+        // Keep the table mounted across refreshes. The status signal controls only
+        // the auxiliary message; keyed rows remain owned by MutableVec.
+        .child_signal(state.admin.campaign_participants_status.signal_cloned().map(|remote| {
+            match remote {
+                crate::state::Remote::Loading => Some(crate::views::admin::feedback::empty_state(
+                    "Загружаем участников…",
+                    "Список появится после завершения загрузки.",
+                )),
+                crate::state::Remote::Failed(_) => Some(crate::views::admin::feedback::empty_state(
+                    "Не удалось загрузить участников",
+                    "Повторите загрузку с помощью кнопки выше.",
+                )),
+                crate::state::Remote::Ready { .. } => None,
+            }
+        }))
+        .child(participants_table(state, ctx.id.clone()))
     })
 }
 
@@ -513,50 +512,53 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
 
 /// Таблица участников: №, участник, статус, лайки, действия. Фильтры по группам
 /// фильтр выбранной группы хранится в `AdminState`.
-pub(crate) fn participants_table(
-    state: AppState,
-    participants: Vec<Participant>,
-    campaign_id: Rc<str>,
-) -> Dom {
-    let total = participants.len();
-    let show_reminder = participants.iter().all(|item| !item.submitted);
-    let initial = participants
-        .iter()
-        .map(|participant| {
-            let participant_status = status(participant);
-            (participant.clone(), participant_status)
-        })
-        .collect::<Vec<_>>();
+pub(crate) fn participants_table(state: AppState, campaign_id: Rc<str>) -> Dom {
     let filter = state.admin.participant_filter.clone();
+    let filter_state = filter.clone();
     html!("section", {
-        .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state)))
-        .child(filter_bar(&filter, &initial))
-        .child(html!("div", {
-            .child(table_shell(
-                "Участники кампании",
-                table_head(),
-                html!("tbody", {
-                    .class(styles::adm_tbody())
-                    .children_signal_vec(
-                        state.admin.campaign_participants.signal_vec_cloned()
-                            .filter_signal_cloned(clone!(filter => move |participant| {
-                                let participant_status = participant_status_signal(participant);
-                                map_ref! {
-                                    let status = participant_status,
-                                    let active = filter.signal() => active.matches(*status)
-                                }
-                            }))
-                            .map(clone!(state, campaign_id => move |participant| {
-                                participant_row(&state, participant, &campaign_id)
-                            }))
-                    )
-                }),
-            ))
-            .child(html!("p", {
-                .class(styles::adm_table_foot())
-                .text(&format!(
-                    "Показано из {total} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить"
-                ))
+        // These controls are derived from the live keyed collection, not a DTO
+        // snapshot captured when the table was first built.
+        .child_signal(state.admin.campaign_participants.signal_vec_cloned().to_signal_cloned().map(
+            clone!(state, filter_state => move |rows| {
+                let participants = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                let initial = participants.iter().map(|participant| {
+                    let participant_status = status(participant);
+                    (participant.clone(), participant_status)
+                }).collect::<Vec<_>>();
+                let show_reminder = participants.iter().all(|item| !item.submitted);
+                Some(html!("div", {
+                    .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state)))
+                    .child(filter_bar(&filter_state, &initial))
+                }))
+            })
+        ))
+        .child(table_shell(
+            "Участники кампании",
+            table_head(),
+            html!("tbody", {
+                .class(styles::adm_tbody())
+                .children_signal_vec(
+                    state.admin.campaign_participants.signal_vec_cloned()
+                        .filter_signal_cloned(clone!(filter => move |participant| {
+                            let participant_status = participant_status_signal(participant);
+                            map_ref! {
+                                let status = participant_status,
+                                let active = filter.signal() => active.matches(*status)
+                            }
+                        }))
+                        .map(clone!(state, campaign_id => move |participant| {
+                            participant_row(&state, participant, &campaign_id)
+                        }))
+                )
+            }),
+        ))
+        .child(html!("p", {
+            .class(styles::adm_table_foot())
+            .text_signal(state.admin.campaign_participants.signal_vec_cloned().to_signal_cloned().map(|rows| {
+                format!(
+                    "Показано {} · ссылки можно скопировать только сразу после выдачи, дальше доступно лишь перевыпустить",
+                    rows.len()
+                )
             }))
         }))
     })
