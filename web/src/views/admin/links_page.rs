@@ -517,3 +517,31 @@ fn line_icon(paths: &[&'static str], size: u32) -> Dom {
     })
 }
 
+
+
+#[cfg(test)]
+mod tests {
+    use super::csv_cell;
+
+    #[test]
+    fn csv_cells_escape_quotes_and_delimiters() {
+        assert_eq!(csv_cell("Ada, Grace"), "\"Ada, Grace\"");
+        assert_eq!(csv_cell("Ada \"Countess\""), "\"Ada \"\"Countess\"\"\"");
+    }
+
+    #[test]
+    fn csv_cells_neutralize_spreadsheet_formulas() {
+        assert_eq!(csv_cell("=1+1"), "'=1+1");
+        assert_eq!(csv_cell("+cmd"), "'+cmd");
+        assert_eq!(csv_cell("-2"), "'-2");
+        assert_eq!(csv_cell("@SUM(A1:A2)"), "'@SUM(A1:A2)");
+        assert_eq!(csv_cell("\tformula"), "'\tformula");
+        assert_eq!(csv_cell("\rformula"), "'\rformula");
+    }
+
+    #[test]
+    fn ordinary_csv_cells_are_not_modified() {
+        assert_eq!(csv_cell("Participant One"), "Participant One");
+        assert_eq!(csv_cell("https://example.test/invite"), "https://example.test/invite");
+    }
+}
