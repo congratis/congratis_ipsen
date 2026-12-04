@@ -24,7 +24,7 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
             .text("Прочитайте поздравления команды и отметьте те, которые особенно понравились. Авторы останутся неизвестны до презентации.")
         }))
         .child_signal(map_ref! {
-            let greetings = state.greetings.signal_cloned(),
+            let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()),
             let pending = state.pending_likes.signal_cloned() => (greetings.clone(), pending.clone())
         }.map(clone!(state => move |(items, pending)| {
             let limit = congratis_domain::voting_like_limit(items.len());
