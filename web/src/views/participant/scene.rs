@@ -149,8 +149,8 @@ fn ornament(
             if mine { "вы" } else if is_filled || voting { "" } else { "+" }.to_owned()
         }))
         .event(clone!(state => move |event: events::Click| {
-            let greeting = state.greetings.lock_ref().iter().find(|g| g.ornament_number == number).map(|g| g.to_api());
-            if let Some(greeting) = greeting {
+            let has_greeting = state.greetings.lock_ref().iter().any(|g| g.ornament_number == number);
+            if has_greeting {
                 remember_dialog_trigger(&state, &event);
                 state.active_dialog.set(Some(ActiveDialog::Greeting(number)));
             } else if mine {
