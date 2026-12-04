@@ -295,7 +295,7 @@ pub(crate) async fn participant_exchange(
         })?
         .ok_or(ApiError::new(
             StatusCode::CONFLICT,
-            "Приглашение недействительно или уже использовано",
+            "Приглашение отозвано или недействительно",
         ))?;
     let mut response = (
         StatusCode::OK,
