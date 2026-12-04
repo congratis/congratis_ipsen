@@ -59,7 +59,7 @@ fn dialog(state: &AppState) -> Dom {
         .attr("id", SUBMISSION_DIALOG_ID)
         .after_inserted(mount_modal)
         .event(clone!(state => move |_: DialogClose| {
-            if state.active_dialog.get() == Some(ActiveDialog::Submission) {
+            if state.active_dialog.get_cloned() == Some(ActiveDialog::Submission) {
                 close_submission(&state);
             } else {
                 crate::dialog::restore_dialog_focus(&state);
