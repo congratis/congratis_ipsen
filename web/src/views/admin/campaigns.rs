@@ -361,6 +361,7 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
             }))
             .child(html!("span", {
                 .class(styles::adm_system_badge())
+                .attr_signal("data-phase", campaign.phase.signal().map(|phase| phase.as_str()))
                 .text_signal(campaign.phase.signal().map(|phase| phase.label()))
             }))
             .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))
