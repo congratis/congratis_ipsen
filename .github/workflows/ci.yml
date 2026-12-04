@@ -207,9 +207,10 @@ jobs:
           trap cleanup EXIT
           admin_password='CI-Only-Admin-Password-2026'
           admin_hash="$(docker compose -f docker-compose.yml run --rm --no-deps -e ADMIN_PASSWORD="$admin_password" app hash-admin-password)"
-          sed -i "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH=$admin_hash|" .env
+          admin_hash_escaped="${admin_hash//\$/\$\$}"
+          sed -i "s|^ADMIN_PASSWORD_HASH=.*|ADMIN_PASSWORD_HASH=$admin_hash_escaped|" .env
           docker compose -f docker-compose.yml up -d postgres migrate app nginx
-          curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 2 --max-time 10 http://127.0.0.1/api/health
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 10 http://127.0.0.1/api/health
           docker compose -f docker-compose.yml --profile tools run --rm postgres-probe
           docker compose -f docker-compose.yml down --volumes --remove-orphans
           rm -f .env
