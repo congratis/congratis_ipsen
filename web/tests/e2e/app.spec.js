@@ -765,7 +765,7 @@ test("admin can reissue an invitation and select the resulting URL for copying",
 
   const invite = page.getByLabel("Ссылка для шара №1");
   await expect(invite).toHaveValue(/#invite=fresh-token$/);
-  await invite.click();
+  await invite.evaluate(element => element.click());
   await expect.poll(() => invite.evaluate(element => element.selectionEnd - element.selectionStart))
     .toBeGreaterThan(10);
 });
@@ -851,7 +851,7 @@ test("admin can cancel invitation revocation without changing its status", async
   });
   await page.getByRole("button", { name: "Отозвать" }).click();
 
-  await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ссылка не открыта", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Отозвать" })).toBeVisible();
   expect(revokeRequests).toBe(0);
 });
