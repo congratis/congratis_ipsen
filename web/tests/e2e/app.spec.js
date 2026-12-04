@@ -113,7 +113,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
       return route.fulfill({
         status: exchangeStatus,
         contentType: "application/json",
-        body: JSON.stringify({ message: "Приглашение недействительно или уже использовано" })
+        body: JSON.stringify({ message: "Приглашение отозвано или недействительно" })
       });
     }
     return route.fulfill({
@@ -495,11 +495,11 @@ test("ornaments are keyboard-operable and expose an accessible focus target", as
 });
 
 
-test("failed invite exchange clears the consumed invitation token from the address", async ({ page }) => {
+test("failed invalid invite exchange clears the token from the address", async ({ page }) => {
   await mockParticipantSession(page, { exchangeStatus: 409 });
   await page.goto("/#invite=one-time-token");
 
-  await expect(page.getByText(/Не удалось активировать приглашение/)).toBeVisible();
+  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.getByText("Приглашение недействительно или уже использовано")).toBeVisible();
   await expect(page.locator("body")).not.toContainText('{"message":');
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
@@ -517,7 +517,7 @@ test("non-JSON API errors are replaced with a safe server message", async ({ pag
 
   await page.goto("/#invite=one-time-token");
 
-  await expect(page.getByText(/Не удалось активировать приглашение/)).toBeVisible();
+  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.getByText("Сервер временно недоступен. Попробуйте позже.")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("upstream prematurely closed connection");
 });
@@ -528,7 +528,7 @@ test("network failures show a user-friendly API message", async ({ page }) => {
 
   await page.goto("/#invite=one-time-token");
 
-  await expect(page.getByText(/Не удалось активировать приглашение/)).toBeVisible();
+  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.getByText(/Не удалось связаться с сервером/)).toBeVisible();
 });
 
@@ -537,7 +537,7 @@ test("failed invite exchange preserves an existing cookie session", async ({ pag
   await page.goto("/#invite=one-time-token");
 
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await expect(page.getByText(/Не удалось активировать приглашение/)).toBeVisible();
+  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
 });
 
@@ -1654,6 +1654,17 @@ test("admin Voting phase preserves anonymity and hides roster and invitation man
       body: JSON.stringify({ message: "Список участников скрыт во время голосования" })
     })
   );
+  let reissueCalls = 0;
+  await page.route("**/api/admin/campaigns/voting-campaign/invitations/4/reissue", async route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-admin");
+    reissueCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ token: "voting-emergency-token" })
+    });
+  });
 
   await page.goto("/#/admin");
   const campaignCard = page.locator("[data-testid=admin-item]").filter({ hasText: campaign.name });
@@ -1674,6 +1685,14 @@ test("admin Voting phase preserves anonymity and hides roster and invitation man
   await expect(votingPanel).toContainText("не может сопоставлять анонимные карточки");
   await expect(page.getByText("Список участников скрыт во время голосования")).toHaveCount(0);
   await expect(page.getByText("Всего лайков")).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Настройки" }).click();
+  await expect(page.getByRole("heading", { name: "Аварийный сброс приглашения" })).toBeVisible();
+  await page.getByRole("spinbutton", { name: "Номер шара для аварийного сброса" }).fill("4");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Перевыпустить ссылку и завершить сессии" }).click();
+  await expect.poll(() => reissueCalls).toBe(1);
+  await expect(page.getByLabel("Ссылка для шара №4")).toHaveValue(/#invite=voting-emergency-token$/);
 });
 
 test("admin Presentation phase shows results placeholder without inventing a leaderboard", async ({ page }) => {
