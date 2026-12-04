@@ -452,7 +452,7 @@ pub(crate) fn exit_presentation(state: AppState) {
     }
     state.presentation.audio.set(None);
     state.presentation.music_playing.set(false);
-    if state.active_dialog.get() == Some(ActiveDialog::Presentation) {
+    if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) {
         state.active_dialog.set(None);
     }
     let playback = state.presentation.playback.get();
