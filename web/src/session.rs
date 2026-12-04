@@ -71,7 +71,8 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.presentation.audio.set(None);
 
     state.user.set(None);
-    state.greetings.set(Vec::new());
+    state.greetings.lock_mut().clear();
+    state.greetings_status.set(crate::state::Remote::Loading);
     state.activity.set(Vec::new());
     state.greetings_projection.set(None);
     state.pending_likes.lock_mut().clear();
