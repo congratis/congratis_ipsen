@@ -7,6 +7,7 @@ use std::fmt;
 pub(crate) enum ApiError {
     Network,
     Unauthorized,
+    SessionReplaced,
     Forbidden,
     NotFound,
     Conflict,
@@ -24,6 +25,7 @@ impl fmt::Display for ApiError {
                 "Не удалось связаться с сервером. Проверьте подключение и повторите попытку."
             }
             Self::Unauthorized => "Сессия истекла. Войдите снова.",
+            Self::SessionReplaced => "Вы вошли с другого устройства. Откройте свою ссылку ещё раз.",
             Self::Forbidden => "Недостаточно прав для выполнения действия.",
             Self::NotFound => "Запрашиваемые данные не найдены.",
             Self::Conflict => "Данные уже изменились. Обновите страницу и повторите попытку.",
@@ -62,6 +64,9 @@ async fn response_error(response: gloo_net::http::Response) -> ApiError {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) {
         if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
             if !message.trim().is_empty() {
+                if status == 401 && message.starts_with("Сессия отозвана.") {
+                    return ApiError::SessionReplaced;
+                }
                 return ApiError::Message(message.to_owned());
             }
         }
@@ -91,7 +96,11 @@ async fn parse_json<T: for<'de> Deserialize<'de>>(
 pub(crate) async fn fetch_me() -> Result<Option<User>, ApiError> {
     let response = api_request(Request::get("/api/me").send(), true).await?;
     if response.status() == 401 {
-        return Ok(None);
+        let error = response_error(response).await;
+        return match error {
+            ApiError::SessionReplaced => Err(ApiError::SessionReplaced),
+            _ => Ok(None),
+        };
     }
     parse_json::<User>(response).await.map(Some)
 }
