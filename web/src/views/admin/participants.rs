@@ -165,7 +165,7 @@ fn invitations_tab(ctx: CampaignCtx) -> Dom {
                     open_dialog("admin-links-dialog");
                     load_campaign_participants(current.clone(), &campaign_id).await;
                     load_campaigns(current.clone()).await;
-                    Ok(Some("Новые приглашения созданы. Сохраните одноразовые ссылки.".to_owned()))
+                    Ok(Some("Новые приглашения созданы. Сохраните личные ссылки.".to_owned()))
                 });
             }))
         }))
@@ -314,6 +314,7 @@ fn presentation_results_tab(campaign: &CampaignAdminItem) -> Dom {
 fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
     let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     html!("div", {
+        .child(emergency_reissue_panel(state, campaign))
         .child(html!("section", {
             .class(styles::adm_settings())
             .child(html!("label", {
@@ -340,11 +341,79 @@ fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
                 ))
                 .child(unavailable_button(
                     "Ссылки CSV",
-                    "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.",
+                    "После выпуска сервер хранит только хеши ссылок; при необходимости выпустите новую ссылку.",
                 ))
             }))
         }))
         .child(danger_zone(state, campaign, protected))
+    })
+}
+
+/// Emergency recovery stays available in every campaign phase without exposing
+/// the participant roster during voting or presentation.
+fn emergency_reissue_panel(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+    let slot_input = Mutable::new(String::new());
+    let campaign_id = campaign.id.clone();
+    html!("section", {
+        .class(styles::adm_settings())
+        .child(html!("h3", {
+            .class(styles::adm_settings_title())
+            .text("Аварийный сброс приглашения")
+        }))
+        .child(html!("p", {
+            .class(styles::muted())
+            .text("Выпустите новую личную ссылку для участника, если старая утекла или потеряна. Все его текущие сессии будут завершены. Работает на любой активной фазе кампании.")
+        }))
+        .child(html!("label", {
+            .class(styles::adm_list_label())
+            .text("Номер шара участника")
+            .child(html!("input", {
+                .class(styles::adm_list_input())
+                .attr("type", "number")
+                .attr("min", "1")
+                .attr("max", "35")
+                .attr("step", "1")
+                .attr("inputmode", "numeric")
+                .attr("aria-label", "Номер шара для аварийного сброса")
+                .prop("value", &slot_input.get_cloned())
+                .event(clone!(slot_input => move |event: events::Input| {
+                    if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
+                        slot_input.set(input.value());
+                    }
+                }))
+            }))
+        }))
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .text("Перевыпустить ссылку и завершить сессии")
+            .event(clone!(state, slot_input, campaign_id => move |_: events::Click| {
+                let Ok(number) = slot_input.get_cloned().trim().parse::<i16>() else {
+                    set_note(&state, "Введите номер шара от 1 до 35.");
+                    return;
+                };
+                if !(1..=35).contains(&number) {
+                    set_note(&state, "Введите номер шара от 1 до 35.");
+                    return;
+                }
+                if !confirm(&format!("Перевыпустить личную ссылку для шара №{number}? Все активные сессии этого участника будут завершены.")) {
+                    return;
+                }
+                let csrf = state.csrf();
+                let campaign_id = campaign_id.clone();
+                run(&state, move |current| async move {
+                    let data = admin_api::reissue(&campaign_id, number, &csrf).await?;
+                    current.admin.invite_url.set(String::new());
+                    current.admin.invite_urls.set(vec![InvitationLink {
+                        ornament_number: number,
+                        url: invite_url(&data.token),
+                    }]);
+                    open_dialog("admin-links-dialog");
+                    refresh_selected(current).await;
+                    Ok(None)
+                });
+            }))
+        }))
     })
 }
 
@@ -669,7 +738,7 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
         }))
         .child(unavailable_button(
             "Копировать ссылку",
-            "Старые одноразовые ссылки нельзя восстановить: сервер хранит только хеш токена.",
+            "Сервер хранит только хеш ссылки; при необходимости выпустите новую.",
         ))
         .child(html!("button", {
             .class(styles::adm_item_button())
