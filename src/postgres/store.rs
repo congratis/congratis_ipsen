@@ -769,7 +769,7 @@ impl PgStore {
         }
 
         let eligible: Option<i16> = sqlx::query_scalar(
-            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \\
+            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
              AND deactivated_at IS NULL FOR UPDATE",
         )
         .bind(campaign_id)
@@ -782,8 +782,8 @@ impl PgStore {
         }
 
         sqlx::query(
-            "UPDATE invitations SET token_hash = $3, \\
-             created_at = CASE WHEN activated_at IS NULL THEN now() ELSE created_at END, \\
+            "UPDATE invitations SET token_hash = $3, \
+             created_at = CASE WHEN activated_at IS NULL THEN now() ELSE created_at END, \
              revoked_at = NULL WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(campaign_id)
@@ -794,7 +794,7 @@ impl PgStore {
         .context("reissuing campaign invitation")?;
 
         sqlx::query(
-            "UPDATE auth_sessions SET revoked_at = now() \\
+            "UPDATE auth_sessions SET revoked_at = now() \
              WHERE campaign_id = $1 AND participant_number = $2 AND revoked_at IS NULL",
         )
         .bind(campaign_id)
@@ -1049,9 +1049,9 @@ impl PgStore {
                 .await?;
 
         let row: Option<(i16, bool)> = sqlx::query_as(
-            "SELECT slot_number, activated_at IS NOT NULL FROM invitations \\
-             WHERE campaign_id = $1 AND token_hash = $2 \\
-               AND revoked_at IS NULL AND deactivated_at IS NULL \\
+            "SELECT slot_number, activated_at IS NOT NULL FROM invitations \
+             WHERE campaign_id = $1 AND token_hash = $2 \
+               AND revoked_at IS NULL AND deactivated_at IS NULL \
              FOR UPDATE",
         )
         .bind(&campaign_id)
@@ -1073,7 +1073,7 @@ impl PgStore {
         }
 
         sqlx::query(
-            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3) \\
+            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3) \
              WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(&campaign_id)
@@ -1084,7 +1084,7 @@ impl PgStore {
         .context("recording first invitation activation")?;
 
         sqlx::query(
-            "UPDATE auth_sessions SET revoked_at = $3 \\
+            "UPDATE auth_sessions SET revoked_at = $3 \
              WHERE campaign_id = $1 AND participant_number = $2 AND revoked_at IS NULL",
         )
         .bind(&campaign_id)
@@ -1095,8 +1095,8 @@ impl PgStore {
         .context("rotating participant sessions during invitation exchange")?;
 
         sqlx::query(
-            "INSERT INTO auth_sessions \\
-             (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at) \\
+            "INSERT INTO auth_sessions \
+             (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at) \
              VALUES ($1, 'participant', $2, $3, $4, $5, $6)",
         )
         .bind(&session.id)
