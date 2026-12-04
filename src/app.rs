@@ -40,7 +40,7 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
         events,
         presence_events,
         presence: Arc::new(Mutex::new(HashMap::new())),
-        cookie_secure: config.cookie_secure,
+        config: config.clone(),
     };
 
     let avatar_dir = config.avatar_dir.clone();
