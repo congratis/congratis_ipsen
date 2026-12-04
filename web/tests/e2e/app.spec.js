@@ -522,7 +522,7 @@ test("failed invalid invite exchange clears the token from the address", async (
   await page.goto("/#invite=one-time-token");
 
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
-  await expect(page.getByText("Приглашение недействительно или уже использовано")).toBeVisible();
+  await expect(page.getByText("Приглашение отозвано или недействительно")).toBeVisible();
   await expect(page.locator("body")).not.toContainText('{"message":');
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
 });
