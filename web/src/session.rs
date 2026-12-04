@@ -134,7 +134,9 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
                 set_note(&state, format!("Не удалось войти по приглашению: {error}"));
                 // Keep exchanging=true while restoring a pre-existing cookie session,
                 // so the landing page is not rendered between the failed exchange and recovery.
-                let _ = restore_session(&state, true).await;
+                if let Err(restore_error) = restore_session(&state, true).await {
+                    set_note(&state, restore_error);
+                }
                 trace("error: session restore finished");
             }
         }
