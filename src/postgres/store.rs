@@ -317,11 +317,11 @@ impl PgStore {
 
         if current_phase == "writing" {
             sqlx::query(
-                "UPDATE invitations AS i SET deactivated_at = COALESCE(i.deactivated_at, now()) \\
-                 WHERE i.campaign_id = $1 AND i.revoked_at IS NULL \\
-                   AND i.deactivated_at IS NULL \\
-                   AND NOT EXISTS (SELECT 1 FROM greetings g \\
-                                   WHERE g.campaign_id = i.campaign_id \\
+                "UPDATE invitations AS i SET deactivated_at = COALESCE(i.deactivated_at, now()) \
+                 WHERE i.campaign_id = $1 AND i.revoked_at IS NULL \
+                   AND i.deactivated_at IS NULL \
+                   AND NOT EXISTS (SELECT 1 FROM greetings g \
+                                   WHERE g.campaign_id = i.campaign_id \
                                      AND g.slot_number = i.slot_number)",
             )
             .bind(campaign_id)
@@ -330,10 +330,10 @@ impl PgStore {
             .context("deactivating invitations without submitted greetings")?;
 
             sqlx::query(
-                "UPDATE auth_sessions AS s SET revoked_at = COALESCE(s.revoked_at, now()) \\
-                 WHERE s.campaign_id = $1 AND s.role = 'participant' AND s.revoked_at IS NULL \\
-                   AND NOT EXISTS (SELECT 1 FROM greetings g \\
-                                   WHERE g.campaign_id = s.campaign_id \\
+                "UPDATE auth_sessions AS s SET revoked_at = COALESCE(s.revoked_at, now()) \
+                 WHERE s.campaign_id = $1 AND s.role = 'participant' AND s.revoked_at IS NULL \
+                   AND NOT EXISTS (SELECT 1 FROM greetings g \
+                                   WHERE g.campaign_id = s.campaign_id \
                                      AND g.slot_number = s.participant_number)",
             )
             .bind(campaign_id)
@@ -1252,7 +1252,7 @@ mod tests {
 
         for slot in 1_i16..=4 {
             sqlx::query(
-                "INSERT INTO invitations (campaign_id, slot_number, token_hash, activated_at) \\
+                "INSERT INTO invitations (campaign_id, slot_number, token_hash, activated_at) \
                  VALUES ($1, $2, $3, now())",
             )
             .bind(&campaign_id)
@@ -1265,8 +1265,8 @@ mod tests {
             let session_id = format!("{:064x}", suffix + 10_000 + slot as u128);
             let csrf_hash = format!("{:064x}", suffix + 20_000 + slot as u128);
             sqlx::query(
-                "INSERT INTO auth_sessions \\
-                 (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at) \\
+                "INSERT INTO auth_sessions \
+                 (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at) \
                  VALUES ($1, 'participant', $2, $3, $4, now(), now() + interval '30 days')",
             )
             .bind(session_id)
@@ -1279,7 +1279,7 @@ mod tests {
 
             if slot <= submitted {
                 sqlx::query(
-                    "INSERT INTO greetings (campaign_id, slot_number, surname, first_name, message) \\
+                    "INSERT INTO greetings (campaign_id, slot_number, surname, first_name, message) \
                      VALUES ($1, $2, 'Test', 'Participant', 'A test greeting')",
                 )
                 .bind(&campaign_id)
@@ -1368,7 +1368,7 @@ mod tests {
         assert!(deactivated.is_some());
 
         let active_submitted_sessions: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM auth_sessions \\
+            "SELECT count(*) FROM auth_sessions \
              WHERE campaign_id = $1 AND participant_number BETWEEN 1 AND 3 AND revoked_at IS NULL",
         )
         .bind(&campaign_id)
@@ -1378,7 +1378,7 @@ mod tests {
         assert_eq!(active_submitted_sessions, 3);
 
         let revoked_unused_sessions: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM auth_sessions \\
+            "SELECT count(*) FROM auth_sessions \
              WHERE campaign_id = $1 AND participant_number = 4 AND revoked_at IS NOT NULL",
         )
         .bind(&campaign_id)
@@ -1388,7 +1388,7 @@ mod tests {
         assert_eq!(revoked_unused_sessions, 1);
 
         let event: (String, serde_json::Value, Option<chrono::DateTime<Utc>>) = sqlx::query_as(
-            "SELECT event_type, payload, dispatched_at FROM event_outbox \\
+            "SELECT event_type, payload, dispatched_at FROM event_outbox \
                  WHERE campaign_id = $1 AND event_type = 'phase_changed'",
         )
         .bind(&campaign_id)
