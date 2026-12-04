@@ -246,6 +246,8 @@ pub(crate) struct AdminState {
     pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
     pub(crate) campaign_participants: MutableVec<ParticipantItemState>,
+    /// Campaign owning the keyed participant rows and their realtime fields.
+    pub(crate) campaign_participants_for: Mutable<String>,
     pub(crate) campaign_participants_status: Mutable<Remote<()>>,
     pub(crate) presence: AdminPresence,
     /// Страница «Ссылки»: постоянные ссылки и активность участников.
@@ -267,6 +269,7 @@ impl AdminState {
         self.campaigns_status.set(Remote::Loading);
         self.selected_campaign.set(None);
         self.campaign_participants.lock_mut().clear();
+        self.campaign_participants_for.set(String::new());
         self.campaign_participants_status.set(Remote::Loading);
         self.presence.reset_for_session();
         self.campaign_links.set(Remote::Loading);
@@ -287,6 +290,7 @@ impl AdminState {
             campaigns_status: Mutable::new(Remote::Loading),
             selected_campaign: Mutable::new(None),
             campaign_participants: MutableVec::new(),
+            campaign_participants_for: Mutable::new(String::new()),
             campaign_participants_status: Mutable::new(Remote::Loading),
             presence: AdminPresence::new(),
             campaign_links: Mutable::new(Remote::Loading),

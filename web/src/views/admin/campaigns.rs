@@ -308,6 +308,8 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                                 admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await?;
                                 if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
                                     current.admin.selected_campaign.set(None);
+                                    current.admin.campaign_participants.lock_mut().clear();
+                                    current.admin.campaign_participants_for.set(String::new());
                                     current.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                                 }
                                 load_campaigns(current.clone()).await;
@@ -391,6 +393,8 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
             .text("Участники и приглашения")
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
+                state.admin.campaign_participants.lock_mut().clear();
+                state.admin.campaign_participants_for.set(campaign_for_manage.id.clone());
                 state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                 state.admin.selected_campaign.set(Some(campaign_for_manage.to_api()));
                 state.admin.campaign_invite_count.set("5".into());

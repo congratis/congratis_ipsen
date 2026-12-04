@@ -43,6 +43,8 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .text("‹ Кампании")
                     .event(clone!(participants_state => move |_: events::Click| {
                         participants_state.admin.selected_campaign.set(None);
+                        participants_state.admin.campaign_participants.lock_mut().clear();
+                        participants_state.admin.campaign_participants_for.set(String::new());
                         participants_state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                         restore_dialog_focus(&participants_state);
                     }))
