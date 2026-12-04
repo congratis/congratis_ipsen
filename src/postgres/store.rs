@@ -1387,15 +1387,14 @@ mod tests {
         .expect("count revoked unused participant sessions");
         assert_eq!(revoked_unused_sessions, 1);
 
-        let event: (String, serde_json::Value, Option<chrono::DateTime<Utc>>) =
-            sqlx::query_as(
-                "SELECT event_type, payload, dispatched_at FROM event_outbox \\
+        let event: (String, serde_json::Value, Option<chrono::DateTime<Utc>>) = sqlx::query_as(
+            "SELECT event_type, payload, dispatched_at FROM event_outbox \\
                  WHERE campaign_id = $1 AND event_type = 'phase_changed'",
-            )
-            .bind(&campaign_id)
-            .fetch_one(&pool)
-            .await
-            .expect("read phase changed outbox event");
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read phase changed outbox event");
         assert_eq!(event.0, "phase_changed");
         assert_eq!(event.1, serde_json::json!({"phase": "voting"}));
         assert!(event.2.is_none(), "dispatcher owns post-commit delivery");
