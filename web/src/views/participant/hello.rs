@@ -1,7 +1,6 @@
 //! Приветствие на сцене: «Привет!» до отправки, «Привет, Имя» после (решение D2).
 
 use super::own_ornament;
-use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
