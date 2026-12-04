@@ -60,9 +60,10 @@ fn dialog(state: &AppState) -> Dom {
         .after_inserted(mount_modal)
         .event(clone!(state => move |_: DialogClose| {
             if state.active_dialog.get() == Some(ActiveDialog::Submission) {
-                state.active_dialog.set(None);
+                close_submission(&state);
+            } else {
+                crate::dialog::restore_dialog_focus(&state);
             }
-            crate::dialog::restore_dialog_focus(&state);
         }))
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "submission-title")
