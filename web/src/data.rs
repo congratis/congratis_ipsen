@@ -11,7 +11,9 @@ use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::HashMap;
 
 /// Обновляет лайк в локальном списке по ответу API.
 #[cfg(test)]
@@ -94,6 +96,7 @@ fn should_apply_phase_response(
 }
 
 /// Переносит выбранные realtime-поля со старого снимка на соответствующие свежие записи.
+#[cfg(test)]
 pub(crate) fn carry_over<T, K>(
     fresh: Vec<T>,
     old: &[T],
@@ -313,25 +316,6 @@ pub(crate) async fn load_greetings(state: AppState) {
         state.greetings_status.set(Remote::Failed(
             "Не удалось загрузить поздравления".to_owned(),
         ));
-    }
-}
-
-/// Обрабатывает ошибку загрузки удалённого списка, сохраняя последний доступный снимок.
-fn report_remote<T>(
-    state: &AppState,
-    remote: &Mutable<Remote<T>>,
-    context: &str,
-    result: Result<T, ApiError>,
-) -> Option<T> {
-    match result {
-        Ok(data) => Some(data),
-        Err(error) => {
-            let mut current = remote.lock_mut();
-            let previous = std::mem::take(&mut *current);
-            *current = previous.with_error(error.to_string());
-            set_note(state, format!("{context}: {error}. {STALE_DATA_NOTE}."));
-            None
-        }
     }
 }
 
