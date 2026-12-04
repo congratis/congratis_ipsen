@@ -113,7 +113,7 @@ fn dialog(state: &AppState) -> Dom {
                             Err(_) => {}
                         }
                     });
-                })))
+                }))
             })) }))
             .child(field("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
             .child(html!("div", {
