@@ -211,7 +211,7 @@ fn scene_legend(voting: bool) -> Dom {
 pub(super) fn presentation_scene(state: &AppState) -> Dom {
     let camera = map_ref! {
         let count = state.campaign_count.signal(),
-        let selected = state.presentation.ornament_signal(&state.greetings) =>
+        let selected = state.presentation.ornament_signal(&state.greetings, &state.active_dialog) =>
             ornament_camera(*count, *selected)
     };
     html!("div", {
@@ -253,7 +253,7 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
                 }).dedupe()
             });
             let presenting = clone!(state => move || {
-                state.presentation.ornament_signal(&state.greetings)
+                state.presentation.ornament_signal(&state.greetings, &state.active_dialog)
                     .map(move |selected| selected == Some(number))
                     .dedupe()
             });
