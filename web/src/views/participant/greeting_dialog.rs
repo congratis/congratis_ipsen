@@ -81,29 +81,25 @@ fn dialog_body(state: &AppState) -> Dom {
         }))
         .child(html!("div", {.class(styles::kicker()).text("CHRISTMAS WISH")}))
         .child_signal(dialog_view_signal(state).map(|view| {
-            view.map(|view| {
-                map_ref! {
+            view.map(|view| html!("div", {
+                .child_signal(map_ref! {
                     let surname = view.greeting.surname.signal_cloned(),
                     let first_name = view.greeting.first_name.signal_cloned(),
                     let avatar = view.greeting.avatar_url.signal_cloned() =>
-                        avatar_dom(&surname, &first_name, avatar.clone())
-                }.to_signal_cloned()
-            })
-        }).flatten())
-        .child(html!("h2", {
-            .class(styles::dialog_title())
-            .attr("id", "greeting-title")
-            .attr("tabindex", "-1")
-            .attr("autofocus", "")
-            .text_signal(dialog_view_signal(state).map(|view| {
-                view.map(|view| view.greeting.display_name.signal_cloned().map(|name| format!("С теплом, {name}")))
-            }).flatten().map(|name| name.unwrap_or_default()))
-        }))
-        .child(html!("p", {
-            .class(styles::greeting_message())
-            .text_signal(dialog_view_signal(state).map(|view| {
-                view.map(|view| view.greeting.message.signal_cloned())
-            }).flatten().map(|message| message.unwrap_or_default()))
+                        Some(avatar_dom(&surname, &first_name, avatar.clone()))
+                })
+                .child(html!("h2", {
+                    .class(styles::dialog_title())
+                    .attr("id", "greeting-title")
+                    .attr("tabindex", "-1")
+                    .attr("autofocus", "")
+                    .text_signal(view.greeting.display_name.signal_cloned().map(|name| format!("С теплом, {name}")))
+                }))
+                .child(html!("p", {
+                    .class(styles::greeting_message())
+                    .text_signal(view.greeting.message.signal_cloned())
+                }))
+            }))
         }))
         .child(html!("div", {
             .class(styles::greeting_navigation())
@@ -170,10 +166,11 @@ fn navigate_greeting(state: &AppState, next: bool) {
 #[cfg(test)]
 mod tests {
     use super::dialog_view;
+    use crate::models::GreetingItemState;
     use congratis_api_types::greetings::Greeting;
 
-    fn greeting(number: i16) -> Greeting {
-        Greeting {
+    fn greeting(number: i16) -> GreetingItemState {
+        GreetingItemState::new(&Greeting {
             id: format!("greeting-{number}"),
             ornament_number: number,
             display_name: format!("Guest {number}"),
@@ -185,19 +182,19 @@ mod tests {
             liked_by_me: false,
             is_mine: false,
             can_like: false,
-        }
+        })
     }
 
     #[test]
     fn dialog_view_tracks_navigation_and_counter_after_list_changes() {
-        let initial = [greeting(2), greeting(4), greeting(6)];
+        let initial = vec![greeting(2), greeting(4), greeting(6)];
         let view = dialog_view(&initial, Some(4)).unwrap();
         assert_eq!(view.greeting.ornament_number, 4);
         assert_eq!(view.previous.unwrap().ornament_number, 2);
         assert_eq!(view.next.unwrap().ornament_number, 6);
         assert_eq!(view.counter, "Поздравление 2 из 3");
 
-        let updated = [greeting(1), greeting(2), greeting(4), greeting(6)];
+        let updated = vec![greeting(1), greeting(2), greeting(4), greeting(6)];
         let view = dialog_view(&updated, Some(4)).unwrap();
         assert_eq!(view.previous.unwrap().ornament_number, 2);
         assert_eq!(view.counter, "Поздравление 3 из 4");
