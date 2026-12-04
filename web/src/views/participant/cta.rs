@@ -1,11 +1,11 @@
 //! Нижняя панель действий участника.
 
 use super::own_ornament;
-use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::dialog::remember_dialog_trigger;
 use crate::icons::{icon, Icon};
 use crate::prelude::*;
 use crate::presentation::start_presentation;
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::views::submission_form::show_form;
 
@@ -23,8 +23,7 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
                 if let Some(number) = own {
                     if let Some(greeting) = state.greetings.lock_ref().iter().find(|item| item.ornament_number == number).map(|item| item.to_api()) {
                         remember_dialog_trigger(&state, &event);
-                        state.selected.set(Some(greeting));
-                        open_dialog("greeting-dialog");
+                        state.active_dialog.set(Some(ActiveDialog::Greeting(number)));
                     } else {
                         remember_dialog_trigger(&state, &event);
                         show_form(state.clone());
@@ -42,7 +41,7 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 start_presentation(state.clone());
-                open_dialog("presentation-dialog");
+                state.active_dialog.set(Some(ActiveDialog::Presentation));
             }))
         }))
     })
