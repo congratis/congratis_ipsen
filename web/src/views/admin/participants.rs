@@ -14,6 +14,7 @@ use crate::util::{run, set_note};
 #[cfg(test)]
 use std::cmp::Reverse;
 use std::ops::RangeInclusive;
+use futures_signals::signal::Signal;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -182,7 +183,7 @@ fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
                         url: invite_url(&invitation.token),
                     }).collect();
                     current.admin.invite_urls.set(links);
-                    open_admin_dialog(&ctx.state, "admin-links-dialog");
+                    open_admin_dialog(&current, "admin-links-dialog");
                     load_campaign_participants(current.clone(), &campaign_id).await;
                     load_campaign_links(current.clone(), &campaign_id, false).await;
                     load_campaigns(current.clone()).await;
@@ -348,7 +349,7 @@ fn emergency_reissue_panel(state: &AppState, campaign: &CampaignAdminItem) -> Do
                         ornament_number: number,
                         url: invite_url(&data.token),
                     }]);
-                    open_admin_dialog(&ctx.state, "admin-links-dialog");
+                    open_admin_dialog(&current, "admin-links-dialog");
                     refresh_selected(current).await;
                     Ok(None)
                 });
@@ -769,7 +770,7 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                         ornament_number: number,
                         url,
                     }]);
-                    open_admin_dialog(&ctx.state, "admin-links-dialog");
+                    open_admin_dialog(&current, "admin-links-dialog");
                     refresh_selected(current).await;
                     Ok(None)
                 });
