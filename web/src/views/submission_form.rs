@@ -41,7 +41,9 @@ pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<D
     state
         .active_dialog
         .signal()
-        .map(clone!(state => move |active| (active == Some(ActiveDialog::Submission)).then(|| dialog(&state))))
+        .map(|active| active == Some(ActiveDialog::Submission))
+        .dedupe()
+        .map(clone!(state => move |open| open.then(|| dialog(&state))))
 }
 
 fn dialog(state: &AppState) -> Dom {
