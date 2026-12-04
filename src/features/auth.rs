@@ -6,8 +6,8 @@ use argon2::{
 };
 use axum::{
     extract::{ConnectInfo, Extension, Request, State},
-    middleware::Next,
     http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::Next,
     response::{IntoResponse, Response},
     Json,
 };
@@ -33,7 +33,7 @@ const ADMIN_LOGIN_WINDOW: Duration = Duration::from_secs(60);
 fn constant_time_eq(left: &str, right: &str) -> bool {
     let left = Sha256::digest(left.as_bytes());
     let right = Sha256::digest(right.as_bytes());
-    bool::from(left.as_slice().ct_eq(right.as_slice()))
+    bool::from(left[..].ct_eq(&right[..]))
 }
 
 fn record_login_attempt(attempts: &mut VecDeque<Instant>, now: Instant) -> Option<u64> {
@@ -62,13 +62,17 @@ pub(crate) async fn rate_limit_admin_login(
     request: Request,
     next: Next,
 ) -> Response {
-    let proxy_ip = state.config.trust_proxy.then(|| {
-        request
-            .headers()
-            .get("x-real-ip")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<IpAddr>().ok())
-    }).flatten();
+    let proxy_ip = state
+        .config
+        .trust_proxy
+        .then(|| {
+            request
+                .headers()
+                .get("x-real-ip")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse::<IpAddr>().ok())
+        })
+        .flatten();
     let peer_ip = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
