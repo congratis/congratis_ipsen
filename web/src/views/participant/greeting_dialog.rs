@@ -29,6 +29,16 @@ fn dialog_view(greetings: &[Greeting], selected: Option<i16>) -> Option<DialogVi
     })
 }
 
+fn dialog_view_signal(state: &AppState) -> impl Signal<Item = Option<DialogView>> {
+    let selected = state.selected.clone();
+    let greetings = state.greetings.clone();
+    map_ref! {
+        let selected = selected.signal_ref(|value| value.as_ref().map(|item| item.ornament_number)),
+        let greetings = greetings.signal_cloned() =>
+            dialog_view(greetings, *selected)
+    }
+}
+
 pub(super) fn greeting_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
     state
@@ -40,34 +50,25 @@ pub(super) fn greeting_dialog(state: &AppState) -> impl Signal<Item = Option<Dom
         }))
 }
 
-/// Корневой dialog создаётся только при открытии; изменения списка обновляют его содержимое.
+/// Корневой dialog и его элементы управления остаются смонтированными при навигации.
 fn dialog_shell(state: &AppState) -> Dom {
     html!("dialog", {
         .class(styles::overlay())
         .attr("id", "greeting-dialog")
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "greeting-title")
-        .child_signal(map_ref! {
-            let selected = state.selected.signal_cloned(),
-            let greetings = state.greetings.signal_cloned() =>
-                dialog_view(greetings, selected.as_ref().map(|item| item.ornament_number))
-        }
-        .map(clone!(state => move |view| {
-            view.map(|view| dialog_body(&state, view))
-        })))
+        .child(dialog_body(state))
     })
 }
 
-fn dialog_body(state: &AppState, view: DialogView) -> Dom {
+fn dialog_body(state: &AppState) -> Dom {
     let close = clone!(state => move |_: events::Click| {
         state.selected.set(None);
         restore_dialog_focus(&state);
     });
-    let go_to = clone!(state => move |target: Option<Greeting>| {
-        if let Some(item) = target {
-            state.selected.set(Some(item));
-        }
-    });
+    let previous_state = state.clone();
+    let next_state = state.clone();
+
     html!("section", {
         .class(styles::dialog_box())
         .child(html!("button", {
@@ -78,20 +79,59 @@ fn dialog_body(state: &AppState, view: DialogView) -> Dom {
             .event(close.clone())
         }))
         .child(html!("div", {.class(styles::kicker()).text("CHRISTMAS WISH")}))
-        .child(avatar_dom(&view.greeting.surname, &view.greeting.first_name, view.greeting.avatar_url.clone()))
+        .child_signal(dialog_view_signal(state).map(|view| {
+            view.map(|view| avatar_dom(
+                &view.greeting.surname,
+                &view.greeting.first_name,
+                view.greeting.avatar_url,
+            ))
+        }))
         .child(html!("h2", {
             .class(styles::dialog_title())
             .attr("id", "greeting-title")
             .attr("tabindex", "-1")
             .attr("autofocus", "")
-            .text(&format!("С теплом, {}", view.greeting.display_name))
+            .text_signal(dialog_view_signal(state).map(|view| {
+                view.map(|view| format!("С теплом, {}", view.greeting.display_name))
+                    .unwrap_or_default()
+            }))
         }))
-        .child(html!("p", {.class(styles::greeting_message()).text(&view.greeting.message)}))
+        .child(html!("p", {
+            .class(styles::greeting_message())
+            .text_signal(dialog_view_signal(state).map(|view| {
+                view.map(|view| view.greeting.message).unwrap_or_default()
+            }))
+        }))
         .child(html!("div", {
             .class(styles::greeting_navigation())
-            .child(nav_icon_button(styles::nav_secondary_dialog(), Icon::Prev, "Назад", "Предыдущее поздравление", view.previous, go_to.clone()))
-            .child(html!("span", {.class(styles::greeting_counter()).text(&view.counter)}))
-            .child(nav_icon_button(styles::nav_secondary_dialog(), Icon::Next, "Вперёд", "Следующее поздравление", view.next, go_to)))
+            .child(html!("button", {
+                .class(styles::nav_secondary_dialog())
+                .attr("type", "button")
+                .attr("aria-label", "Предыдущее поздравление")
+                .prop_signal("disabled", dialog_view_signal(state).map(|view| {
+                    view.map_or(true, |view| view.previous.is_none())
+                }))
+                .child(icon(Icon::Prev))
+                .child(html!("span", {.text("Назад")}))
+                .event(move |_: events::Click| navigate_greeting(&previous_state, false))
+            }))
+            .child(html!("span", {
+                .class(styles::greeting_counter())
+                .text_signal(dialog_view_signal(state).map(|view| {
+                    view.map(|view| view.counter).unwrap_or_default()
+                }))
+            }))
+            .child(html!("button", {
+                .class(styles::nav_secondary_dialog())
+                .attr("type", "button")
+                .attr("aria-label", "Следующее поздравление")
+                .prop_signal("disabled", dialog_view_signal(state).map(|view| {
+                    view.map_or(true, |view| view.next.is_none())
+                }))
+                .child(icon(Icon::Next))
+                .child(html!("span", {.text("Вперёд")}))
+                .event(move |_: events::Click| navigate_greeting(&next_state, true))
+            }))
         }))
         .child(html!("button", {
             .class(styles::primary())
@@ -102,26 +142,26 @@ fn dialog_body(state: &AppState, view: DialogView) -> Dom {
     })
 }
 
-/// Кнопка навигации с SVG-иконкой и отдельной текстовой подписью.
-fn nav_icon_button(
-    class: String,
-    kind: Icon,
-    label: &'static str,
-    aria: &'static str,
-    target: Option<Greeting>,
-    navigate: impl Fn(Option<Greeting>) + 'static,
-) -> Dom {
-    html!("button", {
-        .class(class)
-        .attr("type", "button")
-        .attr("aria-label", aria)
-        .child(icon(kind))
-        .child(html!("span", {.text(label)}))
-        .apply_if(target.is_none(), |builder| builder.attr("disabled", ""))
-        .apply_if(target.is_some(), |builder| builder.event(move |_: events::Click| {
-            navigate(target.clone());
-        }))
-    })
+fn navigate_greeting(state: &AppState, next: bool) {
+    let selected = state
+        .selected
+        .lock_ref()
+        .as_ref()
+        .map(|greeting| greeting.ornament_number);
+    let greetings = state.greetings.lock_ref();
+    let Some(index) = selected.and_then(|number| {
+        greetings.iter().position(|item| item.ornament_number == number)
+    }) else {
+        return;
+    };
+    let target = if next {
+        greetings.get(index + 1)
+    } else {
+        index.checked_sub(1).and_then(|previous| greetings.get(previous))
+    };
+    if let Some(greeting) = target {
+        state.selected.set(Some(greeting.clone()));
+    }
 }
 
 #[cfg(test)]
