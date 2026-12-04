@@ -55,7 +55,6 @@ pub(crate) fn issue_invitation_token(campaign_id: &str, slot: i16, epoch: i32) -
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{derive_invitation_token, digest, normalize_link_secret, random_secret};
