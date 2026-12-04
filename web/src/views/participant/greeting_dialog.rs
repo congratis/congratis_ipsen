@@ -34,8 +34,8 @@ fn dialog_view_signal(state: &AppState) -> impl Signal<Item = Option<DialogView>
     let greetings = state.greetings.clone();
     map_ref! {
         let selected = selected.signal_ref(|value| value.as_ref().map(|item| item.ornament_number)),
-        let greetings = greetings.signal_cloned() =>
-            dialog_view(greetings, *selected)
+        let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
+            dialog_view(&greetings, *selected)
     }
 }
 
@@ -148,7 +148,7 @@ fn navigate_greeting(state: &AppState, next: bool) {
         .lock_ref()
         .as_ref()
         .map(|greeting| greeting.ornament_number);
-    let greetings = state.greetings.lock_ref();
+    let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
     let Some(index) = selected.and_then(|number| {
         greetings.iter().position(|item| item.ornament_number == number)
     }) else {
