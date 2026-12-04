@@ -759,6 +759,80 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         )
         .await?;
 
+    // Two simultaneous submits for one participant must create exactly one greeting and outbox event.
+    store
+        .add_invitations(&campaign_id, &[(12, format!("{:064x}", 112))])
+        .await?;
+    let concurrent_created_at = Utc::now();
+    let concurrent_session = NewParticipantSession {
+        id: format!("{:064x}", 1_012),
+        csrf_hash: format!("{:064x}", 2_012),
+        created_at: concurrent_created_at,
+        expires_at: concurrent_created_at + Duration::days(30),
+    };
+    if store
+        .exchange_invitation(&format!("{:064x}", 112), &concurrent_session)
+        .await?
+        != Some(12)
+    {
+        bail!("PG5 concurrent greeting fixture invitation could not be activated");
+    }
+    let (first_submit, second_submit) = tokio::join!(
+        store.submit_greeting(
+            &campaign_id,
+            12,
+            "Concurrent",
+            "First",
+            "First concurrent greeting",
+            None,
+        ),
+        store.submit_greeting(
+            &campaign_id,
+            12,
+            "Concurrent",
+            "Second",
+            "Second concurrent greeting",
+            None,
+        ),
+    );
+    let first_submit = first_submit?;
+    let second_submit = second_submit?;
+    if first_submit == second_submit {
+        bail!("PG5 concurrent greeting submissions did not produce exactly one winner");
+    }
+    let concurrent_greetings: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM greetings WHERE campaign_id = $1 AND slot_number = 12",
+    )
+    .bind(&campaign_id)
+    .fetch_one(pool)
+    .await?;
+    let concurrent_events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM event_outbox WHERE campaign_id = $1 AND event_type = 'greeting_submitted' AND payload->>'ornament_number' = '12'",
+    )
+    .bind(&campaign_id)
+    .fetch_one(pool)
+    .await?;
+    if concurrent_greetings != 1 || concurrent_events != 1 {
+        bail!(
+            "PG5 concurrent greeting race persisted {concurrent_greetings} greetings and {concurrent_events} events; expected one of each"
+        );
+    }
+    if !outbox_dispatcher
+        .dispatch_pending_once(&outbox_sender)
+        .await?
+    {
+        bail!("PG5 concurrent greeting did not produce a dispatchable outbox event");
+    }
+    let concurrent_event = outbox_receiver.recv().await?;
+    if concurrent_event.event_type != "greeting_submitted"
+        || concurrent_event
+            .payload
+            .get("ornament_number")
+            .and_then(serde_json::Value::as_i64)
+            != Some(12)
+    {
+        bail!("PG5 concurrent greeting dispatched an unexpected event");
+    }
     let race_created_at = Utc::now();
     let race_session = NewParticipantSession {
         id: format!("{:064x}", 1_009),
@@ -1079,6 +1153,47 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     Ok(())
 }
 
+async fn verify_representative_query_plans(pool: &sqlx::PgPool) -> Result<()> {
+    // Verify index usability independently of the tiny fixture's row counts.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await?;
+    let cases = [
+        ("campaign invitation lookup", "EXPLAIN (FORMAT JSON) SELECT slot_number FROM invitations WHERE campaign_id = 'legacy-default' AND slot_number = 1", "invitations_pkey"),
+        ("campaign greeting lookup", "EXPLAIN (FORMAT JSON) SELECT slot_number FROM greetings WHERE campaign_id = 'legacy-default' AND slot_number = 1", "greetings_pkey"),
+        ("voter like-budget lookup", "EXPLAIN (FORMAT JSON) SELECT count(*) FROM greeting_likes WHERE campaign_id = 'legacy-default' AND voter_number = 1", "greeting_likes_campaign_voter_idx"),
+        ("pending outbox polling", "EXPLAIN (FORMAT JSON) SELECT id FROM event_outbox WHERE dispatched_at IS NULL ORDER BY id LIMIT 100", "event_outbox_pending_idx"),
+    ];
+    for (label, statement, expected_index) in cases {
+        let plan: serde_json::Value = sqlx::query_scalar(statement)
+            .fetch_one(&mut *tx)
+            .await
+            .with_context(|| format!("explaining {label}"))?;
+        let mut stack = vec![&plan];
+        let mut found = false;
+        while let Some(node) = stack.pop() {
+            if node.get("Index Name").and_then(serde_json::Value::as_str) == Some(expected_index) {
+                found = true;
+                break;
+            }
+            if let Some(root_plan) = node.get("Plan") {
+                stack.push(root_plan);
+            }
+            if let Some(children) = node.as_array() {
+                stack.extend(children.iter());
+            }
+            if let Some(children) = node.get("Plans").and_then(serde_json::Value::as_array) {
+                stack.extend(children.iter());
+            }
+        }
+        if !found {
+            bail!("{label} did not use index {expected_index}: {plan}");
+        }
+    }
+    tx.rollback().await?;
+    Ok(())
+}
 #[tokio::main]
 async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
@@ -1088,6 +1203,9 @@ async fn main() -> Result<()> {
         .await
         .context("PostgreSQL connection or schema verification failed")?;
 
+    verify_representative_query_plans(&pool)
+        .await
+        .context("PostgreSQL representative query-plan probe failed")?;
     verify_transactional_constraints(&pool)
         .await
         .context("PostgreSQL transactional constraint probe failed")?;
