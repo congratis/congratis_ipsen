@@ -252,7 +252,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
             let active = state.presentation.active.signal(),
             let playback = state.presentation.playback.signal(),
             let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
-                timer_target(*active, playback.clock, resolve(greetings, playback.cursor))
+                timer_target(*active, playback.clock, resolve(&greetings, playback.cursor))
         }
         .dedupe()
         .map_future(|target| async move {
