@@ -41,6 +41,7 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
         presence_events,
         presence: Arc::new(Mutex::new(HashMap::new())),
         config: config.clone(),
+        admin_login_attempts: Arc::new(Mutex::new(HashMap::new())),
     };
 
     let avatar_dir = config.avatar_dir.clone();
@@ -107,6 +108,12 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
             features::auth::require_session,
         ));
 
+    let admin_login_route = Router::new()
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            features::auth::rate_limit_admin_login,
+        ));
+
     let app = Router::new()
         .route("/api/health", get(features::runtime::health))
         .route(
@@ -115,6 +122,7 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
         )
         .route("/api/auth/admin/login", post(features::auth::admin_login))
         .merge(protected_routes)
+        .merge(admin_login_route)
         .nest_service("/avatars", ServeDir::new(&avatar_dir))
         .fallback_service(ServeDir::new("frontend").append_index_html_on_directories(true))
         .with_state(state)
