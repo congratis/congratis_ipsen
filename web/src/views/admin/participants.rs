@@ -844,14 +844,6 @@ impl Status {
         }
     }
 
-    pub(crate) fn tone(self) -> &'static str {
-        match self {
-            Self::Submitted => "submitted",
-            Self::Filling => "filling",
-            Self::Online | Self::Activated | Self::Waiting => "waiting",
-            Self::Revoked => "revoked",
-        }
-    }
 }
 
 /// Определяет единственный актуальный статус участника с прежним приоритетом состояний.
