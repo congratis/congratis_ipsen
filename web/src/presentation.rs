@@ -45,6 +45,7 @@ pub(crate) const SLIDE_MS: u32 = 4000;
 pub(crate) enum Layer {
     Greeting,
     Submission,
+    AdminDialog(String),
     Presentation { editing: bool },
 }
 
@@ -71,6 +72,7 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
         (Greeting, "Tab") => Some(TrapFocus("greeting-dialog".to_owned())),
         (Submission, "Escape") => Some(CloseSubmission),
         (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID.to_owned())),
+        (AdminDialog(id), "Tab") => Some(TrapFocus(id)),
         (Presentation { .. }, "Escape") => Some(ExitPresentation),
         (Presentation { editing: true }, _) => None,
         (Presentation { .. }, "ArrowLeft") => Some(Prev),
