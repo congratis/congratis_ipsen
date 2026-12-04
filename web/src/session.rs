@@ -16,8 +16,13 @@ pub(crate) async fn restore_session(
     state: &AppState,
     during_exchange: bool,
 ) -> Result<(), ApiError> {
+    let revision = state.session_revision.get().wrapping_add(1);
+    state.session_revision.set(revision);
+
     let still_free = |state: &AppState| {
-        (during_exchange || !state.exchanging.get()) && state.user.lock_ref().is_none()
+        state.session_revision.get() == revision
+            && (during_exchange || !state.exchanging.get())
+            && state.user.lock_ref().is_none()
     };
 
     let Some(user) = fetch_me().await? else {
@@ -32,7 +37,7 @@ pub(crate) async fn restore_session(
     }
     load_session_data(state.clone(), &user).await;
 
-    // An invitation exchange or another session may have won while data was loading.
+    // A newer exchange/restore invalidates this continuation and its session-data loads.
     if still_free(state) {
         state.user.set(Some(user));
     }
@@ -54,6 +59,9 @@ pub(crate) fn logout(state: AppState) {
 }
 
 pub(crate) fn reset_session_state(state: &AppState) {
+    state
+        .session_revision
+        .set(state.session_revision.get().wrapping_add(1));
     clear_avatar_preloads();
     state.realtime.sse_connection.borrow_mut().take();
     disconnect_presence_events(state);
@@ -80,6 +88,26 @@ pub(crate) fn reset_session_state(state: &AppState) {
 }
 
 pub(crate) async fn load_session_data(state: AppState, user: &User) {
+    let revision = state.session_revision.get();
+    let guarded_state = state.clone();
+    let user = user.clone();
+    let _ = state
+        .session_revision
+        .signal()
+        .map_future(move |current| {
+            let state = guarded_state.clone();
+            let user = user.clone();
+            async move {
+                if current == revision {
+                    load_session_data_inner(state, &user).await;
+                }
+            }
+        })
+        .to_future()
+        .await;
+}
+
+async fn load_session_data_inner(state: AppState, user: &User) {
     if should_load_campaign_summary(user.role.is_admin()) {
         trace("data: loading campaign");
         load_campaign(state.clone()).await;
@@ -113,6 +141,10 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         trace("invite: exchange skipped (already exchanging)");
         return;
     }
+
+    state
+        .session_revision
+        .set(state.session_revision.get().wrapping_add(1));
 
     spawn_local(async move {
         trace("invite: exchange started");

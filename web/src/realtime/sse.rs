@@ -50,14 +50,31 @@ impl Drop for Subscription {
 }
 
 fn reconcile(state: AppState, is_admin: bool) {
+    let revision = state.realtime.reconcile_revision.get().wrapping_add(1);
+    state.realtime.reconcile_revision.set(revision);
+
+    // map_future drops the in-flight reconciliation when a newer SSE event arrives.
+    let revision_signal = state.realtime.reconcile_revision.clone();
     spawn_local(async move {
-        load_greetings(state.clone()).await;
-        load_activity(state.clone()).await;
-        if should_load_campaign_summary(is_admin) {
-            load_campaign(state).await;
-        } else {
-            refresh_selected(state).await;
-        }
+        let _ = revision_signal
+            .signal()
+            .map_future(move |current| {
+                let state = state.clone();
+                async move {
+                    if current != revision {
+                        return;
+                    }
+                    load_greetings(state.clone()).await;
+                    load_activity(state.clone()).await;
+                    if should_load_campaign_summary(is_admin) {
+                        load_campaign(state).await;
+                    } else {
+                        refresh_selected(state).await;
+                    }
+                }
+            })
+            .to_future()
+            .await;
     });
 }
 

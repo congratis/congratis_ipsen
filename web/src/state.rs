@@ -260,6 +260,8 @@ impl AdminState {
 
 #[derive(Clone)]
 pub(crate) struct AppState {
+    /// Invalidates asynchronous work started for an older authentication session.
+    pub(crate) session_revision: Mutable<u32>,
     pub(crate) user: Mutable<Option<User>>,
     pub(crate) auth_ready: Mutable<bool>,
     pub(crate) exchanging: Mutable<bool>,
@@ -284,6 +286,7 @@ pub(crate) struct AppState {
 impl AppState {
     pub(crate) fn new() -> Self {
         Self {
+            session_revision: Mutable::new(0),
             user: Mutable::new(None),
             auth_ready: Mutable::new(false),
             exchanging: Mutable::new(false),

@@ -15,6 +15,8 @@ pub(crate) struct RealtimeState {
     pub(crate) presence_connection: Rc<RefCell<Option<presence::PresenceConnection>>>,
     pub(crate) presence_reconnect_timeout: Rc<RefCell<Option<Timeout>>>,
     pub(crate) presence_retry_delay_ms: Rc<RefCell<u32>>,
+    /// Latest requested SSE reconciliation; newer events supersede older snapshots.
+    pub(crate) reconcile_revision: Mutable<u32>,
     pub(crate) online_count: Mutable<usize>,
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
 }
@@ -31,6 +33,7 @@ impl RealtimeState {
             presence_connection: Rc::new(RefCell::new(None)),
             presence_reconnect_timeout: Rc::new(RefCell::new(None)),
             presence_retry_delay_ms: Rc::new(RefCell::new(2_500)),
+            reconcile_revision: Mutable::new(0),
             online_count: Mutable::new(0),
             presence_activity_at: Rc::new(RefCell::new(0.0)),
         }
