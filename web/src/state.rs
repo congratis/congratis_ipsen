@@ -6,6 +6,7 @@ use crate::models::{
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
 use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
+use futures_signals::signal_map::MutableBTreeMap;
 use std::collections::HashSet;
 
 macro_rules! session_state {
@@ -201,6 +202,25 @@ pub(crate) struct PhaseNotice {
     pub(crate) text: String,
 }
 
+/// Realtime presence is kept outside server snapshots so frequent updates do not rebuild
+/// the campaign list or overwrite authoritative campaign data.
+#[derive(Clone)]
+pub(crate) struct AdminPresence {
+    pub(crate) campaign_online: MutableBTreeMap<String, usize>,
+}
+
+impl AdminPresence {
+    pub(crate) fn reset_for_session(&self) {
+        self.campaign_online.lock_mut().clear();
+    }
+
+    pub(crate) fn new() -> Self {
+        Self {
+            campaign_online: MutableBTreeMap::new(),
+        }
+    }
+}
+
 /// Данные кампаний и независимые формы админки.
 #[derive(Clone)]
 pub(crate) struct AdminState {
@@ -211,6 +231,7 @@ pub(crate) struct AdminState {
     pub(crate) campaigns: Mutable<Remote<Vec<CampaignAdminItem>>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
     pub(crate) campaign_participants: Mutable<Remote<Vec<Participant>>>,
+    pub(crate) presence: AdminPresence,
     /// Страница «Ссылки»: постоянные ссылки и активность участников.
     pub(crate) campaign_links: Mutable<Remote<CampaignLinks>>,
     /// Кампания, которой принадлежит снимок `campaign_links`.
@@ -229,6 +250,7 @@ impl AdminState {
         self.campaigns.set(Remote::Loading);
         self.selected_campaign.set(None);
         self.campaign_participants.set(Remote::Loading);
+        self.presence.reset_for_session();
         self.campaign_links.set(Remote::Loading);
         self.campaign_links_for.set(String::new());
         self.campaign_invite_count.set("5".into());
@@ -246,6 +268,7 @@ impl AdminState {
             campaigns: Mutable::new(Remote::Loading),
             selected_campaign: Mutable::new(None),
             campaign_participants: Mutable::new(Remote::Loading),
+            presence: AdminPresence::new(),
             campaign_links: Mutable::new(Remote::Loading),
             campaign_links_for: Mutable::new(String::new()),
             campaign_invite_count: Mutable::new("5".into()),
