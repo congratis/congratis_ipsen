@@ -2,6 +2,7 @@
 
 use crate::api::get_json;
 use crate::dialog::{restore_dialog_focus, SUBMISSION_DIALOG_ID};
+use crate::state::ActiveDialog;
 use crate::models::LeaderboardEntry;
 use crate::prelude::*;
 use crate::state::AppState;
@@ -250,7 +251,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
     let current = state.clone();
     spawn_local(
         map_ref! {
-            let active = state.presentation.active.signal(),
+            let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
             let playback = state.presentation.playback.signal(),
             let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
                 timer_target(*active, playback.clock, resolve_numbers(&greetings, playback.cursor))
@@ -301,7 +302,7 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
             Clock::Paused { .. } => Clock::Paused {
                 remaining: SLIDE_MS,
             },
-            Clock::Idle if state.presentation.active.get() => start(now(), SLIDE_MS),
+            Clock::Idle if state.active_dialog.get() == Some(ActiveDialog::Presentation) => start(now(), SLIDE_MS),
             Clock::Idle => Clock::Idle,
         }
     };
@@ -382,7 +383,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
 pub(crate) fn start_presentation(state: AppState) {
     state.presentation.bump_pause_revision();
     start_presentation_timer(&state);
-    state.presentation.active.set(true);
+    state.active_dialog.set(Some(ActiveDialog::Presentation));
     state.leaderboard.set(Vec::new());
     let first_cursor = {
         let greetings = state.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
@@ -456,7 +457,9 @@ pub(crate) fn exit_presentation(state: AppState) {
     }
     state.presentation.audio.set(None);
     state.presentation.music_playing.set(false);
-    state.presentation.active.set(false);
+    if state.active_dialog.get() == Some(ActiveDialog::Presentation) {
+        state.active_dialog.set(None);
+    }
     let playback = state.presentation.playback.get();
     state.presentation.playback.set(Playback {
         clock: Clock::Idle,
