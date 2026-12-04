@@ -108,3 +108,87 @@ mod tests {
         );
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhaseAdvanceError {
+    PhaseMismatch,
+    AlreadyFinal,
+    NotEnoughGreetings { required: usize, actual: usize },
+}
+
+/// Plan exactly one forward campaign phase transition.
+/// The expected phase makes stale/concurrent requests explicit. Persistence
+/// and campaign lifecycle checks belong to the repository transaction.
+pub fn plan_advance(
+    current: &str,
+    expected: &str,
+    submitted: usize,
+) -> Result<&'static str, PhaseAdvanceError> {
+    if current != expected {
+        return Err(PhaseAdvanceError::PhaseMismatch);
+    }
+
+    let next = match current {
+        "writing" => "voting",
+        "voting" => "presentation",
+        "presentation" => return Err(PhaseAdvanceError::AlreadyFinal),
+        _ => return Err(PhaseAdvanceError::PhaseMismatch),
+    };
+
+    if current == "writing" && submitted < MIN_GREETINGS_FOR_VOTING {
+        return Err(PhaseAdvanceError::NotEnoughGreetings {
+            required: MIN_GREETINGS_FOR_VOTING,
+            actual: submitted,
+        });
+    }
+
+    Ok(next)
+}
+
+#[cfg(test)]
+mod phase_advance_tests {
+    use super::{plan_advance, PhaseAdvanceError};
+
+    #[test]
+    fn advances_only_to_the_immediate_next_phase() {
+        assert_eq!(plan_advance("writing", "writing", 3), Ok("voting"));
+        assert_eq!(plan_advance("voting", "voting", 0), Ok("presentation"));
+    }
+
+    #[test]
+    fn rejects_stale_expected_phase_before_planning_transition() {
+        assert_eq!(
+            plan_advance("voting", "writing", 10),
+            Err(PhaseAdvanceError::PhaseMismatch)
+        );
+    }
+
+    #[test]
+    fn writing_requires_at_least_three_submitted_greetings() {
+        for actual in 0..3 {
+            assert_eq!(
+                plan_advance("writing", "writing", actual),
+                Err(PhaseAdvanceError::NotEnoughGreetings {
+                    required: 3,
+                    actual
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn presentation_is_terminal() {
+        assert_eq!(
+            plan_advance("presentation", "presentation", 10),
+            Err(PhaseAdvanceError::AlreadyFinal)
+        );
+    }
+
+    #[test]
+    fn unknown_phase_is_rejected() {
+        assert_eq!(
+            plan_advance("archived", "archived", 10),
+            Err(PhaseAdvanceError::PhaseMismatch)
+        );
+    }
+}
