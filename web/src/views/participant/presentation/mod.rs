@@ -4,10 +4,10 @@ mod controls;
 mod leaderboard;
 mod slide;
 
-use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::dialog::remember_dialog_trigger;
 use crate::prelude::*;
 use crate::presentation::{start_presentation, step_next, step_prev, SLIDE_MS};
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use futures_signals::signal::Signal;
 
@@ -49,7 +49,7 @@ pub(super) fn presentation_panel(state: &AppState) -> Dom {
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 start_presentation(state.clone());
-                open_dialog("presentation-dialog");
+                state.active_dialog.set(Some(ActiveDialog::Presentation));
             }))
         }))
     })
