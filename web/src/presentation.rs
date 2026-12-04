@@ -271,7 +271,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
                 let current_cursor = current.presentation.playback.get().cursor;
                 let following = {
                     let greetings = current.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
-                    let resolved = resolve(&greetings, current_cursor);
+                    let resolved = resolve_numbers(&greetings, current_cursor);
                     if resolved == fired_cursor {
                         next_number(&greetings, resolved)
                     } else {
