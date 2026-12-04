@@ -204,16 +204,19 @@ pub(crate) fn first(greetings: &[Greeting]) -> Cursor {
     first_number(&numbers)
 }
 
+#[cfg(test)]
 pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
     next_number(&numbers, cursor)
 }
 
+#[cfg(test)]
 pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
     prev_number(&numbers, cursor)
 }
 
+#[cfg(test)]
 pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
     let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
     position_numbers(&numbers, cursor)
