@@ -65,7 +65,6 @@ pub(crate) fn remote_notice<T: 'static>(
                 .class(styles::adm_item_button())
                 .attr("type", "button")
                 .prop_signal("hidden", hidden.signal())
-                .attr("type", "button")
                 .text("Скрыть")
                 .event(move |_: events::Click| hide.set(true))
             }))
