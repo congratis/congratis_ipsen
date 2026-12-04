@@ -826,7 +826,10 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     .fetch_one(&pool)
     .await
     .expect("read persisted participant sessions");
-    assert_eq!(session_count, 4, "every successful exchange creates a session");
+    assert_eq!(
+        session_count, 4,
+        "every successful exchange creates a session"
+    );
     let active_session_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM auth_sessions \
          WHERE campaign_id = $1 AND participant_number = 1 AND revoked_at IS NULL",
@@ -835,7 +838,10 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     .fetch_one(&pool)
     .await
     .expect("read active participant sessions");
-    assert_eq!(active_session_count, 1, "only the latest participant session remains active");
+    assert_eq!(
+        active_session_count, 1,
+        "only the latest participant session remains active"
+    );
 
     sqlx::query("DELETE FROM campaigns WHERE id IN ($1, $2)")
         .bind(&campaign_id)
