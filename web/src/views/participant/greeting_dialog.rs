@@ -39,7 +39,7 @@ fn dialog_view_signal(state: &AppState) -> impl Signal<Item = Option<DialogView>
             _ => None,
         }),
         let greetings = greetings.signal_vec_cloned().to_signal_cloned() =>
-            dialog_view(&greetings, *selected)
+            dialog_view(greetings, *selected)
     }
 }
 
@@ -96,7 +96,7 @@ fn dialog_body(state: &AppState) -> Dom {
                     let surname = view.greeting.surname.signal_cloned(),
                     let first_name = view.greeting.first_name.signal_cloned(),
                     let avatar = view.greeting.avatar_url.signal_cloned() =>
-                        Some(avatar_dom(&surname, &first_name, avatar.clone()))
+                        Some(avatar_dom(&surname, first_name, avatar.clone()))
                 })
                 .child(html!("h2", {
                     .class(styles::dialog_title())
@@ -118,7 +118,7 @@ fn dialog_body(state: &AppState) -> Dom {
                 .attr("type", "button")
                 .attr("aria-label", "Предыдущее поздравление")
                 .prop_signal("disabled", dialog_view_signal(state).map(|view| {
-                    view.map_or(true, |view| view.previous.is_none())
+                    view.is_none_or(|view| view.previous.is_none())
                 }))
                 .child(icon(Icon::Prev))
                 .child(html!("span", {.text("Назад")}))
@@ -135,7 +135,7 @@ fn dialog_body(state: &AppState) -> Dom {
                 .attr("type", "button")
                 .attr("aria-label", "Следующее поздравление")
                 .prop_signal("disabled", dialog_view_signal(state).map(|view| {
-                    view.map_or(true, |view| view.next.is_none())
+                    view.is_none_or(|view| view.next.is_none())
                 }))
                 .child(icon(Icon::Next))
                 .child(html!("span", {.text("Вперёд")}))
