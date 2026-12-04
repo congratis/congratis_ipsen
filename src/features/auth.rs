@@ -1,7 +1,7 @@
 use crate::shared::crypto::{digest, random_secret};
 use crate::{shared::errors::internal, ApiError, AppState};
 use argon2::{
-    password_hash::PasswordVerifier,
+    password_hash::{PasswordHash, PasswordVerifier},
     Argon2,
 };
 use axum::{
@@ -237,9 +237,14 @@ pub(crate) async fn admin_login(
             "Неверный логин или пароль",
         ));
     }
-    let parsed = &state.config.admin_password_hash;
+    let parsed = PasswordHash::new(&state.config.admin_password_hash).map_err(|_| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Некорректная конфигурация пароля администратора",
+        )
+    })?;
     if Argon2::default()
-        .verify_password(payload.password.as_bytes(), parsed)
+        .verify_password(payload.password.as_bytes(), &parsed)
         .is_err()
     {
         return Err(ApiError::new(
