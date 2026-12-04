@@ -13,16 +13,13 @@ use crate::views::submission_form::show_form;
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let fallback_own = own_ornament(user);
     let own = map_ref! {
-        let items = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()),
+        let items = state.greetings.signal_vec_cloned().to_signal_cloned(),
         let projection = state.greetings_projection.signal_cloned() => {
             if matches!(
                 projection,
                 Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. })
             ) {
-                items
-                    .iter()
-                    .find(|greeting| greeting.is_mine)
-                    .map(|greeting| greeting.ornament_number)
+                items.into_iter().find(|greeting| greeting.is_mine.get()).map(|greeting| greeting.ornament_number)
             } else {
                 fallback_own
             }
