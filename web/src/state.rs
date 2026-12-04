@@ -1,7 +1,7 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{
-    CampaignAdminItem, CampaignLinks, InvitationLink, LeaderboardEntry, Participant,
+    CampaignAdminItem, CampaignItemState, CampaignLinks, InvitationLink, LeaderboardEntry, Participant,
 };
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
@@ -230,7 +230,8 @@ pub(crate) struct AdminState {
     pub(crate) phase_busy: Mutable<Option<String>>,
     /// Итог последнего перехода фазы; переживает пересборку панели кампании.
     pub(crate) phase_notice: Mutable<Option<PhaseNotice>>,
-    pub(crate) campaigns: Mutable<Remote<Vec<CampaignAdminItem>>>,
+    pub(crate) campaigns: MutableVec<CampaignItemState>,
+    pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
     pub(crate) campaign_participants: Mutable<Remote<Vec<Participant>>>,
     pub(crate) presence: AdminPresence,
@@ -249,7 +250,8 @@ impl AdminState {
     pub(crate) fn reset_for_session(&self) {
         self.phase_busy.set(None);
         self.phase_notice.set(None);
-        self.campaigns.set(Remote::Loading);
+        self.campaigns.lock_mut().clear();
+        self.campaigns_status.set(Remote::Loading);
         self.selected_campaign.set(None);
         self.campaign_participants.set(Remote::Loading);
         self.presence.reset_for_session();
@@ -267,7 +269,8 @@ impl AdminState {
         Self {
             phase_busy: Mutable::new(None),
             phase_notice: Mutable::new(None),
-            campaigns: Mutable::new(Remote::Loading),
+            campaigns: MutableVec::new(),
+            campaigns_status: Mutable::new(Remote::Loading),
             selected_campaign: Mutable::new(None),
             campaign_participants: Mutable::new(Remote::Loading),
             presence: AdminPresence::new(),
