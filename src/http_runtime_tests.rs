@@ -612,7 +612,10 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         )
         .await
         .unwrap();
-    assert_eq!(unactivated_presentation_exchange.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        unactivated_presentation_exchange.status(),
+        StatusCode::CONFLICT
+    );
 
     let like_during_presentation = router
         .clone()
