@@ -191,21 +191,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
     let campaign_id = campaign.id.clone();
     let campaign_name = campaign.name.clone();
     let invitation_count = campaign.participant_count;
-    let participants = match state.admin.campaign_participants.get_cloned() {
-        crate::state::Remote::Ready { data, .. } => Some(data),
-        _ => None,
-    };
-    let stats = participants
-        .as_deref()
-        .map(CampaignStats::from)
-        .unwrap_or_default();
-    let greeting_count = if participants.is_some() {
-        stats.greetings
-    } else {
-        campaign.submitted_count
-    };
-    let photo_count = stats.photos;
-    let likes = stats.likes;
+    let submitted_count = campaign.submitted_count;
     let dialog_id = format!("delete-campaign-{campaign_id}");
     let title_id = format!("{dialog_id}-title");
     let confirmation = Mutable::new(String::new());
@@ -247,9 +233,24 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                     .style("flex-direction", "column")
                     .style("gap", "6px")
                     .style("text-align", "left")
-                    .child(html!("li", {.text(&format!("{greeting_count} поздравлений"))}))
-                    .child(html!("li", {.text(&format!("{photo_count} фотографий (файлы тоже удаляются)"))}))
-                    .child(html!("li", {.text(&format!("{likes} лайков"))}))
+                    .child(html!("li", {
+                        .text_signal(state.admin.campaign_participants.signal_ref(move |remote| {
+                            let count = remote.data().map(|items| CampaignStats::from(items.as_slice()).greetings).unwrap_or(submitted_count);
+                            format!("{count} поздравлений")
+                        }))
+                    }))
+                    .child(html!("li", {
+                        .text_signal(state.admin.campaign_participants.signal_ref(|remote| {
+                            let count = remote.data().map(|items| CampaignStats::from(items.as_slice()).photos).unwrap_or_default();
+                            format!("{count} фотографий (файлы тоже удаляются)")
+                        }))
+                    }))
+                    .child(html!("li", {
+                        .text_signal(state.admin.campaign_participants.signal_ref(|remote| {
+                            let count = remote.data().map(|items| CampaignStats::from(items.as_slice()).likes).unwrap_or_default();
+                            format!("{count} лайков")
+                        }))
+                    }))
                     .child(html!("li", {.text(&format!("{invitation_count} приглашений: все ссылки перестанут работать"))}))
                 }))
                 .child(crate::views::components::admin_field(
