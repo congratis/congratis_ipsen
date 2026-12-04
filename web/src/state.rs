@@ -101,6 +101,7 @@ pub(crate) fn current_ornament_numbers(
 }
 
 /// DTO-обёртка для чистых тестов и совместимых вызывающих участков.
+#[cfg(test)]
 pub(crate) fn current_ornament(
     active: bool,
     cursor: Cursor,
@@ -163,6 +164,7 @@ impl<T> Remote<T> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn update(&mut self, f: impl FnOnce(&mut T)) {
         if let Self::Ready { data, .. } = self {
             f(data);
