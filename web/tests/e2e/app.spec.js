@@ -495,6 +495,28 @@ test("ornaments are keyboard-operable and expose an accessible focus target", as
 });
 
 
+test("a participant can exchange the same personal invitation again", async ({ page }) => {
+  await mockParticipantSession(page);
+  let exchanges = 0;
+  await page.route("**/api/auth/participant/exchange", route => {
+    exchanges += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "set-cookie": `congratis_session=device-${exchanges}; Path=/; SameSite=Lax` },
+      body: JSON.stringify(participant)
+    });
+  });
+
+  await page.goto("/#invite=reusable-personal-token");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => exchanges).toBe(1);
+
+  await page.goto("/#invite=reusable-personal-token");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => exchanges).toBe(2);
+});
+
 test("failed invalid invite exchange clears the token from the address", async ({ page }) => {
   await mockParticipantSession(page, { exchangeStatus: 409 });
   await page.goto("/#invite=one-time-token");
