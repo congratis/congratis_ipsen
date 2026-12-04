@@ -266,6 +266,10 @@ mod keyboard_layer_tests {
     #[test]
     fn presentation_is_handled_as_its_own_keyboard_layer() {
         assert_eq!(modal_layer(None), None);
+        assert_eq!(
+            modal_layer(Some(ActiveDialog::Admin("admin-links-dialog".to_owned()))),
+            Some(Layer::AdminDialog("admin-links-dialog".to_owned()))
+        );
         assert_eq!(modal_layer(Some(ActiveDialog::Presentation)), None);
     }
 }
@@ -275,7 +279,8 @@ fn modal_layer(active: Option<ActiveDialog>) -> Option<Layer> {
     match active {
         Some(ActiveDialog::Greeting(_)) => Some(Layer::Greeting),
         Some(ActiveDialog::Submission) => Some(Layer::Submission),
-        Some(ActiveDialog::Presentation | ActiveDialog::Admin(_)) | None => None,
+        Some(ActiveDialog::Admin(id)) => Some(Layer::AdminDialog(id)),
+        Some(ActiveDialog::Presentation) | None => None,
     }
 }
 
