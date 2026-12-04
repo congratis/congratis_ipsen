@@ -200,16 +200,16 @@ There are no legacy campaigns or user data that need to be preserved. This is th
 
 The campaign phase model is a separate product workflow and does not replace the existing campaign lifecycle status (`active/deleting`). New campaigns start in `writing`; phase transitions are admin-only, forward-only and guarded by an expected-phase check under a PostgreSQL campaign-row lock and transaction. The writing → voting transition requires at least three submitted greetings; campaign creation remains valid for 1–35 participants.
 
-- [ ] Stage 0 — document phase contracts, ADR and implementation roadmap.
-- [ ] Phase implementation starts only after the PostgreSQL migration stages below are complete and merged.
-- [ ] Campaign phase domain rules and transactional storage: phase state, atomic forward-only transition, invitation deactivation, session revocation and voter like budget.
-- [ ] Backend phase routes, phase-specific DTOs, authorization, stable errors and realtime event contract.
-- [ ] Administration controls for advancing phases.
-- [ ] Frontend writing/voting experiences and anonymous voting projections.
-- [ ] Frontend presentation experience, online roster and podium.
-- [ ] Concurrency, privacy, recovery, E2E tests and final documentation sync.
+- [x] **Stage 0 — contracts and implementation plan (documentation-only).** Align the API contract and ADR with the PostgreSQL runtime, transactional outbox, reusable invitation exchange and emergency reissue behavior. No application behavior changes.
+- [ ] **PG5 prerequisite — PostgreSQL migration hardening.** Complete and merge PG5 acceptance work before implementing phase transitions in the application. Stage 0 documentation may be prepared independently; code-level phase work remains gated on PG5 completion.
+- [ ] **Stage 1 — domain rule and transactional repository.** Add pure `plan_advance` rules and unit tests; implement `PgStore::advance_phase` under a campaign `FOR UPDATE` lock. In one transaction validate active status/expected phase/minimum three greetings, update phase, deactivate unused invitations, revoke their sessions and enqueue `phase_changed`.
+- [ ] **Stage 2 — HTTP backend.** Add the admin+CSRF route, request/response DTOs, stable error codes (`PHASE_MISMATCH`, `ALREADY_FINAL`, `NOT_ENOUGH_GREETINGS` with `details.required/actual`) and HTTP/integration tests. Verify outbox delivery only after commit.
+- [ ] **Stage 3 — admin controls.** Add the phase-appropriate advance button, disabled Writing state until three greetings, irreversible-action confirmation dialog, and stale-phase reconciliation.
+- [ ] **Stage 4 — phase-specific participant experience.** Complete writing/voting experiences and anonymous voting projections.
+- [ ] **Stage 5 — presentation experience.** Complete presentation, online roster and podium.
+- [ ] **Stage 6 — hardening and end-to-end verification.** Cover concurrent advances (one winner), rollback/failure behavior, invitation/session cleanup, SSE/outbox recovery, privacy serialization and Playwright flows across all three phases.
 
-Each stage is a separate pull request. Do not start a later stage until the preceding PR has been reviewed and merged or the user explicitly directs otherwise. The PostgreSQL migration is a prerequisite for phase implementation. No production deployment or legacy-campaign data migration is included.
+Each stage is a separate pull request. Do not start a later stage until the preceding PR has been reviewed and merged or the user explicitly directs otherwise. PG5 must be complete before Stage 1. No production deployment or legacy-campaign data migration is included.
 
 Decision details: [ADR 0001 — Campaign phases and safe transition](docs/adr/0001-campaign-phases.md). API shapes and phase-specific privacy rules: [API contracts](docs/API_CONTRACTS.md).
 
