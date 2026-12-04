@@ -41,7 +41,7 @@ pub(crate) fn set_note(state: &AppState, value: impl ToString) {
 pub(crate) fn set_submission_note(state: &AppState, value: impl ToString) {
     set_timed_notice(
         state.submission.notice.clone(),
-        state.submission.notice_revision.clone(),
+        state.submission_notice_revision.clone(),
         value,
     );
 }
