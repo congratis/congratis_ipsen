@@ -385,7 +385,7 @@ pub(crate) fn start_presentation(state: AppState) {
     state.presentation.active.set(true);
     state.leaderboard.set(Vec::new());
     let first_cursor = {
-        let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
+        let greetings = state.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
         first_number(&greetings)
     };
     let clock = if matches!(first_cursor, Cursor::Greeting(_)) {
