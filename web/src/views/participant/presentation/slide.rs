@@ -120,7 +120,6 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             }))
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
-        .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
         .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
             let snapshots = items.iter().map(|item| item.to_api()).collect::<Vec<_>>();
             match slide_content(&snapshots, cursor) {
