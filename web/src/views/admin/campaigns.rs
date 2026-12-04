@@ -204,15 +204,15 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Удалить кампанию…")
-            .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_dialog(dialog_id.clone()); }))
+            .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_admin_dialog(&state, dialog_id.clone()); }))
         }))
-        .child(crate::views::components::modal(
+        .child_signal(admin_dialog_signal(&state, dialog_id.clone(), clone!(state, dialog_id, title_id, campaign_name, greetings_state, photos_state, likes_state, confirmation, confirmation_error, campaign_id => move || crate::views::components::modal(
             crate::views::components::ModalCfg {
                 id: &dialog_id,
                 title_id: &title_id,
                 close_label: Some("Закрыть удаление кампании"),
                 on_close: Some(Box::new(clone!(state, dialog_id => move || {
-                    close_dialog(&state, &dialog_id);
+                    close_admin_dialog(&state, &dialog_id);
                 }))),
                 block_escape: false,
             },
@@ -282,7 +282,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                         .class(styles::adm_item_button())
                         .attr("type", "button")
                         .text("Отмена")
-                        .event(clone!(state, dialog_id => move |_: events::Click| close_dialog(&state, &dialog_id)))
+                        .event(clone!(state, dialog_id => move |_: events::Click| close_admin_dialog(&state, &dialog_id)))
                     }))
                     .child(html!("button", {
                         .class(styles::adm_danger_button())
@@ -305,13 +305,13 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                                     current.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                                 }
                                 load_campaigns(current.clone()).await;
-                                close_dialog(&current, &dialog_id);
+                                close_admin_dialog(&current, &dialog_id);
                                 Ok(Some(format!("Кампания «{deleted_name}» удалена.")))
                             });
                         }))
                     }))
                 }))
-            })))
+            }))))) 
     })
 }
 
