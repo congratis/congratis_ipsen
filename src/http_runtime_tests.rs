@@ -972,13 +972,16 @@ async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_reques
     assert_eq!(statuses.iter().filter(|status| **status == StatusCode::OK).count(), 1);
     assert_eq!(statuses.iter().filter(|status| **status == StatusCode::CONFLICT).count(), 1);
 
-    let success = if statuses[0] == StatusCode::OK { first } else { second };
+    let (success, mismatch) = if statuses[0] == StatusCode::OK {
+        (first, second)
+    } else {
+        (second, first)
+    };
     let success_body = response_json(success).await;
     assert_eq!(success_body["campaign_id"], campaign_id);
     assert_eq!(success_body["previous_phase"], "writing");
     assert_eq!(success_body["phase"], "voting");
 
-    let mismatch = if statuses[0] == StatusCode::CONFLICT { first } else { second };
     assert_eq!(response_json(mismatch).await["code"], "PHASE_MISMATCH");
 
     let events: i64 = sqlx::query_scalar(
