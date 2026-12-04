@@ -45,7 +45,7 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                         let surname = greeting.surname.signal_cloned(),
                         let first_name = greeting.first_name.signal_cloned(),
                         let avatar = greeting.avatar_url.signal_cloned() =>
-                            Some(avatar_dom(&surname, first_name, avatar.clone()))
+                            Some(avatar_dom(surname, first_name, avatar.clone()))
                     })
                     .child(html!("button", {
                         .class(styles::writing_view_button())
