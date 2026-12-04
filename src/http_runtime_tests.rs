@@ -67,6 +67,8 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         port: 0,
         avatar_dir: avatar_dir_string,
         cookie_secure: false,
+        admin_username: "admin".to_owned(),
+        admin_password_hash: "unused-test-hash".to_owned(),
     };
 
     let token = format!("{:0<64}", hex::encode(suffix.as_bytes()));
