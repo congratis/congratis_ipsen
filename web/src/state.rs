@@ -1,7 +1,7 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{
-    CampaignAdminItem, CampaignItemState, CampaignLinks, InvitationLink, LeaderboardEntry, Participant, ParticipantItemState,
+    CampaignAdminItem, CampaignItemState, CampaignLinks, InvitationLink, LeaderboardEntry, ParticipantItemState,
 };
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
