@@ -78,7 +78,11 @@ fn dialog(state: &AppState) -> Dom {
         .class(styles::presentation_overlay())
         .attr("id", "presentation-dialog")
         .after_inserted(mount_modal)
-        .event(clone!(state => move |_: DialogClose| exit_presentation(state.clone())))
+        .event(clone!(state => move |_: DialogClose| {
+            if state.active_dialog.get() == Some(ActiveDialog::Presentation) {
+                exit_presentation(state.clone());
+            }
+        }))
         .attr("data-testid", "presentation-overlay")
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "presentation-title")
