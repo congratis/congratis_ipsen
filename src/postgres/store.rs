@@ -18,11 +18,8 @@ pub enum ToggleGreetingLikeOutcome {
     GreetingUnavailable,
 }
 
-/// PostgreSQL repository used by the PG2 storage implementation.
-///
-/// The application continues using the RethinkDB Store until the separately
-/// reviewed PG4 cutover. This repository is exercised directly by PostgreSQL
-/// integration tests in the meantime.
+/// PostgreSQL repository used by the application runtime.
+
 #[derive(Clone)]
 pub struct PgStore {
     pool: PgPool,
@@ -205,7 +202,7 @@ impl PgStore {
         let pool = super::PgPoolConfig::from_env()?
             .connect_and_verify()
             .await
-            .context("connecting PG2 repository")?;
+            .context("connecting PostgreSQL repository")?;
         Ok(Self::new(pool))
     }
 
