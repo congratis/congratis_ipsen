@@ -44,7 +44,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                 let notice_state = state.clone();
                 html!("div", {
                     .child(campaign_detail(&state, &campaign))
-                    .child_signal(state.admin.campaign_participants.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id, phase => move |remote| {
+                    .child_signal(state.admin.campaign_participants_status.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id, phase => move |remote| {
                         if phase == congratis_api_types::campaigns::CampaignPhase::Voting {
                             None
                         } else {
@@ -99,7 +99,17 @@ fn participants_tab(ctx: CampaignCtx) -> Dom {
     let ready_ctx = ctx.clone();
     html!("div", {
         .child_signal(remote_list(
-            ctx.state.admin.campaign_participants.signal_cloned(),
+            ctx.state.admin.campaign_participants_status.signal_cloned().map(clone!(ctx => move |remote| {
+                match remote {
+                    crate::state::Remote::Loading => crate::state::Remote::Loading,
+                    crate::state::Remote::Failed(error) => crate::state::Remote::Failed(error),
+                    crate::state::Remote::Ready { stale_error, .. } => {
+                        let rows = ctx.state.admin.campaign_participants.lock_ref();
+                        let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                        crate::state::Remote::Ready { data: items, stale_error }
+                    }
+                }
+            })),
             "Загружаем участников…",
             |_| crate::views::admin::feedback::empty_state("Не удалось загрузить участников", "Повторите загрузку с помощью кнопки выше."),
             || crate::views::admin::feedback::empty_state("Участников пока нет", "После активации приглашений участники появятся здесь."),
