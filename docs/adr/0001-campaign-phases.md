@@ -8,9 +8,13 @@
 
 Congratis вводит три последовательные фазы кампании: `writing`, `voting`, `presentation`. Фазы меняют доступность операций и проекции данных. Переходы необратимы и инициируются только администратором.
 
-В текущей модели `Campaign.status` уже отвечает за жизненный цикл кампании (например, `active/deleting`). Это отдельная ось состояния: удаление не является фазой пользовательского процесса. Целевая БД — PostgreSQL (ADR 0004). Текущая реализация пока использует RethinkDB, но phase implementation начнётся только после PostgreSQL cutover.
+В текущей модели `Campaign.status` уже отвечает за жизненный цикл кампании (например, `active/deleting`). Это отдельная ось состояния: удаление не является фазой пользовательского процесса. Единственная runtime-БД приложения — PostgreSQL (ADR 0004); PG4 cutover выполнен. Реализация фазового перехода должна использовать `PgStore`, SQLx-транзакции и существующий transactional outbox. Она не должна вводить RethinkDB-совместимые transition markers или отдельный механизм доставки событий.
 
 ## Решение
+
+### 0. HTTP contract
+
+Административная операция: `POST /api/admin/campaigns/{id}/phase/advance` с JSON body `{"expected_phase":"writing"}`. Успех возвращает `campaign_id`, `previous_phase` и новую `phase`. Изменяющий запрос требует admin session и CSRF. `PHASE_MISMATCH`, `ALREADY_FINAL` и `NOT_ENOUGH_GREETINGS` возвращаются как HTTP 409 со стабильным `code`; для `NOT_ENOUGH_GREETINGS` поле `details` содержит `required: 3` и фактическое `actual`. Проигравший конкурентный запрос не создаёт outbox event. Полный HTTP/realtime контракт и DTO зафиксированы в `docs/API_CONTRACTS.md`.
 
 ### 1. Разделить lifecycle и phase
 
@@ -26,7 +30,7 @@ Congratis вводит три последовательные фазы камп
 
 При двух конкурентных запросах блокировка сериализует операции: первый запрос меняет фазу и фиксирует транзакцию; второй после получения блокировки видит новое значение и получает `PHASE_MISMATCH`. При несовпадении ожидаемой фазы транзакция не меняет данные и не создаёт outbox event.
 
-Успешный commit транзакции — точка линеаризации перехода.
+Успешный commit транзакции — точка линеаризации перехода. Endpoint не возвращает успех до commit; событие `phase_changed` создаётся в outbox с campaign scope и минимальным payload `{"phase":"<new-phase>"}`.
 
 ### 3. Единая транзакция вместо RethinkDB transition marker
 
