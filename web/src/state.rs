@@ -29,8 +29,6 @@ macro_rules! session_state {
 /// Презентация и фоновая музыка.
 #[derive(Clone)]
 pub(crate) struct PresentationState {
-    pub(crate) active: Mutable<bool>,
-
     /// Единый источник истины для часов презентации.
     pub(crate) playback: Mutable<Playback>,
     pub(crate) runtime: Rc<crate::presentation::PresentationRuntime>,
@@ -48,12 +46,13 @@ impl PresentationState {
     pub(crate) fn ornament_signal(
         &self,
         greetings: &MutableVec<GreetingItemState>,
+        active_dialog: &Mutable<Option<ActiveDialog>>,
     ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
-        let active = self.active.clone();
+        let active_dialog = active_dialog.clone();
         let playback = self.playback.clone();
         let greetings = greetings.clone();
         map_ref! {
-            let active = active.signal(),
+            let active = active_dialog.signal_cloned().map(|dialog| matches!(dialog, Some(ActiveDialog::Presentation))),
             let playback = playback.signal(),
             let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
                 current_ornament_numbers(*active, playback.cursor, &greetings)
@@ -62,7 +61,6 @@ impl PresentationState {
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.active.set(false);
         self.bump_pause_revision();
         self.playback.set(Playback {
             cursor: Cursor::End,
@@ -73,7 +71,6 @@ impl PresentationState {
 
     pub(crate) fn new() -> Self {
         Self {
-            active: Mutable::new(false),
             playback: Mutable::new(Playback {
                 cursor: Cursor::End,
                 clock: Clock::Idle,
@@ -121,7 +118,6 @@ session_state!(SubmissionState {
     avatar_read_revision: u32 = 0,
     message: String = String::new(),
     submitting: bool = false,
-    open: bool = false,
     notice: String = String::new(),
 });
 
@@ -299,6 +295,14 @@ impl AdminState {
     }
 }
 
+/// Единственный источник истины для модального слоя участника.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ActiveDialog {
+    Greeting(i16),
+    Submission,
+    Presentation,
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     /// Invalidates asynchronous work started for an older authentication session.
@@ -317,7 +321,7 @@ pub(crate) struct AppState {
     pub(crate) campaign_title: Mutable<String>,
     pub(crate) campaign_count: Mutable<usize>,
     pub(crate) submitted_count: Mutable<usize>,
-    pub(crate) selected: Mutable<Option<Greeting>>,
+    pub(crate) active_dialog: Mutable<Option<ActiveDialog>>,
     pub(crate) presentation: PresentationState,
     pub(crate) submission: SubmissionState,
     pub(crate) admin: AdminState,
@@ -345,7 +349,7 @@ impl AppState {
             campaign_title: Mutable::new(String::new()),
             campaign_count: Mutable::new(0),
             submitted_count: Mutable::new(0),
-            selected: Mutable::new(None),
+            active_dialog: Mutable::new(None),
             presentation: PresentationState::new(),
             submission: SubmissionState::new(),
             admin: AdminState::new(),
