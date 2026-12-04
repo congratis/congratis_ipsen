@@ -277,15 +277,31 @@ fn modal_layer(has_selected_greeting: bool, submission_open: bool) -> Option<Lay
     }
 }
 
-/// Проверяет, должен ли элемент сохранять нативную клавиатурную активацию.
+/// Проверяет, находится ли фокус в поле, где клавиши должны остаться нативным вводом.
 fn is_interactive(element: &Element) -> bool {
-    matches!(
-        element.tag_name().as_str(),
-        "INPUT" | "TEXTAREA" | "SELECT" | "BUTTON" | "A" | "SUMMARY"
-    ) || element.get_attribute("role").as_deref() == Some("button")
-        || element
+    match element.tag_name().as_str() {
+        "TEXTAREA" | "SELECT" => true,
+        "INPUT" => {
+            // Клавиатурные сочетания презентации не должны перехватывать ввод
+            // в редактируемые input, но кнопки, флажки и range-слайдеры не блокируют их.
+            !matches!(
+                element.get_attribute("type").as_deref().unwrap_or("text"),
+                "button"
+                    | "checkbox"
+                    | "color"
+                    | "file"
+                    | "hidden"
+                    | "image"
+                    | "radio"
+                    | "range"
+                    | "reset"
+                    | "submit"
+            )
+        }
+        _ => element
             .get_attribute("contenteditable")
-            .is_some_and(|value| value != "false")
+            .is_some_and(|value| value != "false"),
+    }
 }
 
 pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
