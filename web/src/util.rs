@@ -1,6 +1,7 @@
 //! Мелкие общие хелперы.
 
 use crate::api::ApiError;
+use crate::prelude::*;
 use crate::state::AppState;
 use std::future::Future;
 use wasm_bindgen_futures::spawn_local;
