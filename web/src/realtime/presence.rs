@@ -3,7 +3,6 @@
 use crate::prelude::*;
 use crate::state::AppState;
 use gloo_timers::callback::Timeout;
-use std::cell::Cell;
 
 const INITIAL_RECONNECT_DELAY_MS: u32 = 2_500;
 const MAX_RECONNECT_DELAY_MS: u32 = 60_000;
