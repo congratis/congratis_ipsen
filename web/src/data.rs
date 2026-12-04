@@ -347,20 +347,27 @@ pub(crate) fn reconcile_campaigns(
 }
 
 pub(crate) async fn load_campaigns(state: AppState) {
-    if state.admin.campaigns.lock_ref().data().is_none() {
-        state.admin.campaigns.set(Remote::Loading);
+    let first_load = state.admin.campaigns_status.lock_ref().data().is_none();
+    if first_load {
+        state.admin.campaigns_status.set(Remote::Loading);
     }
-    let result = get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await;
-    let Some(fetched) = report_remote(
-        &state,
-        &state.admin.campaigns,
-        "Не удалось обновить кампании",
-        result,
-    ) else {
-        return;
+    let fetched = match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
+        Ok(items) => items,
+        Err(error) => {
+            let previous = std::mem::take(&mut *state.admin.campaigns_status.lock_mut());
+            state
+                .admin
+                .campaigns_status
+                .set(previous.with_error(error.to_string()));
+            set_note(
+                &state,
+                format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."),
+            );
+            return;
+        }
     };
-    // Seed each campaign's keyed counter from the first server snapshot only.
-    // Once realtime data exists, refreshes must not overwrite it with an older snapshot.
+
+    // Seed each campaign's keyed counter only once. Realtime owns subsequent updates.
     let missing_presence = {
         let presence = state.admin.presence.campaign_online.lock_ref();
         fetched
@@ -375,35 +382,47 @@ pub(crate) async fn load_campaigns(state: AppState) {
             presence.insert_cloned(campaign_id, online_count);
         }
     }
-    let previous = state.admin.campaigns.lock_ref().data().cloned();
-    let first_load = previous.is_none();
-    let previous = previous.unwrap_or_default();
-    let selected = {
-        let selected = state.admin.selected_campaign.lock_ref();
-        (*selected).as_ref().cloned()
-    };
+
+    let previous = state
+        .admin
+        .campaigns
+        .lock_ref()
+        .iter()
+        .map(CampaignItemState::to_api)
+        .collect::<Vec<_>>();
+    let selected = state.admin.selected_campaign.lock_ref().clone();
     let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
 
     state
         .admin
         .selected_campaign
         .set_neq(reconciled.selected.clone());
-    // Не перестраиваем список без изменений: это сохраняет фокус и открытые меню.
-    if first_load
-        || reconciled.changed
-        || matches!(
-            &*state.admin.campaigns.lock_ref(),
-            Remote::Ready {
-                stale_error: Some(_),
-                ..
-            }
-        )
+
+    // Keyed reconciliation emits insert/move/remove diffs and updates stable row models
+    // in place, preserving each row's Mutable handles and its DOM subtree.
     {
-        state.admin.campaigns.set(Remote::Ready {
-            data: reconciled.items.clone(),
-            stale_error: None,
-        });
+        let mut current = state.admin.campaigns.lock_mut();
+        for (target_index, item) in reconciled.items.iter().enumerate() {
+            if let Some(existing_index) = (target_index..current.len())
+                .find(|&index| current[index].id == item.id)
+            {
+                if existing_index != target_index {
+                    current.move_from_to(existing_index, target_index);
+                }
+                current[target_index].update_from(item);
+            } else {
+                current.insert_cloned(target_index, CampaignItemState::new(item));
+            }
+        }
+        while current.len() > reconciled.items.len() {
+            current.pop();
+        }
     }
+    state.admin.campaigns_status.set(Remote::Ready {
+        data: (),
+        stale_error: None,
+    });
+
     // Автовыбор первой кампании выполняется только при самой первой загрузке.
     if first_load && selected.is_none() {
         if let Some(first) = reconciled.items.first() {
@@ -422,11 +441,13 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             .map(|campaign| campaign.phase)
     };
     let listed_phase = {
-        let campaigns = state.admin.campaigns.lock_ref();
-        campaigns
-            .data()
-            .and_then(|items| items.iter().find(|campaign| campaign.id == campaign_id))
-            .map(|campaign| campaign.phase)
+        state
+            .admin
+            .campaigns
+            .lock_ref()
+            .iter()
+            .find(|campaign| campaign.id == campaign_id)
+            .map(|campaign| campaign.phase.get())
     };
     if selected_phase.or(listed_phase) == Some(CampaignPhase::Voting) {
         // The backend deliberately rejects roster access during anonymous voting.
