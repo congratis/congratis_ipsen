@@ -1,6 +1,7 @@
 //! Содержимое слайда: прогресс-сегменты, текст, лайк, финал.
 
 use super::leaderboard::leaderboard;
+use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::presentation::{is_paused, now, position, remaining, resolve, Cursor, SLIDE_MS};
 use crate::state::AppState;
@@ -119,21 +120,63 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             }))
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
+        .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
         .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let greetings = items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>();
-            match slide_content(&greetings, cursor) {
-                Slide::Greeting(greeting) => Some(greeting_author(greeting)),
+            let snapshots = items.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+            match slide_content(&snapshots, cursor) {
+                Slide::Greeting(greeting) => items.into_iter()
+                    .find(|item| item.ornament_number == greeting.ornament_number)
+                    .map(|item| greeting_author(&item)),
                 Slide::Empty | Slide::Finale => None,
             }
         }))
-        .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| slide_key(&items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>(), cursor).heading))}))
-        .child(html!("q", {
-            .class(styles::presentation_message(finale))
-            .class_signal(styles::presentation_quote(), state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-                let greetings = items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>();
-                matches!(slide_content(&greetings, cursor), Slide::Greeting(_))
-            }))
-            .text_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| slide_key(&items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>(), cursor).message))
+        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
+            let snapshots = items.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+            match slide_content(&snapshots, cursor) {
+                Slide::Greeting(greeting) => items.into_iter()
+                    .find(|item| item.ornament_number == greeting.ornament_number)
+                    .map(|item| html!("h2", {
+                        .class(styles::presentation_title(finale))
+                        .attr("id", "presentation-title")
+                        .attr("tabindex", "-1")
+                        .attr("autofocus", "")
+                        .text_signal(item.display_name.signal_cloned())
+                    })),
+                Slide::Empty => Some(html!("h2", {
+                    .class(styles::presentation_title(finale))
+                    .attr("id", "presentation-title")
+                    .attr("tabindex", "-1")
+                    .attr("autofocus", "")
+                    .text("Ёлка ждёт добрых слов")
+                })),
+                Slide::Finale => Some(html!("h2", {
+                    .class(styles::presentation_title(finale))
+                    .attr("id", "presentation-title")
+                    .attr("tabindex", "-1")
+                    .attr("autofocus", "")
+                    .text("С Новым годом!")
+                })),
+            }
+        }))
+        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
+            let snapshots = items.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+            match slide_content(&snapshots, cursor) {
+                Slide::Greeting(greeting) => items.into_iter()
+                    .find(|item| item.ornament_number == greeting.ornament_number)
+                    .map(|item| html!("q", {
+                        .class(styles::presentation_message(finale))
+                        .class(styles::presentation_quote())
+                        .text_signal(item.message.signal_cloned())
+                    })),
+                Slide::Empty => Some(html!("q", {
+                    .class(styles::presentation_message(finale))
+                    .text("Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания.")
+                })),
+                Slide::Finale => Some(html!("q", {
+                    .class(styles::presentation_message(finale))
+                    .text("Спасибо, что поделились теплом и сделали этот год чуточку светлее.")
+                })),
+            }
         }))
         .child(html!("div", {
             .class(styles::presentation_counter())
@@ -152,30 +195,28 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
 }
 
 /// Автор поздравления: фотография, если она есть, и спокойный текстовый fallback.
-fn greeting_author(greeting: &Greeting) -> Dom {
-    let initial = greeting
-        .display_name
-        .chars()
-        .next()
-        .unwrap_or('✦')
-        .to_uppercase()
-        .to_string();
-
+fn greeting_author(greeting: &GreetingItemState) -> Dom {
     html!("div", {
         .class(styles::presentation_author())
-        .child(if let Some(url) = greeting.avatar_url.as_deref() {
-            html!("img", {
-                .class(styles::presentation_avatar())
-                .attr("src", url)
-                .attr("alt", "")
-                .attr("aria-hidden", "true")
-            })
-        } else {
-            html!("div", {
-                .class(styles::presentation_avatar_fallback())
-                .attr("aria-hidden", "true")
-                .text(&initial)
-            })
+        .child_signal(map_ref! {
+            let avatar = greeting.avatar_url.signal_cloned(),
+            let name = greeting.display_name.signal_cloned() => {
+                if let Some(url) = avatar.as_deref() {
+                    Some(html!("img", {
+                        .class(styles::presentation_avatar())
+                        .attr("src", url)
+                        .attr("alt", "")
+                        .attr("aria-hidden", "true")
+                    }))
+                } else {
+                    let initial = name.chars().next().unwrap_or('✦').to_uppercase().to_string();
+                    Some(html!("div", {
+                        .class(styles::presentation_avatar_fallback())
+                        .attr("aria-hidden", "true")
+                        .text(&initial)
+                    }))
+                }
+            }
         })
     })
 }
