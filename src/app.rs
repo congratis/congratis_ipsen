@@ -109,6 +109,7 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
         ));
 
     let admin_login_route = Router::new()
+        .route("/api/auth/admin/login", post(features::auth::admin_login))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             features::auth::rate_limit_admin_login,
@@ -120,7 +121,6 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
             "/api/auth/participant/exchange",
             post(features::auth::participant_exchange),
         )
-        .route("/api/auth/admin/login", post(features::auth::admin_login))
         .merge(protected_routes)
         .merge(admin_login_route)
         .nest_service("/avatars", ServeDir::new(&avatar_dir))
