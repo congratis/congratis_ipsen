@@ -2,9 +2,9 @@
 //! а состояния (`filled`, `presenting`) приходят сигналами на каждую кнопку.
 
 use super::{own_ornament, progress::progress};
-use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::dialog::remember_dialog_trigger;
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::util::set_note;
 use crate::views::ornaments::ornament_positions_in_image;
@@ -103,7 +103,7 @@ fn ornament(
             .dedupe()
     });
     let presenting = clone!(state => move || {
-        state.presentation.ornament_signal(&state.greetings).map(move |selected| selected == Some(number)).dedupe()
+        state.presentation.ornament_signal(&state.greetings, &state.active_dialog).map(move |selected| selected == Some(number)).dedupe()
     });
     html!("button", {
         .class(styles::ornament(dense))
@@ -152,8 +152,7 @@ fn ornament(
             let greeting = state.greetings.lock_ref().iter().find(|g| g.ornament_number == number).map(|g| g.to_api());
             if let Some(greeting) = greeting {
                 remember_dialog_trigger(&state, &event);
-                state.selected.set(Some(greeting));
-                open_dialog("greeting-dialog");
+                state.active_dialog.set(Some(ActiveDialog::Greeting(number)));
             } else if mine {
                 remember_dialog_trigger(&state, &event);
                 show_form(state.clone());
