@@ -61,7 +61,7 @@ fn dialog_shell(state: &AppState) -> Dom {
         .attr("id", "greeting-dialog")
         .after_inserted(mount_modal)
         .event(clone!(state => move |_: DialogClose| {
-            if matches!(state.active_dialog.get(), Some(ActiveDialog::Greeting(_))) {
+            if matches!(state.active_dialog.get_cloned(), Some(ActiveDialog::Greeting(_))) {
                 state.active_dialog.set(None);
             }
             restore_dialog_focus(&state);
