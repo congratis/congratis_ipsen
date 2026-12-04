@@ -761,7 +761,7 @@ test("admin can reissue an invitation and select the resulting URL for copying",
   await page.getByRole("tab", { name: "Ссылки" }).click();
   await page.getByRole("button", { name: "Меню ссылки: слот 1" }).click();
   page.once("dialog", dialog => dialog.accept());
-  await page.getByRole("button", { name: "Перевыпустить ссылку" }).click();
+  await page.getByRole("menuitem", { name: "Перевыпустить ссылку" }).click();
 
   const invite = page.getByLabel("Ссылка для шара №1");
   await expect(invite).toHaveValue(/#invite=fresh-token$/);
@@ -1648,7 +1648,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   const participantOneCard = page.locator('[data-testid="admin-link-row"][data-slot="1"]');
   await participantOneCard.getByRole("button", { name: "Меню ссылки: слот 1" }).click();
   page.once("dialog", dialog => dialog.accept());
-  await page.getByRole("button", { name: "Перевыпустить ссылку" }).click();
+  await page.getByRole("menuitem", { name: "Перевыпустить ссылку" }).click();
   await expect.poll(() => calls.reissue).toBe(1);
   await expect(page.getByLabel("Ссылка для шара №1")).toHaveValue(/#invite=winter-one-reissued$/);
   const reissuedDialog = page.getByRole("dialog", { name: "Ссылки готовы" });
