@@ -4,7 +4,7 @@ use crate::models::{
     CampaignAdminItem, CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink, LeaderboardEntry, ParticipantItemState,
 };
 use crate::prelude::*;
-use crate::presentation::{resolve, resolve_numbers, Clock, Cursor, Playback};
+use crate::presentation::{resolve_numbers, Clock, Cursor, Playback};
 use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
 use futures_signals::signal_map::MutableBTreeMap;
 use std::collections::HashSet;
