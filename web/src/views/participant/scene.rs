@@ -108,7 +108,7 @@ fn ornament(
     dense: bool,
     own: Option<i16>,
     voting: bool,
-    selected_ornament: &Broadcaster<impl Signal<Item = Option<i16>>>,
+    selected_ornament: &Broadcaster<impl Signal<Item = Option<i16>> + 'static>,
 ) -> Dom {
     let mine = own == Some(number);
     let filled = clone!(state => move || {
