@@ -619,6 +619,8 @@ fn participant_row(
     let surname = initial.surname.clone().unwrap_or_default();
     let first_name = initial.first_name.clone().unwrap_or_default();
     let status_signal = participant_status_signal(&participant);
+    let action_state = state.clone();
+    let action_campaign_id = campaign_id.to_owned();
     let likes = map_ref! {
         let submitted = participant.submitted.signal(),
         let count = participant.like_count.signal() =>
@@ -657,9 +659,9 @@ fn participant_row(
         .child(html!("td", {
             .class(styles::adm_td())
             .class(styles::adm_td_actions())
-            .child_signal(status_signal.map(clone!(state, campaign_id => move |participant_status| {
-                Some(actions_cell(state, participant_status, number, &campaign_id))
-            })))
+            .child_signal(status_signal.map(move |participant_status| {
+                Some(actions_cell(&action_state, participant_status, number, &action_campaign_id))
+            }))
         }))
     })
 }
