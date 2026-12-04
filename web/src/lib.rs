@@ -25,6 +25,7 @@ use crate::app::{render, watch_routes};
 use crate::dialog::install_dialog_keyboard_handler;
 use crate::prelude::*;
 use crate::realtime::presence::watch_presence_events;
+use crate::route::Route;
 use crate::session::restore_session;
 use crate::state::AppState;
 use crate::util::set_note;
@@ -36,6 +37,15 @@ pub fn main() {
     let state = AppState::new();
     install_dialog_keyboard_handler(state.clone());
     watch_presence_events(state.clone());
+
+    // Capture the initial route before starting either asynchronous session flow.
+    // An invitation exchange owns authentication for this page load; starting a
+    // cookie restore in parallel can race with the exchange and render stale state.
+    let initial_url = web_sys::window()
+        .and_then(|window| window.location().href().ok())
+        .unwrap_or_default();
+    let initial_invitation = matches!(Route::from_url(&initial_url), Route::Invitation(_));
+
     watch_routes(state.clone());
 
     let app = render(state.clone());
@@ -45,7 +55,7 @@ pub fn main() {
 
     let current = state.clone();
     spawn_local(async move {
-        if !current.exchanging.get() {
+        if !initial_invitation && !current.exchanging.get() {
             if let Err(error) = restore_session(&current, false).await {
                 if !current.exchanging.get() {
                     set_note(&current, format!("Не удалось проверить сессию: {error}"));
