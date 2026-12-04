@@ -58,6 +58,7 @@ PORT=8080
 RUST_LOG=info
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD_HASH=<argon2id-hash>
+INVITATION_LINK_SECRET=<openssl rand -hex 32>
 ```
 
 The password in `DATABASE_URL` must be URL-encoded and match `POSTGRES_PASSWORD`. Verify the GlobalSign files:

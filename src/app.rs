@@ -88,6 +88,10 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
             post(features::invitations::admin_add_campaign_invitations),
         )
         .route(
+            "/api/admin/campaigns/{campaign_id}/links",
+            get(features::invitations::admin_campaign_links),
+        )
+        .route(
             "/api/admin/campaigns/{campaign_id}/invitations/{number}/reissue",
             post(features::invitations::admin_reissue_campaign_invitation),
         )

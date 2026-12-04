@@ -115,6 +115,24 @@ fn is_zero(value: &usize) -> bool {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
+pub struct LinkRecord {
+    pub slot_number: i16,
+    pub token_hash: String,
+    pub token_epoch: i32,
+    pub activated: bool,
+    pub submitted: bool,
+    pub revoked: bool,
+    pub surname: Option<String>,
+    pub first_name: Option<String>,
+    pub avatar_filename: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub activated_at: Option<DateTime<Utc>>,
+    pub entry_count: i32,
+    pub last_entry_at: Option<DateTime<Utc>>,
+    pub likes_given: i64,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct CampaignListItem {
     pub id: String,
     pub name: String,
@@ -487,6 +505,28 @@ impl PgStore {
                 like_count: usize::try_from(record.like_count).unwrap_or(usize::MAX),
             })
             .collect())
+    }
+
+    /// Админская проекция для страницы «Ссылки»: все участники кампании на любой
+    /// фазе, со счётчиками входов и поставленных лайков.
+    pub async fn list_campaign_link_records(&self, campaign_id: &str) -> Result<Vec<LinkRecord>> {
+        sqlx::query_as(
+            "SELECT i.slot_number, i.token_hash, i.token_epoch, \
+                    (i.activated_at IS NOT NULL) AS activated, \
+                    (g.slot_number IS NOT NULL) AS submitted, \
+                    (i.revoked_at IS NOT NULL OR i.deactivated_at IS NOT NULL) AS revoked, \
+                    g.surname, g.first_name, g.avatar_filename, \
+                    i.created_at, i.activated_at, i.entry_count, i.last_entry_at, \
+                    (SELECT count(*) FROM greeting_likes gl \
+                     WHERE gl.campaign_id = i.campaign_id AND gl.voter_number = i.slot_number) AS likes_given \
+             FROM invitations i \
+             LEFT JOIN greetings g ON g.campaign_id = i.campaign_id AND g.slot_number = i.slot_number \
+             WHERE i.campaign_id = $1 ORDER BY i.slot_number",
+        )
+        .bind(campaign_id)
+        .fetch_all(&self.pool)
+        .await
+        .context("listing campaign invitation links")
     }
 
     pub async fn list_campaign_slots(&self, campaign_id: &str) -> Result<Vec<i16>> {
@@ -864,6 +904,32 @@ impl PgStore {
         slot_number: i16,
         new_token_hash: &str,
     ) -> Result<bool> {
+        let hash = new_token_hash.to_owned();
+        Ok(self
+            .reissue_invitation_inner(campaign_id, slot_number, false, move |_| hash)
+            .await?
+            .is_some())
+    }
+
+    /// Reissues a derivable invitation: bumps `token_epoch` and stores the hash
+    /// computed by `hash_for_epoch`. Returns the new epoch, `None` if not eligible.
+    pub async fn reissue_invitation_with_epoch(
+        &self,
+        campaign_id: &str,
+        slot_number: i16,
+        hash_for_epoch: impl FnOnce(i32) -> String,
+    ) -> Result<Option<i32>> {
+        self.reissue_invitation_inner(campaign_id, slot_number, true, hash_for_epoch)
+            .await
+    }
+
+    async fn reissue_invitation_inner(
+        &self,
+        campaign_id: &str,
+        slot_number: i16,
+        bump_epoch: bool,
+        hash_for_epoch: impl FnOnce(i32) -> String,
+    ) -> Result<Option<i32>> {
         let mut tx = self.pool.begin().await?;
         let status: Option<String> =
             sqlx::query_scalar("SELECT status FROM campaigns WHERE id = $1 FOR SHARE")
@@ -872,30 +938,37 @@ impl PgStore {
                 .await?;
         if status.as_deref() != Some("active") {
             tx.rollback().await?;
-            return Ok(false);
+            return Ok(None);
         }
 
-        let eligible: Option<i16> = sqlx::query_scalar(
-            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
+        let current_epoch: Option<i32> = sqlx::query_scalar(
+            "SELECT token_epoch FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
              AND deactivated_at IS NULL FOR UPDATE",
         )
         .bind(campaign_id)
         .bind(slot_number)
         .fetch_optional(&mut *tx)
         .await?;
-        if eligible.is_none() {
+        let Some(current_epoch) = current_epoch else {
             tx.rollback().await?;
-            return Ok(false);
-        }
+            return Ok(None);
+        };
+        let epoch = if bump_epoch {
+            current_epoch.saturating_add(1)
+        } else {
+            current_epoch
+        };
+        let new_token_hash = hash_for_epoch(epoch);
 
         sqlx::query(
-            "UPDATE invitations SET token_hash = $3, \
+            "UPDATE invitations SET token_hash = $3, token_epoch = $4, \
              created_at = CASE WHEN activated_at IS NULL THEN now() ELSE created_at END, \
              revoked_at = NULL WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(campaign_id)
         .bind(slot_number)
-        .bind(new_token_hash)
+        .bind(&new_token_hash)
+        .bind(epoch)
         .execute(&mut *tx)
         .await
         .context("reissuing campaign invitation")?;
@@ -911,7 +984,7 @@ impl PgStore {
         .context("revoking participant sessions after invitation reissue")?;
 
         tx.commit().await?;
-        Ok(true)
+        Ok(Some(epoch))
     }
 
     /// Stores one greeting for an activated participant while the campaign is
@@ -1180,7 +1253,8 @@ impl PgStore {
         }
 
         sqlx::query(
-            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3) \
+            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3), \
+             entry_count = entry_count + 1, last_entry_at = $3 \
              WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(&campaign_id)

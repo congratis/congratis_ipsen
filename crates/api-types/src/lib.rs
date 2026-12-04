@@ -277,6 +277,40 @@ pub mod invitations {
         pub ornament_number: i16,
         pub token: String,
     }
+
+    /// Строка страницы «Ссылки кампании» (только для администратора).
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct InvitationLinkItem {
+        pub ornament_number: i16,
+        pub activated: bool,
+        pub submitted: bool,
+        pub revoked: bool,
+        #[serde(default)]
+        pub surname: Option<String>,
+        #[serde(default)]
+        pub first_name: Option<String>,
+        #[serde(default)]
+        pub avatar_filename: Option<String>,
+        pub created_at: i64,
+        #[serde(default)]
+        pub activated_at: Option<i64>,
+        pub entry_count: u32,
+        #[serde(default)]
+        pub last_entry_at: Option<i64>,
+        pub likes_given: u32,
+        /// `None`: ссылка недоступна (отозвана или выдана до включения постоянных ссылок;
+        /// такую приглашение нужно перевыпустить).
+        #[serde(default)]
+        pub token: Option<String>,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    pub struct CampaignLinks {
+        pub phase: String,
+        /// Бюджет лайков участника в этой кампании («N из M»).
+        pub likes_limit: u32,
+        pub items: Vec<InvitationLinkItem>,
+    }
 }
 
 pub mod participants {

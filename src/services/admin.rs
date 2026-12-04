@@ -4,9 +4,12 @@
 //! codes, cookies, or response envelopes. Feature handlers remain the transport
 //! boundary and translate service failures into the public API contract.
 
-use crate::shared::crypto::{digest, random_secret};
+use crate::shared::crypto::{
+    derive_invitation_token, digest, issue_invitation_token, link_secret, random_secret,
+};
 use christmas_greetings::postgres::store::{ParticipantSummary, PgStore};
 use congratis_api_types::campaigns::CampaignPhase;
+use congratis_api_types::invitations::{CampaignLinks, InvitationLinkItem};
 use congratis_domain::validate_campaign_size;
 use rand::{rngs::OsRng, RngCore};
 use serde::Serialize;
@@ -88,11 +91,12 @@ pub(crate) async fn campaign_summary(
 
 /// Generate one-time invitation tokens and their persisted digests.
 fn issue_invitations(
+    campaign_id: &str,
     numbers: impl IntoIterator<Item = i16>,
 ) -> (Vec<(i16, String)>, Vec<CreatedInvitation>) {
     numbers
         .into_iter()
-        .map(|number| (number, random_secret()))
+        .map(|number| (number, issue_invitation_token(campaign_id, number, 0)))
         .map(|(number, token)| {
             (
                 (number, digest(&token)),
@@ -117,7 +121,7 @@ pub(crate) async fn create_legacy_campaign(
     count: i16,
 ) -> anyhow::Result<Vec<CreatedInvitation>> {
     validate_campaign_size(count).map_err(|_| anyhow::anyhow!("invalid campaign size"))?;
-    let (hashes, invitations) = issue_invitations(1..=count);
+    let (hashes, invitations) = issue_invitations(congratis_domain::LEGACY_CAMPAIGN_ID, 1..=count);
     store
         .create_legacy_campaign_with_invitations(&hashes)
         .await?;
@@ -155,7 +159,7 @@ pub(crate) async fn create_named_campaign(
         hex::encode(&id_bytes[8..10]),
         hex::encode(&id_bytes[10..16]),
     );
-    let (hashes, invitations) = issue_invitations(1..=count);
+    let (hashes, invitations) = issue_invitations(&campaign_id, 1..=count);
     store
         .create_campaign_with_invitations(&campaign_id, name, &hashes)
         .await?;
@@ -201,7 +205,7 @@ pub(crate) async fn add_campaign_invitations(
         return Err(AddCampaignInvitationsError::InsufficientSlots);
     }
 
-    let (hashes, invitations) = issue_invitations(available);
+    let (hashes, invitations) = issue_invitations(campaign_id, available);
     store
         .add_invitations(campaign_id, &hashes)
         .await
@@ -215,12 +219,73 @@ pub(crate) async fn reissue_invitation(
     campaign_id: &str,
     number: i16,
 ) -> anyhow::Result<Option<String>> {
-    let token = random_secret();
-    let token_hash = digest(&token);
-    let changed = store
-        .reissue_invitation(campaign_id, number, &token_hash)
+    let Some(secret) = link_secret() else {
+        // Без `INVITATION_LINK_SECRET` токен случаен и не восстанавливается:
+        // он возвращается только в ответе на перевыпуск.
+        let token = random_secret();
+        let changed = store
+            .reissue_invitation(campaign_id, number, &digest(&token))
+            .await?;
+        return Ok(changed.then_some(token));
+    };
+    let epoch = store
+        .reissue_invitation_with_epoch(campaign_id, number, |epoch| {
+            digest(&derive_invitation_token(secret, campaign_id, number, epoch))
+        })
         .await?;
-    Ok(changed.then_some(token))
+    Ok(epoch.map(|epoch| derive_invitation_token(secret, campaign_id, number, epoch)))
+}
+
+/// Страница «Ссылки»: участники, активность и постоянные ссылки. Доступна администратору
+/// на любой фазе кампании.
+pub(crate) async fn campaign_links(
+    store: &PgStore,
+    campaign_id: &str,
+) -> anyhow::Result<Option<CampaignLinks>> {
+    let Some(campaign) = store.get_campaign(campaign_id).await? else {
+        return Ok(None);
+    };
+    let records = store.list_campaign_link_records(campaign_id).await?;
+    let submitted = records.iter().filter(|record| record.submitted).count();
+    let secret = link_secret();
+    let items = records
+        .into_iter()
+        .map(|record| {
+            // Токен отдаётся только если он действительно вычисляется из секрета:
+            // старые (случайные) токены восстановить нельзя.
+            let token = secret
+                .filter(|_| !record.revoked)
+                .map(|secret| {
+                    derive_invitation_token(
+                        secret,
+                        campaign_id,
+                        record.slot_number,
+                        record.token_epoch,
+                    )
+                })
+                .filter(|token| digest(token) == record.token_hash);
+            InvitationLinkItem {
+                ornament_number: record.slot_number,
+                activated: record.activated,
+                submitted: record.submitted,
+                revoked: record.revoked,
+                surname: record.surname,
+                first_name: record.first_name,
+                avatar_filename: record.avatar_filename,
+                created_at: record.created_at.timestamp(),
+                activated_at: record.activated_at.map(|value| value.timestamp()),
+                entry_count: u32::try_from(record.entry_count).unwrap_or(0),
+                last_entry_at: record.last_entry_at.map(|value| value.timestamp()),
+                likes_given: u32::try_from(record.likes_given).unwrap_or(u32::MAX),
+                token,
+            }
+        })
+        .collect();
+    Ok(Some(CampaignLinks {
+        phase: campaign.phase,
+        likes_limit: u32::try_from(congratis_domain::voting_like_limit(submitted)).unwrap_or(0),
+        items,
+    }))
 }
 
 /// Revoke a legacy or campaign-scoped invitation.

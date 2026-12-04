@@ -2,7 +2,9 @@
 
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
-use crate::data::{load_campaign_participants, load_campaigns, refresh_selected};
+use crate::data::{
+    load_campaign_links, load_campaign_participants, load_campaigns, refresh_selected,
+};
 use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
 use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
 use crate::prelude::*;
@@ -80,7 +82,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                             .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab, campaign_for_tabs.phase)))
                             .child(match tab {
                                 AdminTab::Participants => participants_tab(campaign_ctx.clone()),
-                                AdminTab::Invitations => invitations_tab(campaign_ctx.clone()),
+                                AdminTab::Invitations => invitations_tab(campaign_ctx.clone(), &campaign_for_tabs),
                                 AdminTab::PhaseOverview => voting_phase_tab(&campaign_for_tabs),
                                 AdminTab::Leaderboard => presentation_results_tab(&campaign_for_tabs),
                                 AdminTab::Settings => settings_tab(&state, &campaign_for_tabs),
@@ -124,8 +126,16 @@ fn parse_invite_count(value: &str) -> Result<i16, String> {
         })
 }
 
-fn invitations_tab(ctx: CampaignCtx) -> Dom {
-    let ready_ctx = ctx.clone();
+fn invitations_tab(ctx: CampaignCtx, campaign: &CampaignAdminItem) -> Dom {
+    let writing = campaign.phase == congratis_api_types::campaigns::CampaignPhase::Writing;
+    html!("div", {
+        // Новые приглашения добавляются только на этапе написания поздравлений.
+        .apply_if(writing, |builder| builder.child(add_invitations_tools(&ctx)))
+        .child(crate::views::admin::links_page::links_page(&ctx.state, campaign))
+    })
+}
+
+fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
     html!("section", {
         .class(styles::adm_invitation_tools())
         .child(html!("label", {
@@ -164,89 +174,13 @@ fn invitations_tab(ctx: CampaignCtx) -> Dom {
                     current.admin.invite_urls.set(links);
                     open_dialog("admin-links-dialog");
                     load_campaign_participants(current.clone(), &campaign_id).await;
+                    load_campaign_links(current.clone(), &campaign_id, false).await;
                     load_campaigns(current.clone()).await;
-                    Ok(Some("Новые приглашения созданы. Сохраните личные ссылки.".to_owned()))
+                    Ok(Some("Новые приглашения созданы. Ссылки доступны на этой странице в любой момент.".to_owned()))
                 });
             }))
         }))
-        .child_signal(remote_list(
-            ctx.state.admin.campaign_participants.signal_cloned(),
-            "Загружаем приглашения…",
-            |_| crate::views::admin::feedback::empty_state("Не удалось загрузить приглашения", "Повторите загрузку с помощью кнопки выше."),
-            || crate::views::admin::feedback::empty_state("Приглашений пока нет", "Добавьте приглашения, чтобы выдать участникам личные ссылки."),
-            move |items| invitations_list(&ready_ctx.state, items, ready_ctx.id.clone()),
-        ))
     })
-}
-
-/// Отдельный список приглашений: статус, дата выдачи и действия по каждому шару.
-fn invitations_list(state: &AppState, mut items: Vec<Participant>, campaign_id: Rc<str>) -> Dom {
-    items.sort_by_key(|item| item.ornament_number);
-    let total = items.len();
-    html!("section", {
-        .child(html!("p", {
-            .class(styles::muted())
-            .text("Ссылка показывается один раз. После выдачи её можно только перевыпустить.")
-        }))
-        .child(html!("div", {
-            .class(styles::adm_invitation_items())
-            .children(items.iter().map(|item| {
-                invitation_row(state, item, &campaign_id)
-            }))
-        }))
-        .child(html!("p", {
-            .class(styles::adm_table_foot())
-            .text(&format!("Приглашений: {total}"))
-        }))
-    })
-}
-
-fn invitation_row(state: &AppState, participant: &Participant, campaign_id: &str) -> Dom {
-    let number = participant.ornament_number;
-    let revoked = participant.revoked;
-    let opened = participant.activated || participant.submitted;
-    let (label, tone, action_status) = if revoked {
-        ("Отозвана", "revoked", Status::Revoked)
-    } else if opened {
-        ("Открыта", "submitted", Status::Waiting)
-    } else {
-        ("Выдана", "waiting", Status::Waiting)
-    };
-    let issued = invitation_issued_date(participant.created_at);
-    html!("article", {
-        .class(styles::adm_invitation_row())
-        .child(html!("div", {
-            .class(styles::adm_invitation_details())
-            .child(html!("div", {
-                .class(styles::adm_invitation_identity())
-                .child(html!("strong", {.text(&format!("Шар №{number}"))}))
-                .child(html!("span", {
-                    .class(styles::adm_status(tone))
-                    .text(label)
-                }))
-            }))
-            .child(html!("small", {
-                .class(styles::muted())
-                .text(&issued)
-            }))
-        }))
-        .child(actions_cell(state, action_status, number, campaign_id))
-    })
-}
-
-/// Дата выдачи в коротком локализованном формате «выдана 24 ноя».
-fn invitation_issued_date(timestamp: i64) -> String {
-    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(
-        timestamp.saturating_mul(1000) as f64,
-    ));
-    const MONTHS: [&str; 12] = [
-        "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
-    ];
-    let month = MONTHS
-        .get(date.get_month() as usize)
-        .copied()
-        .unwrap_or("дек");
-    format!("выдана {} {month}", date.get_date())
 }
 
 fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
@@ -271,7 +205,7 @@ fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
         }))
         .child(html!("p", {
             .class(styles::muted())
-            .text("Список участников и приглашения скрыты на время голосования. Администратор не может сопоставлять анонимные карточки с их авторами или видеть распределение голосов.")
+            .text("Анонимность голосования действует для участников. Личные ссылки, входы и активность участников доступны во вкладке «Ссылки».")
         }))
         .child(html!("p", {
             .class(styles::muted())
@@ -338,10 +272,6 @@ fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
                 .child(unavailable_button(
                     "Поздравления CSV",
                     "Администратор пока не может читать поздравления именованной кампании: нужен отдельный API.",
-                ))
-                .child(unavailable_button(
-                    "Ссылки CSV",
-                    "После выпуска сервер хранит только хеши ссылок; при необходимости выпустите новую ссылку.",
                 ))
             }))
         }))
@@ -458,17 +388,19 @@ fn admin_tab_index(tab: AdminTab, phase: congratis_api_types::campaigns::Campaig
 
 const ADMIN_WRITING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
     (AdminTab::Participants, "Участники"),
-    (AdminTab::Invitations, "Приглашения"),
+    (AdminTab::Invitations, "Ссылки"),
     (AdminTab::Settings, "Настройки"),
 ];
 
-const ADMIN_VOTING_TAB_OPTIONS: [(AdminTab, &str); 2] = [
+const ADMIN_VOTING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
     (AdminTab::PhaseOverview, "Голосование"),
+    (AdminTab::Invitations, "Ссылки"),
     (AdminTab::Settings, "Настройки"),
 ];
 
-const ADMIN_PRESENTATION_TAB_OPTIONS: [(AdminTab, &str); 2] = [
+const ADMIN_PRESENTATION_TAB_OPTIONS: [(AdminTab, &str); 3] = [
     (AdminTab::Leaderboard, "Результаты"),
+    (AdminTab::Invitations, "Ссылки"),
     (AdminTab::Settings, "Настройки"),
 ];
 

@@ -13,6 +13,29 @@ pub(crate) struct AddCampaignInvitations {
     count: i16,
 }
 
+/// Постоянный доступ администратора к личным ссылкам и активности участников.
+/// Анонимность голосования касается участников: администратор видит всё на любой фазе.
+pub(crate) async fn admin_campaign_links(
+    State(state): State<AppState>,
+    Extension(session): Extension<AuthSession>,
+    axum::extract::Path(campaign_id): axum::extract::Path<String>,
+) -> Result<Json<congratis_api_types::invitations::CampaignLinks>, ApiError> {
+    if !session.principal.is_admin() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
+    }
+    let links = crate::services::admin::campaign_links(&state.store, &campaign_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, campaign_id = %campaign_id, "campaign links lookup failed");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Не удалось загрузить ссылки кампании",
+            )
+        })?
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
+    Ok(Json(links))
+}
+
 pub(crate) async fn admin_reissue_invitation(
     State(state): State<AppState>,
     headers: HeaderMap,

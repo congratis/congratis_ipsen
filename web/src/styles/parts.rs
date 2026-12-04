@@ -1064,18 +1064,6 @@ pub(crate) fn adm_kpi_label() -> String {
 }
 
 // Админка: список приглашений и компактные элементы строки.
-pub(crate) fn adm_invitation_items() -> String {
-    sx("display:flex;flex-direction:column;gap:8px")
-}
-pub(crate) fn adm_invitation_row() -> String {
-    sx("display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#071e19a8")
-}
-pub(crate) fn adm_invitation_details() -> String {
-    sx("display:flex;flex-direction:column;gap:5px")
-}
-pub(crate) fn adm_invitation_identity() -> String {
-    sx("display:flex;align-items:center;gap:9px")
-}
 pub(crate) fn adm_invitation_menu() -> String {
     sx("flex-basis:100%")
 }
@@ -1088,4 +1076,288 @@ pub(crate) fn icon() -> String {
 /// Стабильная обёртка для SVG, обновляемого через signal.
 pub(crate) fn icon_slot() -> String {
     sx("display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;flex:none;line-height:1;vertical-align:middle")
+}
+
+// Админка: страница «Ссылки кампании» (шаблон «обновлённый UI»). Светлая палитра шаблона
+// ограничена самой страницей; мобильная раскладка включается при ширине до 640px.
+const LK_MOBILE: &str = "(max-width:640px)";
+
+pub(crate) fn lk_sheet() -> String {
+    sxe(
+        "display:flex;flex-direction:column;gap:20px;padding:28px;border-radius:var(--r);background:#F6F4EE;color:#1F2A24;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;text-align:left;box-sizing:border-box",
+        &[Ext::Media(LK_MOBILE, "padding:18px 14px;gap:14px")],
+    )
+}
+pub(crate) fn lk_top() -> String {
+    sxe(
+        "display:flex;align-items:flex-end;justify-content:space-between;gap:24px",
+        &[Ext::Media(
+            LK_MOBILE,
+            "flex-direction:column;align-items:stretch;gap:14px",
+        )],
+    )
+}
+pub(crate) fn lk_kicker() -> String {
+    sx("font-size:12px;font-weight:600;letter-spacing:.08em;color:#5E6A62")
+}
+pub(crate) fn lk_title() -> String {
+    sxe(
+        "margin:4px 0 0;font:700 28px/1.2 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:#1F2A24;text-align:left",
+        &[Ext::Media(LK_MOBILE, "font-size:26px")],
+    )
+}
+pub(crate) fn lk_subtitle() -> String {
+    sxe(
+        "margin:4px 0 0;font-size:14px;color:#5E6A62",
+        &[Ext::Media(LK_MOBILE, "font-size:13.5px")],
+    )
+}
+pub(crate) fn lk_primary() -> String {
+    sxe(
+        "height:44px;padding:0 16px;border:1px solid #1F6B45;background:#1F6B45;color:#fff;border-radius:10px;font:inherit;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer",
+        &[
+            Ext::Pseudo(":hover", "filter:brightness(1.08)"),
+            Ext::Media(LK_MOBILE, "height:48px;border-radius:12px;font-size:15px"),
+        ],
+    )
+}
+pub(crate) fn lk_table() -> String {
+    sxe(
+        "background:#fff;border:1px solid #E4E0D4;border-radius:16px",
+        &[Ext::Media(
+            LK_MOBILE,
+            "background:transparent;border:0;display:flex;flex-direction:column;gap:10px",
+        )],
+    )
+}
+pub(crate) fn lk_head() -> String {
+    sxe(
+        "display:grid;grid-template-columns:44px 1fr 96px 130px 140px 96px;align-items:center;gap:16px;padding:0 20px;min-height:40px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;border-radius:16px 16px 0 0;background:#FBFAF6;font-size:12px;font-weight:600;letter-spacing:.06em;color:#5E6A62",
+        &[Ext::Media(LK_MOBILE, "display:none")],
+    )
+}
+pub(crate) fn lk_row() -> String {
+    sxe(
+        "display:grid;grid-template-columns:44px 1fr 96px 130px 140px 96px;align-items:center;gap:16px;padding:12px 20px;min-height:72px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;position:relative",
+        &[Ext::Media(
+            LK_MOBILE,
+            "display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px;min-height:0;background:#fff;border:1px solid #E4E0D4;border-radius:14px",
+        )],
+    )
+}
+/// Ячейка только для десктопной сетки (на мобильном заменена «пилюлями»).
+pub(crate) fn lk_cell() -> String {
+    sxe(
+        "font-size:14px;color:#5E6A62;display:flex;align-items:center;gap:6px;min-width:0",
+        &[Ext::Media(LK_MOBILE, "display:none")],
+    )
+}
+/// Блок только для мобильной карточки.
+pub(crate) fn lk_meta() -> String {
+    sxe(
+        "display:none;gap:8px;flex-wrap:wrap;flex-basis:100%",
+        &[Ext::Media(LK_MOBILE, "display:flex")],
+    )
+}
+pub(crate) fn lk_pill() -> String {
+    sx("display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:#5E6A62;background:#F4F2EA;border-radius:8px;padding:4px 9px")
+}
+pub(crate) fn lk_avatar() -> String {
+    sx("width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:15px;color:#1F4A33;flex:none;object-fit:cover;box-sizing:border-box")
+}
+pub(crate) fn lk_avatar_empty() -> String {
+    sx("width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:13px;color:#5E6A62;flex:none;box-sizing:border-box;background:#fff;border:1.5px dashed #B9B4A4")
+}
+pub(crate) fn lk_who() -> String {
+    sx("flex:1;min-width:0")
+}
+pub(crate) fn lk_name(muted: bool) -> String {
+    sx(if muted {
+        "font-size:15px;font-weight:500;color:#5E6A62;overflow-wrap:anywhere"
+    } else {
+        "font-size:15px;font-weight:600;color:#1F2A24;overflow-wrap:anywhere"
+    })
+}
+pub(crate) fn lk_sub() -> String {
+    sx("font-size:13px;color:#5E6A62;margin-top:2px")
+}
+pub(crate) fn lk_chip(tone: &'static str) -> String {
+    let colors = match tone {
+        "ok" => "background:#E3F1E8;color:#17553A",
+        "wait" => "background:#F3ECD2;color:#6B5A1E",
+        _ => "background:#ECEAE2;color:#4B5750",
+    };
+    sx(&format!(
+        "display:inline-block;padding:5px 10px;border-radius:999px;font-size:12.5px;font-weight:600;{colors}"
+    ))
+}
+pub(crate) fn lk_actions() -> String {
+    sx("display:flex;gap:4px;justify-content:flex-end;position:relative;margin-left:auto")
+}
+pub(crate) fn lk_icon_button() -> String {
+    sxe(
+        "width:44px;height:44px;border:1px solid #D9D5C8;background:#fff;border-radius:10px;display:grid;place-items:center;color:#2B3A31;cursor:pointer;position:relative;padding:0",
+        &[
+            Ext::Pseudo(":hover", "background:#F1EFE6"),
+            Ext::Pseudo(":disabled", "opacity:.45;cursor:not-allowed;background:#fff"),
+        ],
+    )
+}
+pub(crate) fn lk_tip() -> String {
+    sx("position:absolute;right:56px;top:-8px;background:#1F2A24;color:#fff;font-size:12px;font-weight:500;padding:5px 9px;border-radius:7px;white-space:nowrap;z-index:6;pointer-events:none")
+}
+pub(crate) fn lk_hint() -> String {
+    sx("font-size:12px;color:#5E6A62;line-height:1.35")
+}
+/// Выпадающее меню (десктоп); на мобильном вместо него нижний лист.
+pub(crate) fn lk_menu() -> String {
+    sxe(
+        "position:absolute;right:20px;top:62px;width:272px;background:#fff;border:1px solid #D9D5C8;border-radius:12px;box-shadow:0 10px 28px rgba(31,42,36,.16);padding:6px;z-index:5;box-sizing:border-box",
+        &[Ext::Media(LK_MOBILE, "display:none")],
+    )
+}
+pub(crate) fn lk_menu_item() -> String {
+    sxe(
+        "display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;border:0;background:none;border-radius:8px;font:inherit;font-size:14px;color:#1F2A24;text-align:left;cursor:pointer",
+        &[Ext::Pseudo(":hover", "background:#F4F2EA")],
+    )
+}
+pub(crate) fn lk_menu_hint() -> String {
+    sx("font-size:12px;color:#5E6A62;line-height:1.35;padding:2px 12px 8px 42px")
+}
+/// Прозрачная подложка: клик вне меню закрывает его.
+pub(crate) fn lk_backdrop() -> String {
+    sxe(
+        "position:fixed;inset:0;z-index:4;background:transparent;border:0;padding:0;cursor:default",
+        &[Ext::Media(LK_MOBILE, "display:none")],
+    )
+}
+pub(crate) fn lk_sheet_overlay() -> String {
+    sxe(
+        "display:none;position:fixed;inset:0;z-index:50;background:rgba(31,42,36,.42);align-items:flex-end",
+        &[Ext::Media(LK_MOBILE, "display:flex")],
+    )
+}
+pub(crate) fn lk_sheet_panel() -> String {
+    sx("width:100%;box-sizing:border-box;background:#F6F4EE;border-radius:18px 18px 0 0;padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px;color:#1F2A24;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif")
+}
+pub(crate) fn lk_sheet_handle() -> String {
+    sx("width:40px;height:4px;border-radius:2px;background:#D2CEC0;margin:0 auto 4px")
+}
+pub(crate) fn lk_sheet_button(center: bool) -> String {
+    sxe(
+        if center {
+            "display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:52px;padding:0 14px;border:1px solid #D9D5C8;background:#fff;border-radius:12px;font:inherit;font-size:15px;font-weight:500;color:#1F2A24;cursor:pointer"
+        } else {
+            "display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:0 14px;border:1px solid #D9D5C8;background:#fff;border-radius:12px;font:inherit;font-size:15px;font-weight:600;color:#1F2A24;cursor:pointer"
+        },
+        &[Ext::Pseudo(":hover", "background:#F1EFE6")],
+    )
+}
+pub(crate) fn lk_foot() -> String {
+    sx("font-size:13px;color:#5E6A62")
+}
+pub(crate) fn lk_state() -> String {
+    sx("margin:0;padding:24px 20px;font-size:14px;color:#5E6A62")
+}
+
+// ---- Админка: панель фаз кампании (Writing → Voting → Presentation) ----
+
+pub(crate) fn ph_card() -> String {
+    sxe(
+        "display:flex;flex-direction:column;gap:16px;padding:22px;border-radius:var(--r);background:#F6F4EE;color:#1F2A24;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;text-align:left;box-sizing:border-box",
+        &[Ext::Media(LK_MOBILE, "padding:16px 14px;gap:14px")],
+    )
+}
+pub(crate) fn ph_steps() -> String {
+    sxe(
+        "list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px",
+        &[Ext::Media(LK_MOBILE, "grid-template-columns:1fr")],
+    )
+}
+/// `kind`: `now` | `done` | `todo`.
+pub(crate) fn ph_step(kind: &'static str) -> String {
+    sx(match kind {
+        "now" => "display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid #1F6B45;background:#E6EFE8",
+        "done" => "display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid #D9D5C8;background:#fff",
+        _ => "display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid #D9D5C8;background:#fff;opacity:.6",
+    })
+}
+pub(crate) fn ph_step_dot(kind: &'static str) -> String {
+    sx(match kind {
+        "todo" => "width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:14px;font-weight:700;background:#EAE6DA;color:#5E6A62",
+        _ => "width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:14px;font-weight:700;background:#1F6B45;color:#fff",
+    })
+}
+pub(crate) fn ph_step_label() -> String {
+    sx("font-size:15px;font-weight:600")
+}
+pub(crate) fn ph_step_sub() -> String {
+    sx("font-size:12.5px;color:#5E6A62;margin-top:2px")
+}
+/// `kind`: `success` | `warning` | `error`.
+pub(crate) fn ph_notice(kind: &'static str) -> String {
+    sx(match kind {
+        "success" => "display:flex;align-items:center;gap:8px;padding:2px 4px 2px 16px;border-radius:12px;background:#E6EFE8;color:#1F6B45;font-size:14px;line-height:1.4",
+        "warning" => "display:flex;align-items:center;gap:8px;padding:2px 4px 2px 16px;border-radius:12px;background:#FBF1D6;color:#7A5400;font-size:14px;line-height:1.4",
+        _ => "display:flex;align-items:center;gap:8px;padding:2px 4px 2px 16px;border-radius:12px;background:#F8E3E3;color:#9B2C2C;font-size:14px;line-height:1.4",
+    })
+}
+pub(crate) fn ph_notice_close() -> String {
+    sx("min-width:44px;min-height:44px;border:0;background:none;font-size:20px;color:inherit;cursor:pointer")
+}
+pub(crate) fn ph_body() -> String {
+    sx("display:flex;flex-direction:column;gap:14px;padding:20px;border:1px solid #D9D5C8;border-radius:16px;background:#fff")
+}
+pub(crate) fn ph_title() -> String {
+    sx("margin:0;font:700 20px/1.25 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:#1F2A24;text-align:left")
+}
+pub(crate) fn ph_text() -> String {
+    sx("margin:0;font-size:14px;line-height:1.5;color:#5E6A62;text-align:left")
+}
+pub(crate) fn ph_track() -> String {
+    sx("height:8px;border-radius:99px;background:#EAE6DA;overflow:hidden")
+}
+pub(crate) fn ph_fill() -> String {
+    sx("height:100%;border-radius:99px;background:#1F6B45;transition:width .25s ease")
+}
+pub(crate) fn ph_row() -> String {
+    sx("display:flex;align-items:center;gap:16px;flex-wrap:wrap")
+}
+pub(crate) fn ph_primary() -> String {
+    sxe(
+        "min-height:44px;padding:0 18px;border:1px solid #1F6B45;background:#1F6B45;color:#fff;border-radius:10px;font:inherit;font-size:14px;font-weight:600;cursor:pointer",
+        &[Ext::Pseudo(
+            ":disabled",
+            "background:#EAE6DA;border-color:#D9D5C8;color:#7B847D;cursor:not-allowed",
+        )],
+    )
+}
+pub(crate) fn ph_secondary() -> String {
+    sxe(
+        "min-height:44px;padding:0 16px;border:1px solid #D9D5C8;background:#fff;color:#1F2A24;border-radius:10px;font:inherit;font-size:14px;font-weight:600;cursor:pointer",
+        &[Ext::Pseudo(":disabled", "opacity:.5;cursor:not-allowed")],
+    )
+}
+pub(crate) fn ph_need(ready: bool) -> String {
+    sx(if ready {
+        "font-size:14px;font-weight:600;color:#1F6B45"
+    } else {
+        "font-size:14px;font-weight:600;color:#7A5400"
+    })
+}
+pub(crate) fn ph_hint() -> String {
+    sx("margin:0;font-size:12.5px;color:#5E6A62;text-align:left")
+}
+pub(crate) fn ph_done_mark() -> String {
+    sx("width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;background:#1F6B45;color:#fff;font-size:20px")
+}
+pub(crate) fn ph_dialog_box() -> String {
+    sxe(
+        "position:relative;width:min(100%,440px);box-sizing:border-box;padding:28px 24px 22px;border-radius:16px;background:#F6F4EE;color:#1F2A24;box-shadow:0 25px 90px #0009;text-align:left;display:flex;flex-direction:column;gap:14px;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif",
+        &[Ext::Media(LK_MOBILE, "padding:28px 16px 18px")],
+    )
+}
+pub(crate) fn ph_dialog_actions() -> String {
+    sx("display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap")
 }

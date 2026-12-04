@@ -6,6 +6,7 @@ use crate::models::{CampaignAdminItem, CampaignStats};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
+use crate::views::admin::phase_panel::phase_panel;
 use crate::views::components::remote_list_with_loading;
 
 use congratis_api_types::campaigns::CampaignPhase;
@@ -48,15 +49,6 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     }))
                 }))
                 .child(open_tree_button(system))
-                .apply_if(phase == CampaignPhase::Writing, |builder| {
-                    builder.child(html!("button", {
-                        .class(styles::adm_unavailable_button())
-                        .attr("type", "button")
-                        .attr("disabled", "")
-                        .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
-                        .text("Скачать ссылки CSV")
-                    }))
-                })
                 .apply_if(phase == CampaignPhase::Presentation, |builder| {
                     builder.child(html!("button", {
                         .class(styles::adm_unavailable_button())
@@ -83,137 +75,23 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
 
             }))
         }))
+        .child(phase_panel(state, campaign))
         .apply_if(phase == CampaignPhase::Writing, |builder| {
-            builder
-                .child(writing_phase_panel(
-                    campaign.submitted_count,
-                    campaign.participant_count,
+            builder.child(html!("div", {
+                .class(styles::adm_kpis())
+                .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
+                .child_signal(remote_list_with_loading(
+                    state.admin.campaign_participants.signal_cloned(),
+                    || kpi("Открыли ссылку", "—"),
+                    || kpi("Открыли ссылку", "0"),
+                    |items| {
+                        let stats = CampaignStats::from(items.as_slice());
+                        kpi("Открыли ссылку", &stats.activated.to_string())
+                    },
                 ))
-                .child(html!("div", {
-                    .class(styles::adm_kpis())
-                    .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
-                    .child_signal(remote_list_with_loading(
-                        state.admin.campaign_participants.signal_cloned(),
-                        || kpi("Открыли ссылку", "—"),
-                        || kpi("Открыли ссылку", "0"),
-                        |items| {
-                            let stats = CampaignStats::from(items.as_slice());
-                            kpi("Открыли ссылку", &stats.activated.to_string())
-                        },
-                    ))
-                }))
+            }))
         })
     })
-}
-
-fn writing_readiness(submitted: usize, total: usize) -> (usize, usize, bool) {
-    let submitted = submitted.min(total);
-    (
-        submitted,
-        total,
-        submitted >= congratis_domain::MIN_GREETINGS_FOR_VOTING,
-    )
-}
-
-fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
-    let (submitted, total, ready) = writing_readiness(submitted, total);
-    let percent = submitted
-        .saturating_mul(100)
-        .checked_div(total)
-        .unwrap_or(0)
-        .min(100);
-    let remaining = congratis_domain::MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
-    let remaining_word = match remaining {
-        1 => "поздравление",
-        2..=4 => "поздравления",
-        _ => "поздравлений",
-    };
-    let readiness_text = if ready {
-        format!(
-            "Минимум для перехода к голосованию достигнут: {} поздравления.",
-            congratis_domain::MIN_GREETINGS_FOR_VOTING
-        )
-    } else {
-        format!(
-            "Для перехода к голосованию нужно ещё {remaining} {remaining_word} (минимум — {}).",
-            congratis_domain::MIN_GREETINGS_FOR_VOTING
-        )
-    };
-    let readiness_color = if ready { "#bfe0c5" } else { "#f2d98f" };
-    html!("section", {
-        .class(styles::adm_kpi())
-        .attr("data-testid", "admin-writing-phase-panel")
-        .attr("data-phase", "writing")
-        .style("display", "grid")
-        .style("gap", "10px")
-        .style("margin-bottom", "18px")
-        .style("padding", "18px")
-        .style("text-align", "left")
-        .child(html!("div", {
-            .class(styles::eyebrow())
-            .text(CampaignPhase::Writing.stage_label())
-        }))
-        .child(html!("h2", {
-            .style("margin", "0")
-            .style("font-size", "18px")
-            .text("Сбор поздравлений")
-        }))
-        .child(html!("p", {
-            .class(styles::muted())
-            .style("margin", "0")
-            .text(&format!("Отправлено поздравлений: {submitted} из {total}"))
-        }))
-        .child(html!("div", {
-            .attr("role", "progressbar")
-            .attr("aria-label", "Прогресс сбора поздравлений")
-            .attr("aria-valuemin", "0")
-            .attr("aria-valuemax", &total.to_string())
-            .attr("aria-valuenow", &submitted.to_string())
-            .style("height", "8px")
-            .style("overflow", "hidden")
-            .style("border-radius", "99px")
-            .style("background", "rgba(255,255,255,.12)")
-            .child(html!("div", {
-                .style("height", "100%")
-                .style("border-radius", "99px")
-                .style("background", "linear-gradient(90deg,#b98a3c,#f0d58d)")
-                .style("transition", "width .25s ease")
-                .style("width", &format!("{percent}%"))
-            }))
-        }))
-        .child(html!("p", {
-            .style("margin", "0")
-            .style("font-size", "13px")
-            .style("color", readiness_color)
-            .attr("role", "status")
-            .attr("data-testid", "admin-writing-readiness")
-            .text(&readiness_text)
-        }))
-        .child(html!("p", {
-            .class(styles::muted())
-            .style("margin", "0")
-            .style("font-size", "12px")
-            .text("Переход в голосование необратим: неиспользованные приглашения будут отключены.")
-        }))
-    })
-}
-
-#[cfg(test)]
-mod writing_readiness_tests {
-    use super::writing_readiness;
-
-    #[test]
-    fn writing_phase_requires_three_submitted_greetings() {
-        assert_eq!(writing_readiness(0, 12), (0, 12, false));
-        assert_eq!(writing_readiness(2, 12), (2, 12, false));
-        assert_eq!(writing_readiness(3, 12), (3, 12, true));
-    }
-
-    #[test]
-    fn writing_progress_never_exceeds_campaign_size() {
-        assert_eq!(writing_readiness(8, 5), (5, 5, true));
-        assert_eq!(writing_readiness(0, 0), (0, 0, false));
-    }
 }
 
 fn kpi(label: &'static str, value: &str) -> Dom {

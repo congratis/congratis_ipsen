@@ -38,6 +38,7 @@ DATABASE_MAX_CONNECTIONS=10
 DATABASE_ACQUIRE_TIMEOUT_SECS=10
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD_HASH=<argon2id-hash>
+INVITATION_LINK_SECRET=<openssl rand -hex 32>
 ```
 
 Use the same password in `POSTGRES_PASSWORD` and `DATABASE_URL`; URL-encode reserved characters in the URL. Never commit `.env`.

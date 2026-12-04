@@ -5,7 +5,9 @@ pub(crate) use congratis_api_types::campaigns::{
     CampaignAdminItem, CampaignSummary, CreateCampaignResponse,
 };
 pub(crate) use congratis_api_types::greetings::LikeResponse;
-pub(crate) use congratis_api_types::invitations::CreatedInvitation;
+pub(crate) use congratis_api_types::invitations::{
+    CampaignLinks, CreatedInvitation, InvitationLinkItem,
+};
 pub(crate) use congratis_api_types::leaderboard::LeaderboardEntry;
 pub(crate) use congratis_api_types::participants::Participant;
 

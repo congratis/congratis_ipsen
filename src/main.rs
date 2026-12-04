@@ -38,6 +38,12 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = Config::from_env()?;
+    if shared::crypto::link_secret().is_none() {
+        tracing::warn!(
+            "INVITATION_LINK_SECRET is not set or shorter than 32 characters: \
+             invitation links cannot be shown again after issuing"
+        );
+    }
     let store = PgStore::connect_from_env().await?;
     let app = app::build_router(store, &config).await?;
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
