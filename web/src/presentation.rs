@@ -251,7 +251,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
         map_ref! {
             let active = state.presentation.active.signal(),
             let playback = state.presentation.playback.signal(),
-            let greetings = state.greetings.signal_cloned() =>
+            let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
                 timer_target(*active, playback.clock, resolve(greetings, playback.cursor))
         }
         .dedupe()
@@ -269,7 +269,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
             if let Some(fired_cursor) = fired_cursor {
                 let current_cursor = current.presentation.playback.get().cursor;
                 let following = {
-                    let greetings = current.greetings.lock_ref();
+                    let greetings = current.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
                     let resolved = resolve(&greetings, current_cursor);
                     if resolved == fired_cursor {
                         next(&greetings, resolved)
@@ -309,7 +309,7 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
 fn step_with(state: &AppState, step: fn(&[Greeting], Cursor) -> Cursor) {
     let cursor = state.presentation.playback.get().cursor;
     let target = {
-        let greetings = state.greetings.lock_ref();
+        let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
         step(&greetings, resolve(&greetings, cursor))
     };
     if target != cursor {
@@ -384,7 +384,7 @@ pub(crate) fn start_presentation(state: AppState) {
     state.presentation.active.set(true);
     state.leaderboard.set(Vec::new());
     let first_cursor = {
-        let greetings = state.greetings.lock_ref();
+        let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
         first(&greetings)
     };
     let clock = if matches!(first_cursor, Cursor::Greeting(_)) {
