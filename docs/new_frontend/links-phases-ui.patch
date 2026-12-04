@@ -1,0 +1,2842 @@
+diff --git a/.env.example b/.env.example
+index d640ec7..60092cd 100644
+--- a/.env.example
++++ b/.env.example
+@@ -21,5 +21,9 @@ PUBLIC_BASE_URL=http://localhost
+ # docker compose run --rm -e ADMIN_PASSWORD='a-long-random-password' app hash-admin-password
+ ADMIN_USERNAME=admin
+ ADMIN_PASSWORD_HASH=replace-with-argon2id-hash
++# Секрет для вычисляемых ссылок приглашений (>= 32 символов): с ним администратор
++# может открывать личные ссылки в любое время. Не меняйте после выдачи ссылок.
++# Сгенерировать: openssl rand -hex 32
++INVITATION_LINK_SECRET=replace-with-random-hex
+ # Set false only for local HTTP development; production must use true.
+ COOKIE_SECURE=false
+diff --git a/Cargo.lock b/Cargo.lock
+index b964f18..c4ccfda 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -257,6 +257,7 @@ dependencies = [
+  "dotenvy",
+  "futures",
+  "hex",
++ "hmac 0.12.1",
+  "image",
+  "rand 0.8.8",
+  "serde",
+@@ -265,10 +266,10 @@ dependencies = [
+  "sqlx",
+  "subtle",
+  "tokio",
++ "tower",
+  "tower-http",
+  "tracing",
+  "tracing-subscriber",
+- "tower",
+ ]
+ 
+ [[package]]
+@@ -724,7 +725,16 @@ version = "0.13.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
+ dependencies = [
+- "hmac",
++ "hmac 0.13.0",
++]
++
++[[package]]
++name = "hmac"
++version = "0.12.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
++dependencies = [
++ "digest 0.10.7",
+ ]
+ 
+ [[package]]
+@@ -1752,7 +1762,7 @@ dependencies = [
+  "futures-util",
+  "hex",
+  "hkdf",
+- "hmac",
++ "hmac 0.13.0",
+  "itoa",
+  "log",
+  "md-5",
+diff --git a/Cargo.toml b/Cargo.toml
+index 6c11731..7011b56 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -20,6 +20,7 @@ chrono = { version = "0.4", features = ["serde"] }
+ dotenvy = "0.15"
+ futures = "0.3"
+ hex = "0.4"
++hmac = "0.12"
+ rand = "0.8"
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+diff --git a/crates/api-types/src/lib.rs b/crates/api-types/src/lib.rs
+index 81229fd..c5ee4e9 100644
+--- a/crates/api-types/src/lib.rs
++++ b/crates/api-types/src/lib.rs
+@@ -277,6 +277,40 @@ pub mod invitations {
+         pub ornament_number: i16,
+         pub token: String,
+     }
++
++    /// Строка страницы «Ссылки кампании» (только для администратора).
++    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
++    pub struct InvitationLinkItem {
++        pub ornament_number: i16,
++        pub activated: bool,
++        pub submitted: bool,
++        pub revoked: bool,
++        #[serde(default)]
++        pub surname: Option<String>,
++        #[serde(default)]
++        pub first_name: Option<String>,
++        #[serde(default)]
++        pub avatar_filename: Option<String>,
++        pub created_at: i64,
++        #[serde(default)]
++        pub activated_at: Option<i64>,
++        pub entry_count: u32,
++        #[serde(default)]
++        pub last_entry_at: Option<i64>,
++        pub likes_given: u32,
++        /// `None`: ссылка недоступна (отозвана или выдана до включения постоянных ссылок;
++        /// такую приглашение нужно перевыпустить).
++        #[serde(default)]
++        pub token: Option<String>,
++    }
++
++    #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
++    pub struct CampaignLinks {
++        pub phase: String,
++        /// Бюджет лайков участника в этой кампании («N из M»).
++        pub likes_limit: u32,
++        pub items: Vec<InvitationLinkItem>,
++    }
+ }
+ 
+ pub mod participants {
+diff --git a/docs/DEPLOYMENT.md b/docs/DEPLOYMENT.md
+index a1f1e53..80d0465 100644
+--- a/docs/DEPLOYMENT.md
++++ b/docs/DEPLOYMENT.md
+@@ -38,6 +38,7 @@ DATABASE_MAX_CONNECTIONS=10
+ DATABASE_ACQUIRE_TIMEOUT_SECS=10
+ ADMIN_USERNAME=admin
+ ADMIN_PASSWORD_HASH=<argon2id-hash>
++INVITATION_LINK_SECRET=<openssl rand -hex 32>
+ ```
+ 
+ Use the same password in `POSTGRES_PASSWORD` and `DATABASE_URL`; URL-encode reserved characters in the URL. Never commit `.env`.
+diff --git a/docs/deploy/UBUNTU-26.md b/docs/deploy/UBUNTU-26.md
+index e5f005c..a673067 100644
+--- a/docs/deploy/UBUNTU-26.md
++++ b/docs/deploy/UBUNTU-26.md
+@@ -58,6 +58,7 @@ PORT=8080
+ RUST_LOG=info
+ ADMIN_USERNAME=admin
+ ADMIN_PASSWORD_HASH=<argon2id-hash>
++INVITATION_LINK_SECRET=<openssl rand -hex 32>
+ ```
+ 
+ The password in `DATABASE_URL` must be URL-encoded and match `POSTGRES_PASSWORD`. Verify the GlobalSign files:
+diff --git a/migrations/20261204000000_invitation_links.sql b/migrations/20261204000000_invitation_links.sql
+new file mode 100644
+index 0000000..599a138
+--- /dev/null
++++ b/migrations/20261204000000_invitation_links.sql
+@@ -0,0 +1,12 @@
++-- Permanent admin access to participant links.
++-- token_epoch makes an invitation token derivable (HMAC of server secret, campaign,
++-- slot and epoch) so only the hash is stored; reissue increments the epoch.
++-- entry_count / last_entry_at back the admin "links" page.
++ALTER TABLE invitations
++    ADD COLUMN token_epoch INTEGER NOT NULL DEFAULT 0 CHECK (token_epoch >= 0),
++    ADD COLUMN entry_count INTEGER NOT NULL DEFAULT 0 CHECK (entry_count >= 0),
++    ADD COLUMN last_entry_at TIMESTAMPTZ;
++
++UPDATE invitations
++   SET entry_count = 1, last_entry_at = activated_at
++ WHERE activated_at IS NOT NULL;
+diff --git a/src/app.rs b/src/app.rs
+index 667f283..d91874a 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -87,6 +87,10 @@ pub(crate) async fn build_router(store: PgStore, config: &Config) -> anyhow::Res
+             "/api/admin/campaigns/{campaign_id}/invitations",
+             post(features::invitations::admin_add_campaign_invitations),
+         )
++        .route(
++            "/api/admin/campaigns/{campaign_id}/links",
++            get(features::invitations::admin_campaign_links),
++        )
+         .route(
+             "/api/admin/campaigns/{campaign_id}/invitations/{number}/reissue",
+             post(features::invitations::admin_reissue_campaign_invitation),
+diff --git a/src/features/invitations.rs b/src/features/invitations.rs
+index e919bad..a68bf65 100644
+--- a/src/features/invitations.rs
++++ b/src/features/invitations.rs
+@@ -13,6 +13,29 @@ pub(crate) struct AddCampaignInvitations {
+     count: i16,
+ }
+ 
++/// Постоянный доступ администратора к личным ссылкам и активности участников.
++/// Анонимность голосования касается участников: администратор видит всё на любой фазе.
++pub(crate) async fn admin_campaign_links(
++    State(state): State<AppState>,
++    Extension(session): Extension<AuthSession>,
++    axum::extract::Path(campaign_id): axum::extract::Path<String>,
++) -> Result<Json<congratis_api_types::invitations::CampaignLinks>, ApiError> {
++    if !session.principal.is_admin() {
++        return Err(ApiError::new(StatusCode::FORBIDDEN, "Недостаточно прав"));
++    }
++    let links = crate::services::admin::campaign_links(&state.store, &campaign_id)
++        .await
++        .map_err(|error| {
++            tracing::error!(?error, campaign_id = %campaign_id, "campaign links lookup failed");
++            ApiError::new(
++                StatusCode::INTERNAL_SERVER_ERROR,
++                "Не удалось загрузить ссылки кампании",
++            )
++        })?
++        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"))?;
++    Ok(Json(links))
++}
++
+ pub(crate) async fn admin_reissue_invitation(
+     State(state): State<AppState>,
+     headers: HeaderMap,
+diff --git a/src/main.rs b/src/main.rs
+index 05f7462..907af0e 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -38,6 +38,12 @@ async fn main() -> anyhow::Result<()> {
+         .init();
+ 
+     let config = Config::from_env()?;
++    if shared::crypto::link_secret().is_none() {
++        tracing::warn!(
++            "INVITATION_LINK_SECRET is not set or shorter than 32 characters: \
++             invitation links cannot be shown again after issuing"
++        );
++    }
+     let store = PgStore::connect_from_env().await?;
+     let app = app::build_router(store, &config).await?;
+     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
+diff --git a/src/postgres/store.rs b/src/postgres/store.rs
+index d64220b..b337de4 100644
+--- a/src/postgres/store.rs
++++ b/src/postgres/store.rs
+@@ -114,6 +114,24 @@ fn is_zero(value: &usize) -> bool {
+     *value == 0
+ }
+ 
++#[derive(Debug, Clone, sqlx::FromRow)]
++pub struct LinkRecord {
++    pub slot_number: i16,
++    pub token_hash: String,
++    pub token_epoch: i32,
++    pub activated: bool,
++    pub submitted: bool,
++    pub revoked: bool,
++    pub surname: Option<String>,
++    pub first_name: Option<String>,
++    pub avatar_filename: Option<String>,
++    pub created_at: DateTime<Utc>,
++    pub activated_at: Option<DateTime<Utc>>,
++    pub entry_count: i32,
++    pub last_entry_at: Option<DateTime<Utc>>,
++    pub likes_given: i64,
++}
++
+ #[derive(Debug, Clone, sqlx::FromRow)]
+ pub struct CampaignListItem {
+     pub id: String,
+@@ -489,6 +507,28 @@ impl PgStore {
+             .collect())
+     }
+ 
++    /// Админская проекция для страницы «Ссылки»: все участники кампании на любой
++    /// фазе, со счётчиками входов и поставленных лайков.
++    pub async fn list_campaign_link_records(&self, campaign_id: &str) -> Result<Vec<LinkRecord>> {
++        sqlx::query_as(
++            "SELECT i.slot_number, i.token_hash, i.token_epoch, \
++                    (i.activated_at IS NOT NULL) AS activated, \
++                    (g.slot_number IS NOT NULL) AS submitted, \
++                    (i.revoked_at IS NOT NULL OR i.deactivated_at IS NOT NULL) AS revoked, \
++                    g.surname, g.first_name, g.avatar_filename, \
++                    i.created_at, i.activated_at, i.entry_count, i.last_entry_at, \
++                    (SELECT count(*) FROM greeting_likes gl \
++                     WHERE gl.campaign_id = i.campaign_id AND gl.voter_number = i.slot_number) AS likes_given \
++             FROM invitations i \
++             LEFT JOIN greetings g ON g.campaign_id = i.campaign_id AND g.slot_number = i.slot_number \
++             WHERE i.campaign_id = $1 ORDER BY i.slot_number",
++        )
++        .bind(campaign_id)
++        .fetch_all(&self.pool)
++        .await
++        .context("listing campaign invitation links")
++    }
++
+     pub async fn list_campaign_slots(&self, campaign_id: &str) -> Result<Vec<i16>> {
+         Ok(self
+             .list_campaign_invitations(campaign_id)
+@@ -864,6 +904,32 @@ impl PgStore {
+         slot_number: i16,
+         new_token_hash: &str,
+     ) -> Result<bool> {
++        let hash = new_token_hash.to_owned();
++        Ok(self
++            .reissue_invitation_inner(campaign_id, slot_number, false, move |_| hash)
++            .await?
++            .is_some())
++    }
++
++    /// Reissues a derivable invitation: bumps `token_epoch` and stores the hash
++    /// computed by `hash_for_epoch`. Returns the new epoch, `None` if not eligible.
++    pub async fn reissue_invitation_with_epoch(
++        &self,
++        campaign_id: &str,
++        slot_number: i16,
++        hash_for_epoch: impl FnOnce(i32) -> String,
++    ) -> Result<Option<i32>> {
++        self.reissue_invitation_inner(campaign_id, slot_number, true, hash_for_epoch)
++            .await
++    }
++
++    async fn reissue_invitation_inner(
++        &self,
++        campaign_id: &str,
++        slot_number: i16,
++        bump_epoch: bool,
++        hash_for_epoch: impl FnOnce(i32) -> String,
++    ) -> Result<Option<i32>> {
+         let mut tx = self.pool.begin().await?;
+         let status: Option<String> =
+             sqlx::query_scalar("SELECT status FROM campaigns WHERE id = $1 FOR SHARE")
+@@ -872,30 +938,37 @@ impl PgStore {
+                 .await?;
+         if status.as_deref() != Some("active") {
+             tx.rollback().await?;
+-            return Ok(false);
++            return Ok(None);
+         }
+ 
+-        let eligible: Option<i16> = sqlx::query_scalar(
+-            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
++        let current_epoch: Option<i32> = sqlx::query_scalar(
++            "SELECT token_epoch FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
+              AND deactivated_at IS NULL FOR UPDATE",
+         )
+         .bind(campaign_id)
+         .bind(slot_number)
+         .fetch_optional(&mut *tx)
+         .await?;
+-        if eligible.is_none() {
++        let Some(current_epoch) = current_epoch else {
+             tx.rollback().await?;
+-            return Ok(false);
+-        }
++            return Ok(None);
++        };
++        let epoch = if bump_epoch {
++            current_epoch.saturating_add(1)
++        } else {
++            current_epoch
++        };
++        let new_token_hash = hash_for_epoch(epoch);
+ 
+         sqlx::query(
+-            "UPDATE invitations SET token_hash = $3, \
++            "UPDATE invitations SET token_hash = $3, token_epoch = $4, \
+              created_at = CASE WHEN activated_at IS NULL THEN now() ELSE created_at END, \
+              revoked_at = NULL WHERE campaign_id = $1 AND slot_number = $2",
+         )
+         .bind(campaign_id)
+         .bind(slot_number)
+-        .bind(new_token_hash)
++        .bind(&new_token_hash)
++        .bind(epoch)
+         .execute(&mut *tx)
+         .await
+         .context("reissuing campaign invitation")?;
+@@ -911,7 +984,7 @@ impl PgStore {
+         .context("revoking participant sessions after invitation reissue")?;
+ 
+         tx.commit().await?;
+-        Ok(true)
++        Ok(Some(epoch))
+     }
+ 
+     /// Stores one greeting for an activated participant while the campaign is
+@@ -1180,7 +1253,8 @@ impl PgStore {
+         }
+ 
+         sqlx::query(
+-            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3) \
++            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3), \
++             entry_count = entry_count + 1, last_entry_at = $3 \
+              WHERE campaign_id = $1 AND slot_number = $2",
+         )
+         .bind(&campaign_id)
+diff --git a/src/services/admin.rs b/src/services/admin.rs
+index dcf964b..38403ea 100644
+--- a/src/services/admin.rs
++++ b/src/services/admin.rs
+@@ -4,9 +4,12 @@
+ //! codes, cookies, or response envelopes. Feature handlers remain the transport
+ //! boundary and translate service failures into the public API contract.
+ 
+-use crate::shared::crypto::{digest, random_secret};
++use crate::shared::crypto::{
++    derive_invitation_token, digest, issue_invitation_token, link_secret, random_secret,
++};
+ use christmas_greetings::postgres::store::{ParticipantSummary, PgStore};
+ use congratis_api_types::campaigns::CampaignPhase;
++use congratis_api_types::invitations::{CampaignLinks, InvitationLinkItem};
+ use congratis_domain::validate_campaign_size;
+ use rand::{rngs::OsRng, RngCore};
+ use serde::Serialize;
+@@ -88,11 +91,12 @@ pub(crate) async fn campaign_summary(
+ 
+ /// Generate one-time invitation tokens and their persisted digests.
+ fn issue_invitations(
++    campaign_id: &str,
+     numbers: impl IntoIterator<Item = i16>,
+ ) -> (Vec<(i16, String)>, Vec<CreatedInvitation>) {
+     numbers
+         .into_iter()
+-        .map(|number| (number, random_secret()))
++        .map(|number| (number, issue_invitation_token(campaign_id, number, 0)))
+         .map(|(number, token)| {
+             (
+                 (number, digest(&token)),
+@@ -117,7 +121,7 @@ pub(crate) async fn create_legacy_campaign(
+     count: i16,
+ ) -> anyhow::Result<Vec<CreatedInvitation>> {
+     validate_campaign_size(count).map_err(|_| anyhow::anyhow!("invalid campaign size"))?;
+-    let (hashes, invitations) = issue_invitations(1..=count);
++    let (hashes, invitations) = issue_invitations(congratis_domain::LEGACY_CAMPAIGN_ID, 1..=count);
+     store
+         .create_legacy_campaign_with_invitations(&hashes)
+         .await?;
+@@ -155,7 +159,7 @@ pub(crate) async fn create_named_campaign(
+         hex::encode(&id_bytes[8..10]),
+         hex::encode(&id_bytes[10..16]),
+     );
+-    let (hashes, invitations) = issue_invitations(1..=count);
++    let (hashes, invitations) = issue_invitations(&campaign_id, 1..=count);
+     store
+         .create_campaign_with_invitations(&campaign_id, name, &hashes)
+         .await?;
+@@ -201,7 +205,7 @@ pub(crate) async fn add_campaign_invitations(
+         return Err(AddCampaignInvitationsError::InsufficientSlots);
+     }
+ 
+-    let (hashes, invitations) = issue_invitations(available);
++    let (hashes, invitations) = issue_invitations(campaign_id, available);
+     store
+         .add_invitations(campaign_id, &hashes)
+         .await
+@@ -215,12 +219,73 @@ pub(crate) async fn reissue_invitation(
+     campaign_id: &str,
+     number: i16,
+ ) -> anyhow::Result<Option<String>> {
+-    let token = random_secret();
+-    let token_hash = digest(&token);
+-    let changed = store
+-        .reissue_invitation(campaign_id, number, &token_hash)
++    let Some(secret) = link_secret() else {
++        // Без `INVITATION_LINK_SECRET` токен случаен и не восстанавливается:
++        // он возвращается только в ответе на перевыпуск.
++        let token = random_secret();
++        let changed = store
++            .reissue_invitation(campaign_id, number, &digest(&token))
++            .await?;
++        return Ok(changed.then_some(token));
++    };
++    let epoch = store
++        .reissue_invitation_with_epoch(campaign_id, number, |epoch| {
++            digest(&derive_invitation_token(secret, campaign_id, number, epoch))
++        })
+         .await?;
+-    Ok(changed.then_some(token))
++    Ok(epoch.map(|epoch| derive_invitation_token(secret, campaign_id, number, epoch)))
++}
++
++/// Страница «Ссылки»: участники, активность и постоянные ссылки. Доступна администратору
++/// на любой фазе кампании.
++pub(crate) async fn campaign_links(
++    store: &PgStore,
++    campaign_id: &str,
++) -> anyhow::Result<Option<CampaignLinks>> {
++    let Some(campaign) = store.get_campaign(campaign_id).await? else {
++        return Ok(None);
++    };
++    let records = store.list_campaign_link_records(campaign_id).await?;
++    let submitted = records.iter().filter(|record| record.submitted).count();
++    let secret = link_secret();
++    let items = records
++        .into_iter()
++        .map(|record| {
++            // Токен отдаётся только если он действительно вычисляется из секрета:
++            // старые (случайные) токены восстановить нельзя.
++            let token = secret
++                .filter(|_| !record.revoked)
++                .map(|secret| {
++                    derive_invitation_token(
++                        secret,
++                        campaign_id,
++                        record.slot_number,
++                        record.token_epoch,
++                    )
++                })
++                .filter(|token| digest(token) == record.token_hash);
++            InvitationLinkItem {
++                ornament_number: record.slot_number,
++                activated: record.activated,
++                submitted: record.submitted,
++                revoked: record.revoked,
++                surname: record.surname,
++                first_name: record.first_name,
++                avatar_filename: record.avatar_filename,
++                created_at: record.created_at.timestamp(),
++                activated_at: record.activated_at.map(|value| value.timestamp()),
++                entry_count: u32::try_from(record.entry_count).unwrap_or(0),
++                last_entry_at: record.last_entry_at.map(|value| value.timestamp()),
++                likes_given: u32::try_from(record.likes_given).unwrap_or(u32::MAX),
++                token,
++            }
++        })
++        .collect();
++    Ok(Some(CampaignLinks {
++        phase: campaign.phase,
++        likes_limit: u32::try_from(congratis_domain::voting_like_limit(submitted)).unwrap_or(0),
++        items,
++    }))
+ }
+ 
+ /// Revoke a legacy or campaign-scoped invitation.
+diff --git a/src/shared/crypto.rs b/src/shared/crypto.rs
+index 877c402..7a27fd3 100644
+--- a/src/shared/crypto.rs
++++ b/src/shared/crypto.rs
+@@ -1,5 +1,7 @@
++use hmac::{Hmac, Mac};
+ use rand::{rngs::OsRng, RngCore};
+ use sha2::{Digest, Sha256};
++use std::sync::OnceLock;
+ 
+ pub(crate) fn random_secret() -> String {
+     let mut bytes = [0u8; 32];
+@@ -10,3 +12,44 @@ pub(crate) fn random_secret() -> String {
+ pub(crate) fn digest(value: &str) -> String {
+     hex::encode(Sha256::digest(value.as_bytes()))
+ }
++
++const MIN_LINK_SECRET_LEN: usize = 32;
++
++/// Серверный секрет для вычисляемых токенов приглашений (`INVITATION_LINK_SECRET`).
++/// Без него токены остаются случайными, а ссылки нельзя восстановить после выдачи.
++pub(crate) fn link_secret() -> Option<&'static str> {
++    static SECRET: OnceLock<Option<String>> = OnceLock::new();
++    SECRET
++        .get_or_init(|| {
++            std::env::var("INVITATION_LINK_SECRET")
++                .ok()
++                .map(|value| value.trim().to_owned())
++                .filter(|value| value.len() >= MIN_LINK_SECRET_LEN)
++        })
++        .as_deref()
++}
++
++/// Детерминированный токен приглашения: HMAC-SHA256(secret, campaign, slot, epoch).
++pub(crate) fn derive_invitation_token(
++    secret: &str,
++    campaign_id: &str,
++    slot: i16,
++    epoch: i32,
++) -> String {
++    let mut mac =
++        Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC accepts keys of any length");
++    mac.update(b"congratis/invitation/v1\0");
++    mac.update(campaign_id.as_bytes());
++    mac.update(&[0]);
++    mac.update(&slot.to_be_bytes());
++    mac.update(&epoch.to_be_bytes());
++    hex::encode(mac.finalize().into_bytes())
++}
++
++/// Токен для нового или перевыпущенного приглашения: вычисляемый, если задан секрет.
++pub(crate) fn issue_invitation_token(campaign_id: &str, slot: i16, epoch: i32) -> String {
++    match link_secret() {
++        Some(secret) => derive_invitation_token(secret, campaign_id, slot, epoch),
++        None => random_secret(),
++    }
++}
+diff --git a/web/src/api.rs b/web/src/api.rs
+index 5a8b926..4743876 100644
+--- a/web/src/api.rs
++++ b/web/src/api.rs
+@@ -60,8 +60,12 @@ where
+ async fn response_error(response: gloo_net::http::Response) -> ApiError {
+     let status = response.status();
+     let body = response.text().await.unwrap_or_default();
++    error_from_parts(status, &body)
++}
+ 
+-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) {
++/// Чистая часть разбора ошибки: статус и тело ответа → `ApiError`.
++fn error_from_parts(status: u16, body: &str) -> ApiError {
++    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+         if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
+             if !message.trim().is_empty() {
+                 if status == 401 && message.starts_with("Сессия отозвана.") {
+@@ -149,10 +153,90 @@ pub(crate) async fn delete_json(
+ 
+ /// Типизированные операции админского API.
+ pub(crate) mod admin {
+-    use super::{delete_json, post_empty, post_json, ApiError};
++    use super::{delete_json, error_from_parts, post_empty, post_json, ApiError};
+     use crate::models::{CreateCampaignResponse, CreatedInvitation};
++    use congratis_api_types::campaigns::{
++        AdvanceCampaignPhaseRequest, AdvanceCampaignPhaseResponse, CampaignPhase,
++    };
+     use serde::Deserialize;
+ 
++    /// Результат неудачного перехода фазы: коды конфликтов сервера разобраны в варианты.
++    #[derive(Clone, Debug, PartialEq, Eq)]
++    pub(crate) enum AdvanceError {
++        /// `PHASE_MISMATCH`: фазу уже изменил другой администратор или вкладка.
++        PhaseMismatch,
++        /// `ALREADY_FINAL`: кампания уже в презентации.
++        AlreadyFinal,
++        /// `NOT_ENOUGH_GREETINGS`: сервер вернул актуальное число отправленных поздравлений.
++        NotEnoughGreetings { required: usize, actual: usize },
++        /// Всё остальное: сеть, права, неактивная кампания, 5xx.
++        Other(ApiError),
++    }
++
++    #[derive(Deserialize)]
++    struct AdvanceErrorBody {
++        code: Option<String>,
++        details: Option<AdvanceErrorDetails>,
++    }
++
++    #[derive(Deserialize)]
++    struct AdvanceErrorDetails {
++        required: usize,
++        actual: usize,
++    }
++
++    pub(crate) fn classify_advance_error(status: u16, body: &str) -> AdvanceError {
++        let parsed = serde_json::from_str::<AdvanceErrorBody>(body).ok();
++        match parsed {
++            Some(AdvanceErrorBody {
++                code: Some(code),
++                details,
++            }) => match code.as_str() {
++                "PHASE_MISMATCH" => AdvanceError::PhaseMismatch,
++                "ALREADY_FINAL" => AdvanceError::AlreadyFinal,
++                "NOT_ENOUGH_GREETINGS" => match details {
++                    Some(details) => AdvanceError::NotEnoughGreetings {
++                        required: details.required,
++                        actual: details.actual,
++                    },
++                    None => AdvanceError::Other(error_from_parts(status, body)),
++                },
++                _ => AdvanceError::Other(error_from_parts(status, body)),
++            },
++            _ => AdvanceError::Other(error_from_parts(status, body)),
++        }
++    }
++
++    /// Транзакционный переход фазы. `expected` защищает от конкурентных изменений.
++    pub(crate) async fn advance_phase(
++        campaign_id: &str,
++        expected: CampaignPhase,
++        csrf: &str,
++    ) -> Result<AdvanceCampaignPhaseResponse, AdvanceError> {
++        let path = format!("/api/admin/campaigns/{campaign_id}/phase/advance");
++        let body = AdvanceCampaignPhaseRequest {
++            expected_phase: expected.as_str().to_owned(),
++        };
++        let request = gloo_net::http::Request::post(&path)
++            .header("content-type", "application/json")
++            .header("x-csrf-token", csrf)
++            .json(&body)
++            .map_err(|_| AdvanceError::Other(ApiError::BadResponse))?;
++        let response = request
++            .send()
++            .await
++            .map_err(|_| AdvanceError::Other(ApiError::Network))?;
++        if response.ok() {
++            return response
++                .json::<AdvanceCampaignPhaseResponse>()
++                .await
++                .map_err(|_| AdvanceError::Other(ApiError::BadResponse));
++        }
++        let status = response.status();
++        let text = response.text().await.unwrap_or_default();
++        Err(classify_advance_error(status, &text))
++    }
++
+     #[derive(Debug, Deserialize)]
+     pub(crate) struct ReissuedInvitation {
+         pub(crate) token: String,
+@@ -190,6 +274,13 @@ pub(crate) mod admin {
+         post_json(&path, &body, Some(csrf)).await
+     }
+ 
++    pub(crate) async fn campaign_links(
++        campaign_id: &str,
++    ) -> Result<crate::models::CampaignLinks, ApiError> {
++        let path = format!("/api/admin/campaigns/{campaign_id}/links");
++        super::get_json(&path).await
++    }
++
+     pub(crate) async fn reissue(
+         campaign_id: &str,
+         ornament_number: i16,
+@@ -210,3 +301,61 @@ pub(crate) mod admin {
+         post_empty(&path, csrf).await
+     }
+ }
++
++#[cfg(test)]
++mod advance_error_tests {
++    use super::admin::{classify_advance_error, AdvanceError};
++    use super::ApiError;
++
++    #[test]
++    fn maps_phase_mismatch_and_final() {
++        let body = r#"{"code":"PHASE_MISMATCH","message":"x"}"#;
++        assert_eq!(
++            classify_advance_error(409, body),
++            AdvanceError::PhaseMismatch
++        );
++        let body = r#"{"code":"ALREADY_FINAL","message":"x"}"#;
++        assert_eq!(
++            classify_advance_error(409, body),
++            AdvanceError::AlreadyFinal
++        );
++    }
++
++    #[test]
++    fn maps_not_enough_greetings_with_actual_count() {
++        let body =
++            r#"{"code":"NOT_ENOUGH_GREETINGS","message":"x","details":{"required":3,"actual":2}}"#;
++        assert_eq!(
++            classify_advance_error(409, body),
++            AdvanceError::NotEnoughGreetings {
++                required: 3,
++                actual: 2
++            }
++        );
++    }
++
++    #[test]
++    fn not_enough_without_details_falls_back_to_message() {
++        let body = r#"{"code":"NOT_ENOUGH_GREETINGS","message":"Мало"}"#;
++        assert_eq!(
++            classify_advance_error(409, body),
++            AdvanceError::Other(ApiError::Message("Мало".into()))
++        );
++    }
++
++    #[test]
++    fn other_errors_keep_server_message_or_status() {
++        let body =
++            r#"{"code":"CAMPAIGN_INACTIVE","message":"Нельзя изменить фазу неактивной кампании."}"#;
++        assert_eq!(
++            classify_advance_error(409, body),
++            AdvanceError::Other(ApiError::Message(
++                "Нельзя изменить фазу неактивной кампании.".into()
++            ))
++        );
++        assert_eq!(
++            classify_advance_error(502, "<html>"),
++            AdvanceError::Other(ApiError::Server)
++        );
++    }
++}
+diff --git a/web/src/data.rs b/web/src/data.rs
+index fc7b714..6d76e1b 100644
+--- a/web/src/data.rs
++++ b/web/src/data.rs
+@@ -463,6 +463,39 @@ pub(crate) async fn refresh_selected(state: AppState) {
+     }
+ }
+ 
++/// Загружает страницу «Ссылки». `notify = false` для фонового обновления: ошибка
++/// сохраняет прежний снимок и не засоряет уведомления.
++pub(crate) async fn load_campaign_links(state: AppState, campaign_id: &str, notify: bool) {
++    if state.admin.campaign_links.lock_ref().data().is_none() {
++        state.admin.campaign_links.set(Remote::Loading);
++    }
++    let result = crate::api::admin::campaign_links(campaign_id).await;
++    // Ответ чужой кампании (администратор успел переключиться) отбрасывается.
++    if *state.admin.campaign_links_for.lock_ref() != campaign_id {
++        return;
++    }
++    match result {
++        Ok(links) => state.admin.campaign_links.set(Remote::Ready {
++            data: links,
++            stale_error: None,
++        }),
++        Err(error) => {
++            let message = error.to_string();
++            let previous = std::mem::take(&mut *state.admin.campaign_links.lock_mut());
++            state
++                .admin
++                .campaign_links
++                .set(previous.with_error(message.clone()));
++            if notify {
++                set_note(
++                    &state,
++                    format!("Не удалось обновить ссылки кампании: {message}. {STALE_DATA_NOTE}."),
++                );
++            }
++        }
++    }
++}
++
+ /// Campaign summaries are scoped to participant sessions; admin sessions have no campaign.
+ pub(crate) const fn should_load_campaign_summary(is_admin: bool) -> bool {
+     !is_admin
+diff --git a/web/src/models.rs b/web/src/models.rs
+index 98dcd3e..0b86db9 100644
+--- a/web/src/models.rs
++++ b/web/src/models.rs
+@@ -5,7 +5,9 @@ pub(crate) use congratis_api_types::campaigns::{
+     CampaignAdminItem, CampaignSummary, CreateCampaignResponse,
+ };
+ pub(crate) use congratis_api_types::greetings::LikeResponse;
+-pub(crate) use congratis_api_types::invitations::CreatedInvitation;
++pub(crate) use congratis_api_types::invitations::{
++    CampaignLinks, CreatedInvitation, InvitationLinkItem,
++};
+ pub(crate) use congratis_api_types::leaderboard::LeaderboardEntry;
+ pub(crate) use congratis_api_types::participants::Participant;
+ 
+diff --git a/web/src/state.rs b/web/src/state.rs
+index 453b6b1..c3370c6 100644
+--- a/web/src/state.rs
++++ b/web/src/state.rs
+@@ -1,6 +1,8 @@
+ //! Глобальное состояние приложения (`AppState`) и типы соединений.
+ 
+-use crate::models::{CampaignAdminItem, InvitationLink, LeaderboardEntry, Participant};
++use crate::models::{
++    CampaignAdminItem, CampaignLinks, InvitationLink, LeaderboardEntry, Participant,
++};
+ use crate::prelude::*;
+ use crate::presentation::{resolve, Clock, Cursor, Playback};
+ use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
+@@ -184,12 +186,35 @@ session_state!(CampaignForm {
+     campaign_creating: bool = false,
+ });
+ 
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum PhaseNoticeKind {
++    Success,
++    Warning,
++    Error,
++}
++
++/// Сообщение о переходе фазы, привязанное к кампании.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) struct PhaseNotice {
++    pub(crate) campaign_id: String,
++    pub(crate) kind: PhaseNoticeKind,
++    pub(crate) text: String,
++}
++
+ /// Данные кампаний и независимые формы админки.
+ #[derive(Clone)]
+ pub(crate) struct AdminState {
++    /// Кампания, для которой выполняется переход фазы (защита от повторных нажатий).
++    pub(crate) phase_busy: Mutable<Option<String>>,
++    /// Итог последнего перехода фазы; переживает пересборку панели кампании.
++    pub(crate) phase_notice: Mutable<Option<PhaseNotice>>,
+     pub(crate) campaigns: Mutable<Remote<Vec<CampaignAdminItem>>>,
+     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
+     pub(crate) campaign_participants: Mutable<Remote<Vec<Participant>>>,
++    /// Страница «Ссылки»: постоянные ссылки и активность участников.
++    pub(crate) campaign_links: Mutable<Remote<CampaignLinks>>,
++    /// Кампания, которой принадлежит снимок `campaign_links`.
++    pub(crate) campaign_links_for: Mutable<String>,
+     pub(crate) campaign_invite_count: Mutable<String>,
+     pub(crate) participant_filter: Mutable<ParticipantFilter>,
+     pub(crate) login: LoginForm,
+@@ -199,9 +224,13 @@ pub(crate) struct AdminState {
+ }
+ impl AdminState {
+     pub(crate) fn reset_for_session(&self) {
++        self.phase_busy.set(None);
++        self.phase_notice.set(None);
+         self.campaigns.set(Remote::Loading);
+         self.selected_campaign.set(None);
+         self.campaign_participants.set(Remote::Loading);
++        self.campaign_links.set(Remote::Loading);
++        self.campaign_links_for.set(String::new());
+         self.campaign_invite_count.set("5".into());
+         self.participant_filter.set(ParticipantFilter::All);
+         self.login.reset_for_session();
+@@ -212,9 +241,13 @@ impl AdminState {
+ 
+     pub(crate) fn new() -> Self {
+         Self {
++            phase_busy: Mutable::new(None),
++            phase_notice: Mutable::new(None),
+             campaigns: Mutable::new(Remote::Loading),
+             selected_campaign: Mutable::new(None),
+             campaign_participants: Mutable::new(Remote::Loading),
++            campaign_links: Mutable::new(Remote::Loading),
++            campaign_links_for: Mutable::new(String::new()),
+             campaign_invite_count: Mutable::new("5".into()),
+             participant_filter: Mutable::new(ParticipantFilter::All),
+             login: LoginForm::new(),
+diff --git a/web/src/styles/parts.rs b/web/src/styles/parts.rs
+index 37ddcfe..be66123 100644
+--- a/web/src/styles/parts.rs
++++ b/web/src/styles/parts.rs
+@@ -1064,18 +1064,6 @@ pub(crate) fn adm_kpi_label() -> String {
+ }
+ 
+ // Админка: список приглашений и компактные элементы строки.
+-pub(crate) fn adm_invitation_items() -> String {
+-    sx("display:flex;flex-direction:column;gap:8px")
+-}
+-pub(crate) fn adm_invitation_row() -> String {
+-    sx("display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#071e19a8")
+-}
+-pub(crate) fn adm_invitation_details() -> String {
+-    sx("display:flex;flex-direction:column;gap:5px")
+-}
+-pub(crate) fn adm_invitation_identity() -> String {
+-    sx("display:flex;align-items:center;gap:9px")
+-}
+ pub(crate) fn adm_invitation_menu() -> String {
+     sx("flex-basis:100%")
+ }
+@@ -1089,3 +1077,287 @@ pub(crate) fn icon() -> String {
+ pub(crate) fn icon_slot() -> String {
+     sx("display:inline-flex;align-items:center;justify-content:center;width:1em;height:1em;flex:none;line-height:1;vertical-align:middle")
+ }
++
++// Админка: страница «Ссылки кампании» (шаблон «обновлённый UI»). Светлая палитра шаблона
++// ограничена самой страницей; мобильная раскладка включается при ширине до 640px.
++const LK_MOBILE: &str = "(max-width:640px)";
++
++pub(crate) fn lk_sheet() -> String {
++    sxe(
++        "display:flex;flex-direction:column;gap:20px;padding:28px;border-radius:var(--r);background:#F6F4EE;color:#1F2A24;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;text-align:left;box-sizing:border-box",
++        &[Ext::Media(LK_MOBILE, "padding:18px 14px;gap:14px")],
++    )
++}
++pub(crate) fn lk_top() -> String {
++    sxe(
++        "display:flex;align-items:flex-end;justify-content:space-between;gap:24px",
++        &[Ext::Media(
++            LK_MOBILE,
++            "flex-direction:column;align-items:stretch;gap:14px",
++        )],
++    )
++}
++pub(crate) fn lk_kicker() -> String {
++    sx("font-size:12px;font-weight:600;letter-spacing:.08em;color:#5E6A62")
++}
++pub(crate) fn lk_title() -> String {
++    sxe(
++        "margin:4px 0 0;font:700 28px/1.2 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:#1F2A24;text-align:left",
++        &[Ext::Media(LK_MOBILE, "font-size:26px")],
++    )
++}
++pub(crate) fn lk_subtitle() -> String {
++    sxe(
++        "margin:4px 0 0;font-size:14px;color:#5E6A62",
++        &[Ext::Media(LK_MOBILE, "font-size:13.5px")],
++    )
++}
++pub(crate) fn lk_primary() -> String {
++    sxe(
++        "height:44px;padding:0 16px;border:1px solid #1F6B45;background:#1F6B45;color:#fff;border-radius:10px;font:inherit;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer",
++        &[
++            Ext::Pseudo(":hover", "filter:brightness(1.08)"),
++            Ext::Media(LK_MOBILE, "height:48px;border-radius:12px;font-size:15px"),
++        ],
++    )
++}
++pub(crate) fn lk_table() -> String {
++    sxe(
++        "background:#fff;border:1px solid #E4E0D4;border-radius:16px",
++        &[Ext::Media(
++            LK_MOBILE,
++            "background:transparent;border:0;display:flex;flex-direction:column;gap:10px",
++        )],
++    )
++}
++pub(crate) fn lk_head() -> String {
++    sxe(
++        "display:grid;grid-template-columns:44px 1fr 96px 130px 140px 96px;align-items:center;gap:16px;padding:0 20px;min-height:40px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;border-radius:16px 16px 0 0;background:#FBFAF6;font-size:12px;font-weight:600;letter-spacing:.06em;color:#5E6A62",
++        &[Ext::Media(LK_MOBILE, "display:none")],
++    )
++}
++pub(crate) fn lk_row() -> String {
++    sxe(
++        "display:grid;grid-template-columns:44px 1fr 96px 130px 140px 96px;align-items:center;gap:16px;padding:12px 20px;min-height:72px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;position:relative",
++        &[Ext::Media(
++            LK_MOBILE,
++            "display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px;min-height:0;background:#fff;border:1px solid #E4E0D4;border-radius:14px",
++        )],
++    )
++}
++/// Ячейка только для десктопной сетки (на мобильном заменена «пилюлями»).
++pub(crate) fn lk_cell() -> String {
++    sxe(
++        "font-size:14px;color:#5E6A62;display:flex;align-items:center;gap:6px;min-width:0",
++        &[Ext::Media(LK_MOBILE, "display:none")],
++    )
++}
++/// Блок только для мобильной карточки.
++pub(crate) fn lk_meta() -> String {
++    sxe(
++        "display:none;gap:8px;flex-wrap:wrap;flex-basis:100%",
++        &[Ext::Media(LK_MOBILE, "display:flex")],
++    )
++}
++pub(crate) fn lk_pill() -> String {
++    sx("display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:#5E6A62;background:#F4F2EA;border-radius:8px;padding:4px 9px")
++}
++pub(crate) fn lk_avatar() -> String {
++    sx("width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:15px;color:#1F4A33;flex:none;object-fit:cover;box-sizing:border-box")
++}
++pub(crate) fn lk_avatar_empty() -> String {
++    sx("width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:13px;color:#5E6A62;flex:none;box-sizing:border-box;background:#fff;border:1.5px dashed #B9B4A4")
++}
++pub(crate) fn lk_who() -> String {
++    sx("flex:1;min-width:0")
++}
++pub(crate) fn lk_name(muted: bool) -> String {
++    sx(if muted {
++        "font-size:15px;font-weight:500;color:#5E6A62;overflow-wrap:anywhere"
++    } else {
++        "font-size:15px;font-weight:600;color:#1F2A24;overflow-wrap:anywhere"
++    })
++}
++pub(crate) fn lk_sub() -> String {
++    sx("font-size:13px;color:#5E6A62;margin-top:2px")
++}
++pub(crate) fn lk_chip(tone: &'static str) -> String {
++    let colors = match tone {
++        "ok" => "background:#E3F1E8;color:#17553A",
++        "wait" => "background:#F3ECD2;color:#6B5A1E",
++        _ => "background:#ECEAE2;color:#4B5750",
++    };
++    sx(&format!(
++        "display:inline-block;padding:5px 10px;border-radius:999px;font-size:12.5px;font-weight:600;{colors}"
++    ))
++}
++pub(crate) fn lk_actions() -> String {
++    sx("display:flex;gap:4px;justify-content:flex-end;position:relative;margin-left:auto")
++}
++pub(crate) fn lk_icon_button() -> String {
++    sxe(
++        "width:44px;height:44px;border:1px solid #D9D5C8;background:#fff;border-radius:10px;display:grid;place-items:center;color:#2B3A31;cursor:pointer;position:relative;padding:0",
++        &[
++            Ext::Pseudo(":hover", "background:#F1EFE6"),
++            Ext::Pseudo(":disabled", "opacity:.45;cursor:not-allowed;background:#fff"),
++        ],
++    )
++}
++pub(crate) fn lk_tip() -> String {
++    sx("position:absolute;right:56px;top:-8px;background:#1F2A24;color:#fff;font-size:12px;font-weight:500;padding:5px 9px;border-radius:7px;white-space:nowrap;z-index:6;pointer-events:none")
++}
++pub(crate) fn lk_hint() -> String {
++    sx("font-size:12px;color:#5E6A62;line-height:1.35")
++}
++/// Выпадающее меню (десктоп); на мобильном вместо него нижний лист.
++pub(crate) fn lk_menu() -> String {
++    sxe(
++        "position:absolute;right:20px;top:62px;width:272px;background:#fff;border:1px solid #D9D5C8;border-radius:12px;box-shadow:0 10px 28px rgba(31,42,36,.16);padding:6px;z-index:5;box-sizing:border-box",
++        &[Ext::Media(LK_MOBILE, "display:none")],
++    )
++}
++pub(crate) fn lk_menu_item() -> String {
++    sxe(
++        "display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;border:0;background:none;border-radius:8px;font:inherit;font-size:14px;color:#1F2A24;text-align:left;cursor:pointer",
++        &[Ext::Pseudo(":hover", "background:#F4F2EA")],
++    )
++}
++pub(crate) fn lk_menu_hint() -> String {
++    sx("font-size:12px;color:#5E6A62;line-height:1.35;padding:2px 12px 8px 42px")
++}
++/// Прозрачная подложка: клик вне меню закрывает его.
++pub(crate) fn lk_backdrop() -> String {
++    sxe(
++        "position:fixed;inset:0;z-index:4;background:transparent;border:0;padding:0;cursor:default",
++        &[Ext::Media(LK_MOBILE, "display:none")],
++    )
++}
++pub(crate) fn lk_sheet_overlay() -> String {
++    sxe(
++        "display:none;position:fixed;inset:0;z-index:50;background:rgba(31,42,36,.42);align-items:flex-end",
++        &[Ext::Media(LK_MOBILE, "display:flex")],
++    )
++}
++pub(crate) fn lk_sheet_panel() -> String {
++    sx("width:100%;box-sizing:border-box;background:#F6F4EE;border-radius:18px 18px 0 0;padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px;color:#1F2A24;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif")
++}
++pub(crate) fn lk_sheet_handle() -> String {
++    sx("width:40px;height:4px;border-radius:2px;background:#D2CEC0;margin:0 auto 4px")
++}
++pub(crate) fn lk_sheet_button(center: bool) -> String {
++    sxe(
++        if center {
++            "display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:52px;padding:0 14px;border:1px solid #D9D5C8;background:#fff;border-radius:12px;font:inherit;font-size:15px;font-weight:500;color:#1F2A24;cursor:pointer"
++        } else {
++            "display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:0 14px;border:1px solid #D9D5C8;background:#fff;border-radius:12px;font:inherit;font-size:15px;font-weight:600;color:#1F2A24;cursor:pointer"
++        },
++        &[Ext::Pseudo(":hover", "background:#F1EFE6")],
++    )
++}
++pub(crate) fn lk_foot() -> String {
++    sx("font-size:13px;color:#5E6A62")
++}
++pub(crate) fn lk_state() -> String {
++    sx("margin:0;padding:24px 20px;font-size:14px;color:#5E6A62")
++}
++
++// ---- Админка: панель фаз кампании (Writing → Voting → Presentation) ----
++
++pub(crate) fn ph_card() -> String {
++    sxe(
++        "display:flex;flex-direction:column;gap:16px;padding:22px;border-radius:var(--r);background:#F6F4EE;color:#1F2A24;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;text-align:left;box-sizing:border-box",
++        &[Ext::Media(LK_MOBILE, "padding:16px 14px;gap:14px")],
++    )
++}
++pub(crate) fn ph_steps() -> String {
++    sxe(
++        "list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px",
++        &[Ext::Media(LK_MOBILE, "grid-template-columns:1fr")],
++    )
++}
++/// `kind`: `now` | `done` | `todo`.
++pub(crate) fn ph_step(kind: &'static str) -> String {
++    sx(match kind {
++        "now" => "display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid #1F6B45;background:#E6EFE8",
++        "done" => "display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid #D9D5C8;background:#fff",
++        _ => "display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid #D9D5C8;background:#fff;opacity:.6",
++    })
++}
++pub(crate) fn ph_step_dot(kind: &'static str) -> String {
++    sx(match kind {
++        "todo" => "width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:14px;font-weight:700;background:#EAE6DA;color:#5E6A62",
++        _ => "width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:14px;font-weight:700;background:#1F6B45;color:#fff",
++    })
++}
++pub(crate) fn ph_step_label() -> String {
++    sx("font-size:15px;font-weight:600")
++}
++pub(crate) fn ph_step_sub() -> String {
++    sx("font-size:12.5px;color:#5E6A62;margin-top:2px")
++}
++/// `kind`: `success` | `warning` | `error`.
++pub(crate) fn ph_notice(kind: &'static str) -> String {
++    sx(match kind {
++        "success" => "display:flex;align-items:center;gap:8px;padding:2px 4px 2px 16px;border-radius:12px;background:#E6EFE8;color:#1F6B45;font-size:14px;line-height:1.4",
++        "warning" => "display:flex;align-items:center;gap:8px;padding:2px 4px 2px 16px;border-radius:12px;background:#FBF1D6;color:#7A5400;font-size:14px;line-height:1.4",
++        _ => "display:flex;align-items:center;gap:8px;padding:2px 4px 2px 16px;border-radius:12px;background:#F8E3E3;color:#9B2C2C;font-size:14px;line-height:1.4",
++    })
++}
++pub(crate) fn ph_notice_close() -> String {
++    sx("min-width:44px;min-height:44px;border:0;background:none;font-size:20px;color:inherit;cursor:pointer")
++}
++pub(crate) fn ph_body() -> String {
++    sx("display:flex;flex-direction:column;gap:14px;padding:20px;border:1px solid #D9D5C8;border-radius:16px;background:#fff")
++}
++pub(crate) fn ph_title() -> String {
++    sx("margin:0;font:700 20px/1.25 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:#1F2A24;text-align:left")
++}
++pub(crate) fn ph_text() -> String {
++    sx("margin:0;font-size:14px;line-height:1.5;color:#5E6A62;text-align:left")
++}
++pub(crate) fn ph_track() -> String {
++    sx("height:8px;border-radius:99px;background:#EAE6DA;overflow:hidden")
++}
++pub(crate) fn ph_fill() -> String {
++    sx("height:100%;border-radius:99px;background:#1F6B45;transition:width .25s ease")
++}
++pub(crate) fn ph_row() -> String {
++    sx("display:flex;align-items:center;gap:16px;flex-wrap:wrap")
++}
++pub(crate) fn ph_primary() -> String {
++    sxe(
++        "min-height:44px;padding:0 18px;border:1px solid #1F6B45;background:#1F6B45;color:#fff;border-radius:10px;font:inherit;font-size:14px;font-weight:600;cursor:pointer",
++        &[Ext::Pseudo(
++            ":disabled",
++            "background:#EAE6DA;border-color:#D9D5C8;color:#7B847D;cursor:not-allowed",
++        )],
++    )
++}
++pub(crate) fn ph_secondary() -> String {
++    sxe(
++        "min-height:44px;padding:0 16px;border:1px solid #D9D5C8;background:#fff;color:#1F2A24;border-radius:10px;font:inherit;font-size:14px;font-weight:600;cursor:pointer",
++        &[Ext::Pseudo(":disabled", "opacity:.5;cursor:not-allowed")],
++    )
++}
++pub(crate) fn ph_need(ready: bool) -> String {
++    sx(if ready {
++        "font-size:14px;font-weight:600;color:#1F6B45"
++    } else {
++        "font-size:14px;font-weight:600;color:#7A5400"
++    })
++}
++pub(crate) fn ph_hint() -> String {
++    sx("margin:0;font-size:12.5px;color:#5E6A62;text-align:left")
++}
++pub(crate) fn ph_done_mark() -> String {
++    sx("width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;background:#1F6B45;color:#fff;font-size:20px")
++}
++pub(crate) fn ph_dialog_box() -> String {
++    sxe(
++        "position:relative;width:min(100%,440px);box-sizing:border-box;padding:28px 24px 22px;border-radius:16px;background:#F6F4EE;color:#1F2A24;box-shadow:0 25px 90px #0009;text-align:left;display:flex;flex-direction:column;gap:14px;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif",
++        &[Ext::Media(LK_MOBILE, "padding:28px 16px 18px")],
++    )
++}
++pub(crate) fn ph_dialog_actions() -> String {
++    sx("display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap")
++}
+diff --git a/web/src/views/admin/detail.rs b/web/src/views/admin/detail.rs
+index 4d03e4d..5daecbd 100644
+--- a/web/src/views/admin/detail.rs
++++ b/web/src/views/admin/detail.rs
+@@ -6,6 +6,7 @@ use crate::models::{CampaignAdminItem, CampaignStats};
+ use crate::prelude::*;
+ use crate::state::AppState;
+ use crate::styles;
++use crate::views::admin::phase_panel::phase_panel;
+ use crate::views::components::remote_list_with_loading;
+ 
+ use congratis_api_types::campaigns::CampaignPhase;
+@@ -48,15 +49,6 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
+                     }))
+                 }))
+                 .child(open_tree_button(system))
+-                .apply_if(phase == CampaignPhase::Writing, |builder| {
+-                    builder.child(html!("button", {
+-                        .class(styles::adm_unavailable_button())
+-                        .attr("type", "button")
+-                        .attr("disabled", "")
+-                        .attr("title", "Одноразовые токены после выпуска не восстанавливаются: сервер хранит только их хеши.")
+-                        .text("Скачать ссылки CSV")
+-                    }))
+-                })
+                 .apply_if(phase == CampaignPhase::Presentation, |builder| {
+                     builder.child(html!("button", {
+                         .class(styles::adm_unavailable_button())
+@@ -83,139 +75,25 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
+ 
+             }))
+         }))
++        .child(phase_panel(state, campaign))
+         .apply_if(phase == CampaignPhase::Writing, |builder| {
+-            builder
+-                .child(writing_phase_panel(
+-                    campaign.submitted_count,
+-                    campaign.participant_count,
++            builder.child(html!("div", {
++                .class(styles::adm_kpis())
++                .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
++                .child_signal(remote_list_with_loading(
++                    state.admin.campaign_participants.signal_cloned(),
++                    || kpi("Открыли ссылку", "—"),
++                    || kpi("Открыли ссылку", "0"),
++                    |items| {
++                        let stats = CampaignStats::from(items.as_slice());
++                        kpi("Открыли ссылку", &stats.activated.to_string())
++                    },
+                 ))
+-                .child(html!("div", {
+-                    .class(styles::adm_kpis())
+-                    .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
+-                    .child_signal(remote_list_with_loading(
+-                        state.admin.campaign_participants.signal_cloned(),
+-                        || kpi("Открыли ссылку", "—"),
+-                        || kpi("Открыли ссылку", "0"),
+-                        |items| {
+-                            let stats = CampaignStats::from(items.as_slice());
+-                            kpi("Открыли ссылку", &stats.activated.to_string())
+-                        },
+-                    ))
+-                }))
+-        })
+-    })
+-}
+-
+-fn writing_readiness(submitted: usize, total: usize) -> (usize, usize, bool) {
+-    let submitted = submitted.min(total);
+-    (
+-        submitted,
+-        total,
+-        submitted >= congratis_domain::MIN_GREETINGS_FOR_VOTING,
+-    )
+-}
+-
+-fn writing_phase_panel(submitted: usize, total: usize) -> Dom {
+-    let (submitted, total, ready) = writing_readiness(submitted, total);
+-    let percent = submitted
+-        .saturating_mul(100)
+-        .checked_div(total)
+-        .unwrap_or(0)
+-        .min(100);
+-    let remaining = congratis_domain::MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
+-    let remaining_word = match remaining {
+-        1 => "поздравление",
+-        2..=4 => "поздравления",
+-        _ => "поздравлений",
+-    };
+-    let readiness_text = if ready {
+-        format!(
+-            "Минимум для перехода к голосованию достигнут: {} поздравления.",
+-            congratis_domain::MIN_GREETINGS_FOR_VOTING
+-        )
+-    } else {
+-        format!(
+-            "Для перехода к голосованию нужно ещё {remaining} {remaining_word} (минимум — {}).",
+-            congratis_domain::MIN_GREETINGS_FOR_VOTING
+-        )
+-    };
+-    let readiness_color = if ready { "#bfe0c5" } else { "#f2d98f" };
+-    html!("section", {
+-        .class(styles::adm_kpi())
+-        .attr("data-testid", "admin-writing-phase-panel")
+-        .attr("data-phase", "writing")
+-        .style("display", "grid")
+-        .style("gap", "10px")
+-        .style("margin-bottom", "18px")
+-        .style("padding", "18px")
+-        .style("text-align", "left")
+-        .child(html!("div", {
+-            .class(styles::eyebrow())
+-            .text(CampaignPhase::Writing.stage_label())
+-        }))
+-        .child(html!("h2", {
+-            .style("margin", "0")
+-            .style("font-size", "18px")
+-            .text("Сбор поздравлений")
+-        }))
+-        .child(html!("p", {
+-            .class(styles::muted())
+-            .style("margin", "0")
+-            .text(&format!("Отправлено поздравлений: {submitted} из {total}"))
+-        }))
+-        .child(html!("div", {
+-            .attr("role", "progressbar")
+-            .attr("aria-label", "Прогресс сбора поздравлений")
+-            .attr("aria-valuemin", "0")
+-            .attr("aria-valuemax", &total.to_string())
+-            .attr("aria-valuenow", &submitted.to_string())
+-            .style("height", "8px")
+-            .style("overflow", "hidden")
+-            .style("border-radius", "99px")
+-            .style("background", "rgba(255,255,255,.12)")
+-            .child(html!("div", {
+-                .style("height", "100%")
+-                .style("border-radius", "99px")
+-                .style("background", "linear-gradient(90deg,#b98a3c,#f0d58d)")
+-                .style("transition", "width .25s ease")
+-                .style("width", &format!("{percent}%"))
+             }))
+-        }))
+-        .child(html!("p", {
+-            .style("margin", "0")
+-            .style("font-size", "13px")
+-            .style("color", readiness_color)
+-            .attr("role", "status")
+-            .attr("data-testid", "admin-writing-readiness")
+-            .text(&readiness_text)
+-        }))
+-        .child(html!("p", {
+-            .class(styles::muted())
+-            .style("margin", "0")
+-            .style("font-size", "12px")
+-            .text("Переход в голосование необратим: неиспользованные приглашения будут отключены.")
+-        }))
++        })
+     })
+ }
+ 
+-#[cfg(test)]
+-mod writing_readiness_tests {
+-    use super::writing_readiness;
+-
+-    #[test]
+-    fn writing_phase_requires_three_submitted_greetings() {
+-        assert_eq!(writing_readiness(0, 12), (0, 12, false));
+-        assert_eq!(writing_readiness(2, 12), (2, 12, false));
+-        assert_eq!(writing_readiness(3, 12), (3, 12, true));
+-    }
+-
+-    #[test]
+-    fn writing_progress_never_exceeds_campaign_size() {
+-        assert_eq!(writing_readiness(8, 5), (5, 5, true));
+-        assert_eq!(writing_readiness(0, 0), (0, 0, false));
+-    }
+-}
+-
+ fn kpi(label: &'static str, value: &str) -> Dom {
+     html!("article", {
+         .class(styles::adm_kpi())
+diff --git a/web/src/views/admin/links_dialog.rs b/web/src/views/admin/links_dialog.rs
+index 6b32dd5..88e4669 100644
+--- a/web/src/views/admin/links_dialog.rs
++++ b/web/src/views/admin/links_dialog.rs
+@@ -125,7 +125,7 @@ fn header(total: usize) -> Dom {
+         }))
+         .child(html!("p", {
+             .class(styles::muted())
+-            .text(&format!("Выдано личных приглашений: {total}. Ссылки показываются только сейчас, после закрытия окна их можно будет лишь перевыпустить."))
++            .text(&format!("Выдано личных приглашений: {total}. Скопируйте и сохраните ссылки сейчас; позже они доступны во вкладке «Ссылки» (если кнопка копирования там недоступна — перевыпустите приглашение)."))
+         }))
+     })
+ }
+diff --git a/web/src/views/admin/links_page.rs b/web/src/views/admin/links_page.rs
+new file mode 100644
+index 0000000..3feb876
+--- /dev/null
++++ b/web/src/views/admin/links_page.rs
+@@ -0,0 +1,518 @@
++//! Админка: страница «Ссылки кампании» — постоянные личные ссылки, активность участников
++//! и перевыпуск. Доступна на любой фазе: анонимность голосования касается участников,
++//! администратор видит всё.
++
++use crate::api::admin as admin_api;
++use crate::browser::{aria_bool, confirm, copy_text, download_text, invite_url};
++use crate::data::{load_campaign_links, load_campaigns};
++use crate::dialog::open_dialog;
++use crate::models::{CampaignAdminItem, CampaignLinks, InvitationLink, InvitationLinkItem};
++use crate::prelude::*;
++use crate::state::{AppState, Remote};
++use crate::styles;
++use crate::util::{run, set_note};
++use gloo_timers::future::TimeoutFuture;
++
++/// Период фонового обновления страницы («онлайн»).
++const REFRESH_MS: u32 = 15_000;
++const TIP_MS: u32 = 1_800;
++const AVATAR_TINTS: [&str; 4] = ["#DDE8E0", "#E8E1D0", "#DCE3EE", "#EADDDD"];
++
++#[derive(Clone)]
++struct Ctx {
++    state: AppState,
++    campaign_id: Rc<str>,
++    /// Слот, для которого открыто меню.
++    menu: Mutable<Option<i16>>,
++    /// Слот, для которого показана подсказка «Ссылка скопирована».
++    copied: Mutable<Option<i16>>,
++}
++
++pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
++    let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
++    // Снимок другой кампании не показываем; тот же снимок переживает пересборку панели.
++    if *state.admin.campaign_links_for.lock_ref() != campaign.id {
++        state.admin.campaign_links_for.set(campaign.id.clone());
++        state.admin.campaign_links.set(Remote::Loading);
++    }
++    let ctx = Ctx {
++        state: state.clone(),
++        campaign_id: campaign_id.clone(),
++        menu: Mutable::new(None),
++        copied: Mutable::new(None),
++    };
++    let stage = campaign.phase.stage_label();
++    let campaign_name = campaign.name.clone();
++    html!("section", {
++        .class(styles::lk_sheet())
++        .attr("data-testid", "admin-links-page")
++        .global_event(clone!(ctx => move |event: events::KeyDown| {
++            if event.key() == "Escape" { ctx.menu.set(None); }
++        }))
++        .future(clone!(state, campaign_id => async move {
++            load_campaign_links(state.clone(), &campaign_id, true).await;
++            loop {
++                TimeoutFuture::new(REFRESH_MS).await;
++                load_campaign_links(state.clone(), &campaign_id, false).await;
++            }
++        }))
++        .child(html!("div", {
++            .class(styles::lk_top())
++            .child(html!("div", {
++                .child(html!("div", {.class(styles::lk_kicker()).text(stage)}))
++                .child(html!("h2", {.class(styles::lk_title()).text("Ссылки кампании")}))
++                .child(html!("div", {
++                    .class(styles::lk_subtitle())
++                    .text_signal(ctx.state.admin.campaign_links.signal_cloned().map(clone!(campaign_name => move |remote| {
++                        match remote.data() {
++                            Some(links) => subtitle(&campaign_name, links),
++                            None => campaign_name.clone(),
++                        }
++                    })))
++                }))
++            }))
++            .child(csv_button(&ctx))
++        }))
++        .child(html!("div", {
++            .class(styles::lk_table())
++            .child_signal(ctx.state.admin.campaign_links.signal_cloned().map(clone!(ctx => move |remote| {
++                Some(match remote {
++                    Remote::Loading => message("Загружаем ссылки…"),
++                    Remote::Failed(error) => message(&format!("Не удалось загрузить ссылки: {error}")),
++                    Remote::Ready { data, .. } if data.items.is_empty() => {
++                        message("Приглашений пока нет. Добавьте их на этапе написания поздравлений.")
++                    }
++                    Remote::Ready { data, .. } => table(&ctx, data),
++                })
++            })))
++        }))
++        .child(html!("div", {
++            .class(styles::lk_foot())
++            .text("Ссылка — личный ключ участника: по ней можно возвращаться с любого устройства, пока кампания активна. Сердце — сколько лайков участник уже поставил.")
++        }))
++    })
++}
++
++fn message(text: &str) -> Dom {
++    html!("p", {.class(styles::lk_state()).attr("role", "status").text(text)})
++}
++
++fn subtitle(name: &str, links: &CampaignLinks) -> String {
++    let total = links.items.len();
++    let off = links.items.iter().filter(|item| item.revoked).count();
++    let active = links
++        .items
++        .iter()
++        .filter(|item| item.activated && !item.revoked)
++        .count();
++    format!("{name} · {active} из {total} приглашений активированы, {off} отключены")
++}
++
++fn table(ctx: &Ctx, links: CampaignLinks) -> Dom {
++    let voting_open = links.phase != "writing";
++    let limit = links.likes_limit;
++    html!("div", {
++        .child(html!("div", {
++            .class(styles::lk_head())
++            .attr("aria-hidden", "true")
++            .children([
++                html!("div", {}),
++                html!("div", {.text("УЧАСТНИК")}),
++                html!("div", {.text("ВХОДЫ")}),
++                html!("div", {.child(heart("#5E6A62", "none", 16))}),
++                html!("div", {.text("СТАТУС")}),
++                html!("div", {}),
++            ])
++        }))
++        .children(links.items.iter().map(|item| link_row(ctx, item, voting_open, limit)))
++    })
++}
++
++fn display_name(item: &InvitationLinkItem) -> Option<String> {
++    match (item.surname.as_deref(), item.first_name.as_deref()) {
++        (Some(surname), Some(first)) if !surname.trim().is_empty() => {
++            Some(format!("{surname} {first}"))
++        }
++        _ => None,
++    }
++}
++
++fn day_month_time(timestamp: i64) -> String {
++    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(
++        timestamp.saturating_mul(1000) as f64,
++    ));
++    format!(
++        "{:02}.{:02}, {:02}:{:02}",
++        date.get_date(),
++        date.get_month() + 1,
++        date.get_hours(),
++        date.get_minutes()
++    )
++}
++
++fn avatar(item: &InvitationLinkItem, name: Option<&str>) -> Dom {
++    let number = item.ornament_number;
++    if let (Some(file), Some(name)) = (item.avatar_filename.as_deref(), name) {
++        return html!("img", {
++            .class(styles::lk_avatar())
++            .attr("src", &format!("/avatars/{file}"))
++            .attr("alt", name)
++            .attr("loading", "lazy")
++            .attr("decoding", "async")
++        });
++    }
++    match (item.surname.as_deref(), item.first_name.as_deref()) {
++        (Some(surname), Some(first)) if name.is_some() => {
++            let initials = format!(
++                "{}{}",
++                surname.chars().next().unwrap_or('?'),
++                first.chars().next().unwrap_or('?')
++            )
++            .to_uppercase();
++            html!("div", {
++                .class(styles::lk_avatar())
++                .style("background", AVATAR_TINTS[(number.max(1) as usize - 1) % AVATAR_TINTS.len()])
++                .attr("aria-hidden", "true")
++                .text(&initials)
++            })
++        }
++        _ => html!("div", {
++            .class(styles::lk_avatar_empty())
++            .attr("aria-hidden", "true")
++            .text(&format!("№{number}"))
++        }),
++    }
++}
++
++fn sub_line(item: &InvitationLinkItem) -> String {
++    let number = item.ornament_number;
++    if item.revoked {
++        return format!("Слот {number} · приглашение отозвано");
++    }
++    match item.last_entry_at.or(item.activated_at) {
++        Some(timestamp) if item.activated => {
++            format!("Слот {number} · вход {}", day_month_time(timestamp))
++        }
++        _ => format!("Слот {number} · ещё не входил(а)"),
++    }
++}
++
++fn link_row(ctx: &Ctx, item: &InvitationLinkItem, voting_open: bool, limit: u32) -> Dom {
++    let number = item.ornament_number;
++    let name = display_name(item);
++    let label = name.clone().unwrap_or_else(|| format!("слот {number}"));
++    let (chip_text, chip_tone) = if item.revoked {
++        ("Отключена", "off")
++    } else if item.activated {
++        ("Активирована", "ok")
++    } else {
++        ("Не активирована", "wait")
++    };
++    let likes = if voting_open && !item.revoked {
++        Some(format!("{} из {limit}", item.likes_given))
++    } else {
++        None
++    };
++    html!("div", {
++        .class(styles::lk_row())
++        .attr("data-testid", "admin-link-row")
++        .attr("data-slot", &number.to_string())
++        .child(avatar(item, name.as_deref()))
++        .child(html!("div", {
++            .class(styles::lk_who())
++            .child(html!("div", {
++                .class(styles::lk_name(name.is_none()))
++                .text(&name.clone().unwrap_or_else(|| format!("Слот {number}")))
++            }))
++            .child(html!("div", {.class(styles::lk_sub()).text(&sub_line(item))}))
++        }))
++        .child(html!("div", {
++            .class(styles::lk_cell())
++            .child(html!("b", {.style("color", "#1F2A24").style("font-weight", "600").text(&item.entry_count.to_string())}))
++        }))
++        .child(html!("div", {
++            .class(styles::lk_cell())
++            .apply(|builder| match &likes {
++                Some(text) => builder
++                    .child(heart("#B4413A", "#B4413A", 16))
++                    .child(html!("span", {.text(text)})),
++                None => builder.child(html!("span", {.text("—")})),
++            })
++        }))
++        .child(html!("div", {
++            .class(styles::lk_cell())
++            .child(html!("span", {.class(styles::lk_chip(chip_tone)).text(chip_text)}))
++        }))
++        .child(actions(ctx, item, &label))
++        .child(html!("div", {
++            .class(styles::lk_meta())
++            .child(html!("span", {
++                .class(styles::lk_pill())
++                .text("Входов ")
++                .child(html!("b", {.style("color", "#1F2A24").style("font-weight", "600").text(&item.entry_count.to_string())}))
++            }))
++            .apply_if(likes.is_some(), |builder| builder.child(html!("span", {
++                .class(styles::lk_pill())
++                .child(heart("#B4413A", "#B4413A", 14))
++                .child(html!("span", {.text(likes.as_deref().unwrap_or_default())}))
++            })))
++            .apply_if(item.revoked, |builder| builder.child(html!("span", {
++                .class(styles::lk_chip("off"))
++                .text(chip_text)
++            })))
++        }))
++        .child_signal(ctx.menu.signal().map(clone!(ctx, label => move |open| {
++            (open == Some(number)).then(|| menu(&ctx, number, &label))
++        })))
++    })
++}
++
++fn actions(ctx: &Ctx, item: &InvitationLinkItem, label: &str) -> Dom {
++    let number = item.ornament_number;
++    let url = item.token.as_deref().map(invite_url);
++    let copy_label = match (&url, item.revoked) {
++        (Some(_), _) => format!("Скопировать ссылку: {label}"),
++        (None, true) => format!("Скопировать ссылку: {label} (отключена)"),
++        (None, false) => format!("Скопировать ссылку: {label} (недоступна, перевыпустите)"),
++    };
++    html!("div", {
++        .class(styles::lk_actions())
++        .child_signal(ctx.copied.signal().map(move |copied| {
++            (copied == Some(number)).then(|| html!("span", {
++                .class(styles::lk_tip())
++                .attr("role", "status")
++                .text("Ссылка скопирована")
++            }))
++        }))
++        .child(html!("button", {
++            .class(styles::lk_icon_button())
++            .attr("type", "button")
++            .attr("aria-label", &copy_label)
++            .apply_if(url.is_none(), |builder| builder.attr("disabled", ""))
++            .child(line_icon(&[
++                "M9 9h10.5A1.5 1.5 0 0 1 21 10.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 9 19.5V9z",
++                "M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5",
++            ], 20))
++            .event(clone!(ctx => move |_: events::Click| {
++                let Some(url) = url.clone() else { return };
++                let ctx = ctx.clone();
++                spawn_local(async move {
++                    if copy_text(&url).await {
++                        ctx.copied.set(Some(number));
++                        TimeoutFuture::new(TIP_MS).await;
++                        if ctx.copied.get() == Some(number) { ctx.copied.set(None); }
++                    } else {
++                        set_note(&ctx.state, "Автоматическое копирование недоступно: скачайте ссылки в CSV.");
++                    }
++                });
++            }))
++        }))
++        .child(html!("button", {
++            .class(styles::lk_icon_button())
++            .attr("type", "button")
++            .attr("aria-label", &format!("Меню ссылки: {label}"))
++            .attr("aria-haspopup", "menu")
++            .attr_signal("aria-expanded", aria_bool(ctx.menu.signal().map(move |open| open == Some(number))))
++            .style_signal("background", ctx.menu.signal().map(move |open| (open == Some(number)).then_some("#EDEBE2")))
++            .apply_if(item.revoked, |builder| builder.attr("disabled", ""))
++            .child(line_icon(&["M4 7h16", "M4 12h16", "M4 17h16"], 20))
++            .event(clone!(ctx => move |_: events::Click| {
++                let next = if ctx.menu.get() == Some(number) { None } else { Some(number) };
++                ctx.menu.set(next);
++            }))
++        }))
++    })
++}
++
++/// Меню строки: popover на десктопе и нижний лист на мобильном (переключает CSS).
++fn menu(ctx: &Ctx, number: i16, label: &str) -> Dom {
++    let reissue_icon = || line_icon(&["M20 11a8 8 0 1 0-2.3 5.7", "M20 4v7h-7"], 20);
++    let hint = "Прежняя ссылка и вход на другом устройстве перестанут работать";
++    let label = label.to_owned();
++    let do_reissue = clone!(ctx, label => move || {
++        ctx.menu.set(None);
++        reissue(&ctx, number, &label);
++    });
++    html!("div", {
++        .style("display", "contents")
++        .child(html!("button", {
++            .class(styles::lk_backdrop())
++            .attr("type", "button")
++            .attr("tabindex", "-1")
++            .attr("aria-hidden", "true")
++            .event(clone!(ctx => move |_: events::Click| ctx.menu.set(None)))
++        }))
++        .child(html!("div", {
++            .class(styles::lk_menu())
++            .attr("role", "menu")
++            .child(html!("button", {
++                .class(styles::lk_menu_item())
++                .attr("type", "button")
++                .attr("role", "menuitem")
++                .child(reissue_icon())
++                .text("Перевыпустить ссылку")
++                .event(clone!(do_reissue => move |_: events::Click| do_reissue()))
++            }))
++            .child(html!("div", {.class(styles::lk_menu_hint()).text(hint)}))
++        }))
++        .child(html!("div", {
++            .class(styles::lk_sheet_overlay())
++            .event(clone!(ctx => move |_: events::Click| ctx.menu.set(None)))
++            .child(html!("div", {
++                .class(styles::lk_sheet_panel())
++                .attr("role", "dialog")
++                .attr("aria-label", &format!("Ссылка: {label}"))
++                .event(|event: events::Click| event.stop_propagation())
++                .child(html!("div", {.class(styles::lk_sheet_handle())}))
++                .child(html!("div", {
++                    .style("font-size", "16px")
++                    .style("font-weight", "600")
++                    .text(&format!("{label} · слот {number}"))
++                }))
++                .child(html!("button", {
++                    .class(styles::lk_sheet_button(false))
++                    .attr("type", "button")
++                    .child(reissue_icon())
++                    .text("Перевыпустить ссылку")
++                    .event(clone!(do_reissue => move |_: events::Click| do_reissue()))
++                }))
++                .child(html!("div", {.class(styles::lk_hint()).style("padding", "0 4px").text(hint)}))
++                .child(html!("button", {
++                    .class(styles::lk_sheet_button(true))
++                    .attr("type", "button")
++                    .text("Отмена")
++                    .event(clone!(ctx => move |_: events::Click| ctx.menu.set(None)))
++                }))
++            }))
++        }))
++    })
++}
++
++fn reissue(ctx: &Ctx, number: i16, label: &str) {
++    if !confirm(&format!(
++        "Перевыпустить ссылку: {label}? Прежняя ссылка и вход на другом устройстве перестанут работать."
++    )) {
++        return;
++    }
++    let csrf = ctx.state.csrf();
++    let campaign_id = ctx.campaign_id.clone();
++    run(&ctx.state, move |current| async move {
++        let issued = admin_api::reissue(&campaign_id, number, &csrf).await?;
++        load_campaign_links(current.clone(), &campaign_id, true).await;
++        load_campaigns(current.clone()).await;
++        // Без серверного секрета ссылку нельзя вычислить повторно: показываем её сразу.
++        let restorable = current
++            .admin
++            .campaign_links
++            .lock_ref()
++            .data()
++            .and_then(|links| {
++                links
++                    .items
++                    .iter()
++                    .find(|item| item.ornament_number == number)
++            })
++            .is_some_and(|item| item.token.is_some());
++        if !restorable {
++            current.admin.invite_urls.set(vec![InvitationLink {
++                ornament_number: number,
++                url: invite_url(&issued.token),
++            }]);
++            open_dialog("admin-links-dialog");
++            return Ok(None);
++        }
++        Ok(Some(
++            "Ссылка перевыпущена. Новая ссылка доступна по кнопке копирования.".to_owned(),
++        ))
++    });
++}
++
++fn csv_button(ctx: &Ctx) -> Dom {
++    html!("button", {
++        .class(styles::lk_primary())
++        .attr("type", "button")
++        .child(line_icon(&["M12 4v11", "M7 11l5 5 5-5", "M5 20h14"], 18))
++        .text("Скачать ссылки CSV")
++        .event(clone!(ctx => move |_: events::Click| {
++            let links = ctx.state.admin.campaign_links.lock_ref().data().cloned();
++            let Some(links) = links else {
++                set_note(&ctx.state, "Ссылки ещё загружаются.");
++                return;
++            };
++            if !download_text("congratis-links.csv", &links_csv(&links.items)) {
++                set_note(&ctx.state, "Не удалось скачать CSV.");
++            }
++        }))
++    })
++}
++
++/// CSV для рассылки: BOM для Excel; ячейки экранированы и защищены от формул.
++pub(crate) fn links_csv(items: &[InvitationLinkItem]) -> String {
++    let mut out = String::from("\u{feff}ornament_number,name,status,entries,likes_given,url\n");
++    for item in items {
++        let status = if item.revoked {
++            "disabled"
++        } else if item.activated {
++            "activated"
++        } else {
++            "not_activated"
++        };
++        let url = item.token.as_deref().map(invite_url).unwrap_or_default();
++        out.push_str(&format!(
++            "{},{},{status},{},{},{}\n",
++            item.ornament_number,
++            csv_cell(&display_name(item).unwrap_or_default()),
++            item.entry_count,
++            item.likes_given,
++            csv_cell(&url),
++        ));
++    }
++    out
++}
++
++fn csv_cell(value: &str) -> String {
++    let guarded = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
++        format!("'{value}")
++    } else {
++        value.to_owned()
++    };
++    if guarded.contains([',', '"', '\n', '\r']) {
++        format!("\"{}\"", guarded.replace('"', "\"\""))
++    } else {
++        guarded
++    }
++}
++
++fn heart(stroke: &str, fill: &str, size: u32) -> Dom {
++    svg!("svg", {
++        .attr("width", &size.to_string())
++        .attr("height", &size.to_string())
++        .attr("viewBox", "0 0 24 24")
++        .attr("fill", fill)
++        .attr("stroke", stroke)
++        .attr("stroke-width", "2")
++        .attr("stroke-linejoin", "round")
++        .attr("role", "img")
++        .attr("aria-label", "Лайки")
++        .attr("style", "flex:none")
++        .child(svg!("path", {
++            .attr("d", "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z")
++        }))
++    })
++}
++
++fn line_icon(paths: &[&'static str], size: u32) -> Dom {
++    svg!("svg", {
++        .attr("width", &size.to_string())
++        .attr("height", &size.to_string())
++        .attr("viewBox", "0 0 24 24")
++        .attr("fill", "none")
++        .attr("stroke", "currentColor")
++        .attr("stroke-width", "1.8")
++        .attr("stroke-linecap", "round")
++        .attr("stroke-linejoin", "round")
++        .attr("aria-hidden", "true")
++        .attr("style", "flex:none")
++        .children(paths.iter().map(|d| svg!("path", {.attr("d", *d)})))
++    })
++}
+diff --git a/web/src/views/admin/mod.rs b/web/src/views/admin/mod.rs
+index a18d7ae..4bf1e09 100644
+--- a/web/src/views/admin/mod.rs
++++ b/web/src/views/admin/mod.rs
+@@ -3,7 +3,9 @@ pub(crate) mod detail;
+ pub(crate) mod feedback;
+ pub(crate) mod header;
+ pub(crate) mod links_dialog;
++pub(crate) mod links_page;
+ pub(crate) mod login;
+ pub(crate) mod participants;
++pub(crate) mod phase_panel;
+ pub(crate) mod screen;
+ pub(crate) mod sidebar;
+diff --git a/web/src/views/admin/participants.rs b/web/src/views/admin/participants.rs
+index 3df6e3e..8cdaad5 100644
+--- a/web/src/views/admin/participants.rs
++++ b/web/src/views/admin/participants.rs
+@@ -2,7 +2,9 @@
+ 
+ use crate::api::admin as admin_api;
+ use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
+-use crate::data::{load_campaign_participants, load_campaigns, refresh_selected};
++use crate::data::{
++    load_campaign_links, load_campaign_participants, load_campaigns, refresh_selected,
++};
+ use crate::dialog::{open_dialog, remember_dialog_trigger, restore_dialog_focus};
+ use crate::models::{CampaignAdminItem, InvitationLink, Participant, ParticipantView};
+ use crate::prelude::*;
+@@ -80,7 +82,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
+                             .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab, campaign_for_tabs.phase)))
+                             .child(match tab {
+                                 AdminTab::Participants => participants_tab(campaign_ctx.clone()),
+-                                AdminTab::Invitations => invitations_tab(campaign_ctx.clone()),
++                                AdminTab::Invitations => invitations_tab(campaign_ctx.clone(), &campaign_for_tabs),
+                                 AdminTab::PhaseOverview => voting_phase_tab(&campaign_for_tabs),
+                                 AdminTab::Leaderboard => presentation_results_tab(&campaign_for_tabs),
+                                 AdminTab::Settings => settings_tab(&state, &campaign_for_tabs),
+@@ -124,8 +126,16 @@ fn parse_invite_count(value: &str) -> Result<i16, String> {
+         })
+ }
+ 
+-fn invitations_tab(ctx: CampaignCtx) -> Dom {
+-    let ready_ctx = ctx.clone();
++fn invitations_tab(ctx: CampaignCtx, campaign: &CampaignAdminItem) -> Dom {
++    let writing = campaign.phase == congratis_api_types::campaigns::CampaignPhase::Writing;
++    html!("div", {
++        // Новые приглашения добавляются только на этапе написания поздравлений.
++        .apply_if(writing, |builder| builder.child(add_invitations_tools(&ctx)))
++        .child(crate::views::admin::links_page::links_page(&ctx.state, campaign))
++    })
++}
++
++fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
+     html!("section", {
+         .class(styles::adm_invitation_tools())
+         .child(html!("label", {
+@@ -164,91 +174,15 @@ fn invitations_tab(ctx: CampaignCtx) -> Dom {
+                     current.admin.invite_urls.set(links);
+                     open_dialog("admin-links-dialog");
+                     load_campaign_participants(current.clone(), &campaign_id).await;
++                    load_campaign_links(current.clone(), &campaign_id, false).await;
+                     load_campaigns(current.clone()).await;
+-                    Ok(Some("Новые приглашения созданы. Сохраните личные ссылки.".to_owned()))
++                    Ok(Some("Новые приглашения созданы. Ссылки доступны на этой странице в любой момент.".to_owned()))
+                 });
+             }))
+         }))
+-        .child_signal(remote_list(
+-            ctx.state.admin.campaign_participants.signal_cloned(),
+-            "Загружаем приглашения…",
+-            |_| crate::views::admin::feedback::empty_state("Не удалось загрузить приглашения", "Повторите загрузку с помощью кнопки выше."),
+-            || crate::views::admin::feedback::empty_state("Приглашений пока нет", "Добавьте приглашения, чтобы выдать участникам личные ссылки."),
+-            move |items| invitations_list(&ready_ctx.state, items, ready_ctx.id.clone()),
+-        ))
+-    })
+-}
+-
+-/// Отдельный список приглашений: статус, дата выдачи и действия по каждому шару.
+-fn invitations_list(state: &AppState, mut items: Vec<Participant>, campaign_id: Rc<str>) -> Dom {
+-    items.sort_by_key(|item| item.ornament_number);
+-    let total = items.len();
+-    html!("section", {
+-        .child(html!("p", {
+-            .class(styles::muted())
+-            .text("Ссылка показывается один раз. После выдачи её можно только перевыпустить.")
+-        }))
+-        .child(html!("div", {
+-            .class(styles::adm_invitation_items())
+-            .children(items.iter().map(|item| {
+-                invitation_row(state, item, &campaign_id)
+-            }))
+-        }))
+-        .child(html!("p", {
+-            .class(styles::adm_table_foot())
+-            .text(&format!("Приглашений: {total}"))
+-        }))
+     })
+ }
+ 
+-fn invitation_row(state: &AppState, participant: &Participant, campaign_id: &str) -> Dom {
+-    let number = participant.ornament_number;
+-    let revoked = participant.revoked;
+-    let opened = participant.activated || participant.submitted;
+-    let (label, tone, action_status) = if revoked {
+-        ("Отозвана", "revoked", Status::Revoked)
+-    } else if opened {
+-        ("Открыта", "submitted", Status::Waiting)
+-    } else {
+-        ("Выдана", "waiting", Status::Waiting)
+-    };
+-    let issued = invitation_issued_date(participant.created_at);
+-    html!("article", {
+-        .class(styles::adm_invitation_row())
+-        .child(html!("div", {
+-            .class(styles::adm_invitation_details())
+-            .child(html!("div", {
+-                .class(styles::adm_invitation_identity())
+-                .child(html!("strong", {.text(&format!("Шар №{number}"))}))
+-                .child(html!("span", {
+-                    .class(styles::adm_status(tone))
+-                    .text(label)
+-                }))
+-            }))
+-            .child(html!("small", {
+-                .class(styles::muted())
+-                .text(&issued)
+-            }))
+-        }))
+-        .child(actions_cell(state, action_status, number, campaign_id))
+-    })
+-}
+-
+-/// Дата выдачи в коротком локализованном формате «выдана 24 ноя».
+-fn invitation_issued_date(timestamp: i64) -> String {
+-    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(
+-        timestamp.saturating_mul(1000) as f64,
+-    ));
+-    const MONTHS: [&str; 12] = [
+-        "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
+-    ];
+-    let month = MONTHS
+-        .get(date.get_month() as usize)
+-        .copied()
+-        .unwrap_or("дек");
+-    format!("выдана {} {month}", date.get_date())
+-}
+-
+ fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
+     html!("section", {
+         .class(styles::adm_empty_state())
+@@ -271,7 +205,7 @@ fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
+         }))
+         .child(html!("p", {
+             .class(styles::muted())
+-            .text("Список участников и приглашения скрыты на время голосования. Администратор не может сопоставлять анонимные карточки с их авторами или видеть распределение голосов.")
++            .text("Анонимность голосования действует для участников. Личные ссылки, входы и активность участников доступны во вкладке «Ссылки».")
+         }))
+         .child(html!("p", {
+             .class(styles::muted())
+@@ -339,10 +273,6 @@ fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+                     "Поздравления CSV",
+                     "Администратор пока не может читать поздравления именованной кампании: нужен отдельный API.",
+                 ))
+-                .child(unavailable_button(
+-                    "Ссылки CSV",
+-                    "После выпуска сервер хранит только хеши ссылок; при необходимости выпустите новую ссылку.",
+-                ))
+             }))
+         }))
+         .child(danger_zone(state, campaign, protected))
+@@ -458,17 +388,19 @@ fn admin_tab_index(tab: AdminTab, phase: congratis_api_types::campaigns::Campaig
+ 
+ const ADMIN_WRITING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
+     (AdminTab::Participants, "Участники"),
+-    (AdminTab::Invitations, "Приглашения"),
++    (AdminTab::Invitations, "Ссылки"),
+     (AdminTab::Settings, "Настройки"),
+ ];
+ 
+-const ADMIN_VOTING_TAB_OPTIONS: [(AdminTab, &str); 2] = [
++const ADMIN_VOTING_TAB_OPTIONS: [(AdminTab, &str); 3] = [
+     (AdminTab::PhaseOverview, "Голосование"),
++    (AdminTab::Invitations, "Ссылки"),
+     (AdminTab::Settings, "Настройки"),
+ ];
+ 
+-const ADMIN_PRESENTATION_TAB_OPTIONS: [(AdminTab, &str); 2] = [
++const ADMIN_PRESENTATION_TAB_OPTIONS: [(AdminTab, &str); 3] = [
+     (AdminTab::Leaderboard, "Результаты"),
++    (AdminTab::Invitations, "Ссылки"),
+     (AdminTab::Settings, "Настройки"),
+ ];
+ 
+diff --git a/web/src/views/admin/phase_panel.rs b/web/src/views/admin/phase_panel.rs
+new file mode 100644
+index 0000000..b0ff9e0
+--- /dev/null
++++ b/web/src/views/admin/phase_panel.rs
+@@ -0,0 +1,490 @@
++//! Админка: управление фазами кампании (Writing → Voting → Presentation).
++//!
++//! Панель вызывает транзакционный `POST /api/admin/campaigns/{id}/phase/advance`.
++//! Состояние запроса и итоговое сообщение живут в `AdminState`: панель пересобирается
++//! при каждом обновлении выбранной кампании, а локальные `Mutable` при этом терялись бы.
++
++use crate::api::admin::{self as admin_api, AdvanceError};
++use crate::data::{load_campaign_participants, load_campaigns};
++use crate::dialog::{close_dialog, open_dialog, remember_dialog_trigger};
++use crate::models::CampaignAdminItem;
++use crate::prelude::*;
++use crate::state::{AppState, PhaseNotice, PhaseNoticeKind};
++use crate::styles;
++use crate::views::components::{modal, ModalCfg};
++use congratis_api_types::campaigns::CampaignPhase;
++use gloo_timers::future::TimeoutFuture;
++use std::cell::Cell;
++
++/// Если сервер не ответил за это время, кнопка разблокируется и показывается ошибка.
++const REQUEST_TIMEOUT_MS: u32 = 20_000;
++
++const STEPS: [(CampaignPhase, &str, &str); 3] = [
++    (
++        CampaignPhase::Writing,
++        "Написание",
++        "Участники пишут поздравления",
++    ),
++    (CampaignPhase::Voting, "Голосование", "Лайки и выбор лучших"),
++    (CampaignPhase::Presentation, "Презентация", "Показ итогов"),
++];
++
++/// `(отправлено, всего, достаточно ли для голосования)`; отправленных не больше, чем приглашений.
++pub(super) fn writing_readiness(submitted: usize, total: usize) -> (usize, usize, bool) {
++    let submitted = submitted.min(total);
++    (
++        submitted,
++        total,
++        submitted >= congratis_domain::MIN_GREETINGS_FOR_VOTING,
++    )
++}
++
++fn greetings_word(count: usize) -> &'static str {
++    match count {
++        1 => "поздравление",
++        2..=4 => "поздравления",
++        _ => "поздравлений",
++    }
++}
++
++/// Подпись рядом с кнопкой: «Нужно ещё 2» или «Можно переходить».
++fn need_text(submitted: usize) -> String {
++    let remaining = congratis_domain::MIN_GREETINGS_FOR_VOTING.saturating_sub(submitted);
++    if remaining == 0 {
++        "Можно переходить".to_owned()
++    } else {
++        format!("Нужно ещё {remaining}")
++    }
++}
++
++fn success_text(phase: CampaignPhase) -> &'static str {
++    match phase {
++        CampaignPhase::Writing => "Кампания возвращена к написанию.",
++        CampaignPhase::Voting => "Голосование открыто.",
++        CampaignPhase::Presentation => "Презентация запущена.",
++    }
++}
++
++/// Сообщение и тон для неудачного перехода. Чистая функция: покрыта тестами.
++fn failure_notice(error: &AdvanceError) -> (PhaseNoticeKind, String) {
++    match error {
++        AdvanceError::PhaseMismatch => (
++            PhaseNoticeKind::Warning,
++            "Фаза уже изменена. Данные кампании обновлены.".to_owned(),
++        ),
++        AdvanceError::AlreadyFinal => (
++            PhaseNoticeKind::Warning,
++            "Кампания уже находится в финальной фазе. Данные обновлены.".to_owned(),
++        ),
++        AdvanceError::NotEnoughGreetings { required, actual } => (
++            PhaseNoticeKind::Warning,
++            format!("Недостаточно поздравлений: отправлено {actual} из {required}."),
++        ),
++        AdvanceError::Other(error) => (PhaseNoticeKind::Error, error.to_string()),
++    }
++}
++
++/// Нужно ли перечитать кампанию: состояние на сервере известно и могло измениться.
++fn should_refresh(error: &AdvanceError) -> bool {
++    !matches!(error, AdvanceError::Other(_))
++}
++
++fn step_kind(step: CampaignPhase, current: CampaignPhase) -> &'static str {
++    if step < current || (current == CampaignPhase::Presentation && step == current) {
++        "done"
++    } else if step == current {
++        "now"
++    } else {
++        "todo"
++    }
++}
++
++fn set_notice(state: &AppState, campaign_id: &str, kind: PhaseNoticeKind, text: String) {
++    state.admin.phase_notice.set(Some(PhaseNotice {
++        campaign_id: campaign_id.to_owned(),
++        kind,
++        text,
++    }));
++}
++
++/// Выполняет переход. Повторные нажатия во время запроса игнорируются;
++/// `phase_busy` сбрасывается в любом исходе, в том числе по таймауту.
++fn advance(state: &AppState, campaign: &CampaignAdminItem, dialog_id: Option<String>) {
++    if state.admin.phase_busy.lock_ref().is_some() || campaign.phase.next().is_none() {
++        return;
++    }
++    let id = campaign.id.clone();
++    let expected = campaign.phase;
++    state.admin.phase_busy.set(Some(id.clone()));
++    state.admin.phase_notice.set(None);
++
++    let csrf = state.csrf();
++    let timed_out = Rc::new(Cell::new(false));
++    let finished = Rc::new(Cell::new(false));
++
++    spawn_local(clone!(state, id, timed_out, finished => async move {
++        TimeoutFuture::new(REQUEST_TIMEOUT_MS).await;
++        let still_busy = state.admin.phase_busy.get_cloned().as_deref() == Some(id.as_str());
++        if !finished.get() && still_busy {
++            timed_out.set(true);
++            state.admin.phase_busy.set(None);
++            set_notice(
++                &state,
++                &id,
++                PhaseNoticeKind::Error,
++                "Сервер не отвечает. Обновите данные кампании и повторите попытку.".to_owned(),
++            );
++        }
++    }));
++
++    let state = state.clone();
++    spawn_local(async move {
++        let result = admin_api::advance_phase(&id, expected, &csrf).await;
++        finished.set(true);
++        if let Some(dialog_id) = &dialog_id {
++            close_dialog(&state, dialog_id);
++        }
++        let refresh = match &result {
++            Ok(done) => {
++                set_notice(
++                    &state,
++                    &id,
++                    PhaseNoticeKind::Success,
++                    success_text(done.phase).to_owned(),
++                );
++                true
++            }
++            Err(error) => {
++                let (kind, text) = failure_notice(error);
++                set_notice(&state, &id, kind, text);
++                should_refresh(error)
++            }
++        };
++        if refresh {
++            // Кнопка остаётся заблокированной до обновления: иначе двойной клик
++            // отправил бы устаревшую фазу и показал бы ложное «Фаза уже изменена».
++            load_campaigns(state.clone()).await;
++            load_campaign_participants(state.clone(), &id).await;
++        }
++        if !timed_out.get() {
++            state.admin.phase_busy.set(None);
++        }
++    });
++}
++
++pub(crate) fn phase_panel(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
++    let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
++    let phase = campaign.phase;
++    html!("section", {
++        .class(styles::ph_card())
++        .attr("data-testid", "admin-phase-panel")
++        .attr("data-phase", phase.as_str())
++        .child(stepper(phase))
++        .child_signal(state.admin.phase_notice.signal_cloned().map(clone!(state, campaign_id => move |notice| {
++            notice
++                .filter(|notice| *notice.campaign_id == *campaign_id)
++                .map(|notice| notice_dom(&state, notice))
++        })))
++        .child(match phase {
++            CampaignPhase::Writing => writing_body(state, campaign),
++            CampaignPhase::Voting => voting_body(state, campaign),
++            CampaignPhase::Presentation => presentation_body(),
++        })
++    })
++}
++
++fn stepper(current: CampaignPhase) -> Dom {
++    html!("ol", {
++        .class(styles::ph_steps())
++        .attr("aria-label", "Фазы кампании")
++        .children(STEPS.iter().enumerate().map(|(index, (step, label, sub))| {
++            let kind = step_kind(*step, current);
++            html!("li", {
++                .class(styles::ph_step(kind))
++                .apply_if(*step == current, |li| li.attr("aria-current", "step"))
++                .attr("data-step-state", kind)
++                .child(html!("div", {
++                    .class(styles::ph_step_dot(kind))
++                    .attr("aria-hidden", "true")
++                    .text(&if kind == "done" { "✓".to_owned() } else { (index + 1).to_string() })
++                }))
++                .child(html!("div", {
++                    .child(html!("div", {.class(styles::ph_step_label()).text(label)}))
++                    .child(html!("div", {.class(styles::ph_step_sub()).text(sub)}))
++                }))
++            })
++        }))
++    })
++}
++
++fn notice_dom(state: &AppState, notice: PhaseNotice) -> Dom {
++    let (tone, role) = match notice.kind {
++        PhaseNoticeKind::Success => ("success", "status"),
++        PhaseNoticeKind::Warning => ("warning", "alert"),
++        PhaseNoticeKind::Error => ("error", "alert"),
++    };
++    html!("div", {
++        .class(styles::ph_notice(tone))
++        .attr("role", role)
++        .attr("data-testid", "admin-phase-notice")
++        .attr("data-tone", tone)
++        .child(html!("span", {.style("flex", "1").text(&notice.text)}))
++        .child(html!("button", {
++            .class(styles::ph_notice_close())
++            .attr("type", "button")
++            .attr("aria-label", "Скрыть сообщение")
++            .text("×")
++            .event(clone!(state => move |_: events::Click| state.admin.phase_notice.set(None)))
++        }))
++    })
++}
++
++fn busy_signal(state: &AppState) -> impl futures_signals::signal::Signal<Item = bool> {
++    state.admin.phase_busy.signal_ref(|busy| busy.is_some())
++}
++
++fn writing_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
++    let (submitted, total, ready) =
++        writing_readiness(campaign.submitted_count, campaign.participant_count);
++    let min = congratis_domain::MIN_GREETINGS_FOR_VOTING;
++    let percent = (submitted.min(min) * 100).checked_div(min).unwrap_or(0);
++    let readiness = if ready {
++        format!(
++            "Минимум для голосования достигнут: {min} {}.",
++            greetings_word(min)
++        )
++    } else {
++        format!(
++            "Для перехода к голосованию нужно минимум {min} {}.",
++            greetings_word(min)
++        )
++    };
++    html!("div", {
++        .class(styles::ph_body())
++        .attr("data-testid", "admin-writing-phase-panel")
++        .child(html!("div", {
++            .child(html!("h2", {.class(styles::ph_title()).text("Сбор поздравлений")}))
++            .child(html!("p", {
++                .class(styles::ph_text())
++                .style("margin-top", "6px")
++                .text(&format!("Отправлено поздравлений: {submitted} из {total}. {readiness}"))
++            }))
++        }))
++        .child(html!("div", {
++            .class(styles::ph_track())
++            .attr("role", "progressbar")
++            .attr("aria-label", "Прогресс до голосования")
++            .attr("aria-valuemin", "0")
++            .attr("aria-valuemax", &min.to_string())
++            .attr("aria-valuenow", &submitted.min(min).to_string())
++            .child(html!("div", {
++                .class(styles::ph_fill())
++                .style("width", &format!("{percent}%"))
++            }))
++        }))
++        .child(html!("div", {
++            .class(styles::ph_row())
++            .child(html!("button", {
++                .class(styles::ph_primary())
++                .attr("type", "button")
++                .attr("data-testid", "admin-advance-to-voting")
++                .prop_signal("disabled", busy_signal(state).map(move |busy| busy || !ready))
++                .attr_signal("aria-busy", busy_signal(state).map(|busy| busy.then_some("true")))
++                .text_signal(busy_signal(state).map(|busy| if busy { "Переходим…" } else { "Перейти к голосованию" }))
++                .event(clone!(state, campaign => move |_: events::Click| advance(&state, &campaign, None)))
++            }))
++            .child(html!("span", {
++                .class(styles::ph_need(ready))
++                .attr("role", "status")
++                .attr("data-testid", "admin-writing-readiness")
++                .text(&need_text(submitted))
++            }))
++        }))
++        .child(html!("p", {
++            .class(styles::ph_hint())
++            .text("Переход необратим: неиспользованные приглашения будут отключены.")
++        }))
++    })
++}
++
++fn voting_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
++    let dialog_id = format!("phase-confirm-{}", campaign.id);
++    let title_id = format!("{dialog_id}-title");
++    html!("div", {
++        .class(styles::ph_body())
++        .attr("data-testid", "admin-phase-voting-actions")
++        .child(html!("div", {
++            .child(html!("h2", {.class(styles::ph_title()).text("Голосование идёт")}))
++            .child(html!("p", {
++                .class(styles::ph_text())
++                .style("margin-top", "6px")
++                .text("Участники ставят лайки. Когда будете готовы, перейдите к презентации итогов.")
++            }))
++        }))
++        .child(html!("div", {
++            .class(styles::ph_row())
++            .child(html!("button", {
++                .class(styles::ph_primary())
++                .attr("type", "button")
++                .attr("data-testid", "admin-advance-to-presentation")
++                .prop_signal("disabled", busy_signal(state))
++                .text("Перейти к презентации")
++                .event(clone!(state, dialog_id => move |event: events::Click| {
++                    if state.admin.phase_busy.lock_ref().is_some() { return; }
++                    remember_dialog_trigger(&state, &event);
++                    open_dialog(dialog_id.clone());
++                }))
++            }))
++            .child(html!("span", {.class(styles::ph_hint()).text("Потребуется подтверждение")}))
++        }))
++        .child(confirm_dialog(state, campaign, &dialog_id, &title_id))
++    })
++}
++
++fn confirm_dialog(
++    state: &AppState,
++    campaign: &CampaignAdminItem,
++    dialog_id: &str,
++    title_id: &str,
++) -> Dom {
++    let dialog_owned = dialog_id.to_owned();
++    let cancel = clone!(state, dialog_owned => move || {
++        if state.admin.phase_busy.lock_ref().is_none() {
++            close_dialog(&state, &dialog_owned);
++        }
++    });
++    modal(
++        ModalCfg {
++            id: dialog_id,
++            title_id,
++            close_label: Some("Закрыть подтверждение"),
++            on_close: Some(Box::new(cancel.clone())),
++            block_escape: false,
++        },
++        |close_button| {
++            html!("section", {
++                .class(styles::ph_dialog_box())
++                .children(close_button)
++                .child(html!("h2", {
++                    .class(styles::ph_title())
++                    .attr("id", title_id)
++                    .text("Перейти к презентации?")
++                }))
++                .child(html!("p", {
++                    .class(styles::ph_text())
++                    .text("Голосование будет закрыто, лайки больше нельзя будет менять. Вернуться назад не получится.")
++                }))
++                .child(html!("div", {
++                    .class(styles::ph_dialog_actions())
++                    .child(html!("button", {
++                        .class(styles::ph_secondary())
++                        .attr("type", "button")
++                        .prop_signal("disabled", busy_signal(state))
++                        .text("Отмена")
++                        .event(move |_: events::Click| cancel())
++                    }))
++                    .child(html!("button", {
++                        .class(styles::ph_primary())
++                        .attr("type", "button")
++                        .attr("data-testid", "admin-confirm-presentation")
++                        .prop_signal("disabled", busy_signal(state))
++                        .text_signal(busy_signal(state).map(|busy| if busy { "Переходим…" } else { "Перейти" }))
++                        .event(clone!(state, campaign, dialog_owned => move |_: events::Click| {
++                            advance(&state, &campaign, Some(dialog_owned.clone()));
++                        }))
++                    }))
++                }))
++            })
++        },
++    )
++}
++
++fn presentation_body() -> Dom {
++    html!("div", {
++        .class(styles::ph_body())
++        .attr("data-testid", "admin-phase-presentation-done")
++        .child(html!("div", {
++            .class(styles::ph_row())
++            .child(html!("div", {
++                .class(styles::ph_done_mark())
++                .attr("aria-hidden", "true")
++                .text("✓")
++            }))
++            .child(html!("div", {
++                .child(html!("h2", {.class(styles::ph_title()).text("Кампания завершена")}))
++                .child(html!("p", {
++                    .class(styles::ph_text())
++                    .style("margin-top", "4px")
++                    .text("Все фазы пройдены, дальнейших переходов нет.")
++                }))
++            }))
++        }))
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::api::ApiError;
++
++    #[test]
++    fn writing_phase_requires_three_submitted_greetings() {
++        assert_eq!(writing_readiness(0, 12), (0, 12, false));
++        assert_eq!(writing_readiness(2, 12), (2, 12, false));
++        assert_eq!(writing_readiness(3, 12), (3, 12, true));
++    }
++
++    #[test]
++    fn writing_progress_never_exceeds_campaign_size() {
++        assert_eq!(writing_readiness(8, 5), (5, 5, true));
++        assert_eq!(writing_readiness(0, 0), (0, 0, false));
++    }
++
++    #[test]
++    fn need_text_counts_down_to_ready() {
++        assert_eq!(need_text(0), "Нужно ещё 3");
++        assert_eq!(need_text(1), "Нужно ещё 2");
++        assert_eq!(need_text(2), "Нужно ещё 1");
++        assert_eq!(need_text(3), "Можно переходить");
++        assert_eq!(need_text(9), "Можно переходить");
++    }
++
++    #[test]
++    fn phase_mismatch_is_a_warning_and_refreshes() {
++        let (kind, text) = failure_notice(&AdvanceError::PhaseMismatch);
++        assert_eq!(kind, PhaseNoticeKind::Warning);
++        assert!(text.starts_with("Фаза уже изменена"));
++        assert!(should_refresh(&AdvanceError::PhaseMismatch));
++    }
++
++    #[test]
++    fn not_enough_greetings_shows_actual_count() {
++        let error = AdvanceError::NotEnoughGreetings {
++            required: 3,
++            actual: 2,
++        };
++        let (kind, text) = failure_notice(&error);
++        assert_eq!(kind, PhaseNoticeKind::Warning);
++        assert_eq!(text, "Недостаточно поздравлений: отправлено 2 из 3.");
++        assert!(should_refresh(&error));
++    }
++
++    #[test]
++    fn other_errors_are_errors_without_refresh() {
++        let error = AdvanceError::Other(ApiError::Network);
++        let (kind, text) = failure_notice(&error);
++        assert_eq!(kind, PhaseNoticeKind::Error);
++        assert_eq!(text, ApiError::Network.to_string());
++        assert!(!should_refresh(&error));
++    }
++
++    #[test]
++    fn step_kinds_follow_current_phase() {
++        use CampaignPhase::*;
++        assert_eq!(step_kind(Writing, Writing), "now");
++        assert_eq!(step_kind(Voting, Writing), "todo");
++        assert_eq!(step_kind(Writing, Voting), "done");
++        assert_eq!(step_kind(Voting, Voting), "now");
++        assert_eq!(step_kind(Presentation, Presentation), "done");
++    }
++}
+diff --git a/web/tests/e2e/app.spec.js b/web/tests/e2e/app.spec.js
+index 1061557..a168114 100644
+--- a/web/tests/e2e/app.spec.js
++++ b/web/tests/e2e/app.spec.js
+@@ -742,7 +742,7 @@ test("admin can reissue an invitation and select the resulting URL for copying",
+ 
+   await page.goto("/#/admin");
+   await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
+-  await page.getByRole("tab", { name: "Приглашения" }).click();
++  await page.getByRole("tab", { name: "Ссылки" }).click();
+   await page.getByRole("button", { name: "Ещё" }).click();
+   await page.getByRole("button", { name: "Перевыпустить ссылку" }).click();
+ 
+@@ -782,7 +782,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
+ 
+   await page.goto("/#/admin");
+   await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
+-  await page.getByRole("tab", { name: "Приглашения" }).click();
++  await page.getByRole("tab", { name: "Ссылки" }).click();
+   await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
+ 
+   await page.getByRole("button", { name: "Ещё" }).click();
+@@ -825,7 +825,7 @@ test("admin can cancel invitation revocation without changing its status", async
+   });
+ 
+   await page.goto("/#/admin");
+-  await page.getByRole("tab", { name: "Приглашения" }).click();
++  await page.getByRole("tab", { name: "Ссылки" }).click();
+   await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
+   await page.getByRole("button", { name: "Ещё" }).click();
+   page.once("dialog", async dialog => {
+@@ -1600,7 +1600,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
+   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
+   await expect(page.getByRole("heading", { name: "Зимняя кампания" })).toBeVisible();
+   await expect(page.getByText("Шар №1")).toBeVisible();
+-  await page.getByRole("tab", { name: "Приглашения" }).click();
++  await page.getByRole("tab", { name: "Ссылки" }).click();
+   await page.screenshot({ path: test.info().outputPath("admin-campaign-desktop.png"), fullPage: true });
+ 
+   await page.getByRole("spinbutton", { name: "Количество новых приглашений" }).fill("2");
+@@ -1661,11 +1661,11 @@ test("admin Writing phase shows collection progress and hides the premature lead
+   await expect(phasePanel).toBeVisible();
+   await expect(phasePanel).toContainText("Отправлено поздравлений: 2 из 8");
+   await expect(page.getByTestId("admin-writing-readiness"))
+-    .toContainText("нужно ещё 1 поздравление");
+-  await expect(page.getByRole("progressbar", { name: "Прогресс сбора поздравлений" }))
++    .toContainText("Нужно ещё 1");
++  await expect(page.getByRole("progressbar", { name: "Прогресс до голосования" }))
+     .toHaveAttribute("aria-valuenow", "2");
+   await expect(page.getByRole("tab", { name: "Участники" })).toBeVisible();
+-  await expect(page.getByRole("tab", { name: "Приглашения" })).toBeVisible();
++  await expect(page.getByRole("tab", { name: "Ссылки" })).toBeVisible();
+   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
+   await expect(page.getByRole("tab", { name: "Лидерборд" })).toHaveCount(0);
+ });
+@@ -1719,7 +1719,7 @@ test("admin Voting phase preserves anonymity and hides roster and invitation man
+   await expect(page.getByRole("tab", { name: "Голосование" })).toBeVisible();
+   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
+   await expect(page.getByRole("tab", { name: "Участники" })).toHaveCount(0);
+-  await expect(page.getByRole("tab", { name: "Приглашения" })).toHaveCount(0);
++  await expect(page.getByRole("tab", { name: "Ссылки" })).toBeVisible();
+   await expect(page.getByRole("tab", { name: "Результаты" })).toHaveCount(0);
+ 
+   const votingPanel = page.getByTestId("admin-voting-phase-panel");
+@@ -1787,7 +1787,7 @@ test("admin Presentation phase shows results placeholder without inventing a lea
+   await expect(page.getByRole("tab", { name: "Результаты" })).toBeVisible();
+   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
+   await expect(page.getByRole("tab", { name: "Участники" })).toHaveCount(0);
+-  await expect(page.getByRole("tab", { name: "Приглашения" })).toHaveCount(0);
++  await expect(page.getByRole("tab", { name: "Ссылки" })).toBeVisible();
+ 
+   const resultsPanel = page.getByTestId("admin-presentation-results-panel");
+   await expect(resultsPanel).toBeVisible();
+@@ -1796,4 +1796,143 @@ test("admin Presentation phase shows results placeholder without inventing a lea
+   await expect(resultsPanel).toContainText("не подменяются нулями");
+   await expect(page.getByText("Участник", { exact: true })).toHaveCount(0);
+   await expect(page.getByText("Всего лайков")).toHaveCount(0);
+-});
+\ No newline at end of file
++});
++
++function phaseCampaign(overrides = {}) {
++  return {
++    id: "phase-campaign",
++    phase: "writing",
++    name: "Переходы фаз",
++    created_at: 1,
++    participant_count: 8,
++    submitted_count: 2,
++    online_count: 0,
++    ...overrides
++  };
++}
++
++async function openPhaseCampaign(page, state, advance) {
++  await page.route("**/api/me", route =>
++    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
++  );
++  await page.route("**/api/admin/participants", route =>
++    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
++  );
++  await page.route("**/api/admin/campaigns", route =>
++    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([state.campaign]) })
++  );
++  await page.route("**/api/admin/campaigns/phase-campaign/participants", route =>
++    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
++  );
++  await page.route("**/api/admin/campaigns/phase-campaign/links", route =>
++    route.fulfill({
++      status: 200,
++      contentType: "application/json",
++      body: JSON.stringify({ phase: state.campaign.phase, likes_limit: 5, items: [] })
++    })
++  );
++  await page.route("**/api/admin/campaigns/phase-campaign/phase/advance", advance);
++  await page.goto("/#/admin");
++  const card = page.locator("[data-testid=admin-item]").filter({ hasText: state.campaign.name });
++  await card.getByRole("button", { name: "Участники и приглашения" }).click();
++}
++
++test("admin Writing → Voting button is locked until three greetings are submitted", async ({ page }) => {
++  const state = { campaign: phaseCampaign({ submitted_count: 2 }) };
++  const requests = [];
++  await openPhaseCampaign(page, state, async route => {
++    requests.push(JSON.parse(route.request().postData() ?? "{}"));
++    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-admin");
++    state.campaign = phaseCampaign({ phase: "voting", submitted_count: 3 });
++    return route.fulfill({
++      status: 200,
++      contentType: "application/json",
++      body: JSON.stringify({ campaign_id: "phase-campaign", previous_phase: "writing", phase: "voting" })
++    });
++  });
++
++  const advance = page.getByTestId("admin-advance-to-voting");
++  await expect(advance).toBeDisabled();
++  await expect(page.getByTestId("admin-writing-readiness")).toContainText("Нужно ещё 1");
++
++  // Третье поздравление приходит с очередным обновлением списка.
++  state.campaign = phaseCampaign({ submitted_count: 3 });
++  await page.getByRole("button", { name: "Обновить" }).click();
++  await expect(advance).toBeEnabled();
++  await expect(page.getByTestId("admin-writing-readiness")).toContainText("Можно переходить");
++
++  await advance.click();
++  await expect(page.getByTestId("admin-phase-voting-actions")).toBeVisible();
++  await expect(page.getByTestId("admin-phase-notice")).toContainText("Голосование открыто");
++  expect(requests).toEqual([{ expected_phase: "writing" }]);
++});
++
++test("admin Voting → Presentation asks for confirmation and sends one request", async ({ page }) => {
++  const state = { campaign: phaseCampaign({ phase: "voting", submitted_count: 6 }) };
++  let calls = 0;
++  await openPhaseCampaign(page, state, async route => {
++    calls += 1;
++    await new Promise(resolve => setTimeout(resolve, 300));
++    state.campaign = phaseCampaign({ phase: "presentation", submitted_count: 6 });
++    return route.fulfill({
++      status: 200,
++      contentType: "application/json",
++      body: JSON.stringify({ campaign_id: "phase-campaign", previous_phase: "voting", phase: "presentation" })
++    });
++  });
++
++  await page.getByTestId("admin-advance-to-presentation").click();
++  const dialog = page.getByRole("dialog", { name: "Перейти к презентации?" });
++  await expect(dialog).toBeVisible();
++  await dialog.getByRole("button", { name: "Отмена" }).click();
++  await expect(dialog).toBeHidden();
++  expect(calls).toBe(0);
++
++  await page.getByTestId("admin-advance-to-presentation").click();
++  const confirm = page.getByTestId("admin-confirm-presentation");
++  await confirm.dblclick();
++  await expect(page.getByTestId("admin-phase-presentation-done")).toBeVisible();
++  await expect(page.getByTestId("admin-advance-to-presentation")).toHaveCount(0);
++  expect(calls).toBe(1);
++});
++
++test("admin phase advance reports PHASE_MISMATCH, NOT_ENOUGH_GREETINGS and generic errors", async ({ page }) => {
++  const state = { campaign: phaseCampaign({ submitted_count: 3 }) };
++  const replies = [
++    () => {
++      state.campaign = phaseCampaign({ phase: "voting", submitted_count: 3 });
++      return { status: 409, body: { code: "PHASE_MISMATCH", message: "Фаза кампании уже изменилась." } };
++    },
++    () => ({
++      status: 409,
++      body: { code: "NOT_ENOUGH_GREETINGS", message: "Мало", details: { required: 3, actual: 2 } }
++    }),
++    () => ({ status: 500, body: { message: "Не удалось изменить фазу кампании" } })
++  ];
++  await openPhaseCampaign(page, state, route => {
++    const reply = replies.shift()();
++    return route.fulfill({
++      status: reply.status,
++      contentType: "application/json",
++      body: JSON.stringify(reply.body)
++    });
++  });
++
++  // 1. Конкурентное изменение: данные обновляются, интерфейс уже на новой фазе.
++  await page.getByTestId("admin-advance-to-voting").click();
++  await expect(page.getByTestId("admin-phase-notice")).toContainText("Фаза уже изменена");
++  await expect(page.getByTestId("admin-phase-voting-actions")).toBeVisible();
++
++  // 2. Недостаточно поздравлений: показываем актуальное число и возвращаем кнопку в работу.
++  state.campaign = phaseCampaign({ submitted_count: 3 });
++  await page.getByRole("button", { name: "Обновить" }).click();
++  await page.getByTestId("admin-advance-to-voting").click();
++  await expect(page.getByTestId("admin-phase-notice")).toContainText("отправлено 2 из 3");
++
++  // 3. Прочая ошибка: понятное сообщение, кнопка не зависает.
++  state.campaign = phaseCampaign({ submitted_count: 3 });
++  await page.getByRole("button", { name: "Обновить" }).click();
++  await page.getByTestId("admin-advance-to-voting").click();
++  await expect(page.getByTestId("admin-phase-notice")).toContainText("Не удалось изменить фазу кампании");
++  await expect(page.getByTestId("admin-advance-to-voting")).toBeEnabled();
++});
