@@ -536,7 +536,7 @@ mod tests {
         assert_eq!(csv_cell("-2"), "'-2");
         assert_eq!(csv_cell("@SUM(A1:A2)"), "'@SUM(A1:A2)");
         assert_eq!(csv_cell("\tformula"), "'\tformula");
-        assert_eq!(csv_cell("\rformula"), "'\rformula");
+        assert_eq!(csv_cell("\rformula"), "\"'\rformula\"");
     }
 
     #[test]
