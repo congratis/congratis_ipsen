@@ -80,7 +80,7 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.campaign_title.set(String::new());
     state.campaign_count.set(0);
     state.submitted_count.set(0);
-    state.selected.set(None);
+    state.active_dialog.set(None);
     state.presentation.reset_for_session();
     state.admin.reset_for_session();
     state.submission.reset_for_session();
