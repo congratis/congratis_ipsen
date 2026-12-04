@@ -42,7 +42,7 @@ pub(crate) async fn admin_reissue_invitation(
             .ok_or_else(|| {
                 ApiError::new(
                     StatusCode::CONFLICT,
-                    "Приглашение уже активировано, использовано или номер не существует",
+                    "Приглашение отозвано, деактивировано или номер не существует",
                 )
             })?;
     Ok(Json(
@@ -173,7 +173,7 @@ pub(crate) async fn admin_reissue_campaign_invitation(
     .ok_or_else(|| {
         ApiError::new(
             StatusCode::CONFLICT,
-            "Приглашение уже активировано, использовано или не существует",
+            "Приглашение деактивировано или не существует",
         )
     })?;
     Ok(Json(
