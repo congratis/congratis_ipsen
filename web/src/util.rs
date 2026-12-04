@@ -22,12 +22,16 @@ pub(crate) fn spawn_cancelable(task: impl Future<Output = ()> + 'static) -> Task
     Box::new(handle)
 }
 
+type TaskCompletion = std::rc::Rc<std::cell::Cell<bool>>;
+type ScopedTask = (TaskCompletion, TaskHandle);
+type ScopedTasks = std::rc::Rc<std::cell::RefCell<Vec<ScopedTask>>>;
+
 /// Набор фоновых задач с общим владельцем. Отмена набора (или `drop` последней копии
 /// вместе с задачами) отменяет все незавершённые задачи. Завершённые дескрипторы
 /// очищаются лениво при следующем `spawn()` либо при `cancel_all()`/drop scope.
 #[derive(Clone, Default)]
 pub(crate) struct TaskScope {
-    tasks: std::rc::Rc<std::cell::RefCell<Vec<(std::rc::Rc<std::cell::Cell<bool>>, TaskHandle)>>>,
+    tasks: ScopedTasks,
 }
 
 impl TaskScope {
