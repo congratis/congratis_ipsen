@@ -187,6 +187,9 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
 }
 
 pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+    let greetings_state = (*state).clone();
+    let photos_state = (*state).clone();
+    let likes_state = (*state).clone();
     let state = state.clone();
     let campaign_id = campaign.id.clone();
     let campaign_name = campaign.name.clone();
@@ -234,24 +237,24 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                     .style("gap", "6px")
                     .style("text-align", "left")
                     .child(html!("li", {
-                        .text_signal(state.admin.campaign_participants_status.signal_ref(move |_| {
-                            let rows = state.admin.campaign_participants.lock_ref();
+                        .text_signal(greetings_state.admin.campaign_participants_status.signal_ref(move |_| {
+                            let rows = greetings_state.admin.campaign_participants.lock_ref();
                             let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
                             let count = if items.is_empty() { submitted_count } else { CampaignStats::from(items.as_slice()).greetings };
                             format!("{count} поздравлений")
                         }))
                     }))
                     .child(html!("li", {
-                        .text_signal(state.admin.campaign_participants_status.signal_ref(clone!(state => move |_| {
-                            let rows = state.admin.campaign_participants.lock_ref();
+                        .text_signal(photos_state.admin.campaign_participants_status.signal_ref(move |_| {
+                            let rows = photos_state.admin.campaign_participants.lock_ref();
                             let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
                             let count = CampaignStats::from(items.as_slice()).photos;
                             format!("{count} фотографий (файлы тоже удаляются)")
                         })))
                     }))
                     .child(html!("li", {
-                        .text_signal(state.admin.campaign_participants_status.signal_ref(clone!(state => move |_| {
-                            let rows = state.admin.campaign_participants.lock_ref();
+                        .text_signal(likes_state.admin.campaign_participants_status.signal_ref(move |_| {
+                            let rows = likes_state.admin.campaign_participants.lock_ref();
                             let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
                             let count = CampaignStats::from(items.as_slice()).likes;
                             format!("{count} лайков")
