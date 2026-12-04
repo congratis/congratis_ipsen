@@ -309,6 +309,10 @@ pub(crate) async fn load_greetings(state: AppState) {
         if is_presentation {
             refresh_leaderboard(state.clone()).await;
         }
+    } else if first_load {
+        state.greetings_status.set(Remote::Failed(
+            "Не удалось загрузить поздравления".to_owned(),
+        ));
     }
 }
 
