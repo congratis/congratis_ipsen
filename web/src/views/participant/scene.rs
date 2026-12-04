@@ -13,7 +13,7 @@ use crate::views::submission_form::show_form;
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let fallback_own = own_ornament(user);
     let own = map_ref! {
-        let items = state.greetings.signal_cloned(),
+        let items = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()),
         let projection = state.greetings_projection.signal_cloned() => {
             if matches!(
                 projection,
@@ -146,7 +146,7 @@ fn ornament(
             if mine { "вы" } else if is_filled || voting { "" } else { "+" }.to_owned()
         }))
         .event(clone!(state => move |event: events::Click| {
-            let greeting = state.greetings.lock_ref().iter().find(|g| g.ornament_number == number).cloned();
+            let greeting = state.greetings.lock_ref().iter().find(|g| g.ornament_number == number).map(|g| g.to_api());
             if let Some(greeting) = greeting {
                 remember_dialog_trigger(&state, &event);
                 state.selected.set(Some(greeting));
