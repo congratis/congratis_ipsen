@@ -649,7 +649,7 @@ fn participant_row(
                     if surname.is_empty() && first_name.is_empty() && avatar.is_none() {
                         None
                     } else {
-                        Some(avatar_dom(&surname, &first_name, avatar))
+                        Some(avatar_dom(surname, first_name, avatar))
                     }
                 }))
                 .child_signal(display_name.map(move |name| {
