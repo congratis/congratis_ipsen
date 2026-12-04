@@ -2,6 +2,7 @@
 
 use super::own_ornament;
 use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -10,11 +11,8 @@ use crate::views::submission_form::show_form;
 
 pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
     let own = own_ornament(user);
-    let greeting = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()).map(move |items| {
-        items
-            .iter()
-            .find(|item| Some(item.ornament_number) == own)
-            .cloned()
+    let greeting = state.greetings.signal_vec_cloned().map(move |items| {
+        items.into_iter().find(|item| Some(item.ornament_number) == own)
     });
     let progress = map_ref! {
         let submitted = state.submitted_count.signal(),
@@ -44,11 +42,12 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                 Some(greeting) => html!("article", {
                     .class(styles::feed_card())
                     .attr("data-testid", "writing-greeting")
-                    .child(avatar_dom(
-                        &greeting.surname,
-                        &greeting.first_name,
-                        greeting.avatar_url.clone(),
-                    ))
+                    .child_signal(map_ref! {
+                        let surname = greeting.surname.signal_cloned(),
+                        let first_name = greeting.first_name.signal_cloned(),
+                        let avatar = greeting.avatar_url.signal_cloned() =>
+                            Some(avatar_dom(&surname, &first_name, avatar.clone()))
+                    })
                     .child(html!("button", {
                         .class(styles::writing_view_button())
                         .attr("type", "button")
@@ -58,7 +57,7 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                         .child(crate::icons::icon(crate::icons::Icon::Eye))
                         .event(clone!(state, greeting => move |event: events::Click| {
                             remember_dialog_trigger(&state, &event);
-                            state.selected.set(Some(greeting.clone()));
+                            state.selected.set(Some(greeting.to_api()));
                             open_dialog("greeting-dialog");
                         }))
                     }))
