@@ -115,6 +115,24 @@ fn is_zero(value: &usize) -> bool {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
+pub struct LinkRecord {
+    pub slot_number: i16,
+    pub token_hash: String,
+    pub token_epoch: i32,
+    pub activated: bool,
+    pub submitted: bool,
+    pub revoked: bool,
+    pub surname: Option<String>,
+    pub first_name: Option<String>,
+    pub avatar_filename: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub activated_at: Option<DateTime<Utc>>,
+    pub entry_count: i32,
+    pub last_entry_at: Option<DateTime<Utc>>,
+    pub likes_given: i64,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct CampaignListItem {
     pub id: String,
     pub name: String,
@@ -487,6 +505,28 @@ impl PgStore {
                 like_count: usize::try_from(record.like_count).unwrap_or(usize::MAX),
             })
             .collect())
+    }
+
+    /// Админская проекция для страницы «Ссылки»: все участники кампании на любой
+    /// фазе, со счётчиками входов и поставленных лайков.
+    pub async fn list_campaign_link_records(&self, campaign_id: &str) -> Result<Vec<LinkRecord>> {
+        sqlx::query_as(
+            "SELECT i.slot_number, i.token_hash, i.token_epoch, \
+                    (i.activated_at IS NOT NULL) AS activated, \
+                    (g.slot_number IS NOT NULL) AS submitted, \
+                    (i.revoked_at IS NOT NULL OR i.deactivated_at IS NOT NULL) AS revoked, \
+                    g.surname, g.first_name, g.avatar_filename, \
+                    i.created_at, i.activated_at, i.entry_count, i.last_entry_at, \
+                    (SELECT count(*) FROM greeting_likes gl \
+                     WHERE gl.campaign_id = i.campaign_id AND gl.voter_number = i.slot_number) AS likes_given \
+             FROM invitations i \
+             LEFT JOIN greetings g ON g.campaign_id = i.campaign_id AND g.slot_number = i.slot_number \
+             WHERE i.campaign_id = $1 ORDER BY i.slot_number",
+        )
+        .bind(campaign_id)
+        .fetch_all(&self.pool)
+        .await
+        .context("listing campaign invitation links")
     }
 
     pub async fn list_campaign_slots(&self, campaign_id: &str) -> Result<Vec<i16>> {
@@ -864,6 +904,32 @@ impl PgStore {
         slot_number: i16,
         new_token_hash: &str,
     ) -> Result<bool> {
+        let hash = new_token_hash.to_owned();
+        Ok(self
+            .reissue_invitation_inner(campaign_id, slot_number, false, move |_| hash)
+            .await?
+            .is_some())
+    }
+
+    /// Reissues a derivable invitation: bumps `token_epoch` and stores the hash
+    /// computed by `hash_for_epoch`. Returns the new epoch, `None` if not eligible.
+    pub async fn reissue_invitation_with_epoch(
+        &self,
+        campaign_id: &str,
+        slot_number: i16,
+        hash_for_epoch: impl FnOnce(i32) -> String,
+    ) -> Result<Option<i32>> {
+        self.reissue_invitation_inner(campaign_id, slot_number, true, hash_for_epoch)
+            .await
+    }
+
+    async fn reissue_invitation_inner(
+        &self,
+        campaign_id: &str,
+        slot_number: i16,
+        bump_epoch: bool,
+        hash_for_epoch: impl FnOnce(i32) -> String,
+    ) -> Result<Option<i32>> {
         let mut tx = self.pool.begin().await?;
         let status: Option<String> =
             sqlx::query_scalar("SELECT status FROM campaigns WHERE id = $1 FOR SHARE")
@@ -872,30 +938,39 @@ impl PgStore {
                 .await?;
         if status.as_deref() != Some("active") {
             tx.rollback().await?;
-            return Ok(false);
+            return Ok(None);
         }
 
-        let eligible: Option<i16> = sqlx::query_scalar(
-            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
+        let current_epoch: Option<i32> = sqlx::query_scalar(
+            "SELECT token_epoch FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
              AND deactivated_at IS NULL FOR UPDATE",
         )
         .bind(campaign_id)
         .bind(slot_number)
         .fetch_optional(&mut *tx)
         .await?;
-        if eligible.is_none() {
+        let Some(current_epoch) = current_epoch else {
             tx.rollback().await?;
-            return Ok(false);
-        }
+            return Ok(None);
+        };
+        let epoch = if bump_epoch {
+            current_epoch
+                .checked_add(1)
+                .ok_or_else(|| anyhow::anyhow!("invitation token epoch exhausted"))?
+        } else {
+            current_epoch
+        };
+        let new_token_hash = hash_for_epoch(epoch);
 
         sqlx::query(
-            "UPDATE invitations SET token_hash = $3, \
+            "UPDATE invitations SET token_hash = $3, token_epoch = $4, \
              created_at = CASE WHEN activated_at IS NULL THEN now() ELSE created_at END, \
              revoked_at = NULL WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(campaign_id)
         .bind(slot_number)
-        .bind(new_token_hash)
+        .bind(&new_token_hash)
+        .bind(epoch)
         .execute(&mut *tx)
         .await
         .context("reissuing campaign invitation")?;
@@ -911,7 +986,7 @@ impl PgStore {
         .context("revoking participant sessions after invitation reissue")?;
 
         tx.commit().await?;
-        Ok(true)
+        Ok(Some(epoch))
     }
 
     /// Stores one greeting for an activated participant while the campaign is
@@ -1180,7 +1255,8 @@ impl PgStore {
         }
 
         sqlx::query(
-            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3) \
+            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3), \
+             entry_count = entry_count + 1, last_entry_at = $3 \
              WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(&campaign_id)
@@ -1304,6 +1380,178 @@ mod tests {
             .execute(pool)
             .await
             .expect("remove phase test campaign");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn reissuing_a_permanent_invitation_increments_epoch_and_revokes_sessions() {
+        let pool = test_pool().await;
+        let (campaign_id, suffix) = phase_fixture(&pool, 1).await;
+        let store = PgStore::new(pool.clone());
+        let old_hash: String = sqlx::query_scalar(
+            "SELECT token_hash FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read original invitation hash");
+
+        let epoch = store
+            .reissue_invitation_with_epoch(&campaign_id, 1, |next| {
+                format!("{:064x}", suffix + next as u128 + 100_000)
+            })
+            .await
+            .expect("reissue invitation")
+            .expect("active invitation is eligible");
+        assert_eq!(epoch, 1);
+
+        let (stored_epoch, new_hash): (i32, String) = sqlx::query_as(
+            "SELECT token_epoch, token_hash FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read reissued invitation");
+        assert_eq!(stored_epoch, 1);
+        assert_ne!(new_hash, old_hash);
+
+        let revoked_sessions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth_sessions WHERE campaign_id = $1 AND participant_number = 1 AND revoked_at IS NOT NULL",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count sessions revoked by reissue");
+        assert_eq!(revoked_sessions, 1);
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn invitation_epoch_overflow_is_rejected_without_changing_the_token() {
+        let pool = test_pool().await;
+        let (campaign_id, _) = phase_fixture(&pool, 0).await;
+        let store = PgStore::new(pool.clone());
+        sqlx::query(
+            "UPDATE invitations SET token_epoch = $3 WHERE campaign_id = $1 AND slot_number = $2",
+        )
+        .bind(&campaign_id)
+        .bind(1_i16)
+        .bind(i32::MAX)
+        .execute(&pool)
+        .await
+        .expect("set invitation epoch to maximum");
+
+        let old_hash: String = sqlx::query_scalar(
+            "SELECT token_hash FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read invitation hash before overflow attempt");
+
+        let result = store
+            .reissue_invitation_with_epoch(&campaign_id, 1, |epoch| {
+                format!("unexpected-epoch-{epoch}")
+            })
+            .await;
+        assert!(result.is_err(), "epoch overflow must fail closed");
+
+        let (epoch, hash): (i32, String) = sqlx::query_as(
+            "SELECT token_epoch, token_hash FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read invitation after overflow attempt");
+        assert_eq!(epoch, i32::MAX);
+        assert_eq!(hash, old_hash);
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn every_successful_reusable_invitation_exchange_increments_entry_count() {
+        let pool = test_pool().await;
+        let (campaign_id, suffix) = phase_fixture(&pool, 0).await;
+        let store = PgStore::new(pool.clone());
+        let token_hash = format!("{:064x}", suffix + 1);
+
+        for index in 0..2_u128 {
+            let created_at = Utc::now() + Duration::seconds(index as i64);
+            let session = NewParticipantSession {
+                id: format!("{:064x}", suffix + 30_000 + index),
+                csrf_hash: format!("{:064x}", suffix + 40_000 + index),
+                created_at,
+                expires_at: created_at + Duration::days(30),
+            };
+            assert_eq!(
+                store
+                    .exchange_invitation(&token_hash, &session)
+                    .await
+                    .expect("exchange invitation"),
+                Some(1)
+            );
+        }
+
+        let (entry_count, last_entry_at): (i32, chrono::DateTime<Utc>) = sqlx::query_as(
+            "SELECT entry_count, last_entry_at FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read invitation entry statistics");
+        assert_eq!(entry_count, 2);
+        assert!(last_entry_at > Utc::now() - Duration::minutes(1));
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn moderator_link_projection_includes_participant_details_and_likes_during_voting() {
+        let pool = test_pool().await;
+        let (campaign_id, _) = phase_fixture(&pool, 1).await;
+        let store = PgStore::new(pool.clone());
+
+        sqlx::query("UPDATE campaigns SET phase = 'voting' WHERE id = $1")
+            .bind(&campaign_id)
+            .execute(&pool)
+            .await
+            .expect("move campaign into voting");
+        sqlx::query(
+            "INSERT INTO greetings (campaign_id, slot_number, surname, first_name, message) \
+             VALUES ($1, 2, 'Visible', 'Participant', 'Second greeting')",
+        )
+        .bind(&campaign_id)
+        .execute(&pool)
+        .await
+        .expect("create target greeting");
+        sqlx::query(
+            "INSERT INTO greeting_likes (campaign_id, target_number, voter_number) VALUES ($1, 2, 1)",
+        )
+        .bind(&campaign_id)
+        .execute(&pool)
+        .await
+        .expect("create participant like");
+
+        let records = store
+            .list_campaign_link_records(&campaign_id)
+            .await
+            .expect("read moderator link projection");
+        assert_eq!(records.len(), 4);
+        let voter = records
+            .iter()
+            .find(|record| record.slot_number == 1)
+            .unwrap();
+        assert_eq!(voter.surname.as_deref(), Some("Test"));
+        assert_eq!(voter.first_name.as_deref(), Some("Participant"));
+        assert_eq!(voter.likes_given, 1);
+        assert!(voter.submitted);
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
     }
 
     #[test]

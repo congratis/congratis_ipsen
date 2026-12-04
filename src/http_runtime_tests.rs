@@ -161,6 +161,23 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .expect("CSRF token in exchange response")
         .to_owned();
 
+    let participant_cannot_read_moderator_links = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/admin/campaigns/{campaign_id}/links"))
+                .header(header::COOKIE, &cookies)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        participant_cannot_read_moderator_links.status(),
+        StatusCode::FORBIDDEN,
+        "participant sessions must never access the moderator-only links projection"
+    );
+
     let me = router
         .clone()
         .oneshot(
@@ -819,16 +836,18 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     let replay_body = response_json(replay).await;
     assert_eq!(replay_body["subject_id"], "1");
 
-    let session_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM auth_sessions WHERE campaign_id = $1 AND participant_number = 1",
+    // Revoked session rows may be pruned by the router's hourly cleanup task.
+    // The durable invitation counter, unlike session history, must retain every exchange.
+    let entry_count: i32 = sqlx::query_scalar(
+        "SELECT entry_count FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
     )
     .bind(&campaign_id)
     .fetch_one(&pool)
     .await
-    .expect("read persisted participant sessions");
+    .expect("read persisted invitation entry count");
     assert_eq!(
-        session_count, 4,
-        "every successful exchange creates a session"
+        entry_count, 4,
+        "every successful exchange must increment the durable entry counter"
     );
     let active_session_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM auth_sessions \

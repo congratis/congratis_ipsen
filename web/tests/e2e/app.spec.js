@@ -732,6 +732,22 @@ test("admin can reissue an invitation and select the resulting URL for copying",
   await page.route("**/api/admin/campaigns/legacy-default/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participants) })
   );
+  await page.route("**/api/admin/campaigns/legacy-default/links", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        phase: "writing",
+        likes_limit: 5,
+        items: [{
+          ornament_number: 1, activated: false, submitted: false, revoked: false,
+          surname: null, first_name: null, avatar_filename: null,
+          created_at: 0, activated_at: null, entry_count: 0, last_entry_at: null,
+          likes_given: 0, token: null
+        }]
+      })
+    })
+  );
   await page.route("**/api/admin/campaigns/legacy-default/invitations/1/reissue", route =>
     route.fulfill({
       status: 200,
@@ -742,13 +758,14 @@ test("admin can reissue an invitation and select the resulting URL for copying",
 
   await page.goto("/#/admin");
   await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
-  await page.getByRole("tab", { name: "Приглашения" }).click();
-  await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("button", { name: "Перевыпустить ссылку" }).click();
+  await page.getByRole("tab", { name: "Ссылки" }).click();
+  await page.getByRole("button", { name: "Меню ссылки: слот 1" }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("menuitem", { name: "Перевыпустить ссылку" }).click();
 
   const invite = page.getByLabel("Ссылка для шара №1");
   await expect(invite).toHaveValue(/#invite=fresh-token$/);
-  await invite.click();
+  await invite.evaluate(element => element.click());
   await expect.poll(() => invite.evaluate(element => element.selectionEnd - element.selectionStart))
     .toBeGreaterThan(10);
 });
@@ -782,8 +799,8 @@ test("admin can revoke an unused invitation and the participant list reflects th
 
   await page.goto("/#/admin");
   await expect(page.getByRole("heading", { name: "Системная кампания" })).toBeVisible();
-  await page.getByRole("tab", { name: "Приглашения" }).click();
-  await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Участники" }).click();
+  await expect(page.getByText("Ссылка не открыта", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Ещё" }).click();
   page.once("dialog", async dialog => {
@@ -793,7 +810,7 @@ test("admin can revoke an unused invitation and the participant list reflects th
   });
   await page.getByRole("button", { name: "Отозвать" }).click();
 
-  await expect(page.getByText("Отозвана", { exact: true })).toBeVisible();
+  await expect(page.getByText("Отозвано", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Отозвать" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Перевыпустить ссылку" })).toHaveCount(0);
 });
@@ -825,8 +842,8 @@ test("admin can cancel invitation revocation without changing its status", async
   });
 
   await page.goto("/#/admin");
-  await page.getByRole("tab", { name: "Приглашения" }).click();
-  await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Участники" }).click();
+  await expect(page.getByText("Ссылка не открыта", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Ещё" }).click();
   page.once("dialog", async dialog => {
     expect(dialog.type()).toBe("confirm");
@@ -834,7 +851,7 @@ test("admin can cancel invitation revocation without changing its status", async
   });
   await page.getByRole("button", { name: "Отозвать" }).click();
 
-  await expect(page.getByText("Выдана", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ссылка не открыта", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Отозвать" })).toBeVisible();
   expect(revokeRequests).toBe(0);
 });
@@ -1543,7 +1560,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
     { ornament_number: 1, activated: false, submitted: false, revoked: false, display_name: null, created_at: 1, used_at: null },
     { ornament_number: 2, activated: false, submitted: false, revoked: false, display_name: null, created_at: 1, used_at: null }
   ];
-  const calls = { list: 0, add: 0, reissue: 0, revoke: 0 };
+  const calls = { list: 0, links: 0, add: 0, reissue: 0, revoke: 0 };
 
   await page.route("**/api/me", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
@@ -1566,6 +1583,23 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await page.route("**/api/admin/campaigns/winter-2026/participants", route => {
     calls.list += 1;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participants) });
+  });
+  await page.route("**/api/admin/campaigns/winter-2026/links", route => {
+    calls.links += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        phase: "writing",
+        likes_limit: 5,
+        items: [1, 2].map(ornament_number => ({
+          ornament_number, activated: false, submitted: false, revoked: false,
+          surname: null, first_name: null, avatar_filename: null,
+          created_at: 1, activated_at: null, entry_count: 0, last_entry_at: null,
+          likes_given: 0, token: null
+        }))
+      })
+    });
   });
   await page.route("**/api/admin/campaigns/winter-2026/invitations", async route => {
     expect(route.request().method()).toBe("POST");
@@ -1600,7 +1634,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await campaignCard.getByRole("button", { name: "Участники и приглашения" }).click();
   await expect(page.getByRole("heading", { name: "Зимняя кампания" })).toBeVisible();
   await expect(page.getByText("Шар №1")).toBeVisible();
-  await page.getByRole("tab", { name: "Приглашения" }).click();
+  await page.getByRole("tab", { name: "Ссылки" }).click();
   await page.screenshot({ path: test.info().outputPath("admin-campaign-desktop.png"), fullPage: true });
 
   await page.getByRole("spinbutton", { name: "Количество новых приглашений" }).fill("2");
@@ -1611,21 +1645,24 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await linksDialog.getByRole("checkbox", { name: "Я сохранил все ссылки приглашения" }).check();
   await linksDialog.getByRole("button", { name: "Готово" }).click();
 
-  const participantOneCard = page.locator("article").filter({ hasText: "Шар №1" });
-  await participantOneCard.getByRole("button", { name: "Ещё" }).click();
-  await participantOneCard.getByRole("button", { name: "Перевыпустить ссылку" }).click();
+  const participantOneCard = page.locator('[data-testid="admin-link-row"][data-slot="1"]');
+  await participantOneCard.getByRole("button", { name: "Меню ссылки: слот 1" }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("menuitem", { name: "Перевыпустить ссылку" }).click();
   await expect.poll(() => calls.reissue).toBe(1);
   await expect(page.getByLabel("Ссылка для шара №1")).toHaveValue(/#invite=winter-one-reissued$/);
   const reissuedDialog = page.getByRole("dialog", { name: "Ссылки готовы" });
   await reissuedDialog.getByRole("checkbox", { name: "Я сохранил все ссылки приглашения" }).check();
   await reissuedDialog.getByRole("button", { name: "Готово" }).click();
 
+  await page.getByRole("tab", { name: "Участники" }).click();
   page.once("dialog", dialog => dialog.accept());
-  const participantTwoCard = page.locator("article").filter({ hasText: "Шар №2" });
+  const participantTwoCard = page.locator('[data-testid="admin-item"]').filter({ hasText: "Шар №2" });
   await participantTwoCard.getByRole("button", { name: "Ещё" }).click();
   await participantTwoCard.getByRole("button", { name: "Отозвать" }).click();
   await expect.poll(() => calls.revoke).toBe(1);
   await expect.poll(() => calls.list).toBeGreaterThan(1);
+  await expect.poll(() => calls.links).toBeGreaterThan(1);
 });
 
 test("admin Writing phase shows collection progress and hides the premature leaderboard", async ({ page }) => {
@@ -1661,17 +1698,17 @@ test("admin Writing phase shows collection progress and hides the premature lead
   await expect(phasePanel).toBeVisible();
   await expect(phasePanel).toContainText("Отправлено поздравлений: 2 из 8");
   await expect(page.getByTestId("admin-writing-readiness"))
-    .toContainText("нужно ещё 1 поздравление");
-  await expect(page.getByRole("progressbar", { name: "Прогресс сбора поздравлений" }))
+    .toContainText("Нужно ещё 1");
+  await expect(page.getByRole("progressbar", { name: "Прогресс до голосования" }))
     .toHaveAttribute("aria-valuenow", "2");
   await expect(page.getByRole("tab", { name: "Участники" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Приглашения" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Ссылки" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Лидерборд" })).toHaveCount(0);
 });
 
 
-test("admin Voting phase preserves anonymity and hides roster and invitation management", async ({ page }) => {
+test("admin Voting phase preserves participant anonymity while exposing moderator links", async ({ page }) => {
   const campaign = {
     id: "voting-campaign",
     phase: "voting",
@@ -1698,6 +1735,22 @@ test("admin Voting phase preserves anonymity and hides roster and invitation man
       body: JSON.stringify({ message: "Список участников скрыт во время голосования" })
     })
   );
+  await page.route("**/api/admin/campaigns/voting-campaign/links", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        phase: "voting",
+        likes_limit: 5,
+        items: [{
+          ornament_number: 1, activated: true, submitted: true, revoked: false,
+          surname: "Иванов", first_name: "Иван", avatar_filename: null,
+          created_at: 1, activated_at: 2, entry_count: 3, last_entry_at: 3,
+          likes_given: 2, token: "voting-participant-token"
+        }]
+      })
+    })
+  );
   let reissueCalls = 0;
   await page.route("**/api/admin/campaigns/voting-campaign/invitations/4/reissue", async route => {
     expect(route.request().method()).toBe("POST");
@@ -1719,16 +1772,23 @@ test("admin Voting phase preserves anonymity and hides roster and invitation man
   await expect(page.getByRole("tab", { name: "Голосование" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Участники" })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Приглашения" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Ссылки" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Результаты" })).toHaveCount(0);
 
   const votingPanel = page.getByTestId("admin-voting-phase-panel");
   await expect(votingPanel).toBeVisible();
   await expect(votingPanel).toContainText("Анонимное голосование");
   await expect(votingPanel).toContainText("6 из 8");
-  await expect(votingPanel).toContainText("не может сопоставлять анонимные карточки");
+  await expect(votingPanel).toContainText("Анонимность голосования действует для участников.");
+  await expect(votingPanel).toContainText("Личные ссылки, входы и активность участников доступны во вкладке «Ссылки».");
   await expect(page.getByText("Список участников скрыт во время голосования")).toHaveCount(0);
   await expect(page.getByText("Всего лайков")).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Ссылки" }).click();
+  const moderatorRow = page.getByTestId("admin-link-row").filter({ hasText: "Иванов Иван" });
+  await expect(moderatorRow).toBeVisible();
+  await expect(moderatorRow).toContainText("3");
+  await expect(moderatorRow).toContainText("2 из 5");
 
   await page.getByRole("tab", { name: "Настройки" }).click();
   await expect(page.getByRole("heading", { name: "Аварийный сброс приглашения" })).toBeVisible();
@@ -1787,7 +1847,7 @@ test("admin Presentation phase shows results placeholder without inventing a lea
   await expect(page.getByRole("tab", { name: "Результаты" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Настройки" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Участники" })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Приглашения" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Ссылки" })).toBeVisible();
 
   const resultsPanel = page.getByTestId("admin-presentation-results-panel");
   await expect(resultsPanel).toBeVisible();
@@ -1796,4 +1856,215 @@ test("admin Presentation phase shows results placeholder without inventing a lea
   await expect(resultsPanel).toContainText("не подменяются нулями");
   await expect(page.getByText("Участник", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Всего лайков")).toHaveCount(0);
+});
+
+function phaseCampaign(overrides = {}) {
+  return {
+    id: "phase-campaign",
+    phase: "writing",
+    name: "Переходы фаз",
+    created_at: 1,
+    participant_count: 8,
+    submitted_count: 2,
+    online_count: 0,
+    ...overrides
+  };
+}
+
+async function openPhaseCampaign(page, state, advance) {
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([state.campaign]) })
+  );
+  await page.route("**/api/admin/campaigns/phase-campaign/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns/phase-campaign/links", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ phase: state.campaign.phase, likes_limit: 5, items: [] })
+    })
+  );
+  await page.route("**/api/admin/campaigns/phase-campaign/phase/advance", advance);
+  await page.goto("/#/admin");
+  const card = page.locator("[data-testid=admin-item]").filter({ hasText: state.campaign.name });
+  await card.getByRole("button", { name: "Участники и приглашения" }).click();
+}
+
+test("admin Writing → Voting button is locked until three greetings are submitted", async ({ page }) => {
+  const state = { campaign: phaseCampaign({ submitted_count: 2 }) };
+  const requests = [];
+  await openPhaseCampaign(page, state, async route => {
+    requests.push(JSON.parse(route.request().postData() ?? "{}"));
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-admin");
+    state.campaign = phaseCampaign({ phase: "voting", submitted_count: 3 });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ campaign_id: "phase-campaign", previous_phase: "writing", phase: "voting" })
+    });
+  });
+
+  const advance = page.getByTestId("admin-advance-to-voting");
+  await expect(advance).toBeDisabled();
+  await expect(page.getByTestId("admin-writing-readiness")).toContainText("Нужно ещё 1");
+
+  // Третье поздравление приходит с очередным обновлением списка.
+  state.campaign = phaseCampaign({ submitted_count: 3 });
+  await page.getByRole("button", { name: "Обновить" }).click();
+  await expect(advance).toBeEnabled();
+  await expect(page.getByTestId("admin-writing-readiness")).toContainText("Можно переходить");
+
+  await advance.click();
+  await expect(page.getByTestId("admin-phase-voting-actions")).toBeVisible();
+  await expect(page.getByTestId("admin-phase-notice")).toContainText("Голосование открыто");
+  expect(requests).toEqual([{ expected_phase: "writing" }]);
+});
+
+test("admin Voting → Presentation asks for confirmation and sends one request", async ({ page }) => {
+  const state = { campaign: phaseCampaign({ phase: "voting", submitted_count: 6 }) };
+  let calls = 0;
+  await openPhaseCampaign(page, state, async route => {
+    calls += 1;
+    await new Promise(resolve => setTimeout(resolve, 300));
+    state.campaign = phaseCampaign({ phase: "presentation", submitted_count: 6 });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ campaign_id: "phase-campaign", previous_phase: "voting", phase: "presentation" })
+    });
+  });
+
+  await page.getByTestId("admin-advance-to-presentation").click();
+  const dialog = page.getByRole("dialog", { name: "Перейти к презентации?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Отмена" }).click();
+  await expect(dialog).toBeHidden();
+  expect(calls).toBe(0);
+
+  await page.getByTestId("admin-advance-to-presentation").click();
+  const confirm = page.getByTestId("admin-confirm-presentation");
+  await confirm.dblclick();
+  await expect(page.getByTestId("admin-phase-presentation-done")).toBeVisible();
+  await expect(page.getByTestId("admin-advance-to-presentation")).toHaveCount(0);
+  expect(calls).toBe(1);
+});
+
+test("admin phase advance reports PHASE_MISMATCH, NOT_ENOUGH_GREETINGS and generic errors", async ({ page }) => {
+  const state = { campaign: phaseCampaign({ submitted_count: 3 }) };
+  const replies = [
+    () => {
+      state.campaign = phaseCampaign({ phase: "voting", submitted_count: 3 });
+      return { status: 409, body: { code: "PHASE_MISMATCH", message: "Фаза кампании уже изменилась." } };
+    },
+    () => ({
+      status: 409,
+      body: { code: "NOT_ENOUGH_GREETINGS", message: "Мало", details: { required: 3, actual: 2 } }
+    }),
+    () => ({ status: 500, body: { message: "Не удалось изменить фазу кампании" } })
+  ];
+  await openPhaseCampaign(page, state, route => {
+    const reply = replies.shift()();
+    return route.fulfill({
+      status: reply.status,
+      contentType: "application/json",
+      body: JSON.stringify(reply.body)
+    });
+  });
+
+  // 1. Конкурентное изменение: данные обновляются, интерфейс уже на новой фазе.
+  await page.getByTestId("admin-advance-to-voting").click();
+  await expect(page.getByTestId("admin-phase-notice")).toContainText("Фаза уже изменена");
+  await expect(page.getByTestId("admin-phase-voting-actions")).toBeVisible();
+
+  // 2. Недостаточно поздравлений: показываем актуальное число и возвращаем кнопку в работу.
+  state.campaign = phaseCampaign({ submitted_count: 3 });
+  await page.getByRole("button", { name: "Обновить" }).click();
+  await page.getByTestId("admin-advance-to-voting").click();
+  await expect(page.getByTestId("admin-phase-notice")).toContainText("отправлено 2 из 3");
+
+  // 3. Прочая ошибка: понятное сообщение, кнопка не зависает.
+  state.campaign = phaseCampaign({ submitted_count: 3 });
+  await page.getByRole("button", { name: "Обновить" }).click();
+  await page.getByTestId("admin-advance-to-voting").click();
+  await expect(page.getByTestId("admin-phase-notice")).toContainText("Не удалось изменить фазу кампании");
+  await expect(page.getByTestId("admin-advance-to-voting")).toBeEnabled();
+});
+
+
+test("admin can see participant identities, entry counts and likes on the links page during voting", async ({ page }) => {
+  const campaign = phaseCampaign({ phase: "voting", submitted_count: 2 });
+  const links = {
+    phase: "voting",
+    likes_limit: 5,
+    items: [
+      {
+        ornament_number: 1,
+        activated: true,
+        submitted: true,
+        revoked: false,
+        surname: "Иванов",
+        first_name: "Иван",
+        avatar_filename: null,
+        created_at: 1,
+        activated_at: 2,
+        entry_count: 4,
+        last_entry_at: 3,
+        likes_given: 2,
+        token: "stable-token-one"
+      },
+      {
+        ornament_number: 2,
+        activated: true,
+        submitted: true,
+        revoked: false,
+        surname: "Петрова",
+        first_name: "Анна",
+        avatar_filename: null,
+        created_at: 1,
+        activated_at: 2,
+        entry_count: 1,
+        last_entry_at: 3,
+        likes_given: 1,
+        token: "stable-token-two"
+      }
+    ]
+  };
+
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([campaign]) })
+  );
+  await page.route("**/api/admin/campaigns/phase-campaign/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns/phase-campaign/links", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(links) })
+  );
+
+  await page.goto("/#/admin");
+  const card = page.locator("[data-testid=admin-item]").filter({ hasText: campaign.name });
+  await card.getByRole("button", { name: "Участники и приглашения" }).click();
+  await page.getByRole("tab", { name: "Ссылки" }).click();
+
+  const linksPage = page.getByTestId("admin-links-page");
+  await expect(linksPage).toBeVisible();
+  const first = linksPage.locator('[data-testid="admin-link-row"][data-slot="1"]');
+  await expect(first).toContainText("Иванов Иван");
+  await expect(first).toContainText("4");
+  await expect(first).toContainText("2 из 5");
+  await expect(first.getByRole("button", { name: "Скопировать ссылку: Иванов Иван" })).toBeEnabled();
+  await expect(linksPage.locator('[data-testid="admin-link-row"]')).toHaveCount(2);
+  await expect(linksPage.getByRole("button", { name: "Скачать ссылки CSV" })).toBeVisible();
 });

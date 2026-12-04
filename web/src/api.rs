@@ -60,8 +60,12 @@ where
 async fn response_error(response: gloo_net::http::Response) -> ApiError {
     let status = response.status();
     let body = response.text().await.unwrap_or_default();
+    error_from_parts(status, &body)
+}
 
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) {
+/// Чистая часть разбора ошибки: статус и тело ответа → `ApiError`.
+fn error_from_parts(status: u16, body: &str) -> ApiError {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
         if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
             if !message.trim().is_empty() {
                 if status == 401 && message.starts_with("Сессия отозвана.") {
@@ -149,9 +153,89 @@ pub(crate) async fn delete_json(
 
 /// Типизированные операции админского API.
 pub(crate) mod admin {
-    use super::{delete_json, post_empty, post_json, ApiError};
+    use super::{delete_json, error_from_parts, post_empty, post_json, ApiError};
     use crate::models::{CreateCampaignResponse, CreatedInvitation};
+    use congratis_api_types::campaigns::{
+        AdvanceCampaignPhaseRequest, AdvanceCampaignPhaseResponse, CampaignPhase,
+    };
     use serde::Deserialize;
+
+    /// Результат неудачного перехода фазы: коды конфликтов сервера разобраны в варианты.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) enum AdvanceError {
+        /// `PHASE_MISMATCH`: фазу уже изменил другой администратор или вкладка.
+        PhaseMismatch,
+        /// `ALREADY_FINAL`: кампания уже в презентации.
+        AlreadyFinal,
+        /// `NOT_ENOUGH_GREETINGS`: сервер вернул актуальное число отправленных поздравлений.
+        NotEnoughGreetings { required: usize, actual: usize },
+        /// Всё остальное: сеть, права, неактивная кампания, 5xx.
+        Other(ApiError),
+    }
+
+    #[derive(Deserialize)]
+    struct AdvanceErrorBody {
+        code: Option<String>,
+        details: Option<AdvanceErrorDetails>,
+    }
+
+    #[derive(Deserialize)]
+    struct AdvanceErrorDetails {
+        required: usize,
+        actual: usize,
+    }
+
+    pub(crate) fn classify_advance_error(status: u16, body: &str) -> AdvanceError {
+        let parsed = serde_json::from_str::<AdvanceErrorBody>(body).ok();
+        match parsed {
+            Some(AdvanceErrorBody {
+                code: Some(code),
+                details,
+            }) => match code.as_str() {
+                "PHASE_MISMATCH" => AdvanceError::PhaseMismatch,
+                "ALREADY_FINAL" => AdvanceError::AlreadyFinal,
+                "NOT_ENOUGH_GREETINGS" => match details {
+                    Some(details) => AdvanceError::NotEnoughGreetings {
+                        required: details.required,
+                        actual: details.actual,
+                    },
+                    None => AdvanceError::Other(error_from_parts(status, body)),
+                },
+                _ => AdvanceError::Other(error_from_parts(status, body)),
+            },
+            _ => AdvanceError::Other(error_from_parts(status, body)),
+        }
+    }
+
+    /// Транзакционный переход фазы. `expected` защищает от конкурентных изменений.
+    pub(crate) async fn advance_phase(
+        campaign_id: &str,
+        expected: CampaignPhase,
+        csrf: &str,
+    ) -> Result<AdvanceCampaignPhaseResponse, AdvanceError> {
+        let path = format!("/api/admin/campaigns/{campaign_id}/phase/advance");
+        let body = AdvanceCampaignPhaseRequest {
+            expected_phase: expected.as_str().to_owned(),
+        };
+        let request = gloo_net::http::Request::post(&path)
+            .header("content-type", "application/json")
+            .header("x-csrf-token", csrf)
+            .json(&body)
+            .map_err(|_| AdvanceError::Other(ApiError::BadResponse))?;
+        let response = request
+            .send()
+            .await
+            .map_err(|_| AdvanceError::Other(ApiError::Network))?;
+        if response.ok() {
+            return response
+                .json::<AdvanceCampaignPhaseResponse>()
+                .await
+                .map_err(|_| AdvanceError::Other(ApiError::BadResponse));
+        }
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        Err(classify_advance_error(status, &text))
+    }
 
     #[derive(Debug, Deserialize)]
     pub(crate) struct ReissuedInvitation {
@@ -190,6 +274,13 @@ pub(crate) mod admin {
         post_json(&path, &body, Some(csrf)).await
     }
 
+    pub(crate) async fn campaign_links(
+        campaign_id: &str,
+    ) -> Result<crate::models::CampaignLinks, ApiError> {
+        let path = format!("/api/admin/campaigns/{campaign_id}/links");
+        super::get_json(&path).await
+    }
+
     pub(crate) async fn reissue(
         campaign_id: &str,
         ornament_number: i16,
@@ -208,5 +299,63 @@ pub(crate) mod admin {
         let path =
             format!("/api/admin/campaigns/{campaign_id}/invitations/{ornament_number}/revoke");
         post_empty(&path, csrf).await
+    }
+}
+
+#[cfg(test)]
+mod advance_error_tests {
+    use super::admin::{classify_advance_error, AdvanceError};
+    use super::ApiError;
+
+    #[test]
+    fn maps_phase_mismatch_and_final() {
+        let body = r#"{"code":"PHASE_MISMATCH","message":"x"}"#;
+        assert_eq!(
+            classify_advance_error(409, body),
+            AdvanceError::PhaseMismatch
+        );
+        let body = r#"{"code":"ALREADY_FINAL","message":"x"}"#;
+        assert_eq!(
+            classify_advance_error(409, body),
+            AdvanceError::AlreadyFinal
+        );
+    }
+
+    #[test]
+    fn maps_not_enough_greetings_with_actual_count() {
+        let body =
+            r#"{"code":"NOT_ENOUGH_GREETINGS","message":"x","details":{"required":3,"actual":2}}"#;
+        assert_eq!(
+            classify_advance_error(409, body),
+            AdvanceError::NotEnoughGreetings {
+                required: 3,
+                actual: 2
+            }
+        );
+    }
+
+    #[test]
+    fn not_enough_without_details_falls_back_to_message() {
+        let body = r#"{"code":"NOT_ENOUGH_GREETINGS","message":"Мало"}"#;
+        assert_eq!(
+            classify_advance_error(409, body),
+            AdvanceError::Other(ApiError::Message("Мало".into()))
+        );
+    }
+
+    #[test]
+    fn other_errors_keep_server_message_or_status() {
+        let body =
+            r#"{"code":"CAMPAIGN_INACTIVE","message":"Нельзя изменить фазу неактивной кампании."}"#;
+        assert_eq!(
+            classify_advance_error(409, body),
+            AdvanceError::Other(ApiError::Message(
+                "Нельзя изменить фазу неактивной кампании.".into()
+            ))
+        );
+        assert_eq!(
+            classify_advance_error(502, "<html>"),
+            AdvanceError::Other(ApiError::Server)
+        );
     }
 }

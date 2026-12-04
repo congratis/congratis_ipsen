@@ -463,6 +463,39 @@ pub(crate) async fn refresh_selected(state: AppState) {
     }
 }
 
+/// Загружает страницу «Ссылки». `notify = false` для фонового обновления: ошибка
+/// сохраняет прежний снимок и не засоряет уведомления.
+pub(crate) async fn load_campaign_links(state: AppState, campaign_id: &str, notify: bool) {
+    if state.admin.campaign_links.lock_ref().data().is_none() {
+        state.admin.campaign_links.set(Remote::Loading);
+    }
+    let result = crate::api::admin::campaign_links(campaign_id).await;
+    // Ответ чужой кампании (администратор успел переключиться) отбрасывается.
+    if *state.admin.campaign_links_for.lock_ref() != campaign_id {
+        return;
+    }
+    match result {
+        Ok(links) => state.admin.campaign_links.set(Remote::Ready {
+            data: links,
+            stale_error: None,
+        }),
+        Err(error) => {
+            let message = error.to_string();
+            let previous = std::mem::take(&mut *state.admin.campaign_links.lock_mut());
+            state
+                .admin
+                .campaign_links
+                .set(previous.with_error(message.clone()));
+            if notify {
+                set_note(
+                    &state,
+                    format!("Не удалось обновить ссылки кампании: {message}. {STALE_DATA_NOTE}."),
+                );
+            }
+        }
+    }
+}
+
 /// Campaign summaries are scoped to participant sessions; admin sessions have no campaign.
 pub(crate) const fn should_load_campaign_summary(is_admin: bool) -> bool {
     !is_admin
