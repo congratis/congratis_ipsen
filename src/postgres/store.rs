@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
+use congratis_domain::{plan_advance, PhaseAdvanceError};
 
 pub const LEGACY_CAMPAIGN_ID: &str = "legacy-default";
 
@@ -16,6 +17,14 @@ pub enum ToggleGreetingLikeOutcome {
     VotingUnavailable,
     LikeLimitReached,
     GreetingUnavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdvanceCampaignPhaseOutcome {
+    Advanced { previous: &'static str, phase: &'static str },
+    NotFound,
+    Inactive,
+    Rejected(PhaseAdvanceError),
 }
 
 /// PostgreSQL repository used by the application runtime.
@@ -259,6 +268,104 @@ impl PgStore {
         .fetch_optional(&self.pool)
         .await
         .context("loading campaign")
+    }
+
+    /// Advances exactly one campaign phase and commits its cleanup and realtime
+    /// event atomically. The campaign row is the serialization point shared with
+    /// greeting submissions and voting operations.
+    pub async fn advance_campaign_phase(
+        &self,
+        campaign_id: &str,
+        expected_phase: &str,
+    ) -> Result<AdvanceCampaignPhaseOutcome> {
+        let mut tx = self.pool.begin().await?;
+        let campaign: Option<(String, String)> = sqlx::query_as(
+            "SELECT status, phase FROM campaigns WHERE id = $1 FOR UPDATE",
+        )
+        .bind(campaign_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .context("locking campaign for phase advance")?;
+
+        let Some((status, current_phase)) = campaign else {
+            tx.rollback().await?;
+            return Ok(AdvanceCampaignPhaseOutcome::NotFound);
+        };
+        if status != "active" {
+            tx.rollback().await?;
+            return Ok(AdvanceCampaignPhaseOutcome::Inactive);
+        }
+
+        let submitted: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM greetings WHERE campaign_id = $1",
+        )
+        .bind(campaign_id)
+        .fetch_one(&mut *tx)
+        .await
+        .context("counting submitted greetings for phase advance")?;
+        let submitted = usize::try_from(submitted)
+            .context("submitted greeting count does not fit usize")?;
+
+        let next_phase = match plan_advance(&current_phase, expected_phase, submitted) {
+            Ok(phase) => phase,
+            Err(error) => {
+                tx.rollback().await?;
+                return Ok(AdvanceCampaignPhaseOutcome::Rejected(error));
+            }
+        };
+
+        if current_phase == "writing" {
+            sqlx::query(
+                "UPDATE invitations AS i SET deactivated_at = COALESCE(i.deactivated_at, now()) \\
+                 WHERE i.campaign_id = $1 AND i.revoked_at IS NULL \\
+                   AND i.deactivated_at IS NULL \\
+                   AND NOT EXISTS (SELECT 1 FROM greetings g \\
+                                   WHERE g.campaign_id = i.campaign_id \\
+                                     AND g.slot_number = i.slot_number)",
+            )
+            .bind(campaign_id)
+            .execute(&mut *tx)
+            .await
+            .context("deactivating invitations without submitted greetings")?;
+
+            sqlx::query(
+                "UPDATE auth_sessions AS s SET revoked_at = COALESCE(s.revoked_at, now()) \\
+                 WHERE s.campaign_id = $1 AND s.role = 'participant' AND s.revoked_at IS NULL \\
+                   AND NOT EXISTS (SELECT 1 FROM greetings g \\
+                                   WHERE g.campaign_id = s.campaign_id \\
+                                     AND g.slot_number = s.participant_number)",
+            )
+            .bind(campaign_id)
+            .execute(&mut *tx)
+            .await
+            .context("revoking sessions for participants without greetings")?;
+        }
+
+        sqlx::query(
+            "UPDATE campaigns SET phase = $2, updated_at = now() WHERE id = $1",
+        )
+        .bind(campaign_id)
+        .bind(next_phase)
+        .execute(&mut *tx)
+        .await
+        .context("persisting campaign phase advance")?;
+
+        super::outbox::enqueue_outbox_event(
+            &mut tx,
+            campaign_id,
+            "phase_changed",
+            serde_json::json!({ "phase": next_phase }),
+        )
+        .await
+        .context("enqueueing campaign phase change")?;
+
+        tx.commit()
+            .await
+            .context("committing campaign phase advance")?;
+        Ok(AdvanceCampaignPhaseOutcome::Advanced {
+            previous: if current_phase == "writing" { "writing" } else { "voting" },
+            phase: next_phase,
+        })
     }
 
     /// A text-free projection for the participant activity feed.
