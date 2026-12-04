@@ -811,10 +811,12 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     store
         .add_invitations(&campaign_id, &[(11, format!("{:064x}", 111))])
         .await?;
-    sqlx::query("UPDATE invitations SET deactivated_at = now() WHERE campaign_id = $1 AND slot_number = 11")
-        .bind(&campaign_id)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE invitations SET deactivated_at = now() WHERE campaign_id = $1 AND slot_number = 11",
+    )
+    .bind(&campaign_id)
+    .execute(pool)
+    .await?;
 
     if !matches!(
         store.toggle_greeting_like(&campaign_id, 1, 2).await?,
@@ -984,12 +986,11 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
     {
         bail!("PG2 administrator could not reissue an activated invitation during presentation");
     }
-    let active_session_revoked: bool = sqlx::query_scalar(
-        "SELECT revoked_at IS NOT NULL FROM auth_sessions WHERE id = $1",
-    )
-    .bind(&presentation_reentry.id)
-    .fetch_one(pool)
-    .await?;
+    let active_session_revoked: bool =
+        sqlx::query_scalar("SELECT revoked_at IS NOT NULL FROM auth_sessions WHERE id = $1")
+            .bind(&presentation_reentry.id)
+            .fetch_one(pool)
+            .await?;
     if !active_session_revoked {
         bail!("PG2 emergency invitation reissue did not revoke the active participant session");
     }
