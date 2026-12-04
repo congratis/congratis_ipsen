@@ -62,23 +62,6 @@ pub(super) fn slide_key(greetings: &[Greeting], cursor: Cursor) -> SlideKey {
     }
 }
 
-impl Slide<'_> {
-    /// Заголовок и текст содержимого слайда.
-    fn texts(&self) -> (String, String) {
-        match self {
-            Slide::Greeting(g) => (g.display_name.clone(), g.message.clone()),
-            Slide::Empty => (
-                "Ёлка ждёт добрых слов".into(),
-                "Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания.".into(),
-            ),
-            Slide::Finale => (
-                "С Новым годом!".into(),
-                "Спасибо, что поделились теплом и сделали этот год чуточку светлее.".into(),
-            ),
-        }
-    }
-}
-
 /// Позиция и размер прогресса вычисляются из текущего списка, а не снимка слайда.
 fn progress_position(greetings: &[Greeting], cursor: Cursor) -> (usize, usize) {
     (
@@ -145,6 +128,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
         .child(html!("h2", {.class(styles::presentation_title(finale)).attr("id", "presentation-title").attr("tabindex", "-1").attr("autofocus", "").text_signal(state.greetings.signal_cloned().map(move |greetings| slide_key(&greetings, cursor).heading))}))
         .child(html!("q", {
             .class(styles::presentation_message(finale))
+            .class_signal(styles::presentation_quote(), state.greetings.signal_ref(move |greetings| {
+                matches!(slide_content(greetings, cursor), Slide::Greeting(_))
+            }))
             .text_signal(state.greetings.signal_cloned().map(move |greetings| slide_key(&greetings, cursor).message))
         }))
         .child(html!("div", {
