@@ -24,7 +24,7 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
     // Wait for the closing dialog to be removed and for a newly opened
     // successor dialog to acquire the top layer before restoring focus.
     crate::browser::after_frames(2, move || {
-        if current.active_dialog.get().is_some() {
+        if current.active_dialog.get_cloned().is_some() {
             return;
         }
         let restored = if crate::browser::document_contains(element.as_ref()) {
@@ -49,13 +49,41 @@ pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
 
 /// Закрывает активную форму и инвалидирует незавершённое чтение файла.
 pub(crate) fn close_submission(state: &AppState) {
-    if state.active_dialog.get() == Some(ActiveDialog::Submission) {
+    if state.active_dialog.get_cloned() == Some(ActiveDialog::Submission) {
         state.active_dialog.set(None);
     }
     state.submission.avatar_read_revision.set(state.submission.avatar_read_revision.get().wrapping_add(1));
     state.submission.notice.set(String::new());
     state.submission_notice_revision.set(state.submission_notice_revision.get().wrapping_add(1));
     restore_dialog_focus(state);
+}
+
+/// Активирует админский диалог по стабильному id.
+pub(crate) fn open_admin_dialog(state: &AppState, id: impl Into<String>) {
+    state.active_dialog.set(Some(ActiveDialog::Admin(id.into())));
+}
+
+/// Закрывает админский диалог, только если он всё ещё активен.
+pub(crate) fn close_admin_dialog(state: &AppState, id: &str) {
+    if state.active_dialog.get_cloned() == Some(ActiveDialog::Admin(id.to_owned())) {
+        state.active_dialog.set(None);
+        restore_dialog_focus(state);
+    }
+}
+
+/// Сигнал условного монтирования админского диалога.
+pub(crate) fn admin_dialog_signal(
+    state: &AppState,
+    id: impl Into<String>,
+    build: impl Fn() -> Dom + 'static,
+) -> impl Signal<Item = Option<Dom>> + 'static {
+    let id = id.into();
+    state
+        .active_dialog
+        .signal_cloned()
+        .map(move |active| active == Some(ActiveDialog::Admin(id.clone())))
+        .dedupe()
+        .map(move |open| open.then(|| build()))
 }
 
 /// Нативное событие `close` у `<dialog>`: в Dominator для него нет готового типа.
@@ -247,7 +275,7 @@ fn modal_layer(active: Option<ActiveDialog>) -> Option<Layer> {
     match active {
         Some(ActiveDialog::Greeting(_)) => Some(Layer::Greeting),
         Some(ActiveDialog::Submission) => Some(Layer::Submission),
-        Some(ActiveDialog::Presentation) | None => None,
+        Some(ActiveDialog::Presentation | ActiveDialog::Admin(_)) | None => None,
     }
 }
 
@@ -289,7 +317,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                 return;
             }
             let key = event.key();
-            let active_dialog = state.active_dialog.get();
+            let active_dialog = state.active_dialog.get_cloned();
             let layer = modal_layer(active_dialog);
 
             if let Some(layer) = layer {
