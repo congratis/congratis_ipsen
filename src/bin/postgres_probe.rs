@@ -965,7 +965,7 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         expires_at: presentation_reentry_at + Duration::days(30),
     };
     if store
-        .exchange_invitation(&format!("{:064x}", 1_001), &presentation_reentry)
+        .exchange_invitation(&format!("{:064x}", 101), &presentation_reentry)
         .await?
         != Some(1)
     {
@@ -995,7 +995,7 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
         bail!("PG2 emergency invitation reissue did not revoke the active participant session");
     }
     if store
-        .exchange_invitation(&format!("{:064x}", 1_001), &presentation_reentry)
+        .exchange_invitation(&format!("{:064x}", 101), &presentation_reentry)
         .await?
         .is_some()
     {
