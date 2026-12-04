@@ -5,7 +5,7 @@ use crate::data::{load_campaign, load_greetings};
 use crate::dialog::{close_submission, mount_modal, DialogClose, SUBMISSION_DIALOG_ID};
 use crate::draft::clear_draft;
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::util::{set_note, set_submission_note};
 use crate::views::components::field;
@@ -31,7 +31,7 @@ fn clear_avatar_selection(state: &AppState) -> u32 {
 
 /// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
 pub(crate) fn show_form(state: AppState) {
-    state.submission.open.set_neq(true);
+    state.active_dialog.set(Some(ActiveDialog::Submission));
 }
 
 /// Диалог формы как реактивный потомок: Dominator создаёт узел при `open == true`
@@ -39,10 +39,9 @@ pub(crate) fn show_form(state: AppState) {
 pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
     state
-        .submission
-        .open
+        .active_dialog
         .signal()
-        .map(clone!(state => move |open| open.then(|| dialog(&state))))
+        .map(clone!(state => move |active| (active == Some(ActiveDialog::Submission)).then(|| dialog(&state))))
 }
 
 fn dialog(state: &AppState) -> Dom {
@@ -57,7 +56,12 @@ fn dialog(state: &AppState) -> Dom {
         .class(styles::overlay())
         .attr("id", SUBMISSION_DIALOG_ID)
         .after_inserted(mount_modal)
-        .event(clone!(state => move |_: DialogClose| state.submission.open.set_neq(false)))
+        .event(clone!(state => move |_: DialogClose| {
+            if state.active_dialog.get() == Some(ActiveDialog::Submission) {
+                state.active_dialog.set(None);
+            }
+            crate::dialog::restore_dialog_focus(&state);
+        }))
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "submission-title")
         .event(clone!(form_state => move |event: events::KeyDown| {
