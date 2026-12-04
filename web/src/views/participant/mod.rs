@@ -28,6 +28,7 @@ pub(crate) fn own_ornament(user: &User) -> Option<i16> {
 
 pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     let is_mine = user.role.is_participant();
+    let role = user.role;
     // Шторка на мобильном: локальное состояние экрана, не поле `AppState`.
     let sheet_open = Mutable::new(false);
     html!("main", {
@@ -59,7 +60,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 .child_signal(
                     state
                         .greetings_projection
-                        .signal_ref(move |projection| sidebar_view(user.role, projection))
+                        .signal_ref(move |projection| sidebar_view(role, projection))
                         .dedupe()
                         .map(clone!(state, user => move |view| {
                             Some(sidebar_content(&state, &user, view))
