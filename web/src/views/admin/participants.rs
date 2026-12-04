@@ -145,7 +145,7 @@ fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
                 .class(styles::adm_list_input())
                 .attr("type", "number").attr("min", &congratis_domain::MIN_CAMPAIGN_PARTICIPANTS.to_string()).attr("max", &congratis_domain::MAX_CAMPAIGN_PARTICIPANTS.to_string()).attr("step", "1")
                 .attr("aria-label", "Количество новых приглашений")
-                .prop("value", &ctx.state.admin.campaign_invite_count.get_cloned())
+                .prop_signal("value", ctx.state.admin.campaign_invite_count.signal_cloned())
                 .event(bind(&ctx.state.admin.campaign_invite_count))
             }))
         }))
