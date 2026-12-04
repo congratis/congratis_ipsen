@@ -4,6 +4,12 @@ use sqlx::PgPool;
 
 pub const LEGACY_CAMPAIGN_ID: &str = "legacy-default";
 
+/// A new activation is allowed only while collecting greetings; an activated
+/// participant may re-enter for the lifetime of an active campaign.
+pub fn may_exchange(status: &str, phase: &str, already_activated: bool) -> bool {
+    status == "active" && (phase == "writing" || already_activated)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToggleGreetingLikeOutcome {
     Updated { liked: bool, like_count: i64 },
@@ -742,7 +748,9 @@ impl PgStore {
         Ok(true)
     }
 
-    /// Replaces a token only for an unused slot; a revoked slot may be reissued.
+    /// Replaces an invitation token for any active campaign phase. Reissuing an
+    /// activated invitation is the administrator's emergency recovery path.
+    /// Campaign is locked before the invitation to preserve the global lock order.
     pub async fn reissue_invitation(
         &self,
         campaign_id: &str,
@@ -750,20 +758,19 @@ impl PgStore {
         new_token_hash: &str,
     ) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
-        let campaign: Option<(String, String)> =
-            sqlx::query_as("SELECT status, phase FROM campaigns WHERE id = $1 FOR SHARE")
+        let status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM campaigns WHERE id = $1 FOR SHARE")
                 .bind(campaign_id)
                 .fetch_optional(&mut *tx)
                 .await?;
-        if !matches!(campaign, Some((ref status, ref phase)) if status == "active" && phase == "writing")
-        {
+        if status.as_deref() != Some("active") {
             tx.rollback().await?;
             return Ok(false);
         }
 
         let eligible: Option<i16> = sqlx::query_scalar(
-            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \
-             AND activated_at IS NULL AND deactivated_at IS NULL FOR UPDATE",
+            "SELECT slot_number FROM invitations WHERE campaign_id = $1 AND slot_number = $2 \\
+             AND deactivated_at IS NULL FOR UPDATE",
         )
         .bind(campaign_id)
         .bind(slot_number)
@@ -775,7 +782,7 @@ impl PgStore {
         }
 
         sqlx::query(
-            "UPDATE invitations SET token_hash = $3, created_at = now(), revoked_at = NULL \
+            "UPDATE invitations SET token_hash = $3, created_at = now(), revoked_at = NULL \\
              WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(campaign_id)
@@ -784,6 +791,17 @@ impl PgStore {
         .execute(&mut *tx)
         .await
         .context("reissuing campaign invitation")?;
+
+        sqlx::query(
+            "UPDATE auth_sessions SET revoked_at = now() \\
+             WHERE campaign_id = $1 AND participant_number = $2 AND revoked_at IS NULL",
+        )
+        .bind(campaign_id)
+        .bind(slot_number)
+        .execute(&mut *tx)
+        .await
+        .context("revoking participant sessions after invitation reissue")?;
+
         tx.commit().await?;
         Ok(true)
     }
@@ -1002,12 +1020,9 @@ impl PgStore {
         Ok(ToggleGreetingLikeOutcome::Updated { liked, like_count })
     }
 
-    /// Exchanges a one-time invitation and creates its participant session
-    /// atomically. Campaign is locked before invitation to share the same lock
-    /// order as phase transitions and other campaign-scoped writes.
-    ///
-    /// A concurrent exchange/revoke can therefore have only one winner. The
-    /// caller receives the participant slot only after the transaction commits.
+    /// Exchanges a reusable invitation and rotates the participant's active session.
+    /// Campaign is locked before invitation to preserve the lock order shared with
+    /// phase transitions and campaign-scoped writes.
     pub async fn exchange_invitation(
         &self,
         token_hash: &str,
@@ -1032,16 +1047,10 @@ impl PgStore {
                 .fetch_optional(&mut *tx)
                 .await?;
 
-        if !matches!(campaign, Some((ref status, ref phase)) if status == "active" && phase == "writing")
-        {
-            tx.rollback().await?;
-            return Ok(None);
-        }
-
-        let slot_number: Option<i16> = sqlx::query_scalar(
-            "SELECT slot_number FROM invitations \
-             WHERE campaign_id = $1 AND token_hash = $2 \
-               AND activated_at IS NULL AND revoked_at IS NULL AND deactivated_at IS NULL \
+        let row: Option<(i16, bool)> = sqlx::query_as(
+            "SELECT slot_number, activated_at IS NOT NULL FROM invitations \\
+             WHERE campaign_id = $1 AND token_hash = $2 \\
+               AND revoked_at IS NULL AND deactivated_at IS NULL \\
              FOR UPDATE",
         )
         .bind(&campaign_id)
@@ -1049,36 +1058,49 @@ impl PgStore {
         .fetch_optional(&mut *tx)
         .await?;
 
-        let Some(slot_number) = slot_number else {
+        let Some((slot_number, was_activated)) = row else {
             tx.rollback().await?;
             return Ok(None);
         };
+        let Some((status, phase)) = campaign else {
+            tx.rollback().await?;
+            return Ok(None);
+        };
+        if !may_exchange(&status, &phase, was_activated) {
+            tx.rollback().await?;
+            return Ok(None);
+        }
 
-        let activated: Option<i16> = sqlx::query_scalar(
-            "UPDATE invitations SET activated_at = $3 \
-             WHERE campaign_id = $1 AND slot_number = $2 \
-               AND activated_at IS NULL AND revoked_at IS NULL AND deactivated_at IS NULL \
-             RETURNING slot_number",
+        sqlx::query(
+            "UPDATE invitations SET activated_at = COALESCE(activated_at, $3) \\
+             WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(&campaign_id)
         .bind(slot_number)
         .bind(session.created_at)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        let Some(activated_slot) = activated else {
-            tx.rollback().await?;
-            return Ok(None);
-        };
+        .execute(&mut *tx)
+        .await
+        .context("recording first invitation activation")?;
 
         sqlx::query(
-            "INSERT INTO auth_sessions \
-             (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at) \
+            "UPDATE auth_sessions SET revoked_at = $3 \\
+             WHERE campaign_id = $1 AND participant_number = $2 AND revoked_at IS NULL",
+        )
+        .bind(&campaign_id)
+        .bind(slot_number)
+        .bind(session.created_at)
+        .execute(&mut *tx)
+        .await
+        .context("rotating participant sessions during invitation exchange")?;
+
+        sqlx::query(
+            "INSERT INTO auth_sessions \\
+             (id, role, campaign_id, participant_number, csrf_hash, created_at, expires_at) \\
              VALUES ($1, 'participant', $2, $3, $4, $5, $6)",
         )
         .bind(&session.id)
         .bind(&campaign_id)
-        .bind(activated_slot)
+        .bind(slot_number)
         .bind(&session.csrf_hash)
         .bind(session.created_at)
         .bind(session.expires_at)
@@ -1087,14 +1109,26 @@ impl PgStore {
         .context("inserting participant session during invitation exchange")?;
 
         tx.commit().await?;
-        Ok(Some(activated_slot))
+        Ok(Some(slot_number))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::NewParticipantSession;
+    use super::{may_exchange, NewParticipantSession};
     use chrono::{Duration, Utc};
+
+    #[test]
+    fn invitation_exchange_requires_active_campaign_and_allows_activated_participants_in_later_phases() {
+        assert!(may_exchange("active", "writing", false));
+        assert!(may_exchange("active", "writing", true));
+        assert!(!may_exchange("active", "voting", false));
+        assert!(!may_exchange("active", "presentation", false));
+        assert!(may_exchange("active", "voting", true));
+        assert!(may_exchange("active", "presentation", true));
+        assert!(!may_exchange("archived", "writing", true));
+        assert!(!may_exchange("deleted", "presentation", true));
+    }
 
     #[test]
     fn participant_session_expiry_is_after_creation() {
