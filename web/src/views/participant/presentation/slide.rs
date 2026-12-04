@@ -3,7 +3,7 @@
 use super::leaderboard::leaderboard;
 use crate::models::GreetingItemState;
 use crate::prelude::*;
-use crate::presentation::{is_paused, now, position, remaining, resolve, Cursor, SLIDE_MS};
+use crate::presentation::{is_paused, now, position, position_numbers, remaining, resolve, resolve_numbers, Cursor, SLIDE_MS};
 use crate::state::AppState;
 use crate::styles;
 
@@ -80,11 +80,48 @@ fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SlideKind {
+    Greeting(i16),
+    Empty,
+    Finale,
+}
+
+fn slide_kind(numbers: &[i16], cursor: Cursor) -> SlideKind {
+    match resolve_numbers(numbers, cursor) {
+        Cursor::Greeting(number) => SlideKind::Greeting(number),
+        Cursor::End if numbers.is_empty() => SlideKind::Empty,
+        Cursor::End => SlideKind::Finale,
+    }
+}
+
+/// Identity used by the presentation host: visible text is bound to item signals,
+/// so only the resolved greeting and list size participate in host reconciliation.
+pub(super) fn slide_identity_key(numbers: &[i16], cursor: Cursor) -> (SlideKind, usize) {
+    (slide_kind(numbers, cursor), numbers.len())
+}
+
+fn progress_position_numbers(numbers: &[i16], cursor: Cursor) -> (usize, usize) {
+    (position_numbers(numbers, resolve_numbers(numbers, cursor)), numbers.len())
+}
+
+fn counter_text_numbers(numbers: &[i16], cursor: Cursor) -> String {
+    let (index, count) = progress_position_numbers(numbers, cursor);
+    match slide_kind(numbers, cursor) {
+        SlideKind::Greeting(_) => format!("Поздравление {} из {}", index + 1, count),
+        SlideKind::Empty => "Пока пусто".to_owned(),
+        SlideKind::Finale => format!("Все {count} поздравлений просмотрены"),
+    }
+}
+
 pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
-    let finale = matches!(
-        slide_content(&state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>(), cursor),
-        Slide::Finale
-    );
+    let initial_numbers = state
+        .greetings
+        .lock_ref()
+        .iter()
+        .map(|item| item.ornament_number)
+        .collect::<Vec<_>>();
+    let finale = slide_kind(&initial_numbers, cursor) == SlideKind::Finale;
 
     html!("div", {
         .class(styles::presentation_content(finale))
@@ -93,8 +130,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             let greetings = state.greetings.clone();
             let playback = state.presentation.playback.clone();
             map_ref! {
-                let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()),
-                let playback = playback.signal() => progress_position(&greetings, playback.cursor)
+                let numbers = greetings.signal_vec_cloned().to_signal_cloned()
+                    .map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()),
+                let playback = playback.signal() => progress_position_numbers(&numbers, playback.cursor)
             }
             .dedupe()
             .map(clone!(playback => move |(index, count)| {
@@ -121,19 +159,19 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
         .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let snapshots = items.iter().map(|item| item.to_api()).collect::<Vec<_>>();
-            match slide_content(&snapshots, cursor) {
-                Slide::Greeting(greeting) => items.into_iter()
-                    .find(|item| item.ornament_number == greeting.ornament_number)
+            let numbers = items.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+            match slide_kind(&numbers, cursor) {
+                SlideKind::Greeting(number) => items.into_iter()
+                    .find(|item| item.ornament_number == number)
                     .map(|item| greeting_author(&item)),
-                Slide::Empty | Slide::Finale => None,
+                SlideKind::Empty | SlideKind::Finale => None,
             }
         }))
         .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let snapshots = items.iter().map(|item| item.to_api()).collect::<Vec<_>>();
-            match slide_content(&snapshots, cursor) {
-                Slide::Greeting(greeting) => items.into_iter()
-                    .find(|item| item.ornament_number == greeting.ornament_number)
+            let numbers = items.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+            match slide_kind(&numbers, cursor) {
+                SlideKind::Greeting(number) => items.into_iter()
+                    .find(|item| item.ornament_number == number)
                     .map(|item| html!("h2", {
                         .class(styles::presentation_title(finale))
                         .attr("id", "presentation-title")
@@ -141,14 +179,14 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                         .attr("autofocus", "")
                         .text_signal(item.display_name.signal_cloned())
                     })),
-                Slide::Empty => Some(html!("h2", {
+                SlideKind::Empty => Some(html!("h2", {
                     .class(styles::presentation_title(finale))
                     .attr("id", "presentation-title")
                     .attr("tabindex", "-1")
                     .attr("autofocus", "")
                     .text("Ёлка ждёт добрых слов")
                 })),
-                Slide::Finale => Some(html!("h2", {
+                SlideKind::Finale => Some(html!("h2", {
                     .class(styles::presentation_title(finale))
                     .attr("id", "presentation-title")
                     .attr("tabindex", "-1")
@@ -158,20 +196,20 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
             }
         }))
         .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let snapshots = items.iter().map(|item| item.to_api()).collect::<Vec<_>>();
-            match slide_content(&snapshots, cursor) {
-                Slide::Greeting(greeting) => items.into_iter()
-                    .find(|item| item.ornament_number == greeting.ornament_number)
+            let numbers = items.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+            match slide_kind(&numbers, cursor) {
+                SlideKind::Greeting(number) => items.into_iter()
+                    .find(|item| item.ornament_number == number)
                     .map(|item| html!("q", {
                         .class(styles::presentation_message(finale))
                         .class(styles::presentation_quote())
                         .text_signal(item.message.signal_cloned())
                     })),
-                Slide::Empty => Some(html!("q", {
+                SlideKind::Empty => Some(html!("q", {
                     .class(styles::presentation_message(finale))
                     .text("Пока никто не добавил поздравление. Вернись сюда, когда появятся первые пожелания.")
                 })),
-                Slide::Finale => Some(html!("q", {
+                SlideKind::Finale => Some(html!("q", {
                     .class(styles::presentation_message(finale))
                     .text("Спасибо, что поделились теплом и сделали этот год чуточку светлее.")
                 })),
@@ -183,8 +221,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 let greetings = state.greetings.clone();
                 let playback = state.presentation.playback.clone();
                 map_ref! {
-                    let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()),
-                    let playback = playback.signal() => counter_text(&greetings, playback.cursor)
+                    let numbers = greetings.signal_vec_cloned().to_signal_cloned()
+                        .map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()),
+                    let playback = playback.signal() => counter_text_numbers(&numbers, playback.cursor)
                 }
                 .dedupe_cloned()
             })
