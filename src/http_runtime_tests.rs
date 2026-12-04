@@ -852,7 +852,6 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
     let _ = fs::remove_dir_all(avatar_dir);
 }
 
-
 #[tokio::test]
 #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
 async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_requests() {
@@ -917,8 +916,18 @@ async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_reques
         }
     }
 
-    let raw_session = format!("{:064x}", suffix.bytes().fold(0_u128, |acc, byte| acc.wrapping_mul(257).wrapping_add(byte as u128)));
-    let raw_csrf = format!("{:064x}", suffix.bytes().rev().fold(0_u128, |acc, byte| acc.wrapping_mul(263).wrapping_add(byte as u128)));
+    let raw_session = format!(
+        "{:064x}",
+        suffix.bytes().fold(0_u128, |acc, byte| acc
+            .wrapping_mul(257)
+            .wrapping_add(byte as u128))
+    );
+    let raw_csrf = format!(
+        "{:064x}",
+        suffix.bytes().rev().fold(0_u128, |acc, byte| acc
+            .wrapping_mul(263)
+            .wrapping_add(byte as u128))
+    );
     let now = Utc::now();
     let admin_session = NewAdminSession {
         id: crate::shared::crypto::digest(&raw_session),
@@ -969,8 +978,20 @@ async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_reques
     let first = first.unwrap();
     let second = second.unwrap();
     let statuses = [first.status(), second.status()];
-    assert_eq!(statuses.iter().filter(|status| **status == StatusCode::OK).count(), 1);
-    assert_eq!(statuses.iter().filter(|status| **status == StatusCode::CONFLICT).count(), 1);
+    assert_eq!(
+        statuses
+            .iter()
+            .filter(|status| **status == StatusCode::OK)
+            .count(),
+        1
+    );
+    assert_eq!(
+        statuses
+            .iter()
+            .filter(|status| **status == StatusCode::CONFLICT)
+            .count(),
+        1
+    );
 
     let (success, mismatch) = if statuses[0] == StatusCode::OK {
         (first, second)
@@ -1012,7 +1033,9 @@ async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_reques
                 .header(header::COOKIE, &cookies)
                 .header("x-csrf-token", &raw_csrf)
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(json!({"expected_phase":"presentation"}).to_string()))
+                .body(Body::from(
+                    json!({"expected_phase":"presentation"}).to_string(),
+                ))
                 .unwrap(),
         )
         .await
@@ -1021,7 +1044,11 @@ async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_reques
     assert_eq!(response_json(already_final).await["code"], "ALREADY_FINAL");
 
     sqlx::query("DELETE FROM event_outbox WHERE campaign_id = ANY($1)")
-        .bind(vec![campaign_id.clone(), insufficient_id.clone(), final_id.clone()])
+        .bind(vec![
+            campaign_id.clone(),
+            insufficient_id.clone(),
+            final_id.clone(),
+        ])
         .execute(&pool)
         .await
         .expect("remove phase HTTP outbox events");
