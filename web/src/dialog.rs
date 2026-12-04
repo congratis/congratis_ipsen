@@ -66,6 +66,7 @@ pub(crate) fn close_dialog(state: &AppState, dialog_id: &str) {
 /// Закрывает форму поздравления: узел удалит `child_signal`, фокус вернётся на кнопку-источник.
 pub(crate) fn close_submission(state: &AppState) {
     state.submission.open.set_neq(false);
+    state.submission.avatar_read_revision.set(state.submission.avatar_read_revision.get().wrapping_add(1));
     state.submission.notice.set(String::new());
     state.submission_notice_revision.set(state.submission_notice_revision.get().wrapping_add(1));
     restore_dialog_focus(state);
