@@ -431,7 +431,7 @@ pub(crate) async fn submit(
             tracing::error!(?error, "greeting claim failed");
             if let Some(filename) = avatar_filename.as_deref() {
                 let directory =
-                    env::var("AVATAR_DIR").unwrap_or_else(|_| "/data/avatars".to_owned());
+                    state.config.avatar_dir.clone();
                 if let Err(cleanup_error) = remove_campaign_avatar_files(
                     std::path::Path::new(&directory),
                     &[filename.to_owned()],
