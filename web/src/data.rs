@@ -206,7 +206,7 @@ pub(crate) async fn load_activity(state: AppState) {
 }
 
 pub(crate) async fn load_greetings(state: AppState) {
-    let first_load = state.greetings.lock_ref().is_empty();
+    let first_load = state.greetings_status.lock_ref().data().is_none();
     if first_load {
         state.greetings_status.set(Remote::Loading);
     }
