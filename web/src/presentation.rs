@@ -297,7 +297,7 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
             Clock::Paused { .. } => Clock::Paused {
                 remaining: SLIDE_MS,
             },
-            Clock::Idle if state.active_dialog.get() == Some(ActiveDialog::Presentation) => start(now(), SLIDE_MS),
+            Clock::Idle if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) => start(now(), SLIDE_MS),
             Clock::Idle => Clock::Idle,
         }
     };
