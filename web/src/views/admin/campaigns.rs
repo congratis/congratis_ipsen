@@ -398,7 +398,7 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
                 focus_campaign_heading();
                 let current = state.clone();
                 let campaign_id = campaign_for_manage.id.clone();
-                spawn_local(async move { load_campaign_participants(current, &campaign_id).await; });
+                state.session_tasks.clone().spawn(async move { load_campaign_participants(current, &campaign_id).await; });
             }))
         }))
     })
@@ -426,7 +426,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                     let state = notice_state.clone();
                     move || {
                         let current = state.clone();
-                        spawn_local(async move { load_campaigns(current).await; });
+                        state.session_tasks.clone().spawn(async move { load_campaigns(current).await; });
                     }
                 },
             )

@@ -117,7 +117,7 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                     }))
                     .event(clone!(state => move |_: events::Click| {
                         let state = state.clone();
-                        spawn_local(async move { toggle_greeting_like(state, number).await; });
+                        state.session_tasks.clone().spawn(async move { toggle_greeting_like(state, number).await; });
                     }))
                 })
             })

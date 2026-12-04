@@ -10,7 +10,7 @@ use crate::prelude::*;
 use crate::realtime::presence::disconnect_presence_events;
 use crate::realtime::sse::connect_events;
 use crate::state::AppState;
-use crate::util::{set_note, trace};
+use crate::util::{set_note, spawn_cancelable, trace};
 
 pub(crate) async fn restore_session(
     state: &AppState,
@@ -47,10 +47,7 @@ pub(crate) async fn restore_session(
     // immediately; campaign/feed/SSE initialization must not keep the app on
     // its startup loading screen.
     state.user.set(Some(user.clone()));
-    let state = state.clone();
-    spawn_local(async move {
-        load_session_data(state, &user).await;
-    });
+    start_session_data(state, user);
     Ok(())
 }
 
@@ -69,6 +66,9 @@ pub(crate) fn logout(state: AppState) {
 }
 
 pub(crate) fn reset_session_state(state: &AppState) {
+    // Сначала отменяем загрузку старой сессии: после этого она уже ничего не запишет.
+    state.session_task.borrow_mut().take();
+    state.session_tasks.cancel_all();
     state
         .session_revision
         .set(state.session_revision.get().wrapping_add(1));
@@ -101,24 +101,14 @@ pub(crate) fn reset_session_state(state: &AppState) {
         .set(state.note_revision.get().wrapping_add(1));
 }
 
-pub(crate) async fn load_session_data(state: AppState, user: &User) {
-    let revision = state.session_revision.get();
-    let guarded_state = state.clone();
-    let user = user.clone();
-    let _ = state
-        .session_revision
-        .signal()
-        .map_future(move |current| {
-            let state = guarded_state.clone();
-            let user = user.clone();
-            async move {
-                if current == revision {
-                    load_session_data_inner(state, &user).await;
-                }
-            }
-        })
-        .to_future()
-        .await;
+/// Запускает начальную загрузку данных сессии. Дескриптор хранится в состоянии:
+/// новая сессия или `reset_session_state` отменяют предыдущую загрузку.
+pub(crate) fn start_session_data(state: &AppState, user: User) {
+    let task_state = state.clone();
+    let task = spawn_cancelable(async move {
+        load_session_data_inner(task_state, &user).await;
+    });
+    *state.session_task.borrow_mut() = Some(task);
 }
 
 async fn load_session_data_inner(state: AppState, user: &User) {
@@ -150,9 +140,7 @@ fn accept_invitation_session(state: AppState, user: User) {
 
     // Authentication is complete once the exchanged user is installed. Load the
     // initial snapshot in the background so auth_ready is never held by data/SSE work.
-    spawn_local(async move {
-        load_session_data(state, &user).await;
-    });
+    start_session_data(&state, user);
 }
 
 pub(crate) fn begin_invitation(state: AppState, token: String) {

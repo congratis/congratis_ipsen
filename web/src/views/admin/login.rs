@@ -2,7 +2,7 @@
 
 use crate::api::post_json;
 use crate::prelude::*;
-use crate::session::load_session_data;
+use crate::session::start_session_data;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::set_note;
@@ -62,10 +62,10 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                         match post_json::<User>("/api/auth/admin/login", &body, None).await {
                             Ok(user) => {
                                 set_note(&current, "");
-                                load_session_data(current.clone(), &user).await;
                                 current.admin.login.admin_password.set(String::new());
-                                current.user.set(Some(user));
+                                current.user.set(Some(user.clone()));
                                 current.admin.login.logging_in.set(false);
+                                start_session_data(&current, user);
                             }
                             Err(error) => {
                                 current.admin.login.logging_in.set(false);

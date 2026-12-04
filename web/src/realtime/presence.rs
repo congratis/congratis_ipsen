@@ -69,7 +69,7 @@ fn schedule_presence_reconnect(state: AppState) {
 
 /// One lifetime-bound watcher owns the connection: logout/session reset cancels retries.
 pub(crate) fn watch_presence_events(state: AppState) {
-    spawn_local(
+    state.app_tasks.clone().spawn(
         state
             .user
             .signal_ref(|user| user.is_some())

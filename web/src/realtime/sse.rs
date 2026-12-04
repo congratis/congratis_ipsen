@@ -6,7 +6,7 @@ use crate::data::{
 };
 use crate::prelude::*;
 use crate::state::AppState;
-use crate::util::set_note;
+use crate::util::{set_note, spawn_cancelable, TaskHandle};
 use wasm_bindgen::JsValue;
 
 /// Обработчик события, удерживаемый до закрытия EventSource.
@@ -16,6 +16,8 @@ type EventHandler = (&'static str, Closure<dyn FnMut(web_sys::Event)>);
 pub(crate) struct Subscription {
     source: EventSource,
     handlers: Vec<EventHandler>,
+    /// Единственный конвейер сверки этого соединения; закрытие соединения отменяет его.
+    reconciler: Option<TaskHandle>,
 }
 
 impl Subscription {
@@ -23,6 +25,7 @@ impl Subscription {
         Ok(Self {
             source: EventSource::new(url)?,
             handlers: Vec::with_capacity(5),
+            reconciler: None,
         })
     }
 
@@ -49,33 +52,39 @@ impl Drop for Subscription {
     }
 }
 
-fn reconcile(state: AppState, is_admin: bool) {
-    let revision = state.realtime.reconcile_revision.get().wrapping_add(1);
-    state.realtime.reconcile_revision.set(revision);
+/// Событие только «поднимает ревизию»; саму сверку выполняет один конвейер (`spawn_reconciler`).
+fn request_reconcile(state: &AppState) {
+    let revision = &state.realtime.reconcile_revision;
+    revision.set(revision.get().wrapping_add(1));
+}
 
-    // map_future drops the in-flight reconciliation when a newer SSE event arrives.
-    let revision_signal = state.realtime.reconcile_revision.clone();
-    spawn_local(async move {
-        let _ = revision_signal
-            .signal()
-            .map_future(move |current| {
-                let state = state.clone();
-                async move {
-                    if current != revision {
-                        return;
-                    }
-                    load_greetings(state.clone()).await;
-                    load_activity(state.clone()).await;
-                    if should_load_campaign_summary(is_admin) {
-                        load_campaign(state).await;
-                    } else {
-                        refresh_selected(state).await;
-                    }
+/// Один долгоживущий конвейер на соединение: `map_future` отбрасывает незавершённую
+/// сверку, когда приходит новая ревизия, поэтому устаревший ответ ничего не перезапишет.
+/// Первая эмиссия (текущее значение) пропускается: начальную сверку делает событие `open`.
+fn spawn_reconciler(state: AppState, is_admin: bool) -> TaskHandle {
+    let mut first = true;
+    let pipeline = state
+        .realtime
+        .reconcile_revision
+        .signal()
+        .map_future(move |_| {
+            let skip = std::mem::replace(&mut first, false);
+            let state = state.clone();
+            async move {
+                if skip {
+                    return;
                 }
-            })
-            .to_future()
-            .await;
-    });
+                load_greetings(state.clone()).await;
+                load_activity(state.clone()).await;
+                if should_load_campaign_summary(is_admin) {
+                    load_campaign(state).await;
+                } else {
+                    refresh_selected(state).await;
+                }
+            }
+        })
+        .for_each(|_| async {});
+    spawn_cancelable(pipeline)
 }
 
 pub(crate) fn connect_events(state: AppState, is_admin: bool) {
@@ -98,18 +107,18 @@ pub(crate) fn connect_events(state: AppState, is_admin: bool) {
     // Reconcile from the phase-appropriate API projection instead of trusting SSE.
     let greeting_state = callback_state.clone();
     subscription.listen("greeting_submitted", move |_: web_sys::Event| {
-        reconcile(greeting_state.clone(), is_admin);
+        request_reconcile(&greeting_state);
     });
 
     let resync_state = callback_state.clone();
     subscription.listen("resync", move |_: web_sys::Event| {
-        reconcile(resync_state.clone(), is_admin);
+        request_reconcile(&resync_state);
     });
 
     // A committed phase transition changes the participant projection and available controls.
     let phase_state = callback_state.clone();
     subscription.listen("phase_changed", move |_: web_sys::Event| {
-        reconcile(phase_state.clone(), is_admin);
+        request_reconcile(&phase_state);
     });
 
     // A revoked session is not exposed by EventSource as a readable HTTP response.
@@ -117,7 +126,7 @@ pub(crate) fn connect_events(state: AppState, is_admin: bool) {
     let error_state = callback_state.clone();
     subscription.listen("error", move |_: web_sys::Event| {
         let state = error_state.clone();
-        spawn_local(async move {
+        state.session_tasks.clone().spawn(async move {
             if matches!(fetch_me().await, Err(ApiError::SessionReplaced)) {
                 set_note(&state, ApiError::SessionReplaced);
             }
@@ -126,9 +135,11 @@ pub(crate) fn connect_events(state: AppState, is_admin: bool) {
 
     // EventSource fires "open" both on initial connection and after reconnects.
     // Reconcile against the API so missed notifications cannot leave stale progress.
+    subscription.reconciler = Some(spawn_reconciler(callback_state.clone(), is_admin));
+
     let open_state = callback_state;
     subscription.listen("open", move |_: web_sys::Event| {
-        reconcile(open_state.clone(), is_admin);
+        request_reconcile(&open_state);
     });
 
     *state.realtime.sse_connection.borrow_mut() = Some(subscription);

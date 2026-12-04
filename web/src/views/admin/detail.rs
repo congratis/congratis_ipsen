@@ -63,7 +63,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .event(clone!(participants_state, campaign_id, phase => move |_: events::Click| {
                         let current = participants_state.clone();
                         let id = campaign_id.clone();
-                        spawn_local(async move {
+                        participants_state.session_tasks.clone().spawn(async move {
                             if phase != CampaignPhase::Voting {
                                 load_campaign_participants(current.clone(), &id).await;
                             }

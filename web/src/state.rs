@@ -314,6 +314,12 @@ pub(crate) enum ActiveDialog {
 pub(crate) struct AppState {
     /// Invalidates asynchronous work started for an older authentication session.
     pub(crate) session_revision: Mutable<u32>,
+    /// Начальная загрузка данных текущей сессии; `drop` отменяет её на середине.
+    pub(crate) session_task: Rc<RefCell<Option<crate::util::TaskHandle>>>,
+    /// Одноразовые сетевые задачи текущей сессии; `reset_session_state` их отменяет.
+    pub(crate) session_tasks: crate::util::TaskScope,
+    /// Долгоживущие наблюдатели приложения (presence, роутер, таймер презентации).
+    pub(crate) app_tasks: crate::util::TaskScope,
     pub(crate) user: Mutable<Option<User>>,
     pub(crate) auth_ready: Mutable<bool>,
     pub(crate) exchanging: Mutable<bool>,
@@ -344,6 +350,9 @@ impl AppState {
     pub(crate) fn new() -> Self {
         Self {
             session_revision: Mutable::new(0),
+            session_task: Rc::new(RefCell::new(None)),
+            session_tasks: crate::util::TaskScope::default(),
+            app_tasks: crate::util::TaskScope::default(),
             user: Mutable::new(None),
             auth_ready: Mutable::new(false),
             exchanging: Mutable::new(false),

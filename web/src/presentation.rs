@@ -283,7 +283,7 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
     }
     state.presentation.runtime.mark_timer_task_started();
     let current = state.clone();
-    spawn_local(
+    state.app_tasks.clone().spawn(
         map_ref! {
             let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
             let playback = state.presentation.playback.signal(),
@@ -445,7 +445,7 @@ pub(crate) fn start_presentation(state: AppState) {
         clock,
     });
     let leaderboard_state = state.clone();
-    spawn_local(async move {
+    state.session_tasks.clone().spawn(async move {
         if let Ok(entries) = get_json::<Vec<LeaderboardEntry>>("/api/leaderboard").await {
             leaderboard_state.leaderboard.set(entries);
         }

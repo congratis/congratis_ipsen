@@ -171,7 +171,7 @@ fn dialog(state: &AppState) -> Dom {
                     let csrf = form_state.csrf();
                     let current = form_state.clone();
                     let subject_id = current.user.lock_ref().as_ref().map(|user| user.subject_id.clone()).unwrap_or_default();
-                    spawn_local(async move {
+                    form_state.session_tasks.clone().spawn(async move {
                         let body = serde_json::json!({
                             "surname": surname,
                             "first_name": first_name,

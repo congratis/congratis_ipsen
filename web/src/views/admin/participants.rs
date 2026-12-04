@@ -59,7 +59,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                                     move || {
                                         let current = state.clone();
                                         let id = id.clone();
-                                        spawn_local(async move { load_campaign_participants(current, &id).await; });
+                                        state.session_tasks.clone().spawn(async move { load_campaign_participants(current, &id).await; });
                                     }
                                 },
                             )
