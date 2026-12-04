@@ -112,7 +112,6 @@ session_state!(SubmissionState {
     submitting: bool = false,
     open: bool = false,
     notice: String = String::new(),
-    notice_revision: u32 = 0,
 });
 
 /// Типизированные разделы выбранной кампании.
@@ -308,6 +307,8 @@ pub(crate) struct AppState {
     pub(crate) note: Mutable<String>,
     /// Invalidates pending global-notice expiry callbacks.
     pub(crate) note_revision: Mutable<u32>,
+    /// Keeps submission-notice expiry generations independent from session resets.
+    pub(crate) submission_notice_revision: Mutable<u32>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
 }
 impl AppState {
@@ -332,6 +333,7 @@ impl AppState {
             realtime: crate::realtime::RealtimeState::new(),
             note: Mutable::new(String::new()),
             note_revision: Mutable::new(0),
+            submission_notice_revision: Mutable::new(0),
             dialog_return_focus: Mutable::new(None),
         }
     }
