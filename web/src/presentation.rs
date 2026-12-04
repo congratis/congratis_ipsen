@@ -148,78 +148,79 @@ pub(crate) struct Playback {
     pub(crate) clock: Clock,
 }
 
-fn greater_than(greetings: &[Greeting], number: i16) -> Option<i16> {
-    greetings
-        .iter()
-        .map(|greeting| greeting.ornament_number)
-        .filter(|&candidate| candidate > number)
-        .min()
+fn greater_than(numbers: &[i16], number: i16) -> Option<i16> {
+    numbers.iter().copied().filter(|&candidate| candidate > number).min()
 }
 
-fn less_than(greetings: &[Greeting], number: i16) -> Option<i16> {
-    greetings
-        .iter()
-        .map(|greeting| greeting.ornament_number)
-        .filter(|&candidate| candidate < number)
-        .max()
+fn less_than(numbers: &[i16], number: i16) -> Option<i16> {
+    numbers.iter().copied().filter(|&candidate| candidate < number).max()
 }
 
 /// Нормализует отсутствующую идентичность до следующего доступного слайда.
-pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+pub(crate) fn resolve_numbers(numbers: &[i16], cursor: Cursor) -> Cursor {
     match cursor {
-        Cursor::Greeting(number)
-            if !greetings
-                .iter()
-                .any(|greeting| greeting.ornament_number == number) =>
-        {
-            next(greetings, cursor)
-        }
+        Cursor::Greeting(number) if !numbers.contains(&number) => next_number(numbers, cursor),
         cursor => cursor,
     }
 }
 
 /// Первый слайд в порядке ornament_number, независимо от порядка списка.
-pub(crate) fn first(greetings: &[Greeting]) -> Cursor {
-    greetings
-        .iter()
-        .map(|greeting| greeting.ornament_number)
-        .min()
-        .map_or(Cursor::End, Cursor::Greeting)
+pub(crate) fn first_number(numbers: &[i16]) -> Cursor {
+    numbers.iter().copied().min().map_or(Cursor::End, Cursor::Greeting)
 }
 
 /// Следующее поздравление в актуальном порядке; после последнего — финал.
-pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+pub(crate) fn next_number(numbers: &[i16], cursor: Cursor) -> Cursor {
     match cursor {
         Cursor::Greeting(number) => {
-            greater_than(greetings, number).map_or(Cursor::End, Cursor::Greeting)
+            greater_than(numbers, number).map_or(Cursor::End, Cursor::Greeting)
         }
         Cursor::End => Cursor::End,
     }
 }
 
 /// Предыдущее поздравление; перед первым остаёмся на нём.
-pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+pub(crate) fn prev_number(numbers: &[i16], cursor: Cursor) -> Cursor {
     match cursor {
-        Cursor::Greeting(number) => less_than(greetings, number).map_or(cursor, Cursor::Greeting),
-        Cursor::End => greetings
-            .iter()
-            .map(|greeting| greeting.ornament_number)
-            .max()
-            .map_or(Cursor::End, Cursor::Greeting),
+        Cursor::Greeting(number) => less_than(numbers, number).map_or(cursor, Cursor::Greeting),
+        Cursor::End => numbers.iter().copied().max().map_or(Cursor::End, Cursor::Greeting),
     }
 }
 
-/// Позиция для счётчика и прогресса в текущем списке.
-/// Для отсутствующего номера возвращает позицию вставки; End равен длине списка.
-pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
+/// Позиция для счётчика и прогресса; End равен длине списка.
+pub(crate) fn position_numbers(numbers: &[i16], cursor: Cursor) -> usize {
     match cursor {
-        Cursor::Greeting(number) => greetings
-            .iter()
-            .filter(|greeting| greeting.ornament_number < number)
-            .count(),
-        Cursor::End => greetings.len(),
+        Cursor::Greeting(number) => numbers.iter().filter(|&&candidate| candidate < number).count(),
+        Cursor::End => numbers.len(),
     }
 }
+
+// DTO wrappers remain useful for pure domain-facing tests and callers outside the keyed UI.
+pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    resolve_numbers(&numbers, cursor)
+}
+
+pub(crate) fn first(greetings: &[Greeting]) -> Cursor {
+    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    first_number(&numbers)
+}
+
+pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    next_number(&numbers, cursor)
+}
+
+pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
+    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    prev_number(&numbers, cursor)
+}
+
+pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
+    let numbers = greetings.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+    position_numbers(&numbers, cursor)
+}
+
 pub(crate) fn toggle_presentation_fullscreen() {
     if let Some(document) = crate::browser::document() {
         if document.fullscreen_element().is_some() {
@@ -251,8 +252,8 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
         map_ref! {
             let active = state.presentation.active.signal(),
             let playback = state.presentation.playback.signal(),
-            let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
-                timer_target(*active, playback.clock, resolve(&greetings, playback.cursor))
+            let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
+                timer_target(*active, playback.clock, resolve_numbers(&greetings, playback.cursor))
         }
         .dedupe()
         .map_future(|target| async move {
@@ -269,10 +270,10 @@ pub(crate) fn start_presentation_timer(state: &AppState) {
             if let Some(fired_cursor) = fired_cursor {
                 let current_cursor = current.presentation.playback.get().cursor;
                 let following = {
-                    let greetings = current.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                    let greetings = current.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
                     let resolved = resolve(&greetings, current_cursor);
                     if resolved == fired_cursor {
-                        next(&greetings, resolved)
+                        next_number(&greetings, resolved)
                     } else {
                         current_cursor
                     }
@@ -306,11 +307,11 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
     };
     state.presentation.playback.set(Playback { cursor, clock });
 }
-fn step_with(state: &AppState, step: fn(&[Greeting], Cursor) -> Cursor) {
+fn step_with(state: &AppState, step: fn(&[i16], Cursor) -> Cursor) {
     let cursor = state.presentation.playback.get().cursor;
     let target = {
-        let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
-        step(&greetings, resolve(&greetings, cursor))
+        let greetings = state.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+        step(&greetings, resolve_numbers(&greetings, cursor))
     };
     if target != cursor {
         set_presentation_cursor(state, target);
@@ -318,11 +319,11 @@ fn step_with(state: &AppState, step: fn(&[Greeting], Cursor) -> Cursor) {
 }
 
 pub(crate) fn step_prev(state: &AppState) {
-    step_with(state, prev);
+    step_with(state, prev_number);
 }
 
 pub(crate) fn step_next(state: &AppState) {
-    step_with(state, next);
+    step_with(state, next_number);
 }
 
 pub(crate) fn play_presentation_audio(state: AppState) {
@@ -385,7 +386,7 @@ pub(crate) fn start_presentation(state: AppState) {
     state.leaderboard.set(Vec::new());
     let first_cursor = {
         let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
-        first(&greetings)
+        first_number(&greetings)
     };
     let clock = if matches!(first_cursor, Cursor::Greeting(_)) {
         start(now(), SLIDE_MS)
