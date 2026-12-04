@@ -861,6 +861,7 @@ impl Status {
 }
 
 /// Определяет единственный актуальный статус участника с прежним приоритетом состояний.
+#[cfg(test)]
 pub(crate) fn status(participant: &Participant) -> Status {
     if participant.submitted {
         Status::Submitted
