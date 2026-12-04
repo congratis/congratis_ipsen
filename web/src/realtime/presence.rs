@@ -2,20 +2,78 @@
 
 use crate::prelude::*;
 use crate::state::AppState;
+use gloo_timers::callback::Timeout;
+use std::cell::Cell;
+
+const INITIAL_RECONNECT_DELAY_MS: u32 = 2_500;
+const MAX_RECONNECT_DELAY_MS: u32 = 60_000;
+
+fn next_presence_retry_delay(current: u32) -> u32 {
+    current.saturating_mul(2).min(MAX_RECONNECT_DELAY_MS)
+}
 
 pub(crate) struct PresenceConnection {
     pub(crate) socket: WebSocket,
     pub(crate) _message_handler: Closure<dyn FnMut(MessageEvent)>,
+    pub(crate) _open_handler: Closure<dyn FnMut(web_sys::Event)>,
     pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
 }
 
-pub(crate) fn disconnect_presence_events(state: &AppState) {
+fn disconnect_presence_socket(state: &AppState) {
     let Some(connection) = state.realtime.presence_connection.borrow_mut().take() else {
         return;
     };
     connection.socket.set_onmessage(None);
+    connection.socket.set_onopen(None);
     connection.socket.set_onclose(None);
     let _ = connection.socket.close();
+}
+
+pub(crate) fn disconnect_presence_events(state: &AppState) {
+    // Dropping Timeout cancels a pending retry instead of leaving a detached timer alive.
+    state.realtime.presence_reconnect_timeout.borrow_mut().take();
+    *state.realtime.presence_retry_delay_ms.borrow_mut() = INITIAL_RECONNECT_DELAY_MS;
+    disconnect_presence_socket(state);
+}
+
+fn schedule_presence_reconnect(state: AppState) {
+    if state.user.lock_ref().is_none()
+        || state.realtime.presence_reconnect_timeout.borrow().is_some()
+    {
+        return;
+    }
+
+    let delay = {
+        let mut next_delay = state.realtime.presence_retry_delay_ms.borrow_mut();
+        let delay = *next_delay;
+        *next_delay = next_presence_retry_delay(delay);
+        delay
+    };
+
+    let retry_state = state.clone();
+    let timeout = Timeout::new(delay, move || {
+        retry_state.realtime.presence_reconnect_timeout.borrow_mut().take();
+        if retry_state.user.lock_ref().is_some() {
+            connect_presence_events(retry_state);
+        }
+    });
+    *state.realtime.presence_reconnect_timeout.borrow_mut() = Some(timeout);
+}
+
+/// One lifetime-bound watcher owns the connection: logout/session reset cancels retries.
+pub(crate) fn watch_presence_events(state: AppState) {
+    spawn_local(state.user.signal_ref(|user| user.is_some()).dedupe().for_each(
+        move |authenticated| {
+            let state = state.clone();
+            async move {
+                if authenticated {
+                    connect_presence_events(state);
+                } else {
+                    disconnect_presence_events(&state);
+                }
+            }
+        },
+    ));
 }
 
 fn apply_presence_update(state: &AppState, message: PresenceMsg) {
@@ -72,6 +130,14 @@ mod tests {
     use super::PresenceMsg;
 
     #[test]
+    fn reconnect_delay_grows_exponentially_and_is_capped() {
+        assert_eq!(next_presence_retry_delay(INITIAL_RECONNECT_DELAY_MS), 5_000);
+        assert_eq!(next_presence_retry_delay(5_000), 10_000);
+        assert_eq!(next_presence_retry_delay(30_000), MAX_RECONNECT_DELAY_MS);
+        assert_eq!(next_presence_retry_delay(MAX_RECONNECT_DELAY_MS), MAX_RECONNECT_DELAY_MS);
+    }
+
+    #[test]
     fn presence_protocol_deserializes_both_message_variants() {
         let count: PresenceMsg =
             serde_json::from_str(r#"{"kind":"count","online_count":7}"#).unwrap();
@@ -111,19 +177,23 @@ mod tests {
 }
 
 pub(crate) fn connect_presence_events(state: AppState) {
-    disconnect_presence_events(&state);
+    disconnect_presence_socket(&state);
     let Some(window) = web_sys::window() else {
+        schedule_presence_reconnect(state);
         return;
     };
     let Ok(protocol) = window.location().protocol() else {
+        schedule_presence_reconnect(state);
         return;
     };
     let Ok(host) = window.location().host() else {
+        schedule_presence_reconnect(state);
         return;
     };
     let scheme = if protocol == "https:" { "wss:" } else { "ws:" };
     let url = format!("{scheme}//{host}/api/presence");
     let Ok(socket) = WebSocket::new(&url) else {
+        schedule_presence_reconnect(state);
         return;
     };
 
@@ -141,21 +211,21 @@ pub(crate) fn connect_presence_events(state: AppState) {
     });
     socket.set_onmessage(Some(message_handler.as_ref().unchecked_ref()));
 
+    let open_state = state.clone();
+    let open_handler = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+        *open_state.realtime.presence_retry_delay_ms.borrow_mut() = INITIAL_RECONNECT_DELAY_MS;
+    });
+    socket.set_onopen(Some(open_handler.as_ref().unchecked_ref()));
+
     let close_state = state.clone();
     let close_handler = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-        let retry_state = close_state.clone();
-        let callback = Closure::once_into_js(move || connect_presence_events(retry_state));
-        if let Some(window) = web_sys::window() {
-            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-                callback.unchecked_ref(),
-                2500,
-            );
-        }
+        schedule_presence_reconnect(close_state.clone());
     });
     socket.set_onclose(Some(close_handler.as_ref().unchecked_ref()));
     *state.realtime.presence_connection.borrow_mut() = Some(PresenceConnection {
         socket,
         _message_handler: message_handler,
+        _open_handler: open_handler,
         _close_handler: close_handler,
     });
 }

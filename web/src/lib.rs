@@ -25,6 +25,7 @@ use crate::app::{render, watch_routes};
 use crate::dialog::install_dialog_keyboard_handler;
 use crate::prelude::*;
 use crate::session::restore_session;
+use crate::realtime::presence::watch_presence_events;
 use crate::state::AppState;
 use crate::util::set_note;
 
@@ -34,6 +35,7 @@ pub fn main() {
     styles::install();
     let state = AppState::new();
     install_dialog_keyboard_handler(state.clone());
+    watch_presence_events(state.clone());
     watch_routes(state.clone());
 
     let app = render(state.clone());

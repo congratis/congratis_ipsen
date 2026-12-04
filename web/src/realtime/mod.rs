@@ -5,6 +5,7 @@ pub(crate) mod sse;
 
 use crate::prelude::Mutable;
 use std::cell::RefCell;
+use gloo_timers::callback::Timeout;
 use std::rc::Rc;
 
 /// Состояние соединений и ограничителей активности, изолированное от доменного AppState.
@@ -12,6 +13,8 @@ use std::rc::Rc;
 pub(crate) struct RealtimeState {
     pub(crate) sse_connection: Rc<RefCell<Option<sse::Subscription>>>,
     pub(crate) presence_connection: Rc<RefCell<Option<presence::PresenceConnection>>>,
+    pub(crate) presence_reconnect_timeout: Rc<RefCell<Option<Timeout>>>,
+    pub(crate) presence_retry_delay_ms: Rc<RefCell<u32>>,
     pub(crate) online_count: Mutable<usize>,
     pub(crate) presence_activity_at: Rc<RefCell<f64>>,
 }
@@ -26,6 +29,8 @@ impl RealtimeState {
         Self {
             sse_connection: Rc::new(RefCell::new(None)),
             presence_connection: Rc::new(RefCell::new(None)),
+            presence_reconnect_timeout: Rc::new(RefCell::new(None)),
+            presence_retry_delay_ms: Rc::new(RefCell::new(2_500)),
             online_count: Mutable::new(0),
             presence_activity_at: Rc::new(RefCell::new(0.0)),
         }

@@ -7,7 +7,7 @@ use crate::data::{
 };
 use crate::draft::restore_draft;
 use crate::prelude::*;
-use crate::realtime::presence::{connect_presence_events, disconnect_presence_events};
+use crate::realtime::presence::disconnect_presence_events;
 use crate::realtime::sse::connect_events;
 use crate::state::AppState;
 use crate::util::{set_note, trace};
@@ -92,9 +92,8 @@ pub(crate) async fn load_session_data(state: AppState, user: &User) {
         load_campaigns(state.clone()).await;
         trace("data: campaigns loaded");
     }
-    connect_events(state.clone(), user.role.is_admin());
-    connect_presence_events(state);
-    trace("data: SSE and presence WebSockets connected");
+    connect_events(state, user.role.is_admin());
+    trace("data: SSE connected");
 }
 
 async fn exchange_invitation(token: String) -> Result<User, ApiError> {
