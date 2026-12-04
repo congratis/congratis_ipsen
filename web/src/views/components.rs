@@ -223,7 +223,7 @@ pub(crate) fn field(
         html!("label", { .class(styles::form_field_label()).text(label).child(html!("textarea", {
             .class(styles::form_field_input())
             .attr("rows", "4").attr("maxlength", "500").attr("placeholder", placeholder)
-            .prop("value", &value.get_cloned())
+            .prop_signal("value", value.signal_cloned())
             .event(clone!(value, draft_state, draft_subject_id => move |event: events::Input| {
                 if let Some(target) = event.target() {
                     if let Ok(input) = target.dyn_into::<HtmlTextAreaElement>() {
