@@ -450,51 +450,58 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             .map(|campaign| campaign.phase.get())
     };
     if selected_phase.or(listed_phase) == Some(CampaignPhase::Voting) {
-        // The backend deliberately rejects roster access during anonymous voting.
-        // Clear any previous phase snapshot and avoid generating an expected 409.
-        state.admin.campaign_participants.set(Remote::Ready {
-            data: Vec::new(),
+        state.admin.campaign_participants.lock_mut().clear();
+        state.admin.campaign_participants_status.set(Remote::Ready {
+            data: (),
             stale_error: None,
         });
         return;
     }
-    if state
-        .admin
-        .campaign_participants
-        .lock_ref()
-        .data()
-        .is_none()
-    {
-        state.admin.campaign_participants.set(Remote::Loading);
+    if state.admin.campaign_participants_status.lock_ref().data().is_none() {
+        state.admin.campaign_participants_status.set(Remote::Loading);
     }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
-    let result = get_json::<Vec<Participant>>(&path).await;
-    let Some(items) = report_remote(
-        &state,
-        &state.admin.campaign_participants,
-        "Не удалось обновить участников кампании",
-        result,
-    ) else {
-        return;
+    let fetched = match get_json::<Vec<Participant>>(&path).await {
+        Ok(items) => items,
+        Err(error) => {
+            let previous = std::mem::take(&mut *state.admin.campaign_participants_status.lock_mut());
+            state
+                .admin
+                .campaign_participants_status
+                .set(previous.with_error(error.to_string()));
+            set_note(
+                &state,
+                format!("Не удалось обновить участников кампании: {error}. {STALE_DATA_NOTE}."),
+            );
+            return;
+        }
     };
-    let previous = state
-        .admin
-        .campaign_participants
-        .lock_ref()
-        .data()
-        .cloned()
-        .unwrap_or_default();
-    let items = carry_over(
-        items,
-        &previous,
-        |item| item.ornament_number,
-        |item, old| {
-            item.online = old.online;
-            item.filling = old.filling;
-        },
-    );
-    state.admin.campaign_participants.set(Remote::Ready {
-        data: items,
+
+    // Preserve live presence from the current keyed rows; the roster response can lag SSE.
+    let mut current = state.admin.campaign_participants.lock_mut();
+    for (target_index, item) in fetched.iter().enumerate() {
+        if let Some(existing_index) = (target_index..current.len())
+            .find(|&index| current[index].ornament_number == item.ornament_number)
+        {
+            if existing_index != target_index {
+                current.move_from_to(existing_index, target_index);
+            }
+            let row = &current[target_index];
+            let online = row.online.get();
+            let filling = row.filling.get();
+            row.update_from(item);
+            row.online.set_neq(online);
+            row.filling.set_neq(filling);
+        } else {
+            current.insert_cloned(target_index, ParticipantItemState::new(item));
+        }
+    }
+    while current.len() > fetched.len() {
+        current.pop();
+    }
+    drop(current);
+    state.admin.campaign_participants_status.set(Remote::Ready {
+        data: (),
         stale_error: None,
     });
 }
