@@ -73,7 +73,8 @@ impl CampaignItemState {
         self.created_at.set_neq(item.created_at);
         self.participant_count.set_neq(item.participant_count);
         self.submitted_count.set_neq(item.submitted_count);
-        self.online_count.set_neq(item.online_count);
+        // Online presence is owned by AdminPresence and must not be overwritten
+        // by a potentially stale campaign snapshot.
     }
 
     pub(crate) fn to_api(&self) -> CampaignAdminItem {
