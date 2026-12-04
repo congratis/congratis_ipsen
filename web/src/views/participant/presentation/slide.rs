@@ -81,7 +81,7 @@ fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SlideKind {
+pub(super) enum SlideKind {
     Greeting(i16),
     Empty,
     Finale,
