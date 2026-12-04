@@ -9,6 +9,7 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::run;
+use futures_signals::signal_map::SignalMapExt;
 use crate::views::components::{admin_field, modal, FieldAttrs, ModalCfg};
 
 fn step_button(value: &Mutable<i16>, delta: i16, min: i16, max: i16, label: &str) -> Dom {
@@ -308,6 +309,17 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
     let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     let campaign_id = campaign.id.clone();
     let campaign_for_manage = campaign.clone();
+    let initial_online_count = campaign.online_count;
+    let participant_count = campaign.participant_count;
+    let submitted_count = campaign.submitted_count;
+    let campaign_online_count = state
+        .admin
+        .presence
+        .campaign_online
+        .signal_map()
+        .key_cloned(campaign.id.clone())
+        .map(move |count| count.unwrap_or(initial_online_count))
+        .dedupe();
     let progress = campaign
         .submitted_count
         .saturating_mul(100)
@@ -331,7 +343,12 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             }))
             .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))
         }))
-        .child(html!("small", {.class(styles::adm_item_note()).text(&format!("Участников: {} · Онлайн: {} · Поздравлений: {}", campaign.participant_count, campaign.online_count, campaign.submitted_count))}))
+        .child(html!("small", {
+            .class(styles::adm_item_note())
+            .text_signal(campaign_online_count.map(move |online| {
+                format!("Участников: {participant_count} · Онлайн: {online} · Поздравлений: {submitted_count}")
+            }))
+        }))
         .child(html!("div", {
             .class(styles::adm_progress_track())
             .attr("role", "progressbar")
