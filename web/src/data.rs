@@ -315,12 +315,8 @@ pub(crate) fn reconcile_campaigns(
     fetched: Vec<CampaignAdminItem>,
     selected: Option<&CampaignAdminItem>,
 ) -> Reconciled {
-    let items = carry_over(
-        fetched,
-        previous,
-        |item| item.id.clone(),
-        |item, old| item.online_count = old.online_count,
-    );
+    // Realtime online counts live in AdminPresence, not in this server snapshot.
+    let items = fetched;
     let selected = selected.map(|current| {
         items
             .iter()
@@ -714,11 +710,11 @@ mod reducer_tests {
     }
 
     #[test]
-    fn reconcile_campaigns_preserves_realtime_counts_and_reports_no_change() {
+    fn reconcile_campaigns_uses_fresh_server_counts_and_reports_no_change() {
         let previous = vec![campaign("a", "Alpha", 4)];
         let result = reconcile_campaigns(&previous, vec![campaign("a", "Alpha", 0)], None);
 
-        assert_eq!(result.items, previous);
+        assert_eq!(result.items, vec![campaign("a", "Alpha", 0)]);
         assert_eq!(result.selected, None);
         assert!(!result.changed);
     }
@@ -734,7 +730,7 @@ mod reducer_tests {
         );
 
         assert_eq!(result.selected, Some(result.items[0].clone()));
-        assert_eq!(result.items[0].online_count, 1);
+        assert_eq!(result.items[0].online_count, 3);
         assert!(result.changed);
     }
 
