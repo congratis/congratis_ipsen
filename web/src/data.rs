@@ -4,7 +4,7 @@ use crate::api::{get_json, post_json, ApiError};
 use crate::avatars::preload_avatar_images;
 use crate::models::{
     CampaignAdminItem, CampaignItemState, CampaignSummary, LikeResponse, Participant,
-    ParticipantItemState,
+    ParticipantItemState, GreetingItemState,
 };
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
@@ -115,11 +115,11 @@ where
         .collect()
 }
 
-fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&mut Greeting)) {
+fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&GreetingItemState)) {
     if let Some(greeting) = state
         .greetings
-        .lock_mut()
-        .iter_mut()
+        .lock_ref()
+        .iter()
         .find(|greeting| greeting.ornament_number == number)
     {
         update(greeting);
@@ -132,7 +132,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         .lock_ref()
         .iter()
         .find(|greeting| greeting.ornament_number == ornament_number)
-        .cloned();
+        .map(GreetingItemState::to_api);
     let Some(previous) = previous else {
         return;
     };
@@ -143,8 +143,10 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     }
 
     let csrf = state.csrf();
+    let optimistic = toggled(&previous);
     update_greeting(&state, ornament_number, |greeting| {
-        *greeting = toggled(&previous);
+        greeting.like_count.set(optimistic.like_count);
+        greeting.liked_by_me.set(optimistic.liked_by_me);
     });
 
     let result = post_json::<LikeResponse>(
@@ -157,16 +159,16 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         Some(response) => {
             state.pending_likes.lock_mut().remove(&ornament_number);
             update_greeting(&state, ornament_number, |greeting| {
-                greeting.like_count = response.like_count;
-                greeting.liked_by_me = response.liked;
+                greeting.like_count.set(response.like_count);
+                greeting.liked_by_me.set(response.liked);
             });
         }
         None => {
             state.pending_likes.lock_mut().remove(&ornament_number);
             // Restore the exact pre-request snapshot, not an inversion of current state.
             update_greeting(&state, ornament_number, |greeting| {
-                greeting.like_count = previous.like_count;
-                greeting.liked_by_me = previous.liked_by_me;
+                greeting.like_count.set(previous.like_count);
+                greeting.liked_by_me.set(previous.liked_by_me);
             });
         }
     }
@@ -204,6 +206,10 @@ pub(crate) async fn load_activity(state: AppState) {
 }
 
 pub(crate) async fn load_greetings(state: AppState) {
+    let first_load = state.greetings.lock_ref().is_empty();
+    if first_load {
+        state.greetings_status.set(Remote::Loading);
+    }
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
     if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
     {
@@ -269,12 +275,37 @@ pub(crate) async fn load_greetings(state: AppState) {
         };
         // Preserve committed SSE updates that may arrive while this snapshot is in flight,
         // while letting the fetched snapshot win for duplicate ornament numbers.
-        let items = merge_phase_greetings(items, state.greetings.get_cloned(), same_phase);
+        let live = state.greetings.lock_ref().iter().map(GreetingItemState::to_api).collect();
+        let items = merge_phase_greetings(items, live, same_phase);
         // Campaign summary is authoritative for the total. In writing, the greeting
         // projection intentionally contains only this participant's own greeting.
         // Start image requests before the participant opens a filled ornament.
         preload_avatar_images(&items);
-        state.greetings.set(items);
+
+        // Reconcile by immutable greeting id: retain each item's Mutable handles and
+        // emit only insert/move/remove diffs for the collection itself.
+        {
+            let mut current = state.greetings.lock_mut();
+            for (target_index, item) in items.iter().enumerate() {
+                if let Some(existing_index) = (target_index..current.len())
+                    .find(|&index| current[index].id == item.id)
+                {
+                    if existing_index != target_index {
+                        current.move_from_to(existing_index, target_index);
+                    }
+                    current[target_index].update_from(item);
+                } else {
+                    current.insert_cloned(target_index, GreetingItemState::new(item));
+                }
+            }
+            while current.len() > items.len() {
+                current.pop();
+            }
+        }
+        state.greetings_status.set(Remote::Ready {
+            data: (),
+            stale_error: None,
+        });
         if is_presentation {
             refresh_leaderboard(state.clone()).await;
         }
