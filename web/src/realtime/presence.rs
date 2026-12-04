@@ -117,8 +117,8 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
                     .insert_cloned(campaign_id.clone(), online_count);
             }
 
-            // Participant status is still part of the selected roster snapshot.
-            // Avoid lock_mut() (and its notification) unless a matching row changes.
+            // Update only the matching participant's live signals; keep the row object
+            // and its DOM node stable across realtime presence messages.
             let selected_matches = state
                 .admin
                 .selected_campaign
@@ -126,31 +126,15 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
                 .as_ref()
                 .is_some_and(|campaign| campaign.id == campaign_id);
             if selected_matches {
-                let participant_changed = state
+                if let Some(participant) = state
                     .admin
                     .campaign_participants
                     .lock_ref()
-                    .data()
-                    .is_some_and(|items| {
-                        items.iter().any(|item| {
-                            item.ornament_number == ornament_number
-                                && (item.online != online || item.filling != filling)
-                        })
-                    });
-                if participant_changed {
-                    state
-                        .admin
-                        .campaign_participants
-                        .lock_mut()
-                        .update(|items| {
-                            if let Some(item) = items
-                                .iter_mut()
-                                .find(|item| item.ornament_number == ornament_number)
-                            {
-                                item.online = online;
-                                item.filling = filling;
-                            }
-                        });
+                    .iter()
+                    .find(|item| item.ornament_number == ornament_number)
+                {
+                    participant.online.set_neq(online);
+                    participant.filling.set_neq(filling);
                 }
             }
         }
