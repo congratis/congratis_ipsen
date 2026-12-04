@@ -518,7 +518,6 @@ fn line_icon(paths: &[&'static str], size: u32) -> Dom {
 }
 
 
-
 #[cfg(test)]
 mod tests {
     use super::csv_cell;
@@ -542,6 +541,9 @@ mod tests {
     #[test]
     fn ordinary_csv_cells_are_not_modified() {
         assert_eq!(csv_cell("Participant One"), "Participant One");
-        assert_eq!(csv_cell("https://example.test/invite"), "https://example.test/invite");
+        assert_eq!(
+            csv_cell("https://example.test/invite"),
+            "https://example.test/invite"
+        );
     }
 }
