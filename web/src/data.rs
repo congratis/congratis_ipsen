@@ -361,12 +361,18 @@ pub(crate) async fn load_campaigns(state: AppState) {
     };
     // Seed each campaign's keyed counter from the first server snapshot only.
     // Once realtime data exists, refreshes must not overwrite it with an older snapshot.
-    {
+    let missing_presence = {
+        let presence = state.admin.presence.campaign_online.lock_ref();
+        fetched
+            .iter()
+            .filter(|campaign| !presence.contains_key(&campaign.id))
+            .map(|campaign| (campaign.id.clone(), campaign.online_count))
+            .collect::<Vec<_>>()
+    };
+    if !missing_presence.is_empty() {
         let mut presence = state.admin.presence.campaign_online.lock_mut();
-        for campaign in &fetched {
-            if !presence.contains_key(&campaign.id) {
-                presence.insert_cloned(campaign.id.clone(), campaign.online_count);
-            }
+        for (campaign_id, online_count) in missing_presence {
+            presence.insert_cloned(campaign_id, online_count);
         }
     }
     let previous = state.admin.campaigns.lock_ref().data().cloned();
