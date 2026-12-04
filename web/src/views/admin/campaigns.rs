@@ -451,7 +451,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                             .text("Создать первую кампанию")
                             .event(clone!(state => move |event: events::Click| {
                                 remember_dialog_trigger(&state, &event);
-                                open_dialog("admin-create-campaign-dialog");
+                                open_admin_dialog(&state, "admin-create-campaign-dialog");
                             }))
                         }))
                     })),
