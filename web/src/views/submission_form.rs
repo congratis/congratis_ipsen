@@ -34,8 +34,8 @@ pub(crate) fn show_form(state: AppState) {
     state.active_dialog.set(Some(ActiveDialog::Submission));
 }
 
-/// Диалог формы как реактивный потомок: Dominator создаёт узел при `open == true`
-/// и при `false` (в том числе при выходе из сессии) удаляет его вместе со слушателями.
+/// Диалог формы как реактивный потомок: Dominator создаёт узел только для активного
+/// состояния Submission и удаляет его вместе со слушателями при смене состояния.
 pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
     state
