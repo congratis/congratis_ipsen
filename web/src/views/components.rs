@@ -1,6 +1,7 @@
 //! Переиспользуемые UI-компоненты.
 
 use crate::draft::persist_draft;
+use crate::dialog::{mount_modal, DialogClose};
 use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
 use crate::state::{AppState, Remote};
@@ -297,16 +298,17 @@ pub(crate) struct ModalCfg<'a> {
 
 /// Общая оболочка диалога. Содержимое и его DOM остаются ответственностью вызывающего view.
 pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) -> Dom {
-    let on_close = cfg.on_close;
+    let on_close = cfg.on_close.map(Rc::from);
+    let button_close = on_close.clone();
     let close_button = cfg.close_label.map(|label| {
         html!("button", {
             .class(styles::close())
             .attr("type", "button")
             .attr("aria-label", label)
             .text("×")
-            .apply_if(on_close.is_some(), |button| {
+            .apply_if(button_close.is_some(), |button| {
                 button.event(move |_: events::Click| {
-                    if let Some(handler) = &on_close {
+                    if let Some(handler) = &button_close {
                         handler();
                     }
                 })
@@ -316,6 +318,12 @@ pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) ->
     html!("dialog", {
         .class(styles::overlay())
         .attr("id", cfg.id)
+        .after_inserted(mount_modal)
+        .event(move |_: DialogClose| {
+            if let Some(handler) = &on_close {
+                handler();
+            }
+        })
         .attr("aria-modal", "true")
         .attr("aria-labelledby", cfg.title_id)
         .apply_if(cfg.block_escape, |builder| {
