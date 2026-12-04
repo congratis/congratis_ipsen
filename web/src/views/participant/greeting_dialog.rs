@@ -152,7 +152,7 @@ fn dialog_body(state: &AppState) -> Dom {
 }
 
 fn navigate_greeting(state: &AppState, next: bool) {
-    let selected = match state.active_dialog.get() {
+    let selected = match state.active_dialog.get_cloned() {
         Some(ActiveDialog::Greeting(number)) => Some(number),
         _ => None,
     };
