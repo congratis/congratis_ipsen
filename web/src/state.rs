@@ -1,7 +1,7 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{
-    CampaignAdminItem, CampaignItemState, CampaignLinks, InvitationLink, LeaderboardEntry, ParticipantItemState,
+    CampaignAdminItem, CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink, LeaderboardEntry, ParticipantItemState,
 };
 use crate::prelude::*;
 use crate::presentation::{resolve, Clock, Cursor, Playback};
@@ -47,7 +47,7 @@ impl PresentationState {
     /// Орнамент подсвечивается только во время активной презентации.
     pub(crate) fn ornament_signal(
         &self,
-        greetings: &Mutable<Vec<Greeting>>,
+        greetings: &MutableVec<GreetingItemState>,
     ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
         let active = self.active.clone();
         let playback = self.playback.clone();
@@ -55,8 +55,8 @@ impl PresentationState {
         map_ref! {
             let active = active.signal(),
             let playback = playback.signal(),
-            let greetings = greetings.signal_cloned() =>
-                current_ornament(*active, playback.cursor, greetings)
+            let greetings = greetings.signal_vec_cloned().to_signal_cloned() =>
+                current_ornament(*active, playback.cursor, greetings.into_iter().map(|item| item.to_api()).collect::<Vec<_>>())
         }
         .dedupe()
     }
@@ -296,7 +296,8 @@ pub(crate) struct AppState {
     pub(crate) user: Mutable<Option<User>>,
     pub(crate) auth_ready: Mutable<bool>,
     pub(crate) exchanging: Mutable<bool>,
-    pub(crate) greetings: Mutable<Vec<Greeting>>,
+    pub(crate) greetings: MutableVec<GreetingItemState>,
+    pub(crate) greetings_status: Mutable<Remote<()>>,
     /// Safe author-only activity snapshot, independent of the current greeting phase.
     pub(crate) activity: Mutable<Vec<GreetingActivity>>,
     /// Authoritative phase-specific API projection; kept typed until a phase view consumes it.
@@ -325,7 +326,8 @@ impl AppState {
             user: Mutable::new(None),
             auth_ready: Mutable::new(false),
             exchanging: Mutable::new(false),
-            greetings: Mutable::new(Vec::new()),
+            greetings: MutableVec::new(),
+            greetings_status: Mutable::new(Remote::Loading),
             activity: Mutable::new(Vec::new()),
             greetings_projection: Mutable::new(None),
             pending_likes: Mutable::new(HashSet::new()),
