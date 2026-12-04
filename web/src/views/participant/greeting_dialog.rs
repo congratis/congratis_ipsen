@@ -2,6 +2,7 @@
 
 use crate::dialog::restore_dialog_focus;
 use crate::icons::{icon, Icon};
+use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -10,13 +11,13 @@ use futures_signals::signal::Signal;
 
 #[derive(Clone)]
 struct DialogView {
-    greeting: Greeting,
-    previous: Option<Greeting>,
-    next: Option<Greeting>,
+    greeting: GreetingItemState,
+    previous: Option<GreetingItemState>,
+    next: Option<GreetingItemState>,
     counter: String,
 }
 
-fn dialog_view(greetings: &[Greeting], selected: Option<i16>) -> Option<DialogView> {
+fn dialog_view(greetings: &[GreetingItemState], selected: Option<i16>) -> Option<DialogView> {
     let number = selected?;
     let index = greetings
         .iter()
@@ -34,7 +35,7 @@ fn dialog_view_signal(state: &AppState) -> impl Signal<Item = Option<DialogView>
     let greetings = state.greetings.clone();
     map_ref! {
         let selected = selected.signal_ref(|value| value.as_ref().map(|item| item.ornament_number)),
-        let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
+        let greetings = greetings.signal_vec_cloned().to_signal_cloned() =>
             dialog_view(&greetings, *selected)
     }
 }
@@ -80,27 +81,29 @@ fn dialog_body(state: &AppState) -> Dom {
         }))
         .child(html!("div", {.class(styles::kicker()).text("CHRISTMAS WISH")}))
         .child_signal(dialog_view_signal(state).map(|view| {
-            view.map(|view| avatar_dom(
-                &view.greeting.surname,
-                &view.greeting.first_name,
-                view.greeting.avatar_url,
-            ))
-        }))
+            view.map(|view| {
+                map_ref! {
+                    let surname = view.greeting.surname.signal_cloned(),
+                    let first_name = view.greeting.first_name.signal_cloned(),
+                    let avatar = view.greeting.avatar_url.signal_cloned() =>
+                        avatar_dom(&surname, &first_name, avatar.clone())
+                }.to_signal_cloned()
+            })
+        }).flatten())
         .child(html!("h2", {
             .class(styles::dialog_title())
             .attr("id", "greeting-title")
             .attr("tabindex", "-1")
             .attr("autofocus", "")
             .text_signal(dialog_view_signal(state).map(|view| {
-                view.map(|view| format!("С теплом, {}", view.greeting.display_name))
-                    .unwrap_or_default()
-            }))
+                view.map(|view| view.greeting.display_name.signal_cloned().map(|name| format!("С теплом, {name}")))
+            }).flatten().map(|name| name.unwrap_or_default()))
         }))
         .child(html!("p", {
             .class(styles::greeting_message())
             .text_signal(dialog_view_signal(state).map(|view| {
-                view.map(|view| view.greeting.message).unwrap_or_default()
-            }))
+                view.map(|view| view.greeting.message.signal_cloned())
+            }).flatten().map(|message| message.unwrap_or_default()))
         }))
         .child(html!("div", {
             .class(styles::greeting_navigation())
@@ -148,7 +151,7 @@ fn navigate_greeting(state: &AppState, next: bool) {
         .lock_ref()
         .as_ref()
         .map(|greeting| greeting.ornament_number);
-    let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
+    let greetings = state.greetings.lock_ref();
     let Some(index) = selected.and_then(|number| {
         greetings.iter().position(|item| item.ornament_number == number)
     }) else {
@@ -160,7 +163,7 @@ fn navigate_greeting(state: &AppState, next: bool) {
         index.checked_sub(1).and_then(|previous| greetings.get(previous))
     };
     if let Some(greeting) = target {
-        state.selected.set(Some(greeting.clone()));
+        state.selected.set(Some(greeting.to_api()));
     }
 }
 
