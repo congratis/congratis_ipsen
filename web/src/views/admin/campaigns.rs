@@ -4,7 +4,7 @@ use crate::api::admin as admin_api;
 use crate::browser::invite_url;
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{close_dialog, open_dialog, remember_dialog_trigger};
-use crate::models::{CampaignAdminItem, CampaignStats, InvitationLink};
+use crate::models::{CampaignAdminItem, CampaignItemState, CampaignStats, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -306,27 +306,26 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
     })
 }
 
-fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
+fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
     let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     let campaign_id = campaign.id.clone();
     let campaign_for_manage = campaign.clone();
-    let initial_online_count = campaign.online_count;
-    let participant_count = campaign.participant_count;
-    let submitted_count = campaign.submitted_count;
-    let campaign_online_count = state
-        .admin
-        .presence
-        .campaign_online
-        .signal_map()
-        .key_cloned(campaign.id.clone())
-        .map(move |count| count.unwrap_or(initial_online_count))
-        .dedupe();
-    let progress = campaign
-        .submitted_count
-        .saturating_mul(100)
-        .checked_div(campaign.participant_count)
-        .unwrap_or(0)
-        .min(100);
+    let campaign_online_count = map_ref! {
+        let presence = state.admin.presence.campaign_online.signal_map().key_cloned(campaign.id.clone()),
+        let initial = campaign.online_count.signal() =>
+            presence.unwrap_or(*initial)
+    };
+    let summary = map_ref! {
+        let online = campaign_online_count,
+        let participants = campaign.participant_count.signal(),
+        let submitted = campaign.submitted_count.signal() =>
+            format!("Участников: {participants} · Онлайн: {online} · Поздравлений: {submitted}")
+    };
+    let progress = map_ref! {
+        let submitted = campaign.submitted_count.signal(),
+        let participants = campaign.participant_count.signal() =>
+            submitted.saturating_mul(100).checked_div(participants).unwrap_or(0).min(100)
+    };
     html!("article", {
         .class(styles::adm_item())
         .class_signal(styles::adm_item_selected(), state.admin.selected_campaign.signal_ref(move |selected| selected.as_ref().is_some_and(|item| item.id == campaign_id)))
@@ -336,19 +335,19 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             .style("align-items", "center")
             .style("justify-content", "space-between")
             .style("gap", "8px")
-            .child(html!("strong", {.class(styles::adm_item_name()).text(&campaign.name)}))
+            .child(html!("strong", {
+                .class(styles::adm_item_name())
+                .text_signal(campaign.name.signal_cloned())
+            }))
             .child(html!("span", {
                 .class(styles::adm_system_badge())
-                .attr("data-phase", campaign.phase.as_str())
-                .text(campaign.phase.label())
+                .text_signal(campaign.phase.signal().map(|phase| phase.label()))
             }))
             .apply_if(protected, |b| b.child(html!("span", {.class(styles::adm_system_badge()).text("Системная")})))
         }))
         .child(html!("small", {
             .class(styles::adm_item_note())
-            .text_signal(campaign_online_count.map(move |online| {
-                format!("Участников: {participant_count} · Онлайн: {online} · Поздравлений: {submitted_count}")
-            }))
+            .text_signal(summary)
         }))
         .child(html!("div", {
             .class(styles::adm_progress_track())
@@ -356,13 +355,15 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             .attr("aria-label", "Заполнение кампании")
             .attr("aria-valuemin", "0")
             .attr("aria-valuemax", "100")
-            .attr("aria-valuenow", &progress.to_string())
             .child(html!("span", {
                 .class(styles::adm_progress_fill())
-                .style("width", &format!("{progress}%"))
+                .style_signal("width", progress.clone().map(|value| format!("{value}%")))
             }))
         }))
-        .child(html!("small", {.class(styles::adm_item_note()).text(&format!("Заполнено {progress}%"))}))
+        .child(html!("small", {
+            .class(styles::adm_item_note())
+            .text_signal(progress.map(|value| format!("Заполнено {value}%")))
+        }))
         .child(html!("small", {.class(styles::adm_item_note()).text(if protected { "Системная кампания — удаление запрещено" } else { "Кампания доступна для управления" })}))
         .child(html!("button", {
             .class(styles::adm_item_button())
@@ -370,7 +371,7 @@ fn campaign_card(state: AppState, campaign: CampaignAdminItem) -> Dom {
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 state.admin.campaign_participants.set(crate::state::Remote::Loading);
-                state.admin.selected_campaign.set(Some(campaign_for_manage.clone()));
+                state.admin.selected_campaign.set(Some(campaign_for_manage.to_api()));
                 state.admin.campaign_invite_count.set("5".into());
                 state.admin.participant_filter.set(crate::state::ParticipantFilter::All);
                 focus_campaign_heading();
@@ -391,10 +392,11 @@ fn focus_campaign_heading() {
 pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
     let notice_hidden = Mutable::new(false);
     let notice_state = state.clone();
+    let query_for_rows = search.clone();
     html!("section", {
         .class(styles::adm_campaign_list())
         .child(html!("h2", {.class(styles::adm_list_title()).text("Кампании")}))
-        .child_signal(state.admin.campaigns.signal_cloned().map(clone!(notice_hidden, notice_state => move |remote| {
+        .child_signal(state.admin.campaigns_status.signal_cloned().map(clone!(notice_hidden, notice_state => move |remote| {
             crate::views::admin::feedback::remote_notice(
                 &remote,
                 "Не удалось загрузить кампании",
@@ -420,41 +422,47 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
                 }
             }))
         }))
-        .child_signal(map_ref! {
-            let remote = state.admin.campaigns.signal_cloned(),
-            let query = search.signal_cloned() => (remote.clone(), query.clone())
-        }.map(clone!(state => move |(remote, query)| {
-            Some(match remote {
-                crate::state::Remote::Loading => html!("p", {.class(styles::muted()).text("Загружаем кампании…")}),
-                crate::state::Remote::Failed(_) => crate::views::admin::feedback::empty_state(
-                    "Не удалось загрузить кампании",
-                    "Повторите загрузку с помощью кнопки выше.",
-                ),
-                crate::state::Remote::Ready { data: items, .. } if items.is_empty() => html!("section", {
-                    .class(styles::adm_empty_state())
-                    .child(html!("strong", {.text("Пока нет кампаний")}))
-                    .child(html!("p", {.text("Создай новую кампанию, чтобы выпустить персональные приглашения.")}))
-                    .child(html!("button", {
-                        .class(styles::primary())
-                        .attr("type", "button")
-                        .text("Создать первую кампанию")
-                        .event(clone!(state => move |event: events::Click| {
-                            remember_dialog_trigger(&state, &event);
-                            open_dialog("admin-create-campaign-dialog");
+        .child_signal(state.admin.campaigns_status.signal_cloned().map(clone!(state => move |remote| {
+            match remote {
+                crate::state::Remote::Loading if state.admin.campaigns.lock_ref().is_empty() =>
+                    Some(html!("p", {.class(styles::muted()).text("Загружаем кампании…")})),
+                crate::state::Remote::Failed(_) if state.admin.campaigns.lock_ref().is_empty() =>
+                    Some(crate::views::admin::feedback::empty_state(
+                        "Не удалось загрузить кампании",
+                        "Повторите загрузку с помощью кнопки выше.",
+                    )),
+                crate::state::Remote::Ready { .. } if state.admin.campaigns.lock_ref().is_empty() =>
+                    Some(html!("section", {
+                        .class(styles::adm_empty_state())
+                        .child(html!("strong", {.text("Пока нет кампаний")}))
+                        .child(html!("p", {.text("Создай новую кампанию, чтобы выпустить персональные приглашения.")}))
+                        .child(html!("button", {
+                            .class(styles::primary())
+                            .attr("type", "button")
+                            .text("Создать первую кампанию")
+                            .event(clone!(state => move |event: events::Click| {
+                                remember_dialog_trigger(&state, &event);
+                                open_dialog("admin-create-campaign-dialog");
+                            }))
                         }))
-                    }))
-                }),
-                crate::state::Remote::Ready { data: items, .. } => {
-                    let filtered = filter_campaigns(&items, &query);
-                    if filtered.is_empty() {
-                        crate::views::admin::feedback::empty_state("Ничего не найдено", "Измени поисковый запрос или очисти поле поиска.")
-                    } else {
-                        let cards = filtered.into_iter().map(|campaign| campaign_card(state.clone(), campaign)).collect::<Vec<_>>();
-                        html!("div", {.class(styles::adm_campaign_grid()).children(cards)})
-                    }
-                }
-            })
+                    })),
+                _ => None,
+            }
         })))
+        .child(html!("div", {
+            .class(styles::adm_campaign_grid())
+            .children_signal_vec(
+                state.admin.campaigns.signal_vec_cloned()
+                    .filter_signal_cloned(clone!(query_for_rows => move |campaign| {
+                        let name = campaign.name.clone();
+                        query_for_rows.signal_cloned().map(move |query| {
+                            let query = query.trim().to_lowercase();
+                            query.is_empty() || name.get_cloned().to_lowercase().contains(&query)
+                        })
+                    }))
+                    .map(clone!(state => move |campaign| campaign_card(state.clone(), campaign)))
+            )
+        }))
     })
 }
 
