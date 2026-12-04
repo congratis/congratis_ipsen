@@ -234,20 +234,26 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                     .style("gap", "6px")
                     .style("text-align", "left")
                     .child(html!("li", {
-                        .text_signal(state.admin.campaign_participants.signal_ref(move |remote| {
-                            let count = remote.data().map(|items| CampaignStats::from(items.as_slice()).greetings).unwrap_or(submitted_count);
+                        .text_signal(state.admin.campaign_participants_status.signal_ref(move |_| {
+                            let rows = state.admin.campaign_participants.lock_ref();
+                            let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                            let count = if items.is_empty() { submitted_count } else { CampaignStats::from(items.as_slice()).greetings };
                             format!("{count} поздравлений")
                         }))
                     }))
                     .child(html!("li", {
-                        .text_signal(state.admin.campaign_participants.signal_ref(|remote| {
-                            let count = remote.data().map(|items| CampaignStats::from(items.as_slice()).photos).unwrap_or_default();
+                        .text_signal(state.admin.campaign_participants_status.signal_ref(|_| {
+                            let rows = state.admin.campaign_participants.lock_ref();
+                            let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                            let count = CampaignStats::from(items.as_slice()).photos;
                             format!("{count} фотографий (файлы тоже удаляются)")
                         }))
                     }))
                     .child(html!("li", {
-                        .text_signal(state.admin.campaign_participants.signal_ref(|remote| {
-                            let count = remote.data().map(|items| CampaignStats::from(items.as_slice()).likes).unwrap_or_default();
+                        .text_signal(state.admin.campaign_participants_status.signal_ref(|_| {
+                            let rows = state.admin.campaign_participants.lock_ref();
+                            let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
+                            let count = CampaignStats::from(items.as_slice()).likes;
                             format!("{count} лайков")
                         }))
                     }))
@@ -293,7 +299,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                                 admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await?;
                                 if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
                                     current.admin.selected_campaign.set(None);
-                                    current.admin.campaign_participants.set(crate::state::Remote::Loading);
+                                    current.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                                 }
                                 load_campaigns(current.clone()).await;
                                 close_dialog(&current, &dialog_id);
@@ -370,7 +376,7 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
             .text("Участники и приглашения")
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
-                state.admin.campaign_participants.set(crate::state::Remote::Loading);
+                state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                 state.admin.selected_campaign.set(Some(campaign_for_manage.to_api()));
                 state.admin.campaign_invite_count.set("5".into());
                 state.admin.participant_filter.set(crate::state::ParticipantFilter::All);
