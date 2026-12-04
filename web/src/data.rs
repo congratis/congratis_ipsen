@@ -1,6 +1,6 @@
 //! Загрузка данных с сервера и лайки.
 
-use crate::api::{get_json, post_json, ApiError};
+use crate::api::{get_json, post_json};
 use crate::avatars::preload_avatar_images;
 use crate::models::{
     CampaignAdminItem, CampaignItemState, CampaignSummary, LikeResponse, Participant,
