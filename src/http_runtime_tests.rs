@@ -792,7 +792,7 @@ async fn participant_http_session_lifecycle_uses_postgres_atomically() {
         .oneshot(
             Request::builder()
                 .uri("/api/me")
-                .header(header::COOKIE, &cookies)
+                .header(header::COOKIE, &presentation_reentry_cookies)
                 .body(Body::empty())
                 .unwrap(),
         )
