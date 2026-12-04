@@ -17,7 +17,7 @@ const CONTROLS_HIDE_MS: i32 = 3000;
 pub(super) fn presentation_panel(state: &AppState) -> Dom {
     let count = state
         .greetings
-        .signal_ref(|items| items.len())
+        .signal_vec_cloned().len()
         .map(|count| format!("{count} поздравлений готовы к просмотру"));
 
     html!("section", {
@@ -93,7 +93,7 @@ fn dialog(state: &AppState) -> Dom {
             .child(controls::tap_zone(false, "Следующее поздравление", state, step_next))
             .child_signal(map_ref! {
                 let playback = state.presentation.playback.signal(),
-                let greetings = state.greetings.signal_cloned() =>
+                let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
                     (playback.cursor, slide::slide_key(greetings, playback.cursor))
             }
             .dedupe_cloned()
