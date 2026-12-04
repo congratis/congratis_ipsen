@@ -1,6 +1,7 @@
 //! DTO ответов API.
 
 // Общие DTO живут в `congratis-api-types`: один источник истины для сервера и браузера.
+use crate::prelude::*;
 pub(crate) use congratis_api_types::campaigns::{
     CampaignAdminItem, CampaignSummary, CreateCampaignResponse,
 };
