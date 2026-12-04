@@ -1,10 +1,10 @@
 //! Лента поздравлений участников.
 
 use crate::data::toggle_greeting_like;
-use crate::dialog::{open_dialog, remember_dialog_trigger};
+use crate::dialog::remember_dialog_trigger;
 use crate::models::GreetingItemState;
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::views::components::avatar_dom;
 
@@ -75,8 +75,7 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
             }))
             .event(clone!(state, greeting => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
-                state.selected.set(Some(greeting.to_api()));
-                open_dialog("greeting-dialog");
+                state.active_dialog.set(Some(ActiveDialog::Greeting(ornament_number)));
             }))
         }))
         .child(html!("button", {
