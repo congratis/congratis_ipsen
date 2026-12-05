@@ -396,22 +396,16 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
                 state.admin.campaign_participants.lock_mut().clear();
                 state.admin.campaign_participants_for.set(campaign_for_manage.id.clone());
                 state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
+                state.admin.focus_campaign_title.set(true);
                 state.admin.selected_campaign.set(Some(campaign_for_manage.to_api()));
                 state.admin.campaign_invite_count.set("5".into());
                 state.admin.participant_filter.set(crate::state::ParticipantFilter::All);
-                focus_campaign_heading();
                 let current = state.clone();
                 let campaign_id = campaign_for_manage.id.clone();
                 state.session_tasks.clone().spawn(async move { load_campaign_participants(current, &campaign_id).await; });
             }))
         }))
     })
-}
-
-fn focus_campaign_heading() {
-    crate::browser::after_frames(1, || {
-        crate::browser::focus_id("campaign-detail-title");
-    });
 }
 
 pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
