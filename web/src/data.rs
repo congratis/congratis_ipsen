@@ -934,8 +934,14 @@ mod reducer_tests {
         sync(&vec, &[(2, "b2"), (3, "c")]);
 
         let rows = vec.lock_ref();
-        assert!(rows[0].online.get(), "online сохраняется у совпавшей строки");
-        assert!(!rows[1].online.get(), "новая строка начинает с чистыми live-полями");
+        assert!(
+            rows[0].online.get(),
+            "online сохраняется у совпавшей строки"
+        );
+        assert!(
+            !rows[1].online.get(),
+            "новая строка начинает с чистыми live-полями"
+        );
     }
 
     fn campaign(id: &str, name: &str, online_count: usize) -> CampaignAdminItem {
