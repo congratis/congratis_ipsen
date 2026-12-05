@@ -60,11 +60,11 @@ fn dialog_shell(state: &AppState) -> Dom {
         .class(styles::overlay())
         .attr("id", "greeting-dialog")
         .after_inserted(mount_modal)
+        .after_removed(clone!(state => move |_| restore_dialog_focus(&state)))
         .event(clone!(state => move |_: DialogClose| {
             if matches!(state.active_dialog.get_cloned(), Some(ActiveDialog::Greeting(_))) {
                 state.active_dialog.set(None);
             }
-            restore_dialog_focus(&state);
         }))
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "greeting-title")
@@ -75,7 +75,6 @@ fn dialog_shell(state: &AppState) -> Dom {
 fn dialog_body(state: &AppState) -> Dom {
     let close = clone!(state => move |_: events::Click| {
         state.active_dialog.set(None);
-        restore_dialog_focus(&state);
     });
     let previous_state = state.clone();
     let next_state = state.clone();
