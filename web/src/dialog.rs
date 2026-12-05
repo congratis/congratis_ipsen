@@ -105,6 +105,22 @@ impl dominator::traits::StaticEvent for DialogClose {
     }
 }
 
+/// Декларативная граница Tab-последовательности: при достижении sentinel
+/// фокус переводится на принадлежащий тому же view крайний контрол.
+pub(crate) fn focus_sentinel(focus: impl Fn() + 'static) -> Dom {
+    let focus = Rc::new(focus);
+    html!("span", {
+        .attr("tabindex", "0")
+        .attr("aria-hidden", "true")
+        .style("position", "absolute")
+        .style("width", "1px")
+        .style("height", "1px")
+        .style("overflow", "hidden")
+        .style("clip-path", "inset(50%)")
+        .event(move |_: events::FocusIn| focus())
+    })
+}
+
 /// Для `.after_inserted(mount_modal)`: узел уже в DOM, ожидание кадров не нужно.
 pub(crate) fn mount_modal(element: HtmlElement) {
     if let Ok(dialog) = element.dyn_into::<web_sys::HtmlDialogElement>() {
