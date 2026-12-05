@@ -4,7 +4,7 @@ use crate::icons::{icon, icon_signal, Icon};
 use crate::prelude::*;
 use crate::presentation::{
     exit_presentation, first, is_paused, play_presentation_audio, resolve, set_music_volume,
-    set_presentation_cursor, step_next, step_prev, toggle_music_mute, toggle_presentation_pause,
+    set_presentation_cursor, step_next, step_prev, toggle_music_mute, toggle_presentation_media, toggle_presentation_pause,
     Cursor,
 };
 use crate::state::AppState;
@@ -67,6 +67,21 @@ pub(super) fn audio_controls(state: &AppState) -> Dom {
     html!("div", {
         .class(styles::presentation_audio_controls())
         .attr("data-testid", "presentation-audio-controls")
+        .child(html!("button", {
+            .class(styles::icon_control())
+            .attr("type", "button")
+            .attr_signal("aria-label", state.presentation.music_playing.signal().map(|playing| {
+                if playing { "Поставить музыку и презентацию на паузу" } else { "Включить музыку и продолжить презентацию" }
+            }))
+            .attr_signal("title", state.presentation.music_playing.signal().map(|playing| {
+                if playing { "Пауза музыки и презентации" } else { "Включить музыку и продолжить" }
+            }))
+            .attr_signal("aria-pressed", state.presentation.music_playing.signal().map(|playing| if playing { "true" } else { "false" }))
+            .child(icon_signal(state.presentation.music_playing.signal().map(|playing| {
+                if playing { Icon::Pause } else { Icon::Play }
+            })))
+            .event(clone!(state => move |_: events::Click| toggle_presentation_media(state.clone())))
+        }))
         .child(html!("button", {
             .class(styles::icon_control())
             .attr("type", "button")
