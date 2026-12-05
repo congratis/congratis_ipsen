@@ -52,14 +52,8 @@ impl PresentationRuntime {
             music_playing.set(!paused_audio.paused());
         });
 
-        let _ = audio.add_event_listener_with_callback(
-            "play",
-            on_play.as_ref().unchecked_ref(),
-        );
-        let _ = audio.add_event_listener_with_callback(
-            "pause",
-            on_pause.as_ref().unchecked_ref(),
-        );
+        let _ = audio.add_event_listener_with_callback("play", on_play.as_ref().unchecked_ref());
+        let _ = audio.add_event_listener_with_callback("pause", on_pause.as_ref().unchecked_ref());
 
         *self.audio_handlers.borrow_mut() = Some(AudioStateHandlers {
             audio: audio.clone(),
@@ -452,11 +446,7 @@ fn audio_request_is_current(
     current_revision == request_revision && same_audio_element
 }
 
-fn is_current_audio_request(
-    state: &AppState,
-    audio: &HtmlAudioElement,
-    revision: u64,
-) -> bool {
+fn is_current_audio_request(state: &AppState, audio: &HtmlAudioElement, revision: u64) -> bool {
     let same_audio_element = state
         .presentation
         .audio
@@ -549,12 +539,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
                         }
                     }
                     Err(error) => {
-                        handle_audio_play_error(
-                            &current,
-                            &requested_audio,
-                            revision,
-                            &error,
-                        );
+                        handle_audio_play_error(&current, &requested_audio, revision, &error);
                     }
                 }
             });
