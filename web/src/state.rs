@@ -41,6 +41,10 @@ pub(crate) struct PresentationState {
     pub(crate) fullscreen_element: Mutable<Option<HtmlElement>>,
     /// Фактическое состояние Fullscreen API, синхронизируемое событием fullscreenchange.
     pub(crate) is_fullscreen: Mutable<bool>,
+    /// Одноразовый запрос перенести фокус на заголовок после пересоздания слайда.
+    pub(crate) focus_heading_after_insert: Mutable<bool>,
+    /// Реактивно отслеживает фокус на текущем заголовке слайда.
+    pub(crate) heading_focused: Mutable<bool>,
 }
 impl PresentationState {
     pub(crate) fn bump_audio_revision(&self) {
@@ -74,6 +78,8 @@ impl PresentationState {
         self.audio.set(None);
         self.fullscreen_element.set(None);
         self.is_fullscreen.set(false);
+        self.focus_heading_after_insert.set(false);
+        self.heading_focused.set(false);
         self.playback.set(Playback {
             cursor: Cursor::End,
             clock: Clock::Idle,
@@ -94,6 +100,8 @@ impl PresentationState {
             audio: Mutable::new(None),
             fullscreen_element: Mutable::new(None),
             is_fullscreen: Mutable::new(false),
+            focus_heading_after_insert: Mutable::new(false),
+            heading_focused: Mutable::new(false),
         }
     }
 }
@@ -258,6 +266,8 @@ pub(crate) struct AdminState {
     pub(crate) campaigns: MutableVec<CampaignItemState>,
     pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
+    /// Одноразовый запрос сфокусировать заголовок выбранной кампании после вставки.
+    pub(crate) focus_campaign_title: Mutable<bool>,
     pub(crate) campaign_participants: MutableVec<ParticipantItemState>,
     /// Campaign owning the keyed participant rows and their realtime fields.
     pub(crate) campaign_participants_for: Mutable<String>,
@@ -281,6 +291,7 @@ impl AdminState {
         self.campaigns.lock_mut().clear();
         self.campaigns_status.set(Remote::Loading);
         self.selected_campaign.set(None);
+        self.focus_campaign_title.set(false);
         self.campaign_participants.lock_mut().clear();
         self.campaign_participants_for.set(String::new());
         self.campaign_participants_status.set(Remote::Loading);
@@ -302,6 +313,7 @@ impl AdminState {
             campaigns: MutableVec::new(),
             campaigns_status: Mutable::new(Remote::Loading),
             selected_campaign: Mutable::new(None),
+            focus_campaign_title: Mutable::new(false),
             campaign_participants: MutableVec::new(),
             campaign_participants_for: Mutable::new(String::new()),
             campaign_participants_status: Mutable::new(Remote::Loading),
