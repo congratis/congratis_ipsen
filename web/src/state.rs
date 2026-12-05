@@ -41,6 +41,8 @@ pub(crate) struct PresentationState {
     pub(crate) fullscreen_element: Mutable<Option<HtmlElement>>,
     /// Фактическое состояние Fullscreen API, синхронизируемое событием fullscreenchange.
     pub(crate) is_fullscreen: Mutable<bool>,
+    /// Одноразовый запрос перенести фокус на заголовок после пересоздания слайда.
+    pub(crate) focus_heading_after_insert: Mutable<bool>,
 }
 impl PresentationState {
     pub(crate) fn bump_audio_revision(&self) {
@@ -74,6 +76,7 @@ impl PresentationState {
         self.audio.set(None);
         self.fullscreen_element.set(None);
         self.is_fullscreen.set(false);
+        self.focus_heading_after_insert.set(false);
         self.playback.set(Playback {
             cursor: Cursor::End,
             clock: Clock::Idle,
@@ -94,6 +97,7 @@ impl PresentationState {
             audio: Mutable::new(None),
             fullscreen_element: Mutable::new(None),
             is_fullscreen: Mutable::new(false),
+            focus_heading_after_insert: Mutable::new(false),
         }
     }
 }
