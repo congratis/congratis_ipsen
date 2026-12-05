@@ -45,37 +45,11 @@ pub(crate) fn closest_element(
     element.closest(selector).ok().flatten()
 }
 
-/// Переводит фокус на элемент с указанным id, если он существует.
-pub(crate) fn focus_id(id: &str) {
-    if let Some(element) = element_by_id::<web_sys::HtmlElement>(id) {
-        let _ = element.focus();
-    }
-}
-
 /// Планирует одноразовый callback браузерного таймера.
 pub(crate) fn set_timeout(callback: &JsValue, delay_ms: i32) -> Option<i32> {
     win()?
         .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), delay_ms)
         .ok()
-}
-
-/// Выполняет `f` через `n` кадров анимации.
-pub(crate) fn after_frames(n: u32, f: impl FnOnce() + 'static) {
-    fn go(n: u32, f: Box<dyn FnOnce()>) {
-        let Some(window) = win() else {
-            return;
-        };
-        let callback = Closure::once_into_js(move || {
-            if n <= 1 {
-                f();
-            } else {
-                go(n - 1, f);
-            }
-        });
-        let _ = window.request_animation_frame(callback.unchecked_ref());
-    }
-
-    go(n, Box::new(f));
 }
 
 /// Преобразует boolean-сигнал в строковое значение HTML-атрибута.
