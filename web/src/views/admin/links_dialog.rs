@@ -252,6 +252,9 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
             on_close: Some(Box::new(clone!(state => move || {
                 close_admin_dialog(&state, "admin-links-dialog");
             }))),
+            on_removed: Some(Box::new(clone!(state => move || {
+                crate::dialog::restore_dialog_focus(&state);
+            }))),
             block_escape: true,
         },
         move |_close_button| {
