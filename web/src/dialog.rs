@@ -159,8 +159,7 @@ fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
     }
 }
 
-fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: KeyAction) {
-    event.prevent_default();
+fn apply_key_action(state: &AppState, action: KeyAction) {
     match action {
         KeyAction::CloseGreeting => {
             state.active_dialog.set(None);
