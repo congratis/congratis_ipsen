@@ -88,6 +88,35 @@ pub(crate) fn admin_dialog_signal(
         .map(move |open| open.then(&build))
 }
 
+/// Клавиатурное событие корневого view с доступом к полному DOM Event API.
+pub(crate) struct AppKeyDown(web_sys::KeyboardEvent);
+
+impl dominator::traits::StaticEvent for AppKeyDown {
+    const EVENT_TYPE: &'static str = "keydown";
+
+    fn unchecked_from_event(event: web_sys::Event) -> Self {
+        Self(event.unchecked_into())
+    }
+}
+
+impl AppKeyDown {
+    fn default_prevented(&self) -> bool {
+        self.0.default_prevented()
+    }
+
+    fn key(&self) -> String {
+        self.0.key()
+    }
+
+    fn target(&self) -> Option<web_sys::EventTarget> {
+        self.0.target()
+    }
+
+    fn prevent_default(&self) {
+        self.0.prevent_default();
+    }
+}
+
 /// Нативное событие `close` у `<dialog>`: в Dominator для него нет готового типа.
 pub(crate) struct DialogClose;
 
@@ -292,7 +321,7 @@ mod interactive_target_tests {
 
 /// Обработчик привязан к корневому view через `.event`: Dominator снимает
 /// listener вместе с деревом, а всплывающие события диалогов доходят до корня.
-pub(crate) fn handle_dialog_keyboard(state: &AppState, event: events::KeyDown) {
+pub(crate) fn handle_dialog_keyboard(state: &AppState, event: AppKeyDown) {
     // A dialog-local handler may already have consumed Escape (or another key).
     if event.default_prevented() {
         return;
