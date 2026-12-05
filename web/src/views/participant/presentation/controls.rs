@@ -4,8 +4,8 @@ use crate::icons::{icon, icon_signal, Icon};
 use crate::prelude::*;
 use crate::presentation::{
     exit_presentation, first, is_paused, play_presentation_audio, resolve, set_music_volume,
-    set_presentation_cursor, step_next, step_prev, toggle_music_mute, toggle_presentation_media, toggle_presentation_pause,
-    Cursor,
+    set_presentation_cursor, step_next, step_prev, toggle_music_mute, toggle_presentation_media,
+    toggle_presentation_pause, Cursor,
 };
 use crate::state::AppState;
 use crate::styles;
