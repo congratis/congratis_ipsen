@@ -22,11 +22,7 @@ impl ApiError {
         }
     }
 
-    pub(crate) fn with_code(
-        status: StatusCode,
-        code: &'static str,
-        message: &'static str,
-    ) -> Self {
+    pub(crate) fn with_code(status: StatusCode, code: &'static str, message: &'static str) -> Self {
         Self {
             status,
             message,
