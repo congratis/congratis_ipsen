@@ -182,4 +182,5 @@ fn controls_visibility_signal(
             false
         }
     })
+    .map(|visible| visible.unwrap_or(false))
 }
