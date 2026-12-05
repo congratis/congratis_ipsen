@@ -443,17 +443,29 @@ fn audio_play_error_name(error: &JsValue) -> Option<String> {
         .and_then(|value| value.as_string())
 }
 
+fn audio_request_is_current(
+    current_revision: u64,
+    request_revision: u64,
+    same_audio_element: bool,
+) -> bool {
+    current_revision == request_revision && same_audio_element
+}
+
 fn is_current_audio_request(
     state: &AppState,
     audio: &HtmlAudioElement,
     revision: u64,
 ) -> bool {
-    state.presentation.runtime.audio_revision() == revision
-        && state
-            .presentation
-            .audio
-            .get_cloned()
-            .is_some_and(|current| current.is_same_node(Some(audio.as_ref())))
+    let same_audio_element = state
+        .presentation
+        .audio
+        .get_cloned()
+        .is_some_and(|current| current.is_same_node(Some(audio.as_ref())));
+    audio_request_is_current(
+        state.presentation.runtime.audio_revision(),
+        revision,
+        same_audio_element,
+    )
 }
 
 fn handle_audio_play_error(
@@ -667,7 +679,14 @@ pub(crate) fn exit_presentation(state: AppState) {
 
 #[cfg(test)]
 mod audio_play_error_tests {
-    use super::{classify_audio_play_error, AudioPlayError};
+    use super::{audio_request_is_current, classify_audio_play_error, AudioPlayError};
+
+    #[test]
+    fn async_results_require_the_current_revision_and_audio_element() {
+        assert!(audio_request_is_current(7, 7, true));
+        assert!(!audio_request_is_current(8, 7, true));
+        assert!(!audio_request_is_current(7, 7, false));
+    }
 
     #[test]
     fn distinguishes_abort_and_autoplay_denial_from_other_failures() {
