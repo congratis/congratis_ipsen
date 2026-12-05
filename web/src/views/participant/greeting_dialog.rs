@@ -73,6 +73,8 @@ fn dialog_shell(state: &AppState) -> Dom {
 }
 
 fn dialog_body(state: &AppState) -> Dom {
+    let close_element = Mutable::new(None::<HtmlElement>);
+    let return_element = Mutable::new(None::<HtmlElement>);
     let close = clone!(state => move |_: events::Click| {
         state.active_dialog.set(None);
     });
@@ -81,10 +83,16 @@ fn dialog_body(state: &AppState) -> Dom {
 
     html!("section", {
         .class(styles::dialog_box())
+        .child(crate::dialog::focus_sentinel(clone!(return_element => move || {
+            if let Some(element) = return_element.get_cloned() {
+                let _ = element.focus();
+            }
+        })))
         .child(html!("button", {
             .class(styles::close())
             .attr("type", "button")
             .attr("aria-label", "Закрыть поздравление")
+            .after_inserted(clone!(close_element => move |element| close_element.set(Some(element))))
             .text("×")
             .event(close.clone())
         }))
@@ -145,8 +153,14 @@ fn dialog_body(state: &AppState) -> Dom {
             .class(styles::primary())
             .attr("type", "button")
             .text("Вернуться к ёлке")
+            .after_inserted(clone!(return_element => move |element| return_element.set(Some(element))))
             .event(close)
         }))
+        .child(crate::dialog::focus_sentinel(clone!(close_element => move || {
+            if let Some(element) = close_element.get_cloned() {
+                let _ = element.focus();
+            }
+        })))
     })
 }
 
