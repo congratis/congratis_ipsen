@@ -45,8 +45,8 @@ pub(crate) fn restore_dialog_focus(state: &AppState) {
         return;
     };
 
-    let trigger_available = crate::browser::document_contains(trigger.as_ref())
-        && !trigger.has_attribute("disabled");
+    let trigger_available =
+        crate::browser::document_contains(trigger.as_ref()) && !trigger.has_attribute("disabled");
     if trigger_available {
         let _ = trigger.focus();
     } else if let Some(fallback) = state.dialog_fallback_focus.get_cloned() {
