@@ -89,6 +89,7 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
     let button_class = look.button_class();
     let active_class = look.active_class();
     let is_tab = matches!(semantics, ChoiceSemantics::Tab { .. });
+    let focus_request = Mutable::new((None::<usize>, 0u32));
 
     html!("div", {
         .class(group_class)
@@ -107,6 +108,7 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                 .class_signal(active_class, is_sel())
                 .attr("type", "button")
                 .attr("id", &button_id)
+                .focused_signal(focus_request.signal().map(move |(target, _)| target == Some(index)))
                 .apply_if(is_tab, |builder| {
                     let ChoiceSemantics::Tab { panel_id } = semantics else { unreachable!() };
                     builder
@@ -122,7 +124,7 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                 })
                 .text(&display_text)
                 .event(clone!(selected => move |_: events::Click| selected.set(value)))
-                .event(clone!(selected => move |event: events::KeyDown| {
+                .event(clone!(selected, focus_request => move |event: events::KeyDown| {
                     if !is_tab || options.is_empty() {
                         return;
                     }
@@ -136,7 +138,8 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                     };
                     event.prevent_default();
                     selected.set(options[next_index].0);
-                    crate::browser::focus_id(&choice_option_id(label, next_index));
+                    let (_, revision) = focus_request.get_cloned();
+                    focus_request.set((Some(next_index), revision.wrapping_add(1)));
                 }))
             })
         }))
