@@ -128,6 +128,8 @@ fn counter_text_numbers(numbers: &[i16], cursor: Cursor) -> String {
 }
 
 pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
+    // Lifecycle callbacks outlive this function, so capture an owned application state.
+    let state = state.clone();
     let initial_numbers = state
         .greetings
         .lock_ref()
