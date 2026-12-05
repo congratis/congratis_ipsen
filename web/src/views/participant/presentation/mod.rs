@@ -122,8 +122,7 @@ fn dialog(state: &AppState) -> Dom {
             }
             .dedupe_cloned()
             .map(clone!(state => move |(cursor, _slide_key)| {
-                let heading_was_focused = crate::browser::active_element()
-                    .is_some_and(|active| active.id() == "presentation-title");
+                let heading_was_focused = state.presentation.heading_focused.get();
                 if heading_was_focused {
                     state.presentation.focus_heading_after_insert.set(true);
                 }
