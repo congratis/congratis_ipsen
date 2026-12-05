@@ -188,8 +188,9 @@ async fn authenticated(state: &AppState, headers: &HeaderMap) -> Result<AuthSess
         .map_err(internal("session lookup failed", "Ошибка проверки сессии"))?
         .ok_or(ApiError::new(StatusCode::UNAUTHORIZED, "Сессия не найдена"))?;
     if session.revoked {
-        return Err(ApiError::new(
+        return Err(ApiError::with_code(
             StatusCode::UNAUTHORIZED,
+            "SESSION_REVOKED",
             "Сессия отозвана. Вы вошли с другого устройства. Откройте свою ссылку ещё раз.",
         ));
     }

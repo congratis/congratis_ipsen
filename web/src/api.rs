@@ -66,11 +66,12 @@ async fn response_error(response: gloo_net::http::Response) -> ApiError {
 /// Чистая часть разбора ошибки: статус и тело ответа → `ApiError`.
 fn error_from_parts(status: u16, body: &str) -> ApiError {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+        let code = value.get("code").and_then(serde_json::Value::as_str);
+        if status == 401 && code == Some("SESSION_REVOKED") {
+            return ApiError::SessionReplaced;
+        }
         if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
             if !message.trim().is_empty() {
-                if status == 401 && message.starts_with("Сессия отозвана.") {
-                    return ApiError::SessionReplaced;
-                }
                 return ApiError::Message(message.to_owned());
             }
         }
@@ -340,6 +341,23 @@ mod advance_error_tests {
         assert_eq!(
             classify_advance_error(409, body),
             AdvanceError::Other(ApiError::Message("Мало".into()))
+        );
+    }
+
+    #[test]
+    fn revoked_session_is_classified_by_stable_code_not_message_text() {
+        use super::error_from_parts;
+
+        assert_eq!(
+            error_from_parts(
+                401,
+                r#"{"code":"SESSION_REVOKED","message":"Текст сообщения изменился"}"#
+            ),
+            ApiError::SessionReplaced
+        );
+        assert_eq!(
+            error_from_parts(401, r#"{"message":"Сессия отозвана. Старый текст"}"#),
+            ApiError::Message("Сессия отозвана. Старый текст".into())
         );
     }
 
