@@ -34,7 +34,6 @@ pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
     }
 }
 
-
 /// Сохраняет только новые live-поздравления, появившиеся после начала запроса.
 /// Старые элементы берутся исключительно из серверного снимка: удалённые на сервере
 /// поздравления не должны воскресать из локального списка.
@@ -87,7 +86,6 @@ fn should_apply_phase_response(
         Some(current) => incoming >= current,
     }
 }
-
 
 /// Приводит `MutableVec` к серверному снимку, сохраняя `Mutable`-поля существующих строк.
 ///
@@ -754,12 +752,6 @@ mod reducer_tests {
         let liked_again = toggled(&unliked);
         assert!(liked_again.liked_by_me);
         assert_eq!(liked_again.like_count, 1);
-    }
-
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    struct Presence {
-        id: u8,
-        online: bool,
     }
 
     #[derive(Clone)]
