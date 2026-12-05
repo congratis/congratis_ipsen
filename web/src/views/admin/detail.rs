@@ -2,7 +2,7 @@
 
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::restore_dialog_focus;
-use crate::models::{CampaignAdminItem, CampaignStats};
+use crate::models::{campaign_stats_signal, CampaignAdminItem};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -43,6 +43,8 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .text("‹ Кампании")
                     .event(clone!(participants_state => move |_: events::Click| {
                         participants_state.admin.selected_campaign.set(None);
+                        participants_state.admin.campaign_participants.lock_mut().clear();
+                        participants_state.admin.campaign_participants_for.set(String::new());
                         participants_state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                         restore_dialog_focus(&participants_state);
                     }))
@@ -63,7 +65,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .event(clone!(participants_state, campaign_id, phase => move |_: events::Click| {
                         let current = participants_state.clone();
                         let id = campaign_id.clone();
-                        spawn_local(async move {
+                        participants_state.session_tasks.clone().spawn(async move {
                             if phase != CampaignPhase::Voting {
                                 load_campaign_participants(current.clone(), &id).await;
                             }
@@ -79,18 +81,16 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
             builder.child(html!("div", {
                 .class(styles::adm_kpis())
                 .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
-                .child_signal(state.admin.campaign_participants_status.signal_cloned().map(clone!(state => move |remote| {
+                .child_signal(state.admin.campaign_participants_status.signal_cloned().map(|remote| {
                     match remote {
                         crate::state::Remote::Loading => Some(kpi("Открыли ссылку", "—")),
                         crate::state::Remote::Failed(_) => Some(kpi("Открыли ссылку", "—")),
-                        crate::state::Remote::Ready { .. } => {
-                            let rows = state.admin.campaign_participants.lock_ref();
-                            let items = rows.iter().map(|item| item.to_api()).collect::<Vec<_>>();
-                            let stats = CampaignStats::from(items.as_slice());
-                            Some(kpi("Открыли ссылку", &stats.activated.to_string()))
-                        }
+                        crate::state::Remote::Ready { .. } => None,
                     }
-                })))
+                }))
+                .child_signal(campaign_stats_signal(&state.admin.campaign_participants).map(
+                    |stats| Some(kpi("Открыли ссылку", &stats.activated.to_string())),
+                ))
             }))
         })
     })

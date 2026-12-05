@@ -56,7 +56,7 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom 
                     state.admin.campaign_links_for.set(campaign_id.clone());
                     state.admin.campaign_links.set(Remote::Loading);
                     let current = state.clone();
-                    spawn_local(async move {
+                    state.session_tasks.clone().spawn(async move {
                         load_campaign_links(current, &campaign_id, true).await;
                     });
                 }

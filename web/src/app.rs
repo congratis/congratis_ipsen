@@ -28,16 +28,19 @@ pub(crate) fn watch_routes(state: AppState) {
         }
     };
 
-    spawn_local(signal.for_each(move |(route, user, ready)| {
-        match (&route, &user) {
-            (Route::Invitation(token), _) => begin_invitation(state.clone(), token.clone()),
-            (Route::Admin, Some(user)) if ready && !user.role.is_admin() => {
-                routing::replace_url("/");
+    state
+        .app_tasks
+        .clone()
+        .spawn(signal.for_each(move |(route, user, ready)| {
+            match (&route, &user) {
+                (Route::Invitation(token), _) => begin_invitation(state.clone(), token.clone()),
+                (Route::Admin, Some(user)) if ready && !user.role.is_admin() => {
+                    routing::replace_url("/");
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        async {}
-    }));
+            async {}
+        }));
 }
 
 fn render_route(state: AppState, route: Route, user: Option<User>, ready: bool) -> Dom {

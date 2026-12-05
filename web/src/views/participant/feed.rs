@@ -73,7 +73,7 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                     .text_signal(greeting.message.signal_cloned())
                 }))
             }))
-            .event(clone!(state, greeting => move |event: events::Click| {
+            .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 state.active_dialog.set(Some(ActiveDialog::Greeting(ornament_number)));
             }))
@@ -95,7 +95,7 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
             }))
             .event(clone!(state => move |_: events::Click| {
                 let state = state.clone();
-                spawn_local(async move { toggle_greeting_like(state, ornament_number).await; });
+                state.session_tasks.clone().spawn(async move { toggle_greeting_like(state, ornament_number).await; });
             }))
         }))
     })

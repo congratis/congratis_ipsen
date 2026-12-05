@@ -9,6 +9,7 @@ use crate::styles;
 use crate::util::set_note;
 use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::submission_form::show_form;
+use futures_signals::signal::{Broadcaster, Signal};
 
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let fallback_own = own_ornament(user);
@@ -79,10 +80,23 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
 fn hotspots(state: &AppState, own: Option<i16>, count: usize, voting: bool) -> Dom {
     let points = ornament_positions_in_image(count);
     let dense = points.len() > 20;
+    // Build the expensive greetings/playback projection once for the whole tree.
+    let presenting = state
+        .presentation
+        .ornament_signal(&state.greetings, &state.active_dialog)
+        .broadcast();
     html!("div", {
         .class(styles::hotspots())
         .children(points.iter().enumerate().map(|(index, (x, y))| {
-            ornament(state, (index + 1) as i16, (*x, *y), dense, own, voting)
+            ornament(
+                state,
+                (index + 1) as i16,
+                (*x, *y),
+                dense,
+                own,
+                voting,
+                &presenting,
+            )
         }))
     })
 }
@@ -94,6 +108,7 @@ fn ornament(
     dense: bool,
     own: Option<i16>,
     voting: bool,
+    selected_ornament: &Broadcaster<impl Signal<Item = Option<i16>> + 'static>,
 ) -> Dom {
     let mine = own == Some(number);
     let filled = clone!(state => move || {
@@ -102,12 +117,16 @@ fn ornament(
             .signal_ref(move |items| items.iter().any(|item| item.participant_number == number))
             .dedupe()
     });
-    let presenting = clone!(state => move || {
-        state.presentation.ornament_signal(&state.greetings, &state.active_dialog).map(move |selected| selected == Some(number)).dedupe()
-    });
+    // Fan out the shared selected-ornament value for this button's several DOM
+    // bindings without rebuilding the campaign-wide projection.
+    let presenting = selected_ornament
+        .signal()
+        .map(move |selected| selected == Some(number))
+        .dedupe()
+        .broadcast();
     html!("button", {
         .class(styles::ornament(dense))
-        .class_signal(styles::ornament_presenting(), presenting())
+        .class_signal(styles::ornament_presenting(), presenting.signal())
         .style_signal("background", filled().map(styles::ornament_bg))
         .style_signal("border", filled().map(|is_filled| {
             if is_filled { "1px solid #fff0bd" } else { "2px dashed #f5d98f" }
@@ -119,14 +138,14 @@ fn ornament(
                 "0 0 8px #e8c77b33"
             }
         }))
-        .style_signal("outline", presenting().map(move |p| {
+        .style_signal("outline", presenting.signal().map(move |p| {
             if p { Some("3px solid #fff4a8") } else if mine { Some("2px solid #fff2b0") } else { None }
         }))
-        .style_signal("outline-offset", presenting().map(move |p| {
+        .style_signal("outline-offset", presenting.signal().map(move |p| {
             if p { Some("4px") } else if mine { Some("3px") } else { None }
         }))
-        .style_signal("filter", presenting().map(|p| p.then_some("brightness(1.35)")))
-        .style_signal("z-index", presenting().map(|p| p.then_some("5")))
+        .style_signal("filter", presenting.signal().map(|p| p.then_some("brightness(1.35)")))
+        .style_signal("z-index", presenting.signal().map(|p| p.then_some("5")))
         .style("left", &format!("{x}%"))
         .style("top", &format!("{y}%"))
         .attr_signal("aria-label", filled().map(move |is_filled| {
@@ -144,7 +163,7 @@ fn ornament(
         .attr("tabindex", "0")
         .attr("data-dense", if dense { "true" } else { "false" })
         .attr_signal("data-filled", filled().map(|value| if value { "true" } else { "false" }))
-        .attr_signal("data-presenting", presenting().map(|value| if value { "true" } else { "false" }))
+        .attr_signal("data-presenting", presenting.signal().map(|value| if value { "true" } else { "false" }))
         .text_signal(filled().map(move |is_filled| {
             if mine { "вы" } else if is_filled || voting { "" } else { "+" }.to_owned()
         }))
@@ -243,6 +262,10 @@ fn ornament_camera(count: usize, selected: Option<i16>) -> String {
 
 fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
     let points = ornament_positions_in_image(count);
+    let selected_ornament = state
+        .presentation
+        .ornament_signal(&state.greetings, &state.active_dialog)
+        .broadcast();
     html!("div", {
         .class(styles::hotspots())
         .children(points.iter().enumerate().map(|(index, (x, y))| {
@@ -252,21 +275,21 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
                     items.iter().any(|item| item.participant_number == number)
                 }).dedupe()
             });
-            let presenting = clone!(state => move || {
-                state.presentation.ornament_signal(&state.greetings, &state.active_dialog)
-                    .map(move |selected| selected == Some(number))
-                    .dedupe()
-            });
+            let presenting = selected_ornament
+                .signal()
+                .map(move |selected| selected == Some(number))
+                .dedupe()
+                .broadcast();
             html!("span", {
                 .class(styles::ornament(points.len() > 20))
-                .class_signal(styles::ornament_presenting(), presenting())
+                .class_signal(styles::ornament_presenting(), presenting.signal())
                 .style("left", &format!("{x}%"))
                 .style("top", &format!("{y}%"))
                 .style_signal("background", filled().map(styles::ornament_bg))
-                .style_signal("outline", presenting().map(|active| active.then_some("3px solid #fff4a8")))
-                .style_signal("outline-offset", presenting().map(|active| active.then_some("5px")))
-                .style_signal("filter", presenting().map(|active| active.then_some("brightness(1.8)")))
-                .style_signal("z-index", presenting().map(|active| active.then_some("8")))
+                .style_signal("outline", presenting.signal().map(|active| active.then_some("3px solid #fff4a8")))
+                .style_signal("outline-offset", presenting.signal().map(|active| active.then_some("5px")))
+                .style_signal("filter", presenting.signal().map(|active| active.then_some("brightness(1.8)")))
+                .style_signal("z-index", presenting.signal().map(|active| active.then_some("8")))
                 .style("pointer-events", "none")
                 .text(&number.to_string())
             })

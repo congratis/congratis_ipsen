@@ -460,22 +460,45 @@ pub(crate) async fn load_campaigns(state: AppState) {
 }
 
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    let selected_phase = {
-        let selected = state.admin.selected_campaign.lock_ref();
-        selected
-            .as_ref()
-            .filter(|campaign| campaign.id == campaign_id)
-            .map(|campaign| campaign.phase)
-    };
-    let listed_phase = {
+    // A request may only start for the campaign that is still selected.
+    if !state
+        .admin
+        .selected_campaign
+        .lock_ref()
+        .as_ref()
+        .is_some_and(|campaign| campaign.id == campaign_id)
+    {
+        return;
+    }
+
+    // The marker scopes both keyed reconciliation and live-field carry-over.
+    // Never let equal ornament numbers make rows from different campaigns match.
+    if *state.admin.campaign_participants_for.lock_ref() != campaign_id {
+        state.admin.campaign_participants.lock_mut().clear();
         state
             .admin
-            .campaigns
-            .lock_ref()
-            .iter()
-            .find(|campaign| campaign.id == campaign_id)
-            .map(|campaign| campaign.phase.get())
-    };
+            .campaign_participants_for
+            .set(campaign_id.to_owned());
+        state
+            .admin
+            .campaign_participants_status
+            .set(Remote::Loading);
+    }
+
+    let selected_phase = state
+        .admin
+        .selected_campaign
+        .lock_ref()
+        .as_ref()
+        .filter(|campaign| campaign.id == campaign_id)
+        .map(|campaign| campaign.phase);
+    let listed_phase = state
+        .admin
+        .campaigns
+        .lock_ref()
+        .iter()
+        .find(|campaign| campaign.id == campaign_id)
+        .map(|campaign| campaign.phase.get());
     if selected_phase.or(listed_phase) == Some(CampaignPhase::Voting) {
         state.admin.campaign_participants.lock_mut().clear();
         state.admin.campaign_participants_status.set(Remote::Ready {
@@ -484,6 +507,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
         });
         return;
     }
+
     if state
         .admin
         .campaign_participants_status
@@ -496,8 +520,25 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             .campaign_participants_status
             .set(Remote::Loading);
     }
+
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
-    let fetched = match get_json::<Vec<Participant>>(&path).await {
+    let fetched = get_json::<Vec<Participant>>(&path).await;
+
+    // Discard both success and failure from a campaign that is no longer selected.
+    let still_current = || {
+        state
+            .admin
+            .selected_campaign
+            .lock_ref()
+            .as_ref()
+            .is_some_and(|campaign| campaign.id == campaign_id)
+            && *state.admin.campaign_participants_for.lock_ref() == campaign_id
+    };
+    if !still_current() {
+        return;
+    }
+
+    let fetched = match fetched {
         Ok(items) => items,
         Err(error) => {
             let previous =
@@ -514,7 +555,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
         }
     };
 
-    // Preserve live presence from the current keyed rows; the roster response can lag SSE.
+    // Preserve online/filling only within this campaign's own keyed rows.
     let mut current = state.admin.campaign_participants.lock_mut();
     for (target_index, item) in fetched.iter().enumerate() {
         if let Some(existing_index) = (target_index..current.len())

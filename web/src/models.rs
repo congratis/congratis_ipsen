@@ -27,6 +27,44 @@ pub(crate) struct CampaignStats {
     pub(crate) activated: usize,
 }
 
+/// Live aggregate over participant row state, including in-place row mutations.
+pub(crate) fn campaign_stats_signal(
+    participants: &MutableVec<ParticipantItemState>,
+) -> impl futures_signals::signal::Signal<Item = CampaignStats> + 'static {
+    participants
+        .signal_vec_cloned()
+        .map_signal(|participant| {
+            let submitted = participant.submitted.clone();
+            let avatar = participant.avatar_filename.clone();
+            let likes = participant.like_count.clone();
+            let activated = participant.activated.clone();
+            map_ref! {
+                let submitted = submitted.signal(),
+                let avatar = avatar.signal_cloned(),
+                let likes = likes.signal(),
+                let activated = activated.signal() =>
+                    (
+                        *submitted as usize,
+                        avatar.is_some() as usize,
+                        *likes,
+                        *activated as usize,
+                    )
+            }
+        })
+        .to_signal_cloned()
+        .map(|items| {
+            items
+                .iter()
+                .fold(CampaignStats::default(), |mut stats, item| {
+                    stats.greetings += item.0;
+                    stats.photos += item.1;
+                    stats.likes += item.2;
+                    stats.activated += item.3;
+                    stats
+                })
+        })
+}
+
 impl From<&[Participant]> for CampaignStats {
     fn from(participants: &[Participant]) -> Self {
         participants
@@ -139,24 +177,6 @@ impl ParticipantItemState {
         self.created_at.set_neq(item.created_at);
         self.used_at.set_neq(item.used_at);
         self.like_count.set_neq(item.like_count);
-    }
-
-    pub(crate) fn to_api(&self) -> Participant {
-        Participant {
-            ornament_number: self.ornament_number,
-            activated: self.activated.get(),
-            submitted: self.submitted.get(),
-            revoked: self.revoked.get(),
-            online: self.online.get(),
-            filling: self.filling.get(),
-            display_name: self.display_name.get_cloned(),
-            surname: self.surname.get_cloned(),
-            first_name: self.first_name.get_cloned(),
-            avatar_filename: self.avatar_filename.get_cloned(),
-            created_at: self.created_at.get(),
-            used_at: self.used_at.get(),
-            like_count: self.like_count.get(),
-        }
     }
 }
 

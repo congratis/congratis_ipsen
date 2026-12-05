@@ -12,6 +12,51 @@ pub(crate) fn trace(msg: &str) {
     }
 }
 
+/// RAII-дескриптор фоновой задачи: пока он жив, задача работает, при `drop` она отменяется
+/// (текущий `await` просто не продолжится). Конкретный тип скрыт: он нужен только ради `Drop`.
+pub(crate) type TaskHandle = Box<dyn std::any::Any>;
+
+pub(crate) fn spawn_cancelable(task: impl Future<Output = ()> + 'static) -> TaskHandle {
+    let (handle, task) = futures_signals::cancelable_future(task, || ());
+    spawn_local(task);
+    Box::new(handle)
+}
+
+type TaskCompletion = std::rc::Rc<std::cell::Cell<bool>>;
+type ScopedTask = (TaskCompletion, TaskHandle);
+type ScopedTasks = std::rc::Rc<std::cell::RefCell<Vec<ScopedTask>>>;
+
+/// Набор фоновых задач с общим владельцем. Отмена набора (или `drop` последней копии
+/// вместе с задачами) отменяет все незавершённые задачи. Завершённые дескрипторы
+/// очищаются лениво при следующем `spawn()` либо при `cancel_all()`/drop scope.
+#[derive(Clone, Default)]
+pub(crate) struct TaskScope {
+    tasks: ScopedTasks,
+}
+
+impl TaskScope {
+    pub(crate) fn spawn(&self, task: impl Future<Output = ()> + 'static) {
+        let done = std::rc::Rc::new(std::cell::Cell::new(false));
+        let finished = done.clone();
+        let handle = spawn_cancelable(async move {
+            task.await;
+            finished.set(true);
+        });
+        let mut tasks = self.tasks.borrow_mut();
+        // Ленивая очистка: завершённые дескрипторы удаляются при следующем spawn().
+        // Если новых задач нет, они остаются до cancel_all() или уничтожения scope.
+        tasks.retain(|(done, _)| !done.get());
+        tasks.push((done, handle));
+    }
+
+    /// Отменяет все незавершённые задачи набора.
+    pub(crate) fn cancel_all(&self) {
+        // Дескрипторы дропаются уже после освобождения `RefCell`.
+        let tasks = std::mem::take(&mut *self.tasks.borrow_mut());
+        drop(tasks);
+    }
+}
+
 const NOTICE_TTL_MS: i32 = 6_000;
 
 /// Устанавливает сообщение и автоматически убирает его, если за это время

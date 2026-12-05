@@ -121,28 +121,43 @@ fn advance(state: &AppState, campaign: &CampaignAdminItem, dialog_id: Option<Str
     state.admin.phase_notice.set(None);
 
     let csrf = state.csrf();
+    let session_revision = state.session_revision.get();
     let timed_out = Rc::new(Cell::new(false));
     let finished = Rc::new(Cell::new(false));
 
-    spawn_local(clone!(state, id, timed_out, finished => async move {
-        TimeoutFuture::new(REQUEST_TIMEOUT_MS).await;
-        let still_busy = state.admin.phase_busy.get_cloned().as_deref() == Some(id.as_str());
-        if !finished.get() && still_busy {
-            timed_out.set(true);
-            state.admin.phase_busy.set(None);
-            set_notice(
-                &state,
-                &id,
-                PhaseNoticeKind::Error,
-                "Сервер не отвечает. Обновите данные кампании и повторите попытку.".to_owned(),
-            );
-        }
-    }));
+    // Таймаут — клиентская операция текущей сессии, её можно отменить при logout.
+    state
+        .session_tasks
+        .clone()
+        .spawn(clone!(state, id, timed_out, finished => async move {
+            TimeoutFuture::new(REQUEST_TIMEOUT_MS).await;
+            if state.session_revision.get() != session_revision {
+                return;
+            }
+            let still_busy = state.admin.phase_busy.get_cloned().as_deref() == Some(id.as_str());
+            if !finished.get() && still_busy {
+                timed_out.set(true);
+                state.admin.phase_busy.set(None);
+                set_notice(
+                    &state,
+                    &id,
+                    PhaseNoticeKind::Error,
+                    "Сервер не отвечает. Обновите данные кампании и повторите попытку.".to_owned(),
+                );
+            }
+        }));
 
+    // Не привязываем уже отправленный mutation request к session scope:
+    // отмена клиентского ожидания не может отменить серверную транзакцию.
     let state = state.clone();
     spawn_local(async move {
         let result = admin_api::advance_phase(&id, expected, &csrf).await;
         finished.set(true);
+        // Сервер мог завершить запрос уже после logout. Не даём старому ответу
+        // менять состояние новой сессии; следующая загрузка получит серверный snapshot.
+        if state.session_revision.get() != session_revision {
+            return;
+        }
         if let Some(dialog_id) = &dialog_id {
             close_admin_dialog(&state, dialog_id);
         }
