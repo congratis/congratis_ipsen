@@ -7,6 +7,8 @@ use crate::data::{
 };
 use crate::dialog::{open_admin_dialog, remember_dialog_trigger, restore_dialog_focus};
 use crate::models::{CampaignAdminItem, InvitationLink, ParticipantItemState};
+#[cfg(test)]
+use crate::models::Participant;
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
