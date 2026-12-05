@@ -445,7 +445,7 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
         .child_signal(map_ref! {
             let remote = state.admin.campaigns_status.signal_cloned(),
             let campaigns = state.admin.campaigns.signal_vec_cloned().to_signal_cloned() => {
-                match &*remote {
+                match remote {
                     crate::state::Remote::Loading if campaigns.is_empty() =>
                         Some(html!("p", {.class(styles::muted()).text("Загружаем кампании…")})),
                     crate::state::Remote::Failed(_) if campaigns.is_empty() =>
