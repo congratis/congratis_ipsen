@@ -190,6 +190,12 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                         .attr("id", "presentation-title")
                         .attr("tabindex", "-1")
                         .attr("autofocus", "")
+                        .after_inserted(clone!(state => move |element| {
+                            if state.presentation.focus_heading_after_insert.get() {
+                                state.presentation.focus_heading_after_insert.set(false);
+                                let _ = element.focus();
+                            }
+                        }))
                         .text_signal(item.display_name.signal_cloned())
                     })),
                 SlideKind::Empty => Some(html!("h2", {
@@ -197,6 +203,12 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                     .attr("id", "presentation-title")
                     .attr("tabindex", "-1")
                     .attr("autofocus", "")
+                    .after_inserted(clone!(state => move |element| {
+                        if state.presentation.focus_heading_after_insert.get() {
+                            state.presentation.focus_heading_after_insert.set(false);
+                            let _ = element.focus();
+                        }
+                    }))
                     .text("Ёлка ждёт добрых слов")
                 })),
                 SlideKind::Finale => Some(html!("h2", {
@@ -204,6 +216,12 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                     .attr("id", "presentation-title")
                     .attr("tabindex", "-1")
                     .attr("autofocus", "")
+                    .after_inserted(clone!(state => move |element| {
+                        if state.presentation.focus_heading_after_insert.get() {
+                            state.presentation.focus_heading_after_insert.set(false);
+                            let _ = element.focus();
+                        }
+                    }))
                     .text("С Новым годом!")
                 })),
             }
