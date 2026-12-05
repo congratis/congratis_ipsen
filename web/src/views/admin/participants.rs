@@ -735,18 +735,20 @@ fn actions_cell(
 
 fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
     let more_open = Mutable::new(false);
+    let trigger_element = Mutable::new(None::<HtmlElement>);
     let state = state.clone();
     let campaign_id = campaign_id.to_owned();
     let trigger_id = format!("invitation-actions-trigger-{number}");
     let menu_id = format!("invitation-actions-{number}");
     html!("div", {
         .class(styles::adm_row_actions())
-        .event(clone!(more_open, trigger_id => move |event: events::KeyDown| {
+        .event(clone!(more_open, trigger_element => move |event: events::KeyDown| {
             if event.key() == "Escape" && more_open.get() {
                 event.prevent_default();
                 more_open.set(false);
-                let id = trigger_id.clone();
-                crate::browser::after_frames(1, move || crate::browser::focus_id(&id));
+                if let Some(trigger) = trigger_element.get_cloned() {
+                    let _ = trigger.focus();
+                }
             }
         }))
         .child(unavailable_button(
@@ -757,6 +759,9 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
             .class(styles::adm_item_button())
             .attr("type", "button")
             .attr("id", &trigger_id)
+            .after_inserted(clone!(trigger_element => move |element| {
+                trigger_element.set(Some(element));
+            }))
             .attr("aria-controls", &menu_id)
             .attr_signal("aria-expanded", aria_bool(more_open.signal()))
             .text("Ещё")
