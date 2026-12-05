@@ -27,6 +27,12 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .class(styles::adm_detail_title())
                     .attr("id", "campaign-detail-title")
                     .attr("tabindex", "-1")
+                    .after_inserted(clone!(state => move |element| {
+                        if state.admin.focus_campaign_title.get() {
+                            state.admin.focus_campaign_title.set(false);
+                            let _ = element.focus();
+                        }
+                    }))
                     .text(&title)
                 }))
                 .child(html!("p", {
