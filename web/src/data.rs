@@ -134,6 +134,39 @@ where
         .collect()
 }
 
+/// Приводит `MutableVec` к серверному снимку, сохраняя `Mutable`-поля существующих строк.
+///
+/// Строки сопоставляются по ключу (`same`): найденная строка перемещается на нужное место
+/// и обновляется на месте (`update`), новая вставляется (`create`), лишние в хвосте
+/// удаляются. Коллекция эмитит только diff'ы insert/move/remove, поэтому DOM-поддеревья
+/// строк, фокус и скролл переживают обновление. Живые поля (online, filling)
+/// сохраняются тем, что `update` их просто не трогает.
+pub(crate) fn sync_keyed<T, I>(
+    current: &mut futures_signals::signal_vec::MutableVecLockMut<'_, T>,
+    incoming: &[I],
+    same: impl Fn(&T, &I) -> bool,
+    update: impl Fn(&T, &I),
+    create: impl Fn(&I) -> T,
+) where
+    T: Clone,
+{
+    for (target_index, item) in incoming.iter().enumerate() {
+        if let Some(existing_index) =
+            (target_index..current.len()).find(|&index| same(&current[index], item))
+        {
+            if existing_index != target_index {
+                current.move_from_to(existing_index, target_index);
+            }
+            update(&current[target_index], item);
+        } else {
+            current.insert_cloned(target_index, create(item));
+        }
+    }
+    while current.len() > incoming.len() {
+        current.pop();
+    }
+}
+
 fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&GreetingItemState)) {
     if let Some(greeting) = state
         .greetings
@@ -316,24 +349,13 @@ pub(crate) async fn load_greetings(state: AppState) {
 
         // Reconcile by immutable greeting id: retain each item's Mutable handles and
         // emit only insert/move/remove diffs for the collection itself.
-        {
-            let mut current = state.greetings.lock_mut();
-            for (target_index, item) in items.iter().enumerate() {
-                if let Some(existing_index) =
-                    (target_index..current.len()).find(|&index| current[index].id == item.id)
-                {
-                    if existing_index != target_index {
-                        current.move_from_to(existing_index, target_index);
-                    }
-                    current[target_index].update_from(item);
-                } else {
-                    current.insert_cloned(target_index, GreetingItemState::new(item));
-                }
-            }
-            while current.len() > items.len() {
-                current.pop();
-            }
-        }
+        sync_keyed(
+            &mut state.greetings.lock_mut(),
+            &items,
+            |row, item| row.id == item.id,
+            GreetingItemState::update_from,
+            GreetingItemState::new,
+        );
         state.greetings_status.set(Remote::Ready {
             data: (),
             stale_error: None,
@@ -451,24 +473,13 @@ pub(crate) async fn load_campaigns(state: AppState) {
 
     // Keyed reconciliation emits insert/move/remove diffs and updates stable row models
     // in place, preserving each row's Mutable handles and its DOM subtree.
-    {
-        let mut current = state.admin.campaigns.lock_mut();
-        for (target_index, item) in reconciled.items.iter().enumerate() {
-            if let Some(existing_index) =
-                (target_index..current.len()).find(|&index| current[index].id == item.id)
-            {
-                if existing_index != target_index {
-                    current.move_from_to(existing_index, target_index);
-                }
-                current[target_index].update_from(item);
-            } else {
-                current.insert_cloned(target_index, CampaignItemState::new(item));
-            }
-        }
-        while current.len() > reconciled.items.len() {
-            current.pop();
-        }
-    }
+    sync_keyed(
+        &mut state.admin.campaigns.lock_mut(),
+        &reconciled.items,
+        |row, item| row.id == item.id,
+        CampaignItemState::update_from,
+        CampaignItemState::new,
+    );
     state.admin.campaigns_status.set(Remote::Ready {
         data: (),
         stale_error: None,
@@ -580,28 +591,18 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
     };
 
     // Preserve online/filling only within this campaign's own keyed rows.
-    let mut current = state.admin.campaign_participants.lock_mut();
-    for (target_index, item) in fetched.iter().enumerate() {
-        if let Some(existing_index) = (target_index..current.len())
-            .find(|&index| current[index].ornament_number == item.ornament_number)
-        {
-            if existing_index != target_index {
-                current.move_from_to(existing_index, target_index);
-            }
-            let row = &current[target_index];
-            let online = row.online.get();
-            let filling = row.filling.get();
+    sync_keyed(
+        &mut state.admin.campaign_participants.lock_mut(),
+        &fetched,
+        |row, item| row.ornament_number == item.ornament_number,
+        |row, item| {
+            let (online, filling) = (row.online.get(), row.filling.get());
             row.update_from(item);
             row.online.set_neq(online);
             row.filling.set_neq(filling);
-        } else {
-            current.insert_cloned(target_index, ParticipantItemState::new(item));
-        }
-    }
-    while current.len() > fetched.len() {
-        current.pop();
-    }
-    drop(current);
+        },
+        ParticipantItemState::new,
+    );
     state.admin.campaign_participants_status.set(Remote::Ready {
         data: (),
         stale_error: None,
@@ -674,7 +675,7 @@ pub(crate) async fn load_campaign(state: AppState) {
 mod reducer_tests {
     use super::{
         apply_like, carry_over, merge_greetings, merge_phase_greetings, reconcile_campaigns,
-        should_apply_phase_response, toggled, upsert,
+        should_apply_phase_response, sync_keyed, toggled, upsert,
     };
     use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
 
@@ -865,6 +866,82 @@ mod reducer_tests {
 
         assert!(merged[0].online);
         assert!(!merged[1].online);
+    }
+
+    #[derive(Clone)]
+    struct Row {
+        id: u8,
+        label: futures_signals::signal::Mutable<String>,
+        online: futures_signals::signal::Mutable<bool>,
+    }
+
+    impl Row {
+        fn new(id: u8, label: &str) -> Self {
+            Self {
+                id,
+                label: futures_signals::signal::Mutable::new(label.to_owned()),
+                online: futures_signals::signal::Mutable::new(false),
+            }
+        }
+    }
+
+    fn sync(vec: &futures_signals::signal_vec::MutableVec<Row>, incoming: &[(u8, &str)]) {
+        sync_keyed(
+            &mut vec.lock_mut(),
+            incoming,
+            |row, (id, _)| row.id == *id,
+            |row, (_, label)| row.label.set_neq((*label).to_owned()),
+            |(id, label)| Row::new(*id, label),
+        );
+    }
+
+    fn ids(vec: &futures_signals::signal_vec::MutableVec<Row>) -> Vec<u8> {
+        vec.lock_ref().iter().map(|row| row.id).collect()
+    }
+
+    #[test]
+    fn sync_keyed_inserts_reorders_and_removes_to_match_the_snapshot() {
+        let vec = futures_signals::signal_vec::MutableVec::new();
+        sync(&vec, &[(1, "a"), (2, "b"), (3, "c")]);
+        assert_eq!(ids(&vec), vec![1, 2, 3]);
+
+        sync(&vec, &[(3, "c"), (1, "a"), (4, "d")]);
+        assert_eq!(ids(&vec), vec![3, 1, 4]);
+
+        sync(&vec, &[]);
+        assert!(ids(&vec).is_empty());
+    }
+
+    #[test]
+    fn sync_keyed_updates_existing_rows_in_place_keeping_their_handles() {
+        let vec = futures_signals::signal_vec::MutableVec::new();
+        sync(&vec, &[(1, "old"), (2, "other")]);
+        let handle = vec.lock_ref()[0].label.clone();
+
+        // Строка 1 переезжает и обновляется: тот же `Mutable`, а не пересоздание.
+        sync(&vec, &[(2, "other"), (1, "new")]);
+
+        assert_eq!(handle.get_cloned(), "new");
+        assert_eq!(vec.lock_ref()[1].label.get_cloned(), "new");
+    }
+
+    #[test]
+    fn sync_keyed_keeps_live_fields_that_update_does_not_touch() {
+        let vec = futures_signals::signal_vec::MutableVec::new();
+        sync(&vec, &[(1, "a"), (2, "b")]);
+        vec.lock_ref()[1].online.set(true);
+
+        sync(&vec, &[(2, "b2"), (3, "c")]);
+
+        let rows = vec.lock_ref();
+        assert!(
+            rows[0].online.get(),
+            "online сохраняется у совпавшей строки"
+        );
+        assert!(
+            !rows[1].online.get(),
+            "новая строка начинает с чистыми live-полями"
+        );
     }
 
     fn campaign(id: &str, name: &str, online_count: usize) -> CampaignAdminItem {
