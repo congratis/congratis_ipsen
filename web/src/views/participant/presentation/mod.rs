@@ -13,6 +13,17 @@ use futures_signals::signal::Signal;
 
 const CONTROLS_HIDE_MS: i32 = 3000;
 
+/// Событие Fullscreen API всплывает от элемента, который вошёл/вышел из fullscreen.
+pub(crate) struct FullscreenChange;
+
+impl dominator::traits::StaticEvent for FullscreenChange {
+    const EVENT_TYPE: &'static str = "fullscreenchange";
+
+    fn unchecked_from_event(_: web_sys::Event) -> Self {
+        Self
+    }
+}
+
 /// Стартовый экран участника в фазе Presentation.
 pub(super) fn presentation_panel(state: &AppState) -> Dom {
     let count = state
@@ -78,7 +89,17 @@ fn dialog(state: &AppState) -> Dom {
     html!("dialog", {
         .class(styles::presentation_overlay())
         .attr("id", "presentation-dialog")
-        .after_inserted(mount_modal)
+        .after_inserted(clone!(state => move |element: HtmlElement| {
+            state.presentation.fullscreen_element.set(Some(element.clone()));
+            mount_modal(element);
+        }))
+        .event(clone!(state => move |_: FullscreenChange| {
+            let is_fullscreen = crate::browser::document()
+                .and_then(|document| document.fullscreen_element())
+                .zip(state.presentation.fullscreen_element.get_cloned())
+                .is_some_and(|(active, dialog)| active.is_same_node(Some(dialog.as_ref())));
+            state.presentation.is_fullscreen.set(is_fullscreen);
+        }))
         .event(clone!(state => move |_: DialogClose| {
             if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) {
                 exit_presentation(state.clone());
