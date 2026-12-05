@@ -22,7 +22,6 @@ mod util;
 mod views;
 
 use crate::app::{render, watch_routes};
-use crate::dialog::install_dialog_keyboard_handler;
 use crate::prelude::*;
 use crate::realtime::presence::watch_presence_events;
 use crate::route::Route;
@@ -35,7 +34,6 @@ pub fn main() {
     console_error_panic_hook::set_once();
     styles::install();
     let state = AppState::new();
-    install_dialog_keyboard_handler(state.clone());
     watch_presence_events(state.clone());
 
     // Capture the initial route before starting either asynchronous session flow.
