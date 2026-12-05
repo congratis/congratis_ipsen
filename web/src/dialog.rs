@@ -114,8 +114,7 @@ fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
     }
 }
 
-fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: KeyAction) {
-    event.prevent_default();
+fn apply_key_action(state: &AppState, action: KeyAction) {
     match action {
         KeyAction::CloseGreeting => {
             state.active_dialog.set(None);
@@ -291,46 +290,38 @@ mod interactive_target_tests {
     }
 }
 
-pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
-    let Some(document) = crate::browser::document() else {
+/// Обработчик привязан к корневому view через `.event`: Dominator снимает
+/// listener вместе с деревом, а всплывающие события диалогов доходят до корня.
+pub(crate) fn handle_dialog_keyboard(state: &AppState, event: events::KeyDown) {
+    // A dialog-local handler may already have consumed Escape (or another key).
+    if event.default_prevented() {
         return;
-    };
-    let callback =
-        Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
-            // A dialog-local handler may already have consumed Escape (or another key).
-            if event.default_prevented() {
-                return;
-            }
-            let key = event.key();
-            let active_dialog = state.active_dialog.get_cloned();
-            let layer = modal_layer(active_dialog.clone());
+    }
+    let key = event.key();
+    let active_dialog = state.active_dialog.get_cloned();
+    let layer = modal_layer(active_dialog.clone());
 
-            if let Some(layer) = layer {
-                if let Some(action) = key_action(layer, &key) {
-                    apply_key_action(&state, &event, action);
-                }
-                return;
-            }
+    if let Some(layer) = layer {
+        if let Some(action) = key_action(layer, &key) {
+            event.prevent_default();
+            apply_key_action(state, action);
+        }
+        return;
+    }
 
-            if active_dialog == Some(ActiveDialog::Presentation) {
-                let preserves_native_key = event
-                    .target()
-                    .and_then(|target| target.dyn_into::<Element>().ok())
-                    .is_some_and(|target| preserves_native_key(&target, &key));
-                if let Some(action) = key_action(
-                    Layer::Presentation {
-                        preserves_native_key,
-                    },
-                    &key,
-                ) {
-                    apply_key_action(&state, &event, action);
-                }
-            }
-        });
-    if document
-        .add_event_listener_with_callback("keydown", callback.as_ref().unchecked_ref())
-        .is_ok()
-    {
-        callback.forget();
+    if active_dialog == Some(ActiveDialog::Presentation) {
+        let preserves_native_key = event
+            .target()
+            .and_then(|target| target.dyn_into::<Element>().ok())
+            .is_some_and(|target| preserves_native_key(&target, &key));
+        if let Some(action) = key_action(
+            Layer::Presentation {
+                preserves_native_key,
+            },
+            &key,
+        ) {
+            event.prevent_default();
+            apply_key_action(state, action);
+        }
     }
 }
