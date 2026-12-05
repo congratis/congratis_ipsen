@@ -1,5 +1,6 @@
 //! Лендинг и экран загрузки.
 
+use crate::browser::bind;
 use crate::prelude::*;
 use crate::route::parse_invitation_input;
 use crate::state::AppState;
@@ -86,12 +87,8 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
                     .attr("autocomplete", "off")
                     .attr("placeholder", "Вставь ссылку или 64-значный код")
                     .attr("aria-label", "Ссылка или код приглашения")
-                    .prop("value", &invitation_input.get_cloned())
-                    .event(clone!(invitation_input => move |event: events::Input| {
-                        if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
-                            invitation_input.set(input.value());
-                        }
-                    }))
+                    .prop_signal("value", invitation_input.signal_cloned())
+                    .event(bind(&invitation_input))
                 }))
             }))
             .child(html!("button", {
