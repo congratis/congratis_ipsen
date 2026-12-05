@@ -96,6 +96,9 @@ pub(crate) fn render(state: AppState) -> Dom {
     .dedupe_cloned();
 
     html!("div", {
+        .event(clone!(state => move |event: crate::dialog::AppKeyDown| {
+            crate::dialog::handle_dialog_keyboard(&state, event);
+        }))
         .child_signal(screen.map(move |screen| Some(render_screen(render_state.clone(), screen))))
     })
 }
