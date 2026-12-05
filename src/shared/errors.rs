@@ -10,11 +10,28 @@ use serde::Serialize;
 pub(crate) struct ApiError {
     status: StatusCode,
     message: &'static str,
+    code: Option<&'static str>,
 }
 
 impl ApiError {
     pub(crate) fn new(status: StatusCode, message: &'static str) -> Self {
-        Self { status, message }
+        Self {
+            status,
+            message,
+            code: None,
+        }
+    }
+
+    pub(crate) fn with_code(
+        status: StatusCode,
+        code: &'static str,
+        message: &'static str,
+    ) -> Self {
+        Self {
+            status,
+            message,
+            code: Some(code),
+        }
     }
 }
 
@@ -31,6 +48,8 @@ pub(crate) fn internal<E: std::fmt::Debug>(
 
 #[derive(Serialize)]
 struct ApiErrorBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'static str>,
     message: &'static str,
 }
 
@@ -39,6 +58,7 @@ impl IntoResponse for ApiError {
         (
             self.status,
             Json(ApiErrorBody {
+                code: self.code,
                 message: self.message,
             }),
         )
