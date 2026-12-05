@@ -141,8 +141,6 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
     }
 }
 
-
-
 pub(crate) fn connect_presence_events(state: AppState) {
     disconnect_presence_socket(&state);
     let Some(window) = web_sys::window() else {
