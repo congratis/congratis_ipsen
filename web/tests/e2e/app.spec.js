@@ -652,6 +652,24 @@ test("submission dialog traps keyboard focus and restores it without discarding 
   await expect(ornament).toBeFocused();
 });
 
+test("dialog focus falls back to the owning screen when its trigger is removed", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.goto("/#invite=valid-invite-token");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+
+  const ornament = page.locator("[data-testid=ornament-1]");
+  await ornament.click();
+  const dialog = page.getByRole("dialog", { name: "Добавь своё пожелание" });
+  await expect(dialog).toBeVisible();
+
+  // Simulate the originating control disappearing while the independent dialog stays mounted.
+  await ornament.evaluate(element => element.remove());
+  await dialog.getByRole("button", { name: "Закрыть форму поздравления" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator("main")).toBeFocused();
+});
+
 test("participant can submit a greeting only once even after a rapid double click", async ({ page }) => {
   await mockParticipantSession(page);
   let submissions = 0;
