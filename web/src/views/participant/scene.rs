@@ -3,13 +3,13 @@
 
 use super::{own_ornament, progress::progress};
 use crate::dialog::remember_dialog_trigger;
-use futures_signals::signal::{Broadcaster, Signal};
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::util::set_note;
 use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::submission_form::show_form;
+use futures_signals::signal::{Broadcaster, Signal};
 
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let fallback_own = own_ornament(user);
