@@ -1,0 +1,652 @@
+diff --git a/web/ARCHITECTURE.md b/web/ARCHITECTURE.md
+index cfe9d10..f2769ba 100644
+--- a/web/ARCHITECTURE.md
++++ b/web/ARCHITECTURE.md
+@@ -2,32 +2,60 @@
+ 
+ ```
+ src/
+-├── lib.rs                  точка входа (#[wasm_bindgen(start)] main) + объявление модулей
+-├── prelude.rs              внешние зависимости (dominator, web_sys, serde…) одним местом
+-├── route.rs                Route + разбор hash-URL
+-├── models.rs               DTO ответов API (serde)
+-├── state.rs                AppState, типы SSE/WebSocket-соединений
+-├── util.rs                 trace, set_note
+-├── api.rs                  HTTP-клиент: api_request, get/post/delete_json, fetch_me
+-├── session.rs              restore_session, reset_session_state, load_session_data, begin_invitation
+-├── data.rs                 загрузчики данных (greetings, participants, campaigns) + лайки
+-├── avatars.rs              предзагрузка аватарок
+-├── draft.rs                черновики в localStorage
+-├── dialog.rs               фокус-ловушка, возврат фокуса, клавиатура в <dialog>
+-├── presentation.rs         режим презентации: слайды, таймеры, аудио
++├── lib.rs                      точка входа (#[wasm_bindgen(start)] main) + объявление модулей
++├── prelude.rs                  внешние зависимости (dominator, web_sys, serde…) одним местом
++├── app.rs                      render / Screen / watch_routes: выбор экрана и маршрутизация
++├── route.rs                    Route + разбор hash-URL
++├── state.rs                    AppState, Remote<T>, ActiveDialog, типы соединений
++├── models.rs                   DTO и реактивные модели строк (*ItemState с Mutable-полями)
++├── api.rs                      HTTP-клиент: запросы, разбор ошибок, get/post/delete_json
++├── session.rs                  restore_session, reset_session_state, start_session_data, приглашения
++├── data.rs                     загрузчики (greetings, participants, campaigns, links), лайки, sync_keyed
++├── avatars.rs                  предзагрузка аватарок
++├── draft.rs                    черновики поздравлений в localStorage
++├── dialog.rs                   фокус-ловушка, возврат фокуса, клавиатура в <dialog>
++├── presentation.rs             режим презентации: слайды, таймеры, музыка
++├── browser.rs                  мелкие браузерные операции: буфер обмена, скачивание, bind(input)
++├── icons.rs                    inline SVG-иконки
++├── util.rs                     trace, уведомления (set_note), TaskScope / spawn_cancelable
+ ├── realtime/
+-│   ├── sse.rs              Server-Sent Events
+-│   └── presence.rs         WebSocket-присутствие (online_count)
+-├── views/
+-│   ├── components.rs       field, ipsen_brand, avatar_dom
+-│   ├── ornaments.rs        раскладка игрушек на ёлке
+-│   ├── participant.rs      экран участника
+-│   ├── submission_form.rs  форма отправки поздравления
+-│   ├── landing.rs          лендинг + loading
+-│   └── admin/{screen,login,campaigns,participants}.rs
+-└── app.rs                  render / render_route / watch_routes
++│   ├── mod.rs                  владение подписками и состоянием соединений
++│   ├── sse.rs                  Server-Sent Events + конвейер сверки (spawn_reconciler)
++│   └── presence.rs             WebSocket-присутствие (online_count)
++├── styles/                     стили, вшитые в код: engine, tokens, global, parts
++└── views/
++    ├── components.rs           переиспользуемые компоненты (field, ipsen_brand, avatar_dom)
++    ├── ornaments.rs            раскладка игрушек на ёлке
++    ├── landing.rs              лендинг и экран загрузки
++    ├── submission_form.rs      форма отправки поздравления
++    ├── admin/                  админка
++    │   ├── login, screen, header, sidebar
++    │   ├── campaigns, detail, phase_panel
++    │   ├── participants, links_page, links_dialog
++    │   └── feedback            пустые состояния и уведомления
++    └── participant/            экран участника
++        ├── mod                 participant_tree: сайдбар, сцена, диалоги
++        ├── scene, hero, hello, toolbar, progress, cta
++        ├── writing, voting, feed, activity
++        ├── greeting_dialog     диалог поздравления с навигацией
++        └── presentation/       полноэкранная презентация: mod, slide, controls, leaderboard
+ ```
+ 
+ Зависимости направлены вниз: `views → realtime/presentation/dialog → data/session/api → state/models/route`.
+-`views` не импортируются из слоёв ниже. Видимость: `pub(crate)` только у того, что реально используется в других модулях.
+-Дальнейший шаг (вне этого патча): разбить `views/participant.rs::participant_tree` (~450 строк) на подкомпоненты.
++`views` не импортируются из слоёв ниже. Видимость: `pub(crate)` только у того, что реально используется
++в других модулях.
++
++## Реактивные соглашения
++
++- **Списки** (`greetings`, `campaigns`, `campaign_participants`) хранятся как `MutableVec` строк с
++  `Mutable`-полями и обновляются только через `data::sync_keyed`: наружу уходят diff'ы
++  insert/move/remove, DOM-поддеревья строк переживают refresh. Живые поля (online, filling)
++  сохраняются тем, что `update` их не трогает.
++- **Корневой рендер** сравнивает `Screen` через `dedupe_cloned`: смена URL или повторная эмиссия
++  сигнала внутри одного экрана приложение не пересобирает. Логика выбора экрана — чистая
++  `screen_for`, она покрыта тестами.
++- **Фоновые задачи всегда имеют владельца** (`util::TaskScope`): `session_tasks` отменяются в
++  `reset_session_state`, `app_tasks` живут всё время приложения, конвейер сверки SSE принадлежит
++  `Subscription` и отменяется вместе с соединением. Голый `spawn_local` допустим только там, где
++  задача сама вызывает `reset_session_state` (выход, обмен приглашения) или не трогает состояние сессии.
++- **Привязки к DOM** делаются сигналами (`prop_signal`, `text_signal`, …), а не снимками `get()`.
+diff --git a/web/src/app.rs b/web/src/app.rs
+index 5b19a5a..d7d956f 100644
+--- a/web/src/app.rs
++++ b/web/src/app.rs
+@@ -26,7 +26,9 @@ pub(crate) fn watch_routes(state: AppState) {
+         let ready = state.auth_ready.signal() => {
+             (Route::from_url(url), user.clone(), *ready)
+         }
+-    };
++    }
++    // Повторная эмиссия с теми же route/user/ready не должна повторно запускать побочный эффект.
++    .dedupe_cloned();
+ 
+     state
+         .app_tasks
+@@ -43,42 +45,127 @@ pub(crate) fn watch_routes(state: AppState) {
+         }));
+ }
+ 
+-fn render_route(state: AppState, route: Route, user: Option<User>, ready: bool) -> Dom {
++/// Какой экран показывать. Сравнивается через `PartialEq`, поэтому `render` пересобирает
++/// дерево только при реальной смене экрана, а не при каждой эмиссии `url`/`user`/`ready`.
++#[derive(Clone, Debug, PartialEq, Eq)]
++enum Screen {
++    Loading,
++    AdminLogin,
++    Admin,
++    Participant(User),
++    Landing,
++}
++
++fn screen_for(route: &Route, user: Option<&User>, ready: bool) -> Screen {
+     if !ready {
+-        return loading_screen();
++        return Screen::Loading;
+     }
+-
+     match user {
+         Some(user) if user.role.is_admin() => match route {
+-            Route::Admin => admin_screen(state),
+-            Route::Landing | Route::Invitation(_) => participant_tree(state, user),
++            Route::Admin => Screen::Admin,
++            Route::Landing | Route::Invitation(_) => Screen::Participant(user.clone()),
+         },
+-        Some(user) => participant_tree(state, user),
++        Some(user) => Screen::Participant(user.clone()),
+         None => match route {
+-            Route::Admin => admin_login(state),
+-            Route::Landing | Route::Invitation(_) => landing_screen(state),
++            Route::Admin => Screen::AdminLogin,
++            Route::Landing | Route::Invitation(_) => Screen::Landing,
+         },
+     }
+ }
+ 
++fn render_screen(state: AppState, screen: Screen) -> Dom {
++    match screen {
++        Screen::Loading => loading_screen(),
++        Screen::AdminLogin => admin_login(state),
++        Screen::Admin => admin_screen(state),
++        Screen::Participant(user) => participant_tree(state, user),
++        Screen::Landing => landing_screen(state),
++    }
++}
++
+ pub(crate) fn render(state: AppState) -> Dom {
+     let render_state = state.clone();
+-    let view = map_ref! {
++    let screen = map_ref! {
+         let url = routing::url().signal_cloned(),
+         let user = state.user.signal_cloned(),
+         let ready = state.auth_ready.signal(),
+         let exchanging = state.exchanging.signal() => {
+-            let show_ready = *ready && !*exchanging;
+-            Some(render_route(
+-                render_state.clone(),
+-                Route::from_url(url),
+-                user.clone(),
+-                show_ready,
+-            ))
++            screen_for(&Route::from_url(url), user.as_ref(), *ready && !*exchanging)
+         }
+-    };
++    }
++    .dedupe_cloned();
+ 
+     html!("div", {
+-        .child_signal(view)
++        .child_signal(screen.map(move |screen| Some(render_screen(render_state.clone(), screen))))
+     })
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::{screen_for, Screen};
++    use crate::route::Route;
++    use congratis_api_types::auth::{Role, User};
++
++    fn user(role: Role) -> User {
++        User {
++            subject_id: "subject".to_owned(),
++            role,
++            csrf_token: "csrf".to_owned(),
++        }
++    }
++
++    #[test]
++    fn nothing_but_loading_is_shown_until_auth_is_ready() {
++        let admin = user(Role::Admin);
++        assert_eq!(
++            screen_for(&Route::Admin, Some(&admin), false),
++            Screen::Loading
++        );
++        assert_eq!(screen_for(&Route::Landing, None, false), Screen::Loading);
++    }
++
++    #[test]
++    fn guests_get_login_on_admin_route_and_landing_elsewhere() {
++        assert_eq!(screen_for(&Route::Admin, None, true), Screen::AdminLogin);
++        assert_eq!(screen_for(&Route::Landing, None, true), Screen::Landing);
++        assert_eq!(
++            screen_for(&Route::Invitation("token".to_owned()), None, true),
++            Screen::Landing
++        );
++    }
++
++    #[test]
++    fn admin_sees_workspace_only_on_admin_route() {
++        let admin = user(Role::Admin);
++        assert_eq!(screen_for(&Route::Admin, Some(&admin), true), Screen::Admin);
++        assert_eq!(
++            screen_for(&Route::Landing, Some(&admin), true),
++            Screen::Participant(admin)
++        );
++    }
++
++    #[test]
++    fn participants_always_get_their_tree() {
++        let participant = user(Role::Participant);
++        for route in [
++            Route::Landing,
++            Route::Admin,
++            Route::Invitation("token".to_owned()),
++        ] {
++            assert_eq!(
++                screen_for(&route, Some(&participant), true),
++                Screen::Participant(participant.clone())
++            );
++        }
++    }
++
++    #[test]
++    fn route_changes_that_keep_the_screen_compare_equal() {
++        // Именно на этом равенстве держится dedupe: смена URL внутри лендинга
++        // не должна пересобирать приложение.
++        assert_eq!(
++            screen_for(&Route::Landing, None, true),
++            screen_for(&Route::Invitation("another".to_owned()), None, true)
++        );
++    }
++}
+diff --git a/web/src/data.rs b/web/src/data.rs
+index f2103a4..3955f29 100644
+--- a/web/src/data.rs
++++ b/web/src/data.rs
+@@ -12,20 +12,6 @@ use crate::util::{report, set_note};
+ use congratis_api_types::campaigns::CampaignPhase;
+ use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
+ use std::collections::BTreeMap;
+-#[cfg(test)]
+-use std::collections::HashMap;
+-
+-/// Обновляет лайк в локальном списке по ответу API.
+-#[cfg(test)]
+-pub(crate) fn apply_like(list: &mut [Greeting], number: i16, response: &LikeResponse) {
+-    if let Some(greeting) = list
+-        .iter_mut()
+-        .find(|greeting| greeting.ornament_number == number)
+-    {
+-        greeting.like_count = response.like_count;
+-        greeting.liked_by_me = response.liked;
+-    }
+-}
+ 
+ /// Переключает локальный лайк без побочных эффектов; используется для оптимистичного UI.
+ pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
+@@ -42,22 +28,6 @@ pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
+     }
+ }
+ 
+-/// Вставляет новое SSE-поздравление или обновляет существующее, сохраняя лайки.
+-#[cfg(test)]
+-pub(crate) fn upsert(list: &mut Vec<Greeting>, new: Greeting) {
+-    match list.binary_search_by_key(&new.ornament_number, |greeting| greeting.ornament_number) {
+-        Ok(index) => {
+-            let (like_count, liked_by_me) = (list[index].like_count, list[index].liked_by_me);
+-            list[index] = Greeting {
+-                like_count,
+-                liked_by_me,
+-                ..new
+-            };
+-        }
+-        Err(index) => list.insert(index, new),
+-    }
+-}
+-
+ /// Объединяет серверный снимок и SSE-события, пришедшие во время запроса.
+ /// При совпадении ornament_number серверный снимок имеет приоритет.
+ pub(crate) fn merge_greetings(fetched: Vec<Greeting>, live: Vec<Greeting>) -> Vec<Greeting> {
+@@ -95,27 +65,37 @@ fn should_apply_phase_response(
+     }
+ }
+ 
+-/// Переносит выбранные realtime-поля со старого снимка на соответствующие свежие записи.
+-#[cfg(test)]
+-pub(crate) fn carry_over<T, K>(
+-    fresh: Vec<T>,
+-    old: &[T],
+-    key: impl Fn(&T) -> K,
+-    copy: impl Fn(&mut T, &T),
+-) -> Vec<T>
+-where
+-    K: Eq + std::hash::Hash,
++/// Приводит `MutableVec` к серверному снимку, сохраняя `Mutable`-поля существующих строк.
++///
++/// Строки сопоставляются по ключу (`same`): найденная строка перемещается на нужное место
++/// и обновляется на месте (`update`), новая вставляется (`create`), лишние в хвосте
++/// удаляются. Коллекция эмитит только diff'ы insert/move/remove, поэтому DOM-поддеревья
++/// строк, фокус и скролл переживают обновление. Живые поля (online, filling)
++/// сохраняются тем, что `update` их просто не трогает.
++pub(crate) fn sync_keyed<T, I>(
++    current: &mut futures_signals::signal_vec::MutableVecLockMut<'_, T>,
++    incoming: &[I],
++    same: impl Fn(&T, &I) -> bool,
++    update: impl Fn(&T, &I),
++    create: impl Fn(&I) -> T,
++) where
++    T: Clone,
+ {
+-    let old_by_key: HashMap<K, &T> = old.iter().map(|item| (key(item), item)).collect();
+-    fresh
+-        .into_iter()
+-        .map(|mut item| {
+-            if let Some(previous) = old_by_key.get(&key(&item)).copied() {
+-                copy(&mut item, previous);
++    for (target_index, item) in incoming.iter().enumerate() {
++        if let Some(existing_index) =
++            (target_index..current.len()).find(|&index| same(&current[index], item))
++        {
++            if existing_index != target_index {
++                current.move_from_to(existing_index, target_index);
+             }
+-            item
+-        })
+-        .collect()
++            update(&current[target_index], item);
++        } else {
++            current.insert_cloned(target_index, create(item));
++        }
++    }
++    while current.len() > incoming.len() {
++        current.pop();
++    }
+ }
+ 
+ fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&GreetingItemState)) {
+@@ -292,24 +272,13 @@ pub(crate) async fn load_greetings(state: AppState) {
+ 
+         // Reconcile by immutable greeting id: retain each item's Mutable handles and
+         // emit only insert/move/remove diffs for the collection itself.
+-        {
+-            let mut current = state.greetings.lock_mut();
+-            for (target_index, item) in items.iter().enumerate() {
+-                if let Some(existing_index) =
+-                    (target_index..current.len()).find(|&index| current[index].id == item.id)
+-                {
+-                    if existing_index != target_index {
+-                        current.move_from_to(existing_index, target_index);
+-                    }
+-                    current[target_index].update_from(item);
+-                } else {
+-                    current.insert_cloned(target_index, GreetingItemState::new(item));
+-                }
+-            }
+-            while current.len() > items.len() {
+-                current.pop();
+-            }
+-        }
++        sync_keyed(
++            &mut state.greetings.lock_mut(),
++            &items,
++            |row, item| row.id == item.id,
++            GreetingItemState::update_from,
++            GreetingItemState::new,
++        );
+         state.greetings_status.set(Remote::Ready {
+             data: (),
+             stale_error: None,
+@@ -427,24 +396,13 @@ pub(crate) async fn load_campaigns(state: AppState) {
+ 
+     // Keyed reconciliation emits insert/move/remove diffs and updates stable row models
+     // in place, preserving each row's Mutable handles and its DOM subtree.
+-    {
+-        let mut current = state.admin.campaigns.lock_mut();
+-        for (target_index, item) in reconciled.items.iter().enumerate() {
+-            if let Some(existing_index) =
+-                (target_index..current.len()).find(|&index| current[index].id == item.id)
+-            {
+-                if existing_index != target_index {
+-                    current.move_from_to(existing_index, target_index);
+-                }
+-                current[target_index].update_from(item);
+-            } else {
+-                current.insert_cloned(target_index, CampaignItemState::new(item));
+-            }
+-        }
+-        while current.len() > reconciled.items.len() {
+-            current.pop();
+-        }
+-    }
++    sync_keyed(
++        &mut state.admin.campaigns.lock_mut(),
++        &reconciled.items,
++        |row, item| row.id == item.id,
++        CampaignItemState::update_from,
++        CampaignItemState::new,
++    );
+     state.admin.campaigns_status.set(Remote::Ready {
+         data: (),
+         stale_error: None,
+@@ -556,28 +514,18 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
+     };
+ 
+     // Preserve online/filling only within this campaign's own keyed rows.
+-    let mut current = state.admin.campaign_participants.lock_mut();
+-    for (target_index, item) in fetched.iter().enumerate() {
+-        if let Some(existing_index) = (target_index..current.len())
+-            .find(|&index| current[index].ornament_number == item.ornament_number)
+-        {
+-            if existing_index != target_index {
+-                current.move_from_to(existing_index, target_index);
+-            }
+-            let row = &current[target_index];
+-            let online = row.online.get();
+-            let filling = row.filling.get();
++    sync_keyed(
++        &mut state.admin.campaign_participants.lock_mut(),
++        &fetched,
++        |row, item| row.ornament_number == item.ornament_number,
++        |row, item| {
++            let (online, filling) = (row.online.get(), row.filling.get());
+             row.update_from(item);
+             row.online.set_neq(online);
+             row.filling.set_neq(filling);
+-        } else {
+-            current.insert_cloned(target_index, ParticipantItemState::new(item));
+-        }
+-    }
+-    while current.len() > fetched.len() {
+-        current.pop();
+-    }
+-    drop(current);
++        },
++        ParticipantItemState::new,
++    );
+     state.admin.campaign_participants_status.set(Remote::Ready {
+         data: (),
+         stale_error: None,
+@@ -649,8 +597,8 @@ pub(crate) async fn load_campaign(state: AppState) {
+ #[cfg(test)]
+ mod reducer_tests {
+     use super::{
+-        apply_like, carry_over, merge_greetings, merge_phase_greetings, reconcile_campaigns,
+-        should_apply_phase_response, toggled, upsert,
++        merge_greetings, merge_phase_greetings, reconcile_campaigns, should_apply_phase_response,
++        sync_keyed, toggled,
+     };
+     use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
+ 
+@@ -727,22 +675,6 @@ mod reducer_tests {
+         assert!(!should_apply_phase_response(Writing, Some(Voting)));
+     }
+ 
+-    #[test]
+-    fn apply_like_updates_only_the_matching_greeting() {
+-        let mut items = vec![greeting(1, "one"), greeting(2, "two")];
+-        let response = congratis_api_types::greetings::LikeResponse {
+-            liked: true,
+-            like_count: 4,
+-        };
+-
+-        apply_like(&mut items, 2, &response);
+-
+-        assert_eq!(items[0].like_count, 0);
+-        assert!(!items[0].liked_by_me);
+-        assert_eq!(items[1].like_count, 4);
+-        assert!(items[1].liked_by_me);
+-    }
+-
+     #[test]
+     fn toggled_changes_like_state_and_count_reversibly() {
+         let original = greeting(1, "one");
+@@ -769,68 +701,80 @@ mod reducer_tests {
+         assert_eq!(liked_again.like_count, 1);
+     }
+ 
+-    #[test]
+-    fn upsert_preserves_likes_for_existing_greeting_and_sorts_new_items() {
+-        let mut items = vec![greeting(2, "old")];
+-        items[0].like_count = 9;
+-        items[0].liked_by_me = true;
++    #[derive(Clone)]
++    struct Row {
++        id: u8,
++        label: futures_signals::signal::Mutable<String>,
++        online: futures_signals::signal::Mutable<bool>,
++    }
+ 
+-        upsert(&mut items, greeting(2, "updated"));
+-        upsert(&mut items, greeting(1, "first"));
+-        upsert(&mut items, greeting(3, "last"));
++    impl Row {
++        fn new(id: u8, label: &str) -> Self {
++            Self {
++                id,
++                label: futures_signals::signal::Mutable::new(label.to_owned()),
++                online: futures_signals::signal::Mutable::new(false),
++            }
++        }
++    }
+ 
+-        assert_eq!(
+-            items
+-                .iter()
+-                .map(|item| item.ornament_number)
+-                .collect::<Vec<_>>(),
+-            vec![1, 2, 3]
++    fn sync(vec: &futures_signals::signal_vec::MutableVec<Row>, incoming: &[(u8, &str)]) {
++        sync_keyed(
++            &mut vec.lock_mut(),
++            incoming,
++            |row, (id, _)| row.id == *id,
++            |row, (_, label)| row.label.set_neq((*label).to_owned()),
++            |(id, label)| Row::new(*id, label),
+         );
+-        assert_eq!(items[1].message, "updated");
+-        assert_eq!(items[1].like_count, 9);
+-        assert!(items[1].liked_by_me);
+     }
+ 
+-    #[derive(Clone, Debug, PartialEq, Eq)]
+-    struct Presence {
+-        id: u8,
+-        online: bool,
++    fn ids(vec: &futures_signals::signal_vec::MutableVec<Row>) -> Vec<u8> {
++        vec.lock_ref().iter().map(|row| row.id).collect()
+     }
+ 
+     #[test]
+-    fn carry_over_copies_only_matching_realtime_fields() {
+-        let old = vec![
+-            Presence {
+-                id: 1,
+-                online: true,
+-            },
+-            Presence {
+-                id: 2,
+-                online: true,
+-            },
+-        ];
+-        let fresh = vec![
+-            Presence {
+-                id: 2,
+-                online: false,
+-            },
+-            Presence {
+-                id: 3,
+-                online: false,
+-            },
+-        ];
+-
+-        let merged = carry_over(
+-            fresh,
+-            &old,
+-            |item| item.id,
+-            |item, previous| {
+-                item.online = previous.online;
+-            },
+-        );
++    fn sync_keyed_inserts_reorders_and_removes_to_match_the_snapshot() {
++        let vec = futures_signals::signal_vec::MutableVec::new();
++        sync(&vec, &[(1, "a"), (2, "b"), (3, "c")]);
++        assert_eq!(ids(&vec), vec![1, 2, 3]);
++
++        sync(&vec, &[(3, "c"), (1, "a"), (4, "d")]);
++        assert_eq!(ids(&vec), vec![3, 1, 4]);
++
++        sync(&vec, &[]);
++        assert!(ids(&vec).is_empty());
++    }
++
++    #[test]
++    fn sync_keyed_updates_existing_rows_in_place_keeping_their_handles() {
++        let vec = futures_signals::signal_vec::MutableVec::new();
++        sync(&vec, &[(1, "old"), (2, "other")]);
++        let handle = vec.lock_ref()[0].label.clone();
++
++        // Строка 1 переезжает и обновляется: тот же `Mutable`, а не пересоздание.
++        sync(&vec, &[(2, "other"), (1, "new")]);
+ 
+-        assert!(merged[0].online);
+-        assert!(!merged[1].online);
++        assert_eq!(handle.get_cloned(), "new");
++        assert_eq!(vec.lock_ref()[1].label.get_cloned(), "new");
++    }
++
++    #[test]
++    fn sync_keyed_keeps_live_fields_that_update_does_not_touch() {
++        let vec = futures_signals::signal_vec::MutableVec::new();
++        sync(&vec, &[(1, "a"), (2, "b")]);
++        vec.lock_ref()[1].online.set(true);
++
++        sync(&vec, &[(2, "b2"), (3, "c")]);
++
++        let rows = vec.lock_ref();
++        assert!(
++            rows[0].online.get(),
++            "online сохраняется у совпавшей строки"
++        );
++        assert!(
++            !rows[1].online.get(),
++            "новая строка начинает с чистыми live-полями"
++        );
+     }
+ 
+     fn campaign(id: &str, name: &str, online_count: usize) -> CampaignAdminItem {
+diff --git a/web/src/views/landing.rs b/web/src/views/landing.rs
+index 7d26682..284e461 100644
+--- a/web/src/views/landing.rs
++++ b/web/src/views/landing.rs
+@@ -1,5 +1,6 @@
+ //! Лендинг и экран загрузки.
+ 
++use crate::browser::bind;
+ use crate::prelude::*;
+ use crate::route::parse_invitation_input;
+ use crate::state::AppState;
+@@ -86,12 +87,8 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
+                     .attr("autocomplete", "off")
+                     .attr("placeholder", "Вставь ссылку или 64-значный код")
+                     .attr("aria-label", "Ссылка или код приглашения")
+-                    .prop("value", &invitation_input.get_cloned())
+-                    .event(clone!(invitation_input => move |event: events::Input| {
+-                        if let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) {
+-                            invitation_input.set(input.value());
+-                        }
+-                    }))
++                    .prop_signal("value", invitation_input.signal_cloned())
++                    .event(bind(&invitation_input))
+                 }))
+             }))
+             .child(html!("button", {
