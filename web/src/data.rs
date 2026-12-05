@@ -626,9 +626,10 @@ pub(crate) async fn load_campaign(state: AppState) {
 #[cfg(test)]
 mod reducer_tests {
     use super::{
-        apply_like, carry_over, merge_greetings, merge_phase_greetings, reconcile_campaigns,
-        should_apply_phase_response, sync_keyed, toggled, upsert,
+        apply_like, merge_greetings, merge_phase_greetings, reconcile_campaigns,
+        should_apply_phase_response, sync_keyed, toggled,
     };
+    use crate::models::{GreetingItemState, LikeResponse};
     use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
 
     fn greeting(number: i16, message: &str) -> Greeting {
