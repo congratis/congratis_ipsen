@@ -89,8 +89,7 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
     let button_class = look.button_class();
     let active_class = look.active_class();
     let is_tab = matches!(semantics, ChoiceSemantics::Tab { .. });
-    let focus_target = Mutable::new(None::<usize>);
-    let focus_revision = Mutable::new(0u32);
+    let focus_request = Mutable::new((None::<usize>, 0u32));
 
     html!("div", {
         .class(group_class)
@@ -109,11 +108,7 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                 .class_signal(active_class, is_sel())
                 .attr("type", "button")
                 .attr("id", &button_id)
-                .focused_signal(map_ref! {
-                    let target = focus_target.signal(),
-                    let revision = focus_revision.signal() =>
-                        *target == Some(index) && *revision > 0
-                })
+                .focused_signal(focus_request.signal().map(move |(target, _)| target == Some(index)))
                 .apply_if(is_tab, |builder| {
                     let ChoiceSemantics::Tab { panel_id } = semantics else { unreachable!() };
                     builder
@@ -143,8 +138,8 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                     };
                     event.prevent_default();
                     selected.set(options[next_index].0);
-                    focus_target.set(Some(next_index));
-                    focus_revision.set(focus_revision.get().wrapping_add(1));
+                    let (_, revision) = focus_request.get_cloned();
+                    focus_request.set((Some(next_index), revision.wrapping_add(1)));
                 }))
             })
         }))
