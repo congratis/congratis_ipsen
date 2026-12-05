@@ -26,7 +26,9 @@ pub(crate) fn watch_routes(state: AppState) {
         let ready = state.auth_ready.signal() => {
             (Route::from_url(url), user.clone(), *ready)
         }
-    };
+    }
+    // Повторная эмиссия с теми же route/user/ready не должна повторно запускать побочный эффект.
+    .dedupe_cloned();
 
     state
         .app_tasks
@@ -43,42 +45,127 @@ pub(crate) fn watch_routes(state: AppState) {
         }));
 }
 
-fn render_route(state: AppState, route: Route, user: Option<User>, ready: bool) -> Dom {
-    if !ready {
-        return loading_screen();
-    }
+/// Какой экран показывать. Сравнивается через `PartialEq`, поэтому `render` пересобирает
+/// дерево только при реальной смене экрана, а не при каждой эмиссии `url`/`user`/`ready`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Screen {
+    Loading,
+    AdminLogin,
+    Admin,
+    Participant(User),
+    Landing,
+}
 
+fn screen_for(route: &Route, user: Option<&User>, ready: bool) -> Screen {
+    if !ready {
+        return Screen::Loading;
+    }
     match user {
         Some(user) if user.role.is_admin() => match route {
-            Route::Admin => admin_screen(state),
-            Route::Landing | Route::Invitation(_) => participant_tree(state, user),
+            Route::Admin => Screen::Admin,
+            Route::Landing | Route::Invitation(_) => Screen::Participant(user.clone()),
         },
-        Some(user) => participant_tree(state, user),
+        Some(user) => Screen::Participant(user.clone()),
         None => match route {
-            Route::Admin => admin_login(state),
-            Route::Landing | Route::Invitation(_) => landing_screen(state),
+            Route::Admin => Screen::AdminLogin,
+            Route::Landing | Route::Invitation(_) => Screen::Landing,
         },
+    }
+}
+
+fn render_screen(state: AppState, screen: Screen) -> Dom {
+    match screen {
+        Screen::Loading => loading_screen(),
+        Screen::AdminLogin => admin_login(state),
+        Screen::Admin => admin_screen(state),
+        Screen::Participant(user) => participant_tree(state, user),
+        Screen::Landing => landing_screen(state),
     }
 }
 
 pub(crate) fn render(state: AppState) -> Dom {
     let render_state = state.clone();
-    let view = map_ref! {
+    let screen = map_ref! {
         let url = routing::url().signal_cloned(),
         let user = state.user.signal_cloned(),
         let ready = state.auth_ready.signal(),
         let exchanging = state.exchanging.signal() => {
-            let show_ready = *ready && !*exchanging;
-            Some(render_route(
-                render_state.clone(),
-                Route::from_url(url),
-                user.clone(),
-                show_ready,
-            ))
+            screen_for(&Route::from_url(url), user.as_ref(), *ready && !*exchanging)
         }
-    };
+    }
+    .dedupe_cloned();
 
     html!("div", {
-        .child_signal(view)
+        .child_signal(screen.map(move |screen| Some(render_screen(render_state.clone(), screen))))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{screen_for, Screen};
+    use crate::route::Route;
+    use congratis_api_types::auth::{Role, User};
+
+    fn user(role: Role) -> User {
+        User {
+            subject_id: "subject".to_owned(),
+            role,
+            csrf_token: "csrf".to_owned(),
+        }
+    }
+
+    #[test]
+    fn nothing_but_loading_is_shown_until_auth_is_ready() {
+        let admin = user(Role::Admin);
+        assert_eq!(
+            screen_for(&Route::Admin, Some(&admin), false),
+            Screen::Loading
+        );
+        assert_eq!(screen_for(&Route::Landing, None, false), Screen::Loading);
+    }
+
+    #[test]
+    fn guests_get_login_on_admin_route_and_landing_elsewhere() {
+        assert_eq!(screen_for(&Route::Admin, None, true), Screen::AdminLogin);
+        assert_eq!(screen_for(&Route::Landing, None, true), Screen::Landing);
+        assert_eq!(
+            screen_for(&Route::Invitation("token".to_owned()), None, true),
+            Screen::Landing
+        );
+    }
+
+    #[test]
+    fn admin_sees_workspace_only_on_admin_route() {
+        let admin = user(Role::Admin);
+        assert_eq!(screen_for(&Route::Admin, Some(&admin), true), Screen::Admin);
+        assert_eq!(
+            screen_for(&Route::Landing, Some(&admin), true),
+            Screen::Participant(admin)
+        );
+    }
+
+    #[test]
+    fn participants_always_get_their_tree() {
+        let participant = user(Role::Participant);
+        for route in [
+            Route::Landing,
+            Route::Admin,
+            Route::Invitation("token".to_owned()),
+        ] {
+            assert_eq!(
+                screen_for(&route, Some(&participant), true),
+                Screen::Participant(participant.clone())
+            );
+        }
+    }
+
+    #[test]
+    fn route_changes_that_keep_the_screen_compare_equal() {
+        // Именно на этом равенстве держится dedupe: смена URL внутри лендинга
+        // не должна пересобирать приложение.
+        assert_eq!(
+            screen_for(&Route::Landing, None, true),
+            screen_for(&Route::Invitation("another".to_owned()), None, true)
+        );
+    }
 }
