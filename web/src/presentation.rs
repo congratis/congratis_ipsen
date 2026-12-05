@@ -650,6 +650,7 @@ pub(crate) fn exit_presentation(state: AppState) {
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
+    state.presentation.runtime.clear_audio_state_handlers();
     state.presentation.audio.set(None);
     state.presentation.music_playing.set(false);
     if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) {
@@ -661,6 +662,28 @@ pub(crate) fn exit_presentation(state: AppState) {
         ..playback
     });
     restore_dialog_focus(&state);
+}
+
+#[cfg(test)]
+mod audio_play_error_tests {
+    use super::{classify_audio_play_error, AudioPlayError};
+
+    #[test]
+    fn distinguishes_abort_and_autoplay_denial_from_other_failures() {
+        assert_eq!(
+            classify_audio_play_error(Some("AbortError")),
+            AudioPlayError::Aborted
+        );
+        assert_eq!(
+            classify_audio_play_error(Some("NotAllowedError")),
+            AudioPlayError::NotAllowed
+        );
+        assert_eq!(
+            classify_audio_play_error(Some("NotSupportedError")),
+            AudioPlayError::Other
+        );
+        assert_eq!(classify_audio_play_error(None), AudioPlayError::Other);
+    }
 }
 
 #[cfg(test)]
