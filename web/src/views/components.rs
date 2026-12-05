@@ -124,7 +124,7 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                 })
                 .text(&display_text)
                 .event(clone!(selected => move |_: events::Click| selected.set(value)))
-                .event(clone!(selected => move |event: events::KeyDown| {
+                .event(clone!(selected, focus_request => move |event: events::KeyDown| {
                     if !is_tab || options.is_empty() {
                         return;
                     }
