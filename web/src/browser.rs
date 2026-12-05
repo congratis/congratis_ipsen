@@ -27,22 +27,6 @@ pub(crate) fn document_query_selector(selector: &str) -> Option<web_sys::Element
     document()?.query_selector(selector).ok().flatten()
 }
 
-/// Выполняет CSS-поиск внутри конкретного DOM-элемента.
-pub(crate) fn element_query_selector(
-    root: &web_sys::Element,
-    selector: &str,
-) -> Option<web_sys::Element> {
-    root.query_selector(selector).ok().flatten()
-}
-
-/// Возвращает список элементов, найденных внутри DOM-элемента.
-pub(crate) fn element_query_selector_all(
-    root: &web_sys::Element,
-    selector: &str,
-) -> Option<web_sys::NodeList> {
-    root.query_selector_all(selector).ok()
-}
-
 /// Возвращает текущий DOM-элемент в фокусе.
 pub(crate) fn active_element() -> Option<web_sys::Element> {
     document()?.active_element()
@@ -59,11 +43,6 @@ pub(crate) fn closest_element(
     selector: &str,
 ) -> Option<web_sys::Element> {
     element.closest(selector).ok().flatten()
-}
-
-/// Проверяет, содержит ли DOM-элемент указанный узел.
-pub(crate) fn element_contains(root: &web_sys::Element, node: &web_sys::Node) -> bool {
-    root.contains(Some(node))
 }
 
 /// Переводит фокус на элемент с указанным id, если он существует.
