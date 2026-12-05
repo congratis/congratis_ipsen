@@ -42,7 +42,7 @@ pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
     }
 }
 
-/// Вставляет новое SSE-поздравление или обновляет существующее, сохраняя лайки.
+/// Тестовый helper: вставляет поздравление или обновляет существующее, сохраняя лайки.
 #[cfg(test)]
 pub(crate) fn upsert(list: &mut Vec<Greeting>, new: Greeting) {
     match list.binary_search_by_key(&new.ornament_number, |greeting| greeting.ornament_number) {
@@ -300,8 +300,8 @@ pub(crate) async fn load_greetings(state: AppState) {
                 })
                 .collect(),
         };
-        // Preserve committed SSE updates that may arrive while this snapshot is in flight,
-        // while letting the fetched snapshot win for duplicate ornament numbers.
+        // Preserve only new live entries added after this request began. The fetched
+        // snapshot remains authoritative for entries that already existed.
         let live = state
             .greetings
             .lock_ref()
