@@ -297,12 +297,24 @@ fn modal_layer(active: Option<ActiveDialog>) -> Option<Layer> {
 
 /// Проверяет, должна ли текущая цель получить клавишу для собственного поведения.
 fn preserves_native_key(element: &Element, key: &str) -> bool {
-    preserves_native_key_for_target(
-        element.tag_name().as_str(),
-        element.get_attribute("type").as_deref(),
-        element.get_attribute("contenteditable").as_deref(),
-        key,
-    )
+    let mut current = Some(element.clone());
+    while let Some(target) = current {
+        let contenteditable = target.get_attribute("contenteditable");
+        // An explicit non-editable island overrides an editable ancestor.
+        if contenteditable.as_deref() == Some("false") {
+            return false;
+        }
+        if preserves_native_key_for_target(
+            target.tag_name().as_str(),
+            target.get_attribute("type").as_deref(),
+            contenteditable.as_deref(),
+            key,
+        ) {
+            return true;
+        }
+        current = target.parent_element();
+    }
+    false
 }
 
 /// Чистая классификация клавиши без обращения к DOM.
