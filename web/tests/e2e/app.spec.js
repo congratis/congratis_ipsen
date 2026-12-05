@@ -526,9 +526,10 @@ test("a device with a rotated participant session shows the recovery instruction
       status: 401,
       contentType: "application/json",
       body: JSON.stringify({
+        ...(meCalls === 1 ? {} : { code: "SESSION_REVOKED" }),
         message: meCalls === 1
           ? "Требуется авторизация"
-          : "Сессия отозвана. Вы вошли с другого устройства. Откройте свою ссылку ещё раз."
+          : "Текст причины отзыва сессии может измениться."
       })
     });
   });
