@@ -84,6 +84,9 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                 on_close: Some(Box::new(clone!(state => move || {
                     close_admin_dialog(&state, "admin-create-campaign-dialog");
                 }))),
+                on_removed: Some(Box::new(clone!(state => move || {
+                    crate::dialog::restore_dialog_focus(&state);
+                }))),
                 block_escape: false,
             },
             |close_button| html!("section", {
@@ -219,6 +222,9 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                 close_label: Some("Закрыть удаление кампании"),
                 on_close: Some(Box::new(clone!(state, dialog_id => move || {
                     close_admin_dialog(&state, &dialog_id);
+                }))),
+                on_removed: Some(Box::new(clone!(state => move || {
+                    crate::dialog::restore_dialog_focus(&state);
                 }))),
                 block_escape: false,
             },
