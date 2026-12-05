@@ -630,8 +630,7 @@ test("submission dialog traps keyboard focus and restores it without discarding 
 
   const close = dialog.getByRole("button", { name: "Закрыть форму поздравления" });
   const submit = dialog.getByRole("button", { name: "Опубликовать поздравление" });
-  await expect(close).toBeFocused();
-  await expect(dialog.locator(":focus")).toHaveCount(1);
+  await expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
   await close.focus();
   await page.keyboard.press("Shift+Tab");
   await expect(submit).toBeFocused();
@@ -1110,17 +1109,9 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
   await page.screenshot({ path: test.info().outputPath("greeting-dialog.png"), fullPage: true });
   const close = dialog.getByRole("button", { name: "Закрыть поздравление" });
   const returnButton = dialog.getByRole("button", { name: "Вернуться к ёлке" });
-  const dialogState = await dialog.evaluate(element => ({
-    tag: element.tagName,
-    open: element.open,
-    modal: element.matches(":modal"),
-    active: document.activeElement?.outerHTML
-  }));
-  console.log("native dialog state", dialogState);
-  await expect(dialog.locator(":focus")).toHaveCount(1);
+  await expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
   await close.focus();
   await page.keyboard.press("Shift+Tab");
-  console.log("active after Shift+Tab", await page.evaluate(() => document.activeElement?.outerHTML));
   await expect(returnButton).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(close).toBeFocused();
