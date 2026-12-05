@@ -48,6 +48,8 @@ pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<D
 
 fn dialog(state: &AppState) -> Dom {
     let form_state = state.clone();
+    let close_element = Mutable::new(None::<HtmlElement>);
+    let submit_element = Mutable::new(None::<HtmlElement>);
     let subject_id = state
         .user
         .lock_ref()
@@ -75,11 +77,16 @@ fn dialog(state: &AppState) -> Dom {
         }))
         .child(html!("section", {
             .class(styles::submission_dialog_box())
-
+            .child(crate::dialog::focus_sentinel(clone!(submit_element => move || {
+                if let Some(element) = submit_element.get_cloned() {
+                    let _ = element.focus();
+                }
+            })))
             .child(html!("button", {
                 .class(styles::close())
                 .attr("type", "button")
                 .attr("aria-label", "Закрыть форму поздравления")
+                .after_inserted(clone!(close_element => move |element| close_element.set(Some(element))) )
                 .text("×")
                 .event(clone!(form_state => move |_: events::Click| {
                     close_submission(&form_state);
@@ -151,6 +158,7 @@ fn dialog(state: &AppState) -> Dom {
             .child(html!("button", {
                 .class(styles::submission_submit())
                 .text("Опубликовать поздравление")
+                .after_inserted(clone!(submit_element => move |element| submit_element.set(Some(element))) )
                 .prop_signal("disabled", state.submission.submitting.signal())
                                 .event(clone!(form_state => move |_: events::Click| {
                     if form_state.submission.submitting.get() {
@@ -199,6 +207,11 @@ fn dialog(state: &AppState) -> Dom {
                     });
                 }))
             }))
+            .child(crate::dialog::focus_sentinel(clone!(close_element => move || {
+                if let Some(element) = close_element.get_cloned() {
+                    let _ = element.focus();
+                }
+            })))
         }))
     })
 }
