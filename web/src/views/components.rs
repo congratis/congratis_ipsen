@@ -258,12 +258,14 @@ pub(crate) struct ModalCfg<'a> {
     pub(crate) title_id: &'a str,
     pub(crate) close_label: Option<&'static str>,
     pub(crate) on_close: Option<Box<dyn Fn()>>,
+    pub(crate) on_removed: Option<Box<dyn Fn()>>,
     pub(crate) block_escape: bool,
 }
 
 /// Общая оболочка диалога. Содержимое и его DOM остаются ответственностью вызывающего view.
 pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) -> Dom {
     let on_close: Option<Rc<dyn Fn()>> = cfg.on_close.map(Rc::from);
+    let on_removed: Option<Rc<dyn Fn()>> = cfg.on_removed.map(Rc::from);
     let button_close = on_close.clone();
     let close_button = cfg.close_label.map(|label| {
         html!("button", {
@@ -285,6 +287,11 @@ pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) ->
         .class(styles::overlay())
         .attr("id", cfg.id)
         .after_inserted(mount_modal)
+        .after_removed(move |_| {
+            if let Some(handler) = &on_removed {
+                handler();
+            }
+        })
         .event(move |_: DialogClose| {
             if let Some(handler) = &on_close {
                 handler();
