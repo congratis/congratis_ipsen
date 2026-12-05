@@ -6,9 +6,9 @@ use crate::data::{
     load_campaign_links, load_campaign_participants, load_campaigns, refresh_selected,
 };
 use crate::dialog::{open_admin_dialog, remember_dialog_trigger, restore_dialog_focus};
-use crate::models::{CampaignAdminItem, InvitationLink, ParticipantItemState};
 #[cfg(test)]
 use crate::models::Participant;
+use crate::models::{CampaignAdminItem, InvitationLink, ParticipantItemState};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
@@ -28,8 +28,8 @@ struct CampaignCtx {
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::{
-    avatar_dom, choice_group, choice_group_with_label, choice_option_id, table_shell,
-    th, th_sr_only, ChoiceLook, ChoiceSemantics,
+    avatar_dom, choice_group, choice_group_with_label, choice_option_id, table_shell, th,
+    th_sr_only, ChoiceLook, ChoiceSemantics,
 };
 
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
