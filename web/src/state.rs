@@ -258,6 +258,8 @@ pub(crate) struct AdminState {
     pub(crate) campaigns: MutableVec<CampaignItemState>,
     pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
+    /// Одноразовый запрос сфокусировать заголовок выбранной кампании после вставки.
+    pub(crate) focus_campaign_title: Mutable<bool>,
     pub(crate) campaign_participants: MutableVec<ParticipantItemState>,
     /// Campaign owning the keyed participant rows and their realtime fields.
     pub(crate) campaign_participants_for: Mutable<String>,
@@ -281,6 +283,7 @@ impl AdminState {
         self.campaigns.lock_mut().clear();
         self.campaigns_status.set(Remote::Loading);
         self.selected_campaign.set(None);
+        self.focus_campaign_title.set(false);
         self.campaign_participants.lock_mut().clear();
         self.campaign_participants_for.set(String::new());
         self.campaign_participants_status.set(Remote::Loading);
@@ -302,6 +305,7 @@ impl AdminState {
             campaigns: MutableVec::new(),
             campaigns_status: Mutable::new(Remote::Loading),
             selected_campaign: Mutable::new(None),
+            focus_campaign_title: Mutable::new(false),
             campaign_participants: MutableVec::new(),
             campaign_participants_for: Mutable::new(String::new()),
             campaign_participants_status: Mutable::new(Remote::Loading),
