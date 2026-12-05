@@ -63,6 +63,11 @@ impl PresentationState {
 
     pub(crate) fn reset_for_session(&self) {
         self.bump_audio_revision();
+        if let Some(audio) = self.audio.get_cloned() {
+            let _ = audio.pause();
+        }
+        self.runtime.clear_audio_state_handlers();
+        self.audio.set(None);
         self.playback.set(Playback {
             cursor: Cursor::End,
             clock: Clock::Idle,
