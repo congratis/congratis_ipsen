@@ -387,7 +387,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
 
             if let Some(layer) = layer {
                 if let Some(action) = key_action(layer, &key) {
-                    apply_key_action(&state, &event, action);
+                    apply_key_action(&state, action);
                 }
                 return;
             }
@@ -403,7 +403,7 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
                     },
                     &key,
                 ) {
-                    apply_key_action(&state, &event, action);
+                    apply_key_action(&state, action);
                 }
             }
         });
