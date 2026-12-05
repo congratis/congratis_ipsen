@@ -11,7 +11,7 @@ use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 #[cfg(test)]
 use std::collections::HashMap;
 
@@ -58,26 +58,42 @@ pub(crate) fn upsert(list: &mut Vec<Greeting>, new: Greeting) {
     }
 }
 
-/// Объединяет серверный снимок и SSE-события, пришедшие во время запроса.
-/// При совпадении ornament_number серверный снимок имеет приоритет.
-pub(crate) fn merge_greetings(fetched: Vec<Greeting>, live: Vec<Greeting>) -> Vec<Greeting> {
-    live.into_iter()
-        .chain(fetched)
-        .map(|greeting| (greeting.ornament_number, greeting))
-        .collect::<BTreeMap<_, _>>()
-        .into_values()
-        .collect()
+/// Сохраняет только новые live-поздравления, появившиеся после начала запроса.
+/// Старые элементы берутся исключительно из серверного снимка: удалённые на сервере
+/// поздравления не должны воскресать из локального списка.
+pub(crate) fn merge_greetings(
+    fetched: Vec<Greeting>,
+    initial: &[Greeting],
+    live: Vec<Greeting>,
+) -> Vec<Greeting> {
+    let initial_ids = initial
+        .iter()
+        .map(|greeting| greeting.id.as_str())
+        .collect::<HashSet<_>>();
+    let fetched_numbers = fetched
+        .iter()
+        .map(|greeting| greeting.ornament_number)
+        .collect::<HashSet<_>>();
+
+    let mut merged = fetched;
+    merged.extend(live.into_iter().filter(|greeting| {
+        !initial_ids.contains(greeting.id.as_str())
+            && !fetched_numbers.contains(&greeting.ornament_number)
+    }));
+    merged.sort_by_key(|greeting| greeting.ornament_number);
+    merged
 }
 
 /// Не переносит live-элементы между разными фазами: номера шаров в Voting
 /// синтетические, а в Presentation соответствуют настоящим участникам.
 fn merge_phase_greetings(
     fetched: Vec<Greeting>,
+    initial: &[Greeting],
     live: Vec<Greeting>,
     same_phase: bool,
 ) -> Vec<Greeting> {
     if same_phase {
-        merge_greetings(fetched, live)
+        merge_greetings(fetched, initial, live)
     } else {
         fetched
     }
@@ -209,6 +225,14 @@ pub(crate) async fn load_activity(state: AppState) {
 }
 
 pub(crate) async fn load_greetings(state: AppState) {
+    // Capture the collection before awaiting the request. Only additions made after
+    // this point may be retained alongside the authoritative server snapshot.
+    let initial_live = state
+        .greetings
+        .lock_ref()
+        .iter()
+        .map(GreetingItemState::to_api)
+        .collect::<Vec<_>>();
     let first_load = state.greetings_status.lock_ref().data().is_none();
     if first_load {
         state.greetings_status.set(Remote::Loading);
@@ -284,7 +308,7 @@ pub(crate) async fn load_greetings(state: AppState) {
             .iter()
             .map(GreetingItemState::to_api)
             .collect();
-        let items = merge_phase_greetings(items, live, same_phase);
+        let items = merge_phase_greetings(items, &initial_live, live, same_phase);
         // Campaign summary is authoritative for the total. In writing, the greeting
         // projection intentionally contains only this participant's own greeting.
         // Start image requests before the participant opens a filled ornament.
@@ -677,36 +701,44 @@ mod reducer_tests {
     }
 
     #[test]
-    fn merge_greetings_keeps_live_only_items_and_prefers_fetched_duplicates() {
-        let merged = merge_greetings(
-            vec![greeting(2, "snapshot"), greeting(3, "new")],
-            vec![greeting(1, "live"), greeting(2, "stale")],
-        );
+    fn merge_greetings_drops_stale_items_and_keeps_only_new_live_additions() {
+        let initial = vec![greeting(1, "removed"), greeting(2, "old")];
+        let fetched = vec![greeting(2, "snapshot"), greeting(3, "new")];
+        let live = vec![
+            greeting(1, "stale removed"),
+            greeting(2, "stale duplicate"),
+            greeting(3, "live duplicate"),
+            greeting(4, "arrived during request"),
+        ];
+
+        let merged = merge_greetings(fetched, &initial, live);
 
         assert_eq!(
-            merged
-                .iter()
-                .map(|item| item.ornament_number)
-                .collect::<Vec<_>>(),
-            vec![1, 2, 3]
+            merged.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            vec![2, 3, 4]
         );
-        assert_eq!(merged[1].message, "snapshot");
+        assert_eq!(merged[0].message, "snapshot");
+        assert_eq!(merged[1].message, "new");
+        assert_eq!(merged[2].message, "arrived during request");
     }
 
     #[test]
     fn phase_transition_discards_live_items_from_the_previous_projection() {
+        let initial = vec![greeting(1, "old")];
         let fetched = vec![greeting(1, "presentation")];
-        let stale_voting = vec![greeting(1, "anonymous"), greeting(2, "old extra")];
+        let live = vec![greeting(1, "live old"), greeting(2, "new old phase")];
 
-        let merged = merge_phase_greetings(fetched.clone(), stale_voting.clone(), false);
+        let merged = merge_phase_greetings(fetched.clone(), &initial, live.clone(), false);
         assert_eq!(merged, fetched);
 
-        let same_phase = merge_phase_greetings(fetched, stale_voting, true);
+        let same_phase = merge_phase_greetings(
+            vec![greeting(1, "presentation")],
+            &initial,
+            live,
+            true,
+        );
         assert_eq!(
-            same_phase
-                .iter()
-                .map(|item| item.ornament_number)
-                .collect::<Vec<_>>(),
+            same_phase.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
             vec![1, 2]
         );
         assert_eq!(same_phase[0].message, "presentation");
