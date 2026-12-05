@@ -1,61 +1,117 @@
-# congratis-web: структура модулей
+# congratis-web: текущая структура модулей
 
-```
+Этот документ описывает фактическую структуру `web/src` на текущей ветке, а не целевую
+структуру будущего рефакторинга. Имена модулей и файлов сверяются с деревом исходников.
+
+## Точка входа и модули
+
+```text
 src/
-├── lib.rs                      точка входа (#[wasm_bindgen(start)] main) + объявление модулей
-├── prelude.rs                  внешние зависимости (dominator, web_sys, serde…) одним местом
-├── app.rs                      render / Screen / watch_routes: выбор экрана и маршрутизация
-├── route.rs                    Route + разбор hash-URL
-├── state.rs                    AppState, Remote<T>, ActiveDialog, типы соединений
-├── models.rs                   DTO и реактивные модели строк (*ItemState с Mutable-полями)
-├── api.rs                      HTTP-клиент: запросы, разбор ошибок, get/post/delete_json
-├── session.rs                  restore_session, reset_session_state, start_session_data, приглашения
-├── data.rs                     загрузчики (greetings, participants, campaigns, links), лайки, sync_keyed
-├── avatars.rs                  предзагрузка аватарок
-├── draft.rs                    черновики поздравлений в localStorage
-├── dialog.rs                   фокус-ловушка, возврат фокуса, клавиатура в <dialog>
-├── presentation.rs             режим презентации: слайды, таймеры, музыка
-├── browser.rs                  мелкие браузерные операции: буфер обмена, скачивание, bind(input)
-├── icons.rs                    inline SVG-иконки
-├── util.rs                     trace, уведомления (set_note), TaskScope / spawn_cancelable
+├── lib.rs                  WASM entry point; установка стилей, AppState и root DOM
+├── app.rs                  Screen, screen_for, render и watch_routes
+├── route.rs                Route и разбор hash URL
+├── state.rs                AppState, Remote<T>, dialog и feature state
+├── models.rs               API DTO re-exports и реактивные модели строк
+├── prelude.rs              общие импорты Dominator, futures-signals и web APIs
+├── api.rs                  HTTP-клиент, API errors и JSON helpers
+├── session.rs              restore_session, reset_session_state, start_session_data,
+│                           load_session_data_inner и invitation exchange
+├── data.rs                 загрузка/reconciliation данных, likes и sync_keyed
 ├── realtime/
-│   ├── mod.rs                  владение подписками и состоянием соединений
-│   ├── sse.rs                  Server-Sent Events + конвейер сверки (spawn_reconciler)
-│   └── presence.rs             WebSocket-присутствие (online_count)
-├── styles/                     стили, вшитые в код: engine, tokens, global, parts
+│   ├── mod.rs              realtime state и общие exports
+│   ├── sse.rs              SSE connection и event reconciliation
+│   └── presence.rs         WebSocket presence
+├── presentation.rs         слайды, таймеры, аудио и lifecycle презентации
+├── dialog.rs               управление <dialog>, focus trap и keyboard handling
+├── browser.rs              DOM/browser helpers, clipboard, download и input binding
+├── avatars.rs              preload и очистка preload аватаров
+├── draft.rs                восстановление черновика из localStorage
+├── util.rs                 уведомления, trace и cancelable task utilities
+├── icons.rs                inline SVG icons
+├── styles/
+│   ├── mod.rs
+│   ├── engine.rs
+│   ├── tokens.rs
+│   ├── global.rs
+│   └── parts.rs
 └── views/
-    ├── components.rs           переиспользуемые компоненты (field, ipsen_brand, avatar_dom)
-    ├── ornaments.rs            раскладка игрушек на ёлке
-    ├── landing.rs              лендинг и экран загрузки
-    ├── submission_form.rs      форма отправки поздравления
-    ├── admin/                  админка
-    │   ├── login, screen, header, sidebar
-    │   ├── campaigns, detail, phase_panel
-    │   ├── participants, links_page, links_dialog
-    │   └── feedback            пустые состояния и уведомления
-    └── participant/            экран участника
-        ├── mod                 participant_tree: сайдбар, сцена, диалоги
-        ├── scene, hero, hello, toolbar, progress, cta
-        ├── writing, voting, feed, activity
-        ├── greeting_dialog     диалог поздравления с навигацией
-        └── presentation/       полноэкранная презентация: mod, slide, controls, leaderboard
+    ├── mod.rs
+    ├── components.rs
+    ├── ornaments.rs
+    ├── landing.rs
+    ├── submission_form.rs
+    ├── admin/
+    │   ├── mod.rs
+    │   ├── login.rs
+    │   ├── screen.rs
+    │   ├── header.rs
+    │   ├── sidebar.rs
+    │   ├── campaigns.rs
+    │   ├── detail.rs
+    │   ├── phase_panel.rs
+    │   ├── participants.rs
+    │   ├── links_page.rs
+    │   ├── links_dialog.rs
+    │   └── feedback.rs
+    └── participant/
+        ├── mod.rs
+        ├── scene.rs
+        ├── hero.rs
+        ├── hello.rs
+        ├── toolbar.rs
+        ├── progress.rs
+        ├── cta.rs
+        ├── writing.rs
+        ├── voting.rs
+        ├── feed.rs
+        ├── activity.rs
+        ├── greeting_dialog.rs
+        └── presentation/
+            ├── mod.rs
+            ├── slide.rs
+            ├── controls.rs
+            └── leaderboard.rs
 ```
 
-Зависимости направлены вниз: `views → realtime/presentation/dialog → data/session/api → state/models/route`.
-`views` не импортируются из слоёв ниже. Видимость: `pub(crate)` только у того, что реально используется
-в других модулях.
+## Поток запуска и сессии
+
+1. `lib.rs::main` создаёт `AppState`, устанавливает dialog keyboard handler и presence
+   listener, запускает `watch_routes` и монтирует `render`.
+2. Для обычной загрузки `session::restore_session` проверяет cookie через `/api/me`.
+   Для URL приглашения восстановление cookie-сессии не запускается параллельно с exchange.
+3. После успешной аутентификации `start_session_data` создаёт cancelable task, которая
+   выполняет `load_session_data_inner`: при необходимости загружает campaign summary,
+   затем greetings и activity, для admin — campaigns, после чего подключает SSE.
+4. `reset_session_state` отменяет session task и realtime subscriptions до очистки
+   пользовательского состояния. Invitation exchange устанавливает сессию тем же путём
+   и запускает загрузку данных в фоне.
+
+## Направление зависимостей
+
+Основные зависимости направлены от UI к инфраструктуре:
+
+`views → app / presentation / dialog / realtime → data / session / api → state / models`.
+
+Это схема ответственности, а не требование, чтобы каждый модуль импортировал только
+соседний уровень. Общие browser и util helpers используются несколькими слоями.
+Нижние слои не должны импортировать `views`.
 
 ## Реактивные соглашения
 
-- **Списки** (`greetings`, `campaigns`, `campaign_participants`) хранятся как `MutableVec` строк с
-  `Mutable`-полями и обновляются только через `data::sync_keyed`: наружу уходят diff'ы
-  insert/move/remove, DOM-поддеревья строк переживают refresh. Живые поля (online, filling)
-  сохраняются тем, что `update` их не трогает.
-- **Корневой рендер** сравнивает `Screen` через `dedupe_cloned`: смена URL или повторная эмиссия
-  сигнала внутри одного экрана приложение не пересобирает. Логика выбора экрана — чистая
-  `screen_for`, она покрыта тестами.
-- **Фоновые задачи всегда имеют владельца** (`util::TaskScope`): `session_tasks` отменяются в
-  `reset_session_state`, `app_tasks` живут всё время приложения, конвейер сверки SSE принадлежит
-  `Subscription` и отменяется вместе с соединением. Голый `spawn_local` допустим только там, где
-  задача сама вызывает `reset_session_state` (выход, обмен приглашения) или не трогает состояние сессии.
-- **Привязки к DOM** делаются сигналами (`prop_signal`, `text_signal`, …), а не снимками `get()`.
+- **Списки** greetings, campaigns и campaign participants хранятся как `MutableVec`
+  реактивных моделей. `data::sync_keyed` сопоставляет строки по стабильному ключу,
+  перемещает существующие модели, обновляет их поля на месте и удаляет отсутствующие.
+  Так сохраняются `Mutable` handles и DOM-поддеревья; live-поля сохраняются, если
+  конкретный `update_from` их не перезаписывает.
+- **Лайки** оптимистично обновляют реактивную строку. На время запроса допускается
+  только один запрос для одного поздравления; успех применяет серверный
+  `LikeResponse`, ошибка восстанавливает точный pre-request snapshot.
+- **Корневой рендер** сравнивает `Screen` через `dedupe_cloned`: изменение URL внутри
+  того же экрана не пересобирает приложение. Выбор экрана изолирован в чистой
+  `screen_for` и покрыт unit-тестами.
+- **Фоновые задачи** имеют владельца. Session tasks отменяются при сбросе сессии;
+  SSE reconciliation принадлежит realtime subscription; app-level watchers живут
+  столько же, сколько приложение. Не добавлять бесхозные задачи, изменяющие session state.
+- **DOM bindings** используют сигнальные свойства (`prop_signal`, `text_signal` и т. п.),
+  когда значение может меняться после построения элемента. Снимки `get()` допустимы
+  только для намеренно одноразовых значений.

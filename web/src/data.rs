@@ -11,20 +11,12 @@ use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
-#[cfg(test)]
-use std::collections::HashMap;
 use std::collections::HashSet;
 
-/// Обновляет лайк в локальном списке по ответу API.
-#[cfg(test)]
-pub(crate) fn apply_like(list: &mut [Greeting], number: i16, response: &LikeResponse) {
-    if let Some(greeting) = list
-        .iter_mut()
-        .find(|greeting| greeting.ornament_number == number)
-    {
-        greeting.like_count = response.like_count;
-        greeting.liked_by_me = response.liked;
-    }
+/// Применяет подтверждённое сервером состояние лайка к реактивной строке.
+fn apply_like(greeting: &GreetingItemState, response: &LikeResponse) {
+    greeting.like_count.set(response.like_count);
+    greeting.liked_by_me.set(response.liked);
 }
 
 /// Переключает локальный лайк без побочных эффектов; используется для оптимистичного UI.
@@ -39,22 +31,6 @@ pub(crate) fn toggled(greeting: &Greeting) -> Greeting {
         liked_by_me: liked,
         like_count,
         ..greeting.clone()
-    }
-}
-
-/// Тестовый helper: вставляет поздравление или обновляет существующее, сохраняя лайки.
-#[cfg(test)]
-pub(crate) fn upsert(list: &mut Vec<Greeting>, new: Greeting) {
-    match list.binary_search_by_key(&new.ornament_number, |greeting| greeting.ornament_number) {
-        Ok(index) => {
-            let (like_count, liked_by_me) = (list[index].like_count, list[index].liked_by_me);
-            list[index] = Greeting {
-                like_count,
-                liked_by_me,
-                ..new
-            };
-        }
-        Err(index) => list.insert(index, new),
     }
 }
 
@@ -109,29 +85,6 @@ fn should_apply_phase_response(
         None => true,
         Some(current) => incoming >= current,
     }
-}
-
-/// Переносит выбранные realtime-поля со старого снимка на соответствующие свежие записи.
-#[cfg(test)]
-pub(crate) fn carry_over<T, K>(
-    fresh: Vec<T>,
-    old: &[T],
-    key: impl Fn(&T) -> K,
-    copy: impl Fn(&mut T, &T),
-) -> Vec<T>
-where
-    K: Eq + std::hash::Hash,
-{
-    let old_by_key: HashMap<K, &T> = old.iter().map(|item| (key(item), item)).collect();
-    fresh
-        .into_iter()
-        .map(|mut item| {
-            if let Some(previous) = old_by_key.get(&key(&item)).copied() {
-                copy(&mut item, previous);
-            }
-            item
-        })
-        .collect()
 }
 
 /// Приводит `MutableVec` к серверному снимку, сохраняя `Mutable`-поля существующих строк.
@@ -211,8 +164,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         Some(response) => {
             state.pending_likes.lock_mut().remove(&ornament_number);
             update_greeting(&state, ornament_number, |greeting| {
-                greeting.like_count.set(response.like_count);
-                greeting.liked_by_me.set(response.liked);
+                apply_like(greeting, &response);
             });
         }
         None => {
@@ -674,9 +626,10 @@ pub(crate) async fn load_campaign(state: AppState) {
 #[cfg(test)]
 mod reducer_tests {
     use super::{
-        apply_like, carry_over, merge_greetings, merge_phase_greetings, reconcile_campaigns,
-        should_apply_phase_response, sync_keyed, toggled, upsert,
+        apply_like, merge_greetings, merge_phase_greetings, reconcile_campaigns,
+        should_apply_phase_response, sync_keyed, toggled,
     };
+    use crate::models::{GreetingItemState, LikeResponse};
     use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
 
     fn greeting(number: i16, message: &str) -> Greeting {
@@ -763,19 +716,17 @@ mod reducer_tests {
     }
 
     #[test]
-    fn apply_like_updates_only_the_matching_greeting() {
-        let mut items = vec![greeting(1, "one"), greeting(2, "two")];
-        let response = congratis_api_types::greetings::LikeResponse {
+    fn apply_like_updates_the_reactive_greeting_from_server_response() {
+        let row = GreetingItemState::new(&greeting(2, "two"));
+        let response = LikeResponse {
             liked: true,
             like_count: 4,
         };
 
-        apply_like(&mut items, 2, &response);
+        apply_like(&row, &response);
 
-        assert_eq!(items[0].like_count, 0);
-        assert!(!items[0].liked_by_me);
-        assert_eq!(items[1].like_count, 4);
-        assert!(items[1].liked_by_me);
+        assert_eq!(row.like_count.get(), 4);
+        assert!(row.liked_by_me.get());
     }
 
     #[test]
@@ -802,70 +753,6 @@ mod reducer_tests {
         let liked_again = toggled(&unliked);
         assert!(liked_again.liked_by_me);
         assert_eq!(liked_again.like_count, 1);
-    }
-
-    #[test]
-    fn upsert_preserves_likes_for_existing_greeting_and_sorts_new_items() {
-        let mut items = vec![greeting(2, "old")];
-        items[0].like_count = 9;
-        items[0].liked_by_me = true;
-
-        upsert(&mut items, greeting(2, "updated"));
-        upsert(&mut items, greeting(1, "first"));
-        upsert(&mut items, greeting(3, "last"));
-
-        assert_eq!(
-            items
-                .iter()
-                .map(|item| item.ornament_number)
-                .collect::<Vec<_>>(),
-            vec![1, 2, 3]
-        );
-        assert_eq!(items[1].message, "updated");
-        assert_eq!(items[1].like_count, 9);
-        assert!(items[1].liked_by_me);
-    }
-
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    struct Presence {
-        id: u8,
-        online: bool,
-    }
-
-    #[test]
-    fn carry_over_copies_only_matching_realtime_fields() {
-        let old = vec![
-            Presence {
-                id: 1,
-                online: true,
-            },
-            Presence {
-                id: 2,
-                online: true,
-            },
-        ];
-        let fresh = vec![
-            Presence {
-                id: 2,
-                online: false,
-            },
-            Presence {
-                id: 3,
-                online: false,
-            },
-        ];
-
-        let merged = carry_over(
-            fresh,
-            &old,
-            |item| item.id,
-            |item, previous| {
-                item.online = previous.online;
-            },
-        );
-
-        assert!(merged[0].online);
-        assert!(!merged[1].online);
     }
 
     #[derive(Clone)]
