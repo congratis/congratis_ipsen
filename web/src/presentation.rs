@@ -1,7 +1,7 @@
 //! Режим презентации: слайды, таймеры, музыка.
 
 use crate::api::get_json;
-use crate::dialog::{restore_dialog_focus, SUBMISSION_DIALOG_ID};
+use crate::dialog::restore_dialog_focus;
 use crate::models::LeaderboardEntry;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
@@ -102,7 +102,6 @@ pub(crate) enum Layer {
 pub(crate) enum KeyAction {
     CloseGreeting,
     CloseSubmission,
-    TrapFocus(String),
     ExitPresentation,
     Prev,
     Next,
@@ -118,10 +117,7 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
 
     match (layer, key) {
         (Greeting, "Escape") => Some(CloseGreeting),
-        (Greeting, "Tab") => Some(TrapFocus("greeting-dialog".to_owned())),
         (Submission, "Escape") => Some(CloseSubmission),
-        (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID.to_owned())),
-        (AdminDialog(id), "Tab") => Some(TrapFocus(id)),
         (
             Presentation {
                 preserves_native_key: true,
@@ -744,7 +740,6 @@ mod navigation_tests {
             can_like: false,
         }
     }
-    use crate::dialog::SUBMISSION_DIALOG_ID;
 
     #[test]
     fn cursor_navigation_uses_ornament_identity_and_current_order() {
@@ -832,7 +827,7 @@ mod navigation_tests {
         );
         assert_eq!(
             key_action(Layer::Greeting, "Tab"),
-            Some(KeyAction::TrapFocus("greeting-dialog".to_owned()))
+            None
         );
         assert_eq!(
             key_action(Layer::Submission, "Escape"),
@@ -840,7 +835,7 @@ mod navigation_tests {
         );
         assert_eq!(
             key_action(Layer::Submission, "Tab"),
-            Some(KeyAction::TrapFocus(SUBMISSION_DIALOG_ID.to_owned()))
+            None
         );
     }
 
