@@ -12,6 +12,12 @@ use crate::views::admin::sidebar::sidebar;
 
 pub(crate) fn admin_screen(state: AppState) -> Dom {
     html!("main", {
+        .after_inserted(clone!(state => move |element| {
+            crate::dialog::remember_dialog_fallback(&state, element);
+        }))
+        .after_removed(clone!(state => move |element| {
+            crate::dialog::forget_dialog_fallback(&state, element);
+        }))
         .attr("tabindex", "-1")
         .class(styles::shell(false))
         .child(admin_header(&state))

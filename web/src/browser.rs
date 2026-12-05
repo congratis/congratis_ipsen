@@ -22,16 +22,6 @@ pub(crate) fn element_by_id<T: JsCast>(id: &str) -> Option<T> {
     document()?.get_element_by_id(id)?.dyn_into().ok()
 }
 
-/// Выполняет CSS-поиск в документе и возвращает найденный элемент.
-pub(crate) fn document_query_selector(selector: &str) -> Option<web_sys::Element> {
-    document()?.query_selector(selector).ok().flatten()
-}
-
-/// Возвращает текущий DOM-элемент в фокусе.
-pub(crate) fn active_element() -> Option<web_sys::Element> {
-    document()?.active_element()
-}
-
 /// Проверяет, принадлежит ли узел текущему документу.
 pub(crate) fn document_contains(node: &web_sys::Node) -> bool {
     document().is_some_and(|document| document.contains(Some(node)))

@@ -16,29 +16,45 @@ pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
     };
     state.dialog_return_focus.set(Some(button));
 }
+/// Запоминает main-узел текущего экрана как fallback для возврата фокуса.
+/// Вызывается самим view через `.after_inserted`, без поиска по документу.
+pub(crate) fn remember_dialog_fallback(state: &AppState, element: HtmlElement) {
+    state.dialog_fallback_focus.set(Some(element));
+}
+
+/// Удаляет fallback только если удалён именно тот main-узел, который сохранён в state.
+pub(crate) fn forget_dialog_fallback(state: &AppState, removed: HtmlElement) {
+    let is_current = state
+        .dialog_fallback_focus
+        .get_cloned()
+        .is_some_and(|current| current.is_same_node(Some(removed.as_ref())));
+    if is_current {
+        state.dialog_fallback_focus.set(None);
+    }
+}
+
 /// Вызывается из Dominator `.after_removed`: DOM-узел диалога уже удалён,
 /// поэтому для восстановления фокуса не нужны таймеры и ожидание кадров.
+/// Фокус возвращается на сохранённый view-owned trigger; если он уже удалён
+/// или отключён, используется main-узел того же экрана.
 pub(crate) fn restore_dialog_focus(state: &AppState) {
     if state.active_dialog.get_cloned().is_some() {
         return;
     }
-    let Some(element) = state.dialog_return_focus.get_cloned() else {
+    let Some(trigger) = state.dialog_return_focus.get_cloned() else {
         return;
     };
-    let restored = if crate::browser::document_contains(element.as_ref()) {
-        let _ = element.focus();
-        crate::browser::active_element()
-            .is_some_and(|active| active.is_same_node(Some(element.as_ref())))
-    } else {
-        false
-    };
-    if !restored {
-        if let Some(fallback) = crate::browser::document_query_selector("main[tabindex='-1']")
-            .and_then(|node| node.dyn_into::<HtmlElement>().ok())
-        {
+
+    let trigger_available =
+        crate::browser::document_contains(trigger.as_ref()) && !trigger.has_attribute("disabled");
+    if trigger_available {
+        let _ = trigger.focus();
+    } else if let Some(fallback) = state.dialog_fallback_focus.get_cloned() {
+        if crate::browser::document_contains(fallback.as_ref()) {
             let _ = fallback.focus();
         }
     }
+
     state.dialog_return_focus.set(None);
 }
 

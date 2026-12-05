@@ -45,6 +45,12 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
             Some(sidebar_content(&state, &user, view))
         }));
     html!("main", {
+        .after_inserted(clone!(state => move |element| {
+            crate::dialog::remember_dialog_fallback(&state, element);
+        }))
+        .after_removed(clone!(state => move |element| {
+            crate::dialog::forget_dialog_fallback(&state, element);
+        }))
         .attr("tabindex", "-1")
         .attr_signal("data-phase", phase)
         .class(styles::participant_shell())
