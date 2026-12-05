@@ -375,9 +375,18 @@ mod interactive_target_tests {
         for key in [" ", "Spacebar"] {
             assert!(preserves("BUTTON", None, None, key), "button {key}");
             assert!(preserves("A", None, None, key), "link {key}");
-            assert!(preserves("INPUT", Some("button"), None, key), "input button {key}");
-            assert!(preserves("INPUT", Some("checkbox"), None, key), "checkbox {key}");
-            assert!(preserves("INPUT", Some("submit"), None, key), "submit {key}");
+            assert!(
+                preserves("INPUT", Some("button"), None, key),
+                "input button {key}"
+            );
+            assert!(
+                preserves("INPUT", Some("checkbox"), None, key),
+                "checkbox {key}"
+            );
+            assert!(
+                preserves("INPUT", Some("submit"), None, key),
+                "submit {key}"
+            );
         }
         assert!(!preserves("BUTTON", None, None, "ArrowRight"));
         assert!(!preserves("A", None, None, "ArrowLeft"));
