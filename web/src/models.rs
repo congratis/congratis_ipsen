@@ -53,13 +53,15 @@ pub(crate) fn campaign_stats_signal(
         })
         .to_signal_cloned()
         .map(|items| {
-            items.iter().fold(CampaignStats::default(), |mut stats, item| {
-                stats.greetings += item.0;
-                stats.photos += item.1;
-                stats.likes += item.2;
-                stats.activated += item.3;
-                stats
-            })
+            items
+                .iter()
+                .fold(CampaignStats::default(), |mut stats, item| {
+                    stats.greetings += item.0;
+                    stats.photos += item.1;
+                    stats.likes += item.2;
+                    stats.activated += item.3;
+                    stats
+                })
         })
 }
 
@@ -176,7 +178,6 @@ impl ParticipantItemState {
         self.used_at.set_neq(item.used_at);
         self.like_count.set_neq(item.like_count);
     }
-
 }
 
 /// Reactive greeting row. Like and text changes no longer replace the greeting collection.
