@@ -2,7 +2,9 @@
 
 use crate::api::post_json;
 use crate::data::{load_campaign, load_greetings};
-use crate::dialog::{close_submission, mount_modal, restore_dialog_focus, DialogClose, SUBMISSION_DIALOG_ID};
+use crate::dialog::{
+    close_submission, mount_modal, restore_dialog_focus, DialogClose, SUBMISSION_DIALOG_ID,
+};
 use crate::draft::clear_draft;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
