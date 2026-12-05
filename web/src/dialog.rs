@@ -16,34 +16,30 @@ pub(crate) fn remember_dialog_trigger(state: &AppState, event: &events::Click) {
     };
     state.dialog_return_focus.set(Some(button));
 }
+/// Вызывается из Dominator `.after_removed`: DOM-узел диалога уже удалён,
+/// поэтому для восстановления фокуса не нужны таймеры и ожидание кадров.
 pub(crate) fn restore_dialog_focus(state: &AppState) {
+    if state.active_dialog.get_cloned().is_some() {
+        return;
+    }
     let Some(element) = state.dialog_return_focus.get_cloned() else {
         return;
     };
-    let current = state.clone();
-
-    // Wait for the closing dialog to be removed and for a newly opened
-    // successor dialog to acquire the top layer before restoring focus.
-    crate::browser::after_frames(2, move || {
-        if current.active_dialog.get_cloned().is_some() {
-            return;
+    let restored = if crate::browser::document_contains(element.as_ref()) {
+        let _ = element.focus();
+        crate::browser::active_element()
+            .is_some_and(|active| active.is_same_node(Some(element.as_ref())))
+    } else {
+        false
+    };
+    if !restored {
+        if let Some(fallback) = crate::browser::document_query_selector("main[tabindex='-1']")
+            .and_then(|node| node.dyn_into::<HtmlElement>().ok())
+        {
+            let _ = fallback.focus();
         }
-        let restored = if crate::browser::document_contains(element.as_ref()) {
-            let _ = element.focus();
-            crate::browser::active_element()
-                .is_some_and(|active| active.is_same_node(Some(element.as_ref())))
-        } else {
-            false
-        };
-        if !restored {
-            if let Some(fallback) = crate::browser::document_query_selector("main[tabindex='-1']")
-                .and_then(|node| node.dyn_into::<HtmlElement>().ok())
-            {
-                let _ = fallback.focus();
-            }
-        }
-        current.dialog_return_focus.set(None);
-    });
+    }
+    state.dialog_return_focus.set(None);
 }
 
 pub(crate) const SUBMISSION_DIALOG_ID: &str = "submission-dialog";
@@ -61,7 +57,6 @@ pub(crate) fn close_submission(state: &AppState) {
     state
         .submission_notice_revision
         .set(state.submission_notice_revision.get().wrapping_add(1));
-    restore_dialog_focus(state);
 }
 
 /// Активирует админский диалог по стабильному id.
@@ -75,7 +70,6 @@ pub(crate) fn open_admin_dialog(state: &AppState, id: impl Into<String>) {
 pub(crate) fn close_admin_dialog(state: &AppState, id: &str) {
     if state.active_dialog.get_cloned() == Some(ActiveDialog::Admin(id.to_owned())) {
         state.active_dialog.set(None);
-        restore_dialog_focus(state);
     }
 }
 
@@ -141,7 +135,6 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
     match action {
         KeyAction::CloseGreeting => {
             state.active_dialog.set(None);
-            restore_dialog_focus(state);
         }
         KeyAction::CloseSubmission => {
             close_submission(state);
