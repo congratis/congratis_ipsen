@@ -39,8 +39,8 @@ pub(crate) struct PresentationState {
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
 }
 impl PresentationState {
-    pub(crate) fn bump_pause_revision(&self) {
-        self.runtime.bump_pause_revision();
+    pub(crate) fn bump_audio_revision(&self) {
+        self.runtime.bump_audio_revision();
     }
 
     /// Орнамент подсвечивается только во время активной презентации.
@@ -62,7 +62,7 @@ impl PresentationState {
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.bump_pause_revision();
+        self.bump_audio_revision();
         self.playback.set(Playback {
             cursor: Cursor::End,
             clock: Clock::Idle,
