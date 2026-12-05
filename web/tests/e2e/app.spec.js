@@ -1341,8 +1341,13 @@ test("presentation mode navigates greetings and supports audio controls and sile
 
   // Navigation and audio controls live in the floating dock inside the presentation dialog.
   await expect(dialog.locator("[data-testid=presentation-navigation] button")).toHaveCount(3);
-  await expect(dialog.locator("[data-testid=presentation-audio-controls] button")).toHaveCount(1);
+  await expect(dialog.locator("[data-testid=presentation-audio-controls] button")).toHaveCount(2);
   await expect(dialog.getByRole("slider", { name: "Громкость музыки" })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", {
+      name: /Включить музыку и продолжить презентацию|Поставить музыку и презентацию на паузу/
+    })
+  ).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Пауза или продолжение музыки" })).toHaveCount(0);
   const pauseButton = dialog.locator("[data-testid=presentation-pause]");
   await pauseButton.click();
