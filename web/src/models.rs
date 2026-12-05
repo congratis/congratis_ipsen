@@ -177,23 +177,6 @@ impl ParticipantItemState {
         self.like_count.set_neq(item.like_count);
     }
 
-    pub(crate) fn to_api(&self) -> Participant {
-        Participant {
-            ornament_number: self.ornament_number,
-            activated: self.activated.get(),
-            submitted: self.submitted.get(),
-            revoked: self.revoked.get(),
-            online: self.online.get(),
-            filling: self.filling.get(),
-            display_name: self.display_name.get_cloned(),
-            surname: self.surname.get_cloned(),
-            first_name: self.first_name.get_cloned(),
-            avatar_filename: self.avatar_filename.get_cloned(),
-            created_at: self.created_at.get(),
-            used_at: self.used_at.get(),
-            like_count: self.like_count.get(),
-        }
-    }
 }
 
 /// Reactive greeting row. Like and text changes no longer replace the greeting collection.
