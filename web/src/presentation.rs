@@ -825,18 +825,12 @@ mod navigation_tests {
             key_action(Layer::Greeting, "Escape"),
             Some(KeyAction::CloseGreeting)
         );
-        assert_eq!(
-            key_action(Layer::Greeting, "Tab"),
-            None
-        );
+        assert_eq!(key_action(Layer::Greeting, "Tab"), None);
         assert_eq!(
             key_action(Layer::Submission, "Escape"),
             Some(KeyAction::CloseSubmission)
         );
-        assert_eq!(
-            key_action(Layer::Submission, "Tab"),
-            None
-        );
+        assert_eq!(key_action(Layer::Submission, "Tab"), None);
     }
 
     #[test]
