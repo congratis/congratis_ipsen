@@ -295,74 +295,81 @@ fn modal_layer(active: Option<ActiveDialog>) -> Option<Layer> {
     }
 }
 
-/// Проверяет, находится ли фокус в поле, где клавиши должны остаться нативным вводом.
-fn is_interactive(element: &Element) -> bool {
-    is_interactive_target(
+/// Проверяет, должна ли текущая цель получить клавишу для собственного поведения.
+fn preserves_native_key(element: &Element, key: &str) -> bool {
+    preserves_native_key_for_target(
         element.tag_name().as_str(),
         element.get_attribute("type").as_deref(),
         element.get_attribute("contenteditable").as_deref(),
+        key,
     )
 }
 
-/// Чистая часть классификации DOM-цели: её можно проверять без браузерного DOM.
-fn is_interactive_target(
+/// Чистая классификация клавиши без обращения к DOM.
+fn preserves_native_key_for_target(
     tag_name: &str,
     input_type: Option<&str>,
     contenteditable: Option<&str>,
+    key: &str,
 ) -> bool {
+    let is_space = matches!(key, " " | "Spacebar");
+    let is_arrow = matches!(key, "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown");
+
     match tag_name {
         "TEXTAREA" | "SELECT" => true,
-        "INPUT" => {
-            // Клавиатурные сочетания презентации не должны перехватывать ввод
-            // в редактируемые input, но кнопки, флажки и range-слайдеры не блокируют их.
-            !matches!(
-                input_type.unwrap_or("text"),
-                "button"
-                    | "checkbox"
-                    | "color"
-                    | "file"
-                    | "hidden"
-                    | "image"
-                    | "radio"
-                    | "range"
-                    | "reset"
-                    | "submit"
-            )
-        }
+        "INPUT" => match input_type.unwrap_or("text") {
+            "range" | "radio" => is_arrow,
+            "button" | "checkbox" | "reset" | "submit" => is_space,
+            "color" | "file" | "hidden" | "image" => false,
+            _ => true,
+        },
+        "BUTTON" | "A" => is_space,
         _ => contenteditable.is_some_and(|value| value != "false"),
     }
 }
 
 #[cfg(test)]
 mod interactive_target_tests {
-    use super::is_interactive_target;
+    use super::preserves_native_key_for_target as preserves;
 
     #[test]
-    fn editable_controls_block_presentation_shortcuts() {
-        assert!(is_interactive_target("INPUT", None, None));
-        assert!(is_interactive_target("INPUT", Some("text"), None));
-        assert!(is_interactive_target("INPUT", Some("email"), None));
-        assert!(is_interactive_target("INPUT", Some("password"), None));
-        assert!(is_interactive_target("TEXTAREA", None, None));
-        assert!(is_interactive_target("SELECT", None, None));
+    fn text_editors_and_select_keep_all_presentation_keys() {
+        for key in ["Escape", "ArrowLeft", "ArrowRight", " ", "m", "f"] {
+            assert!(preserves("INPUT", Some("text"), None, key), "{key}");
+            assert!(preserves("TEXTAREA", None, None, key), "{key}");
+            assert!(preserves("SELECT", None, None, key), "{key}");
+            assert!(preserves("DIV", None, Some("true"), key), "{key}");
+            assert!(preserves("DIV", None, Some("plaintext-only"), key), "{key}");
+        }
+        assert!(preserves("INPUT", None, None, "Escape"));
+        assert!(preserves("DIV", None, Some(""), "Escape"));
+        assert!(!preserves("DIV", None, Some("false"), "Escape"));
     }
 
     #[test]
-    fn contenteditable_targets_block_presentation_shortcuts() {
-        assert!(is_interactive_target("DIV", Some("text"), Some("true")));
-        assert!(is_interactive_target("DIV", None, Some("")));
-        assert!(!is_interactive_target("DIV", None, Some("false")));
-        assert!(!is_interactive_target("DIV", None, None));
+    fn range_and_radio_keep_arrow_keys_but_not_unrelated_shortcuts() {
+        for key in ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] {
+            assert!(preserves("INPUT", Some("range"), None, key), "{key}");
+            assert!(preserves("INPUT", Some("radio"), None, key), "{key}");
+        }
+        for key in ["Escape", " ", "m", "f"] {
+            assert!(!preserves("INPUT", Some("range"), None, key), "{key}");
+            assert!(!preserves("INPUT", Some("radio"), None, key), "{key}");
+        }
     }
 
     #[test]
-    fn non_editing_controls_and_navigation_targets_do_not_block_shortcuts() {
-        assert!(!is_interactive_target("BUTTON", None, None));
-        assert!(!is_interactive_target("A", None, None));
-        assert!(!is_interactive_target("SUMMARY", None, None));
-        assert!(!is_interactive_target("INPUT", Some("button"), None));
-        assert!(!is_interactive_target("INPUT", Some("range"), None));
-        assert!(!is_interactive_target("INPUT", Some("checkbox"), None));
+    fn buttons_links_and_checkboxes_keep_space_for_native_activation() {
+        for key in [" ", "Spacebar"] {
+            assert!(preserves("BUTTON", None, None, key), "button {key}");
+            assert!(preserves("A", None, None, key), "link {key}");
+            assert!(preserves("INPUT", Some("button"), None, key), "input button {key}");
+            assert!(preserves("INPUT", Some("checkbox"), None, key), "checkbox {key}");
+            assert!(preserves("INPUT", Some("submit"), None, key), "submit {key}");
+        }
+        assert!(!preserves("BUTTON", None, None, "ArrowRight"));
+        assert!(!preserves("A", None, None, "ArrowLeft"));
+        assert!(!preserves("SUMMARY", None, None, " "));
     }
 }
 
@@ -388,11 +395,16 @@ pub(crate) fn install_dialog_keyboard_handler(state: AppState) {
             }
 
             if active_dialog == Some(ActiveDialog::Presentation) {
-                let editing = event
+                let preserves_native_key = event
                     .target()
                     .and_then(|target| target.dyn_into::<Element>().ok())
-                    .is_some_and(|target| is_interactive(&target));
-                if let Some(action) = key_action(Layer::Presentation { editing }, &key) {
+                    .is_some_and(|target| preserves_native_key(&target, &key));
+                if let Some(action) = key_action(
+                    Layer::Presentation {
+                        preserves_native_key,
+                    },
+                    &key,
+                ) {
                     apply_key_action(&state, &event, action);
                 }
             }
