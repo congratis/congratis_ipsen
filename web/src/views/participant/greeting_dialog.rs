@@ -60,11 +60,11 @@ fn dialog_shell(state: &AppState) -> Dom {
         .class(styles::overlay())
         .attr("id", "greeting-dialog")
         .after_inserted(mount_modal)
+        .after_removed(clone!(state => move |_| restore_dialog_focus(&state)))
         .event(clone!(state => move |_: DialogClose| {
             if matches!(state.active_dialog.get_cloned(), Some(ActiveDialog::Greeting(_))) {
                 state.active_dialog.set(None);
             }
-            restore_dialog_focus(&state);
         }))
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "greeting-title")
@@ -77,7 +77,6 @@ fn dialog_body(state: &AppState) -> Dom {
     let return_element = Mutable::new(None::<HtmlElement>);
     let close = clone!(state => move |_: events::Click| {
         state.active_dialog.set(None);
-        restore_dialog_focus(&state);
     });
     let previous_state = state.clone();
     let next_state = state.clone();
@@ -93,7 +92,7 @@ fn dialog_body(state: &AppState) -> Dom {
             .class(styles::close())
             .attr("type", "button")
             .attr("aria-label", "Закрыть поздравление")
-            .after_inserted(clone!(close_element => move |element| close_element.set(Some(element))) )
+            .after_inserted(clone!(close_element => move |element| close_element.set(Some(element))))
             .text("×")
             .event(close.clone())
         }))
@@ -154,7 +153,7 @@ fn dialog_body(state: &AppState) -> Dom {
             .class(styles::primary())
             .attr("type", "button")
             .text("Вернуться к ёлке")
-            .after_inserted(clone!(return_element => move |element| return_element.set(Some(element))) )
+            .after_inserted(clone!(return_element => move |element| return_element.set(Some(element))))
             .event(close)
         }))
         .child(crate::dialog::focus_sentinel(clone!(close_element => move || {

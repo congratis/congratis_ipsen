@@ -2,7 +2,9 @@
 
 use crate::api::post_json;
 use crate::data::{load_campaign, load_greetings};
-use crate::dialog::{close_submission, mount_modal, DialogClose, SUBMISSION_DIALOG_ID};
+use crate::dialog::{
+    close_submission, mount_modal, restore_dialog_focus, DialogClose, SUBMISSION_DIALOG_ID,
+};
 use crate::draft::clear_draft;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
@@ -60,11 +62,10 @@ fn dialog(state: &AppState) -> Dom {
         .class(styles::overlay())
         .attr("id", SUBMISSION_DIALOG_ID)
         .after_inserted(mount_modal)
+        .after_removed(clone!(state => move |_| restore_dialog_focus(&state)))
         .event(clone!(state => move |_: DialogClose| {
             if state.active_dialog.get_cloned() == Some(ActiveDialog::Submission) {
                 close_submission(&state);
-            } else {
-                crate::dialog::restore_dialog_focus(&state);
             }
         }))
         .attr("aria-modal", "true")
@@ -86,7 +87,7 @@ fn dialog(state: &AppState) -> Dom {
                 .class(styles::close())
                 .attr("type", "button")
                 .attr("aria-label", "Закрыть форму поздравления")
-                .after_inserted(clone!(close_element => move |element| close_element.set(Some(element))) )
+                .after_inserted(clone!(close_element => move |element| close_element.set(Some(element))))
                 .text("×")
                 .event(clone!(form_state => move |_: events::Click| {
                     close_submission(&form_state);
@@ -158,7 +159,7 @@ fn dialog(state: &AppState) -> Dom {
             .child(html!("button", {
                 .class(styles::submission_submit())
                 .text("Опубликовать поздравление")
-                .after_inserted(clone!(submit_element => move |element| submit_element.set(Some(element))) )
+                .after_inserted(clone!(submit_element => move |element| submit_element.set(Some(element))))
                 .prop_signal("disabled", state.submission.submitting.signal())
                                 .event(clone!(form_state => move |_: events::Click| {
                     if form_state.submission.submitting.get() {
