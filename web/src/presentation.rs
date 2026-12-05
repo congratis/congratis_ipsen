@@ -8,6 +8,7 @@ use crate::state::{ActiveDialog, AppState};
 use crate::util::set_note;
 use gloo_timers::future::TimeoutFuture;
 use std::cell::{Cell, RefCell};
+use wasm_bindgen::JsValue;
 
 /// Слушатели состояния аудио хранятся вместе с runtime и снимаются при выходе.
 struct AudioStateHandlers {
