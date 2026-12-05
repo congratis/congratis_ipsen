@@ -43,12 +43,13 @@ impl PresentationRuntime {
         self.clear_audio_state_handlers();
 
         let playing_state = music_playing.clone();
+        let playing_audio = audio.clone();
         let on_play = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
-            playing_state.set(true);
+            playing_state.set(!playing_audio.paused());
         });
-        let paused_state = music_playing;
+        let paused_audio = audio.clone();
         let on_pause = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
-            paused_state.set(false);
+            music_playing.set(!paused_audio.paused());
         });
 
         let _ = audio.add_event_listener_with_callback(
@@ -567,6 +568,7 @@ pub(crate) fn toggle_presentation_media(state: AppState) {
     let playback = state.presentation.playback.get();
     if state.presentation.music_playing.get() {
         if is_paused(playback.clock) {
+            state.presentation.bump_audio_revision();
             if let Some(audio) = state.presentation.audio.get_cloned() {
                 let _ = audio.pause();
             }
