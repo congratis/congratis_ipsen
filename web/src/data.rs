@@ -11,9 +11,9 @@ use crate::state::{AppState, Remote};
 use crate::util::{report, set_note};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
-use std::collections::HashSet;
 #[cfg(test)]
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 /// Обновляет лайк в локальном списке по ответу API.
 #[cfg(test)]
@@ -714,7 +714,10 @@ mod reducer_tests {
         let merged = merge_greetings(fetched, &initial, live);
 
         assert_eq!(
-            merged.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            merged
+                .iter()
+                .map(|item| item.ornament_number)
+                .collect::<Vec<_>>(),
             vec![2, 3, 4]
         );
         assert_eq!(merged[0].message, "snapshot");
@@ -731,14 +734,13 @@ mod reducer_tests {
         let merged = merge_phase_greetings(fetched.clone(), &initial, live.clone(), false);
         assert_eq!(merged, fetched);
 
-        let same_phase = merge_phase_greetings(
-            vec![greeting(1, "presentation")],
-            &initial,
-            live,
-            true,
-        );
+        let same_phase =
+            merge_phase_greetings(vec![greeting(1, "presentation")], &initial, live, true);
         assert_eq!(
-            same_phase.iter().map(|item| item.ornament_number).collect::<Vec<_>>(),
+            same_phase
+                .iter()
+                .map(|item| item.ornament_number)
+                .collect::<Vec<_>>(),
             vec![1, 2]
         );
         assert_eq!(same_phase[0].message, "presentation");
