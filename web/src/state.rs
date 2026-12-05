@@ -37,6 +37,10 @@ pub(crate) struct PresentationState {
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
+    /// Узел диалога, принадлежащий текущему presentation view.
+    pub(crate) fullscreen_element: Mutable<Option<HtmlElement>>,
+    /// Фактическое состояние Fullscreen API, синхронизируемое событием fullscreenchange.
+    pub(crate) is_fullscreen: Mutable<bool>,
 }
 impl PresentationState {
     pub(crate) fn bump_audio_revision(&self) {
@@ -68,6 +72,8 @@ impl PresentationState {
         }
         self.runtime.clear_audio_state_handlers();
         self.audio.set(None);
+        self.fullscreen_element.set(None);
+        self.is_fullscreen.set(false);
         self.playback.set(Playback {
             cursor: Cursor::End,
             clock: Clock::Idle,
@@ -86,6 +92,8 @@ impl PresentationState {
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),
             audio: Mutable::new(None),
+            fullscreen_element: Mutable::new(None),
+            is_fullscreen: Mutable::new(false),
         }
     }
 }
