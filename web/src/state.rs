@@ -374,6 +374,8 @@ pub(crate) struct AppState {
     /// Keeps submission-notice expiry generations independent from session resets.
     pub(crate) submission_notice_revision: Mutable<u32>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
+    /// Fallback focus target owned by the currently mounted screen's main view.
+    pub(crate) dialog_fallback_focus: Mutable<Option<web_sys::HtmlElement>>,
 }
 impl AppState {
     pub(crate) fn new() -> Self {
@@ -403,6 +405,7 @@ impl AppState {
             note_revision: Mutable::new(0),
             submission_notice_revision: Mutable::new(0),
             dialog_return_focus: Mutable::new(None),
+            dialog_fallback_focus: Mutable::new(None),
         }
     }
     pub(crate) fn csrf(&self) -> String {
