@@ -261,7 +261,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 .dedupe_cloned()
             })
         }))
-        .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(state)))
+        .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(&state)))
     })
 }
 
