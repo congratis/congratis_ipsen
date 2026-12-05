@@ -125,7 +125,7 @@ fn dialog(state: &AppState) -> Dom {
                 let heading_was_focused = crate::browser::active_element()
                     .is_some_and(|active| active.id() == "presentation-title");
                 if heading_was_focused {
-                    focus_presentation_heading();
+                    state.presentation.focus_heading_after_insert.set(true);
                 }
                 Some(slide::slide(&state, cursor))
             })))
@@ -153,12 +153,6 @@ fn dialog(state: &AppState) -> Dom {
             }))
         }))
     })
-}
-
-fn focus_presentation_heading() {
-    crate::browser::after_frames(2, || {
-        crate::browser::focus_id("presentation-title");
-    });
 }
 
 /// Видимость контролов выводится из пользовательской активности и фокуса.
