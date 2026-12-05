@@ -310,15 +310,25 @@ pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
     position_numbers(&numbers, cursor)
 }
 
-pub(crate) fn toggle_presentation_fullscreen() {
-    if let Some(document) = crate::browser::document() {
-        if document.fullscreen_element().is_some() {
-            document.exit_fullscreen();
-        } else if let Some(dialog) =
-            crate::browser::element_by_id::<web_sys::Element>("presentation-dialog")
-        {
-            let _ = dialog.request_fullscreen();
-        }
+/// Переключает Fullscreen API на узле, переданном presentation view.
+pub(crate) fn toggle_presentation_fullscreen(state: &AppState) {
+    let Some(dialog) = state.presentation.fullscreen_element.get_cloned() else {
+        return;
+    };
+    let Some(document) = crate::browser::document() else {
+        return;
+    };
+
+    let is_dialog_fullscreen = document
+        .fullscreen_element()
+        .is_some_and(|active| active.is_same_node(Some(dialog.as_ref())));
+
+    if is_dialog_fullscreen {
+        document.exit_fullscreen();
+    } else {
+        // Request fullscreen synchronously from the keyboard interaction to
+        // preserve the browser's transient user activation.
+        let _ = dialog.request_fullscreen();
     }
 }
 
@@ -657,6 +667,22 @@ pub(crate) fn exit_presentation(state: AppState) {
     }
     state.presentation.runtime.clear_audio_state_handlers();
     state.presentation.audio.set(None);
+    if crate::browser::document()
+        .and_then(|document| document.fullscreen_element())
+        .is_some_and(|active| {
+            state
+                .presentation
+                .fullscreen_element
+                .get_cloned()
+                .is_some_and(|dialog| active.is_same_node(Some(dialog.as_ref())))
+        })
+    {
+        if let Some(document) = crate::browser::document() {
+            document.exit_fullscreen();
+        }
+    }
+    state.presentation.fullscreen_element.set(None);
+    state.presentation.is_fullscreen.set(false);
     state.presentation.music_playing.set(false);
     if state.active_dialog.get_cloned() == Some(ActiveDialog::Presentation) {
         state.active_dialog.set(None);

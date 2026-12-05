@@ -247,7 +247,7 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
             crate::presentation::toggle_music_mute(state.clone());
         }
         KeyAction::ToggleFullscreen => {
-            crate::presentation::toggle_presentation_fullscreen();
+            crate::presentation::toggle_presentation_fullscreen(state);
         }
     }
 }
