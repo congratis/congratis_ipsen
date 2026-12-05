@@ -128,6 +128,9 @@ fn counter_text_numbers(numbers: &[i16], cursor: Cursor) -> String {
 }
 
 pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
+    // Lifecycle callbacks outlive this function, so capture an owned application state.
+    let state = state.clone();
+    let focus_heading_after_insert = state.presentation.focus_heading_after_insert.clone();
     let initial_numbers = state
         .greetings
         .lock_ref()
@@ -190,6 +193,12 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                         .attr("id", "presentation-title")
                         .attr("tabindex", "-1")
                         .attr("autofocus", "")
+                        .after_inserted(clone!(focus_heading_after_insert => move |element| {
+                            if focus_heading_after_insert.get() {
+                                focus_heading_after_insert.set(false);
+                                let _ = element.focus();
+                            }
+                        }))
                         .text_signal(item.display_name.signal_cloned())
                     })),
                 SlideKind::Empty => Some(html!("h2", {
@@ -197,6 +206,12 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                     .attr("id", "presentation-title")
                     .attr("tabindex", "-1")
                     .attr("autofocus", "")
+                    .after_inserted(clone!(focus_heading_after_insert => move |element| {
+                        if focus_heading_after_insert.get() {
+                            focus_heading_after_insert.set(false);
+                            let _ = element.focus();
+                        }
+                    }))
                     .text("Ёлка ждёт добрых слов")
                 })),
                 SlideKind::Finale => Some(html!("h2", {
@@ -204,6 +219,12 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                     .attr("id", "presentation-title")
                     .attr("tabindex", "-1")
                     .attr("autofocus", "")
+                    .after_inserted(clone!(focus_heading_after_insert => move |element| {
+                        if focus_heading_after_insert.get() {
+                            focus_heading_after_insert.set(false);
+                            let _ = element.focus();
+                        }
+                    }))
                     .text("С Новым годом!")
                 })),
             }
@@ -241,7 +262,7 @@ pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
                 .dedupe_cloned()
             })
         }))
-        .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(state)))
+        .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(&state)))
     })
 }
 
