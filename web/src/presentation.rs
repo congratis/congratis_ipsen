@@ -73,7 +73,12 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
         (Submission, "Escape") => Some(CloseSubmission),
         (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID.to_owned())),
         (AdminDialog(id), "Tab") => Some(TrapFocus(id)),
-        (Presentation { preserves_native_key: true }, _) => None,
+        (
+            Presentation {
+                preserves_native_key: true,
+            },
+            _,
+        ) => None,
         (Presentation { .. }, "Escape") => Some(ExitPresentation),
         (Presentation { .. }, "ArrowLeft") => Some(Prev),
         (Presentation { .. }, "ArrowRight") => Some(Next),
@@ -636,7 +641,9 @@ mod navigation_tests {
 
     #[test]
     fn key_action_maps_presentation_controls_and_respects_native_keys() {
-        let layer = Layer::Presentation { preserves_native_key: false };
+        let layer = Layer::Presentation {
+            preserves_native_key: false,
+        };
         assert_eq!(
             key_action(layer.clone(), "Escape"),
             Some(KeyAction::ExitPresentation)
@@ -660,11 +667,21 @@ mod navigation_tests {
             Some(KeyAction::ToggleFullscreen)
         );
         assert_eq!(
-            key_action(Layer::Presentation { preserves_native_key: true }, "ArrowRight"),
+            key_action(
+                Layer::Presentation {
+                    preserves_native_key: true
+                },
+                "ArrowRight"
+            ),
             None
         );
         assert_eq!(
-            key_action(Layer::Presentation { preserves_native_key: true }, "Escape"),
+            key_action(
+                Layer::Presentation {
+                    preserves_native_key: true
+                },
+                "Escape"
+            ),
             None
         );
     }
