@@ -1344,11 +1344,25 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(dialog.locator("[data-testid=presentation-audio-controls] button")).toHaveCount(1);
   await expect(dialog.getByRole("slider", { name: "Громкость музыки" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Пауза или продолжение музыки" })).toHaveCount(0);
+  const volume = dialog.getByRole("slider", { name: "Громкость музыки" });
+  const initialVolume = Number(await volume.inputValue());
+  await volume.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => Number(await volume.inputValue())).toBeLessThan(initialVolume);
+  await expect(dialog.getByText("Поздравление 1 из 2")).toBeVisible();
+
   const pauseButton = dialog.locator("[data-testid=presentation-pause]");
   await pauseButton.click();
   await expect(dialog.locator("[data-testid=presentation-progress-fill]").first()).toHaveCSS("animation-play-state", "paused");
   await pauseButton.click();
   await expect(dialog.locator("[data-testid=presentation-progress-fill]").first()).toHaveCSS("animation-play-state", "running");
+
+  // Space must activate the focused button exactly once, not also trigger the global shortcut.
+  await pauseButton.focus();
+  await page.keyboard.press("Space");
+  await expect(pauseButton).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Space");
+  await expect(pauseButton).toHaveAttribute("aria-pressed", "false");
   await dialog.locator("[data-testid=presentation-navigation]").getByRole("button", { name: "Следующее поздравление" }).click();
   dialog = page.getByRole("dialog", { name: "Борис" });
   await expect(dialog).toBeVisible();
