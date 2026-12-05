@@ -77,13 +77,11 @@ pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option
 }
 
 fn dialog(state: &AppState) -> Dom {
-    let controls_visible = Mutable::new(true);
-    let controls_timeout = Rc::new(crate::browser::TimeoutHandle::default());
-    schedule_controls_hide(controls_visible.clone(), controls_timeout.clone());
+    let activity = Mutable::new(0_u32);
+    let focus_inside = Mutable::new(false);
 
-    let reveal = clone!(controls_visible, controls_timeout => move || {
-        controls_visible.set(true);
-        schedule_controls_hide(controls_visible.clone(), controls_timeout.clone());
+    let reveal = clone!(activity => move || {
+        activity.set(activity.get().wrapping_add(1));
     });
 
     html!("dialog", {
@@ -135,10 +133,18 @@ fn dialog(state: &AppState) -> Dom {
         }))
         .child(html!("div", {
             .attr("id", "presentation-controls-overlay")
-            .style_signal("opacity", controls_visible.signal().map(|visible| if visible { "1" } else { "0" }))
-            .style_signal("visibility", controls_visible.signal().map(|visible| if visible { "visible" } else { "hidden" }))
-            .style_signal("pointer-events", controls_visible.signal().map(|visible| if visible { "auto" } else { "none" }))
+            .style_signal("opacity", controls_visibility_signal(activity.clone(), focus_inside.clone()).map(|visible| if visible { "1" } else { "0" }))
+            .style_signal("visibility", controls_visibility_signal(activity.clone(), focus_inside.clone()).map(|visible| if visible { "visible" } else { "hidden" }))
+            .style_signal("pointer-events", controls_visibility_signal(activity.clone(), focus_inside.clone()).map(|visible| if visible { "auto" } else { "none" }))
             .style("transition", "opacity .25s ease")
+            .event(clone!(focus_inside, activity => move |_: events::FocusIn| {
+                focus_inside.set(true);
+                activity.set(activity.get().wrapping_add(1));
+            }))
+            .event(clone!(focus_inside, activity => move |_: events::FocusOut| {
+                focus_inside.set(false);
+                activity.set(activity.get().wrapping_add(1));
+            }))
             .child(controls::exit_control(state))
             .child(html!("div", {
                 .class(styles::audio_dock())
@@ -155,21 +161,26 @@ fn focus_presentation_heading() {
     });
 }
 
-fn schedule_controls_hide(visible: Mutable<bool>, timeout: Rc<crate::browser::TimeoutHandle>) {
-    timeout.clear();
-    let callback = Closure::once_into_js(move || {
-        let focused_inside = crate::browser::active_element()
-            .zip(crate::browser::element_by_id::<web_sys::Element>(
-                "presentation-controls-overlay",
-            ))
-            .is_some_and(|(active, overlay)| {
-                crate::browser::element_contains(&overlay, active.as_ref())
-            });
-        if !focused_inside {
-            visible.set(false);
-        }
-    });
-    if let Some(id) = crate::browser::set_timeout(&callback, CONTROLS_HIDE_MS) {
-        timeout.set(id);
+/// Видимость контролов выводится из пользовательской активности и фокуса.
+/// Новая активность заменяет ожидающий timeout, а фокус внутри панели
+/// удерживает её видимой без чтения activeElement или поиска DOM-узлов.
+fn controls_visibility_signal(
+    activity: Mutable<u32>,
+    focus_inside: Mutable<bool>,
+) -> impl Signal<Item = bool> {
+    map_ref! {
+        let activity = activity.signal(),
+        let focus_inside = focus_inside.signal() =>
+            (*activity, *focus_inside)
     }
+    .dedupe_cloned()
+    .map_future(|(_, focused)| async move {
+        if focused {
+            true
+        } else {
+            gloo_timers::future::TimeoutFuture::new(CONTROLS_HIDE_MS as u32).await;
+            false
+        }
+    })
+    .map(|visible| visible.unwrap_or(true))
 }

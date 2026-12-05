@@ -4,7 +4,6 @@ use crate::prelude::*;
 use dominator::events::Input;
 use futures_signals::signal::{Signal, SignalExt};
 use js_sys::{Array, Function, Promise, Reflect};
-use std::cell::Cell;
 use wasm_bindgen::JsValue;
 use web_sys::{Blob, Url, Window};
 
@@ -71,33 +70,6 @@ pub(crate) fn element_contains(root: &web_sys::Element, node: &web_sys::Node) ->
 pub(crate) fn focus_id(id: &str) {
     if let Some(element) = element_by_id::<web_sys::HtmlElement>(id) {
         let _ = element.focus();
-    }
-}
-
-/// Идентификатор браузерного таймера с безопасной очисткой предыдущего значения.
-#[derive(Default)]
-pub(crate) struct TimeoutHandle {
-    id: Cell<Option<i32>>,
-}
-
-impl TimeoutHandle {
-    pub(crate) fn clear(&self) {
-        if let Some(id) = self.id.replace(None) {
-            if let Some(window) = win() {
-                window.clear_timeout_with_handle(id);
-            }
-        }
-    }
-
-    pub(crate) fn set(&self, id: i32) {
-        self.clear();
-        self.id.set(Some(id));
-    }
-}
-
-impl Drop for TimeoutHandle {
-    fn drop(&mut self) {
-        self.clear();
     }
 }
 
