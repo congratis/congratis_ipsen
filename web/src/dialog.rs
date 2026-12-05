@@ -297,13 +297,26 @@ fn modal_layer(active: Option<ActiveDialog>) -> Option<Layer> {
 
 /// Проверяет, находится ли фокус в поле, где клавиши должны остаться нативным вводом.
 fn is_interactive(element: &Element) -> bool {
-    match element.tag_name().as_str() {
+    is_interactive_target(
+        element.tag_name().as_str(),
+        element.get_attribute("type").as_deref(),
+        element.get_attribute("contenteditable").as_deref(),
+    )
+}
+
+/// Чистая часть классификации DOM-цели: её можно проверять без браузерного DOM.
+fn is_interactive_target(
+    tag_name: &str,
+    input_type: Option<&str>,
+    contenteditable: Option<&str>,
+) -> bool {
+    match tag_name {
         "TEXTAREA" | "SELECT" => true,
         "INPUT" => {
             // Клавиатурные сочетания презентации не должны перехватывать ввод
             // в редактируемые input, но кнопки, флажки и range-слайдеры не блокируют их.
             !matches!(
-                element.get_attribute("type").as_deref().unwrap_or("text"),
+                input_type.unwrap_or("text"),
                 "button"
                     | "checkbox"
                     | "color"
@@ -316,9 +329,40 @@ fn is_interactive(element: &Element) -> bool {
                     | "submit"
             )
         }
-        _ => element
-            .get_attribute("contenteditable")
-            .is_some_and(|value| value != "false"),
+        _ => contenteditable.is_some_and(|value| value != "false"),
+    }
+}
+
+#[cfg(test)]
+mod interactive_target_tests {
+    use super::is_interactive_target;
+
+    #[test]
+    fn editable_controls_block_presentation_shortcuts() {
+        assert!(is_interactive_target("INPUT", None, None));
+        assert!(is_interactive_target("INPUT", Some("text"), None));
+        assert!(is_interactive_target("INPUT", Some("email"), None));
+        assert!(is_interactive_target("INPUT", Some("password"), None));
+        assert!(is_interactive_target("TEXTAREA", None, None));
+        assert!(is_interactive_target("SELECT", None, None));
+    }
+
+    #[test]
+    fn contenteditable_targets_block_presentation_shortcuts() {
+        assert!(is_interactive_target("DIV", Some("text"), Some("true")));
+        assert!(is_interactive_target("DIV", None, Some("")));
+        assert!(!is_interactive_target("DIV", None, Some("false")));
+        assert!(!is_interactive_target("DIV", None, None));
+    }
+
+    #[test]
+    fn non_editing_controls_and_navigation_targets_do_not_block_shortcuts() {
+        assert!(!is_interactive_target("BUTTON", None, None));
+        assert!(!is_interactive_target("A", None, None));
+        assert!(!is_interactive_target("SUMMARY", None, None));
+        assert!(!is_interactive_target("INPUT", Some("button"), None));
+        assert!(!is_interactive_target("INPUT", Some("range"), None));
+        assert!(!is_interactive_target("INPUT", Some("checkbox"), None));
     }
 }
 
