@@ -630,6 +630,7 @@ test("submission dialog traps keyboard focus and restores it without discarding 
 
   const close = dialog.getByRole("button", { name: "Закрыть форму поздравления" });
   const submit = dialog.getByRole("button", { name: "Опубликовать поздравление" });
+  await expect(dialog.getByRole("heading", { name: "С теплом, Анна" })).toBeFocused();
   await expect(dialog.locator(":focus")).toHaveCount(1);
   await close.focus();
   await page.keyboard.press("Shift+Tab");
