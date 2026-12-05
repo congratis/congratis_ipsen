@@ -300,10 +300,6 @@ fn preserves_native_key(element: &Element, key: &str) -> bool {
     let mut current = Some(element.clone());
     while let Some(target) = current {
         let contenteditable = target.get_attribute("contenteditable");
-        // An explicit non-editable island overrides an editable ancestor.
-        if contenteditable.as_deref() == Some("false") {
-            return false;
-        }
         if preserves_native_key_for_target(
             target.tag_name().as_str(),
             target.get_attribute("type").as_deref(),
@@ -311,6 +307,10 @@ fn preserves_native_key(element: &Element, key: &str) -> bool {
             key,
         ) {
             return true;
+        }
+        // An explicit non-editable island overrides an editable ancestor.
+        if contenteditable.as_deref() == Some("false") {
+            return false;
         }
         current = target.parent_element();
     }
