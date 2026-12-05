@@ -330,7 +330,9 @@ fn preserves_native_key_for_target(
     match tag_name {
         "TEXTAREA" | "SELECT" => true,
         "INPUT" => match input_type.unwrap_or("text") {
-            "range" | "radio" => is_arrow,
+            "range" => is_arrow,
+            // Radio inputs use arrows to move within a group and Space to select.
+            "radio" => is_arrow || is_space,
             "button" | "checkbox" | "reset" | "submit" => is_space,
             "color" | "file" | "hidden" | "image" => false,
             _ => true,
@@ -359,13 +361,16 @@ mod interactive_target_tests {
     }
 
     #[test]
-    fn range_and_radio_keep_arrow_keys_but_not_unrelated_shortcuts() {
+    fn range_and_radio_keep_their_native_keyboard_keys() {
         for key in ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] {
             assert!(preserves("INPUT", Some("range"), None, key), "{key}");
             assert!(preserves("INPUT", Some("radio"), None, key), "{key}");
         }
+        assert!(preserves("INPUT", Some("radio"), None, " "));
         for key in ["Escape", " ", "m", "f"] {
             assert!(!preserves("INPUT", Some("range"), None, key), "{key}");
+        }
+        for key in ["Escape", "m", "f"] {
             assert!(!preserves("INPUT", Some("radio"), None, key), "{key}");
         }
     }
