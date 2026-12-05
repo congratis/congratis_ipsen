@@ -46,7 +46,7 @@ pub(crate) enum Layer {
     Greeting,
     Submission,
     AdminDialog(String),
-    Presentation { editing: bool },
+    Presentation { preserves_native_key: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,8 +73,13 @@ pub(crate) fn key_action(layer: Layer, key: &str) -> Option<KeyAction> {
         (Submission, "Escape") => Some(CloseSubmission),
         (Submission, "Tab") => Some(TrapFocus(SUBMISSION_DIALOG_ID.to_owned())),
         (AdminDialog(id), "Tab") => Some(TrapFocus(id)),
+        (
+            Presentation {
+                preserves_native_key: true,
+            },
+            _,
+        ) => None,
         (Presentation { .. }, "Escape") => Some(ExitPresentation),
-        (Presentation { editing: true }, _) => None,
         (Presentation { .. }, "ArrowLeft") => Some(Prev),
         (Presentation { .. }, "ArrowRight") => Some(Next),
         (Presentation { .. }, " " | "Spacebar") => Some(TogglePause),
@@ -635,8 +640,10 @@ mod navigation_tests {
     }
 
     #[test]
-    fn key_action_maps_presentation_controls_and_respects_editing() {
-        let layer = Layer::Presentation { editing: false };
+    fn key_action_maps_presentation_controls_and_respects_native_keys() {
+        let layer = Layer::Presentation {
+            preserves_native_key: false,
+        };
         assert_eq!(
             key_action(layer.clone(), "Escape"),
             Some(KeyAction::ExitPresentation)
@@ -660,12 +667,22 @@ mod navigation_tests {
             Some(KeyAction::ToggleFullscreen)
         );
         assert_eq!(
-            key_action(Layer::Presentation { editing: true }, "ArrowRight"),
+            key_action(
+                Layer::Presentation {
+                    preserves_native_key: true
+                },
+                "ArrowRight"
+            ),
             None
         );
         assert_eq!(
-            key_action(Layer::Presentation { editing: true }, "Escape"),
-            Some(KeyAction::ExitPresentation)
+            key_action(
+                Layer::Presentation {
+                    preserves_native_key: true
+                },
+                "Escape"
+            ),
+            None
         );
     }
     #[test]
