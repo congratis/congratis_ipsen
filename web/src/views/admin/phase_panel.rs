@@ -378,6 +378,9 @@ fn confirm_dialog(
             title_id,
             close_label: Some("Закрыть подтверждение"),
             on_close: Some(Box::new(cancel.clone())),
+            on_removed: Some(Box::new(clone!(state => move || {
+                crate::dialog::restore_dialog_focus(&state);
+            }))),
             block_escape: false,
         },
         |close_button| {
