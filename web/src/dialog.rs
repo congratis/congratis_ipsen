@@ -115,111 +115,13 @@ pub(crate) fn mount_modal(element: HtmlElement) {
 /// Показывает диалог модально и фокусирует первый контрол.
 fn show_and_focus(dialog: &web_sys::HtmlDialogElement) {
     if !dialog.open() {
+        // showModal() owns autofocus and focus containment natively.
         let _ = dialog.show_modal();
     }
-    // Respect explicit autofocus; otherwise put focus in the primary form
-    // field before the close button, then fall back to the first control.
-    const PREFERRED: &[&str] = &[
-        "[autofocus]",
-        "input:not([disabled]):not([type='hidden']),select:not([disabled]),textarea:not([disabled])",
-    ];
-    let control = PREFERRED
-        .iter()
-        .find_map(|selector| crate::browser::element_query_selector(dialog.as_ref(), selector))
-        .or_else(|| {
-            crate::browser::element_query_selector(dialog.as_ref(), dialog_focusable_selector())
-        });
-    if let Some(control) = control {
-        if let Ok(control) = control.dyn_into::<web_sys::HtmlElement>() {
-            let _ = control.focus();
-        } else {
-            let _ = dialog.focus();
-        }
-    } else {
-        let _ = dialog.focus();
-    }
-}
-static DIALOG_FOCUSABLE_SELECTOR: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    const VISIBLE: &str = ":not([hidden]):not([aria-hidden='true']):not([inert]):not([hidden] *):not([aria-hidden='true'] *):not([inert] *)";
-
-    [
-        "button:not([disabled])",
-        "input:not([disabled]):not([type='hidden'])",
-        "select:not([disabled])",
-        "textarea:not([disabled])",
-        "a[href]",
-        "summary",
-        "[contenteditable='true']",
-        "[tabindex]:not([tabindex='-1'])",
-    ]
-    .iter()
-    .map(|selector| format!("{selector}{VISIBLE}"))
-    .collect::<Vec<_>>()
-    .join(", ")
-});
-
-fn dialog_focusable_selector() -> &'static str {
-    DIALOG_FOCUSABLE_SELECTOR.as_str()
-}
-
-fn html_elements(list: &NodeList) -> Vec<HtmlElement> {
-    (0..list.length())
-        .filter_map(|i| list.item(i)?.dyn_into().ok())
-        .collect()
-}
-
-fn same(a: &Element, b: &Element) -> bool {
-    a.is_same_node(Some(b.as_ref()))
-}
-
-fn trap_dialog_focus(event: &web_sys::KeyboardEvent, dialog_id: &str) -> Option<()> {
-    (event.key() == "Tab").then_some(())?;
-
-    let dialog = crate::browser::element_by_id::<web_sys::HtmlDialogElement>(dialog_id)?;
-    // Opening is owned by the active-dialog state and mount_modal hook.
-    if !dialog.open() {
-        return None;
-    }
-    let active = crate::browser::active_element()?;
-
-    let items = html_elements(&crate::browser::element_query_selector_all(
-        dialog.as_ref(),
-        dialog_focusable_selector(),
-    )?);
-    let outside = !crate::browser::element_contains(dialog.as_ref(), active.as_ref());
-
-    // Пустой диалог тоже не должен отдавать Tab-фокус за пределы модального окна.
-    let (Some(first), Some(last)) = (items.first(), items.last()) else {
-        if outside {
-            let _ = dialog.focus();
-        }
-        return Some(());
-    };
-
-    // Shift+Tab уходит с первого на последний, Tab — с последнего на первый.
-    let (edge, opposite) = if event.shift_key() {
-        (first, last)
-    } else {
-        (last, first)
-    };
-
-    let must_wrap = outside || same(&active, dialog.as_ref()) || same(&active, edge);
-
-    if must_wrap {
-        event.prevent_default();
-        let _ = opposite.focus();
-    }
-    Some(())
-}
-
-fn prevents_default(action: &KeyAction) -> bool {
-    !matches!(action, KeyAction::TrapFocus(_))
 }
 
 fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: KeyAction) {
-    if prevents_default(&action) {
-        event.prevent_default();
-    }
+    event.prevent_default();
     match action {
         KeyAction::CloseGreeting => {
             state.active_dialog.set(None);
@@ -227,9 +129,6 @@ fn apply_key_action(state: &AppState, event: &web_sys::KeyboardEvent, action: Ke
         }
         KeyAction::CloseSubmission => {
             close_submission(state);
-        }
-        KeyAction::TrapFocus(dialog_id) => {
-            trap_dialog_focus(event, &dialog_id);
         }
         KeyAction::ExitPresentation => {
             exit_presentation(state.clone());
