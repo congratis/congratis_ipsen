@@ -2,7 +2,7 @@
 
 use crate::api::post_json;
 use crate::data::{load_campaign, load_greetings};
-use crate::dialog::{close_submission, mount_modal, DialogClose, SUBMISSION_DIALOG_ID};
+use crate::dialog::{close_submission, mount_modal, restore_dialog_focus, DialogClose, SUBMISSION_DIALOG_ID};
 use crate::draft::clear_draft;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
@@ -58,11 +58,10 @@ fn dialog(state: &AppState) -> Dom {
         .class(styles::overlay())
         .attr("id", SUBMISSION_DIALOG_ID)
         .after_inserted(mount_modal)
+        .after_removed(clone!(state => move |_| restore_dialog_focus(&state)))
         .event(clone!(state => move |_: DialogClose| {
             if state.active_dialog.get_cloned() == Some(ActiveDialog::Submission) {
                 close_submission(&state);
-            } else {
-                crate::dialog::restore_dialog_focus(&state);
             }
         }))
         .attr("aria-modal", "true")
