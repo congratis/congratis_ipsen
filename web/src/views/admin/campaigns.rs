@@ -2,11 +2,11 @@
 
 use crate::api::admin as admin_api;
 use crate::browser::invite_url;
-use crate::data::{load_campaign_participants, load_campaigns};
+use crate::data::load_campaigns;
 use crate::dialog::{
     admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger,
 };
-use crate::models::{campaign_stats_signal, CampaignAdminItem, CampaignItemState, InvitationLink};
+use crate::models::{campaign_stats_signal, CampaignItemState, InvitationLink};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -191,15 +191,15 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     })
 }
 
-pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemState) -> Dom {
     let greetings_state = (*state).clone();
     let photos_state = (*state).clone();
     let likes_state = (*state).clone();
     let state = state.clone();
     let campaign_id = campaign.id.clone();
-    let campaign_name = campaign.name.clone();
-    let invitation_count = campaign.participant_count;
-    let submitted_count = campaign.submitted_count;
+    let campaign_name = campaign.name.get_cloned();
+    let invitation_count = campaign.participant_count.get();
+    let submitted_count = campaign.submitted_count.get();
     let dialog_id = format!("delete-campaign-{campaign_id}");
     let title_id = format!("{dialog_id}-title");
     let confirmation = Mutable::new(String::new());
@@ -306,10 +306,9 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignAdminI
                             let dialog_id = dialog_id.clone();
                             run(&state, move |current| async move {
                                 admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await?;
-                                if current.admin.selected_campaign.lock_ref().as_ref().is_some_and(|item| item.id == deleted_id) {
-                                    current.admin.selected_campaign.set(None);
+                                if current.admin.selected_id.get_cloned().as_deref() == Some(deleted_id.as_str()) {
+                                    current.admin.selected_id.set(None);
                                     current.admin.campaign_participants.lock_mut().clear();
-                                    current.admin.campaign_participants_for.set(String::new());
                                     current.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                                 }
                                 load_campaigns(current.clone()).await;
@@ -350,7 +349,7 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
     };
     html!("article", {
         .class(styles::adm_item())
-        .class_signal(styles::adm_item_selected(), state.admin.selected_campaign.signal_ref(move |selected| selected.as_ref().is_some_and(|item| item.id == campaign_id)))
+        .class_signal(styles::adm_item_selected(), state.admin.selected_id.signal_ref(move |selected| selected.as_deref() == Some(campaign_id.as_str())))
         .attr("data-testid", "admin-item")
         .child(html!("div", {
             .style("display", "flex")
@@ -394,15 +393,10 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
                 state.admin.campaign_participants.lock_mut().clear();
-                state.admin.campaign_participants_for.set(campaign_for_manage.id.clone());
                 state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
-                state.admin.focus_campaign_title.set(true);
-                state.admin.selected_campaign.set(Some(campaign_for_manage.to_api()));
+                state.admin.selected_id.set(Some(campaign_for_manage.id.clone()));
                 state.admin.campaign_invite_count.set("5".into());
                 state.admin.participant_filter.set(crate::state::ParticipantFilter::All);
-                let current = state.clone();
-                let campaign_id = campaign_for_manage.id.clone();
-                state.session_tasks.clone().spawn(async move { load_campaign_participants(current, &campaign_id).await; });
             }))
         }))
     })

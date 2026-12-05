@@ -8,7 +8,7 @@ use crate::data::{
 use crate::dialog::{open_admin_dialog, remember_dialog_trigger, restore_dialog_focus};
 #[cfg(test)]
 use crate::models::Participant;
-use crate::models::{CampaignAdminItem, InvitationLink, ParticipantItemState};
+use crate::models::{CampaignItemState, InvitationLink, ParticipantItemState};
 use crate::prelude::*;
 use crate::state::{AdminTab, AppState, ParticipantFilter};
 use crate::styles;
@@ -35,60 +35,58 @@ use crate::views::components::{
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     html!("section", {
         .class(styles::adm_invite_list())
-        .child_signal(state.admin.selected_campaign.signal_cloned().map(clone!(state => move |selected| {
+        .child_signal(state.admin.selected_id.signal_cloned().map(clone!(state => move |selected_id| {
             let state = state.clone();
-            selected.map(move |campaign| {
-                let active_tab = Mutable::new(phase_tabs(campaign.phase)[0].0);
-                let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
+            selected_id.and_then(|id| state.admin.campaign_by_id(&id)).map(move |campaign_row| {
+                let active_tab = Mutable::new(phase_tabs(campaign_row.phase.get())[0].0);
+                let campaign_id: Rc<str> = Rc::from(campaign_row.id.as_str());
                 let campaign_ctx = CampaignCtx { state: state.clone(), id: campaign_id.clone() };
-                let campaign_for_tabs = campaign.clone();
-                let phase = campaign.phase;
+                let campaign_row_for_tabs = campaign_row.clone();
                 let notice_hidden = Mutable::new(false);
                 let notice_state = state.clone();
                 html!("div", {
-                    .child(campaign_detail(&state, &campaign))
-                    .child_signal(state.admin.campaign_participants_status.signal_cloned().map(clone!(notice_hidden, notice_state, campaign_id, phase => move |remote| {
-                        if phase == congratis_api_types::campaigns::CampaignPhase::Voting {
-                            None
-                        } else {
-                            crate::views::admin::feedback::remote_notice(
-                                &remote,
-                                "Не удалось загрузить участников",
-                                &notice_hidden,
-                                {
-                                    let state = notice_state.clone();
-                                    let id = campaign_id.clone();
-                                    move || {
-                                        let current = state.clone();
-                                        let id = id.clone();
-                                        state.session_tasks.clone().spawn(async move { load_campaign_participants(current, &id).await; });
-                                    }
-                                },
-                            )
-                        }
-                    })))
-                    .child(tab_bar(&active_tab, campaign.phase))
+                    .child(campaign_detail(&state, &campaign_row))
                     .child_signal(map_ref! {
-                        let phase = futures_signals::signal::always(campaign.phase),
+                        let remote = state.admin.campaign_participants_status.signal_cloned(),
+                        let phase = campaign_row.phase.signal() =>
+                            (*phase != congratis_api_types::campaigns::CampaignPhase::Voting).then(|| remote.clone())
+                    }.map(clone!(notice_hidden, notice_state, campaign_id => move |remote| {
+                        remote.and_then(|remote| crate::views::admin::feedback::remote_notice(
+                            &remote,
+                            "Не удалось загрузить участников",
+                            &notice_hidden,
+                            {
+                                let state = notice_state.clone();
+                                let id = campaign_id.clone();
+                                move || {
+                                    let current = state.clone();
+                                    let id = id.clone();
+                                    state.session_tasks.clone().spawn(async move { load_campaign_participants(current, &id).await; });
+                                }
+                            },
+                        ))
+                    })))
+                    .child_signal(campaign_row.phase.signal().map(clone!(active_tab => move |phase| {
+                        Some(tab_bar(&active_tab, phase))
+                    })))
+                    .child_signal(map_ref! {
+                        let phase = campaign_row_for_tabs.phase.signal(),
                         let tab = active_tab.signal_cloned() => {
-                            if allowed_tab(*phase, *tab) {
-                                *tab
-                            } else {
-                                phase_tabs(*phase)[0].0
-                            }
+                            if allowed_tab(*phase, *tab) { *tab } else { phase_tabs(*phase)[0].0 }
                         }
-                    }.map(clone!(campaign_ctx, campaign_for_tabs => move |tab| {
+                    }.map(clone!(campaign_ctx, campaign_row_for_tabs, state => move |tab| {
+                        let campaign = campaign_row_for_tabs.clone();
                         Some(html!("div", {
                             .attr("id", "campaign-tabpanel")
                             .attr("role", "tabpanel")
                             .attr("tabindex", "0")
-                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab, campaign_for_tabs.phase)))
+                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab, campaign.phase.get())))
                             .child(match tab {
                                 AdminTab::Participants => participants_tab(campaign_ctx.clone()),
-                                AdminTab::Invitations => invitations_tab(campaign_ctx.clone(), &campaign_for_tabs),
-                                AdminTab::PhaseOverview => voting_phase_tab(&campaign_for_tabs),
-                                AdminTab::Leaderboard => presentation_results_tab(&campaign_for_tabs),
-                                AdminTab::Settings => settings_tab(&state, &campaign_for_tabs),
+                                AdminTab::Invitations => invitations_tab(campaign_ctx.clone(), &campaign),
+                                AdminTab::PhaseOverview => voting_phase_tab(&campaign),
+                                AdminTab::Leaderboard => presentation_results_tab(&campaign),
+                                AdminTab::Settings => settings_tab(&state, &campaign),
                             })
                         }))
                     })))
@@ -138,11 +136,13 @@ fn parse_invite_count(value: &str) -> Result<i16, String> {
         })
 }
 
-fn invitations_tab(ctx: CampaignCtx, campaign: &CampaignAdminItem) -> Dom {
-    let writing = campaign.phase == congratis_api_types::campaigns::CampaignPhase::Writing;
+fn invitations_tab(ctx: CampaignCtx, campaign: &CampaignItemState) -> Dom {
     html!("div", {
         // Новые приглашения добавляются только на этапе написания поздравлений.
-        .apply_if(writing, |builder| builder.child(add_invitations_tools(&ctx)))
+        .child_signal(campaign.phase.signal().map(clone!(ctx => move |phase| {
+            (phase == congratis_api_types::campaigns::CampaignPhase::Writing)
+                .then(|| add_invitations_tools(&ctx))
+        })))
         .child(crate::views::admin::links_page::links_page(&ctx.state, campaign))
     })
 }
@@ -195,7 +195,7 @@ fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
     })
 }
 
-fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
+fn voting_phase_tab(campaign: &CampaignItemState) -> Dom {
     html!("section", {
         .class(styles::adm_empty_state())
         .attr("data-testid", "admin-voting-phase-panel")
@@ -210,10 +210,11 @@ fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
         }))
         .child(html!("p", {
             .style("margin", "0")
-            .text(&format!(
-                "В кампании отправлено поздравлений: {} из {}.",
-                campaign.submitted_count, campaign.participant_count
-            ))
+            .text_signal(map_ref! {
+                let submitted = campaign.submitted_count.signal(),
+                let total = campaign.participant_count.signal() =>
+                    format!("В кампании отправлено поздравлений: {} из {}.", submitted, total)
+            })
         }))
         .child(html!("p", {
             .class(styles::muted())
@@ -226,7 +227,7 @@ fn voting_phase_tab(campaign: &CampaignAdminItem) -> Dom {
     })
 }
 
-fn presentation_results_tab(campaign: &CampaignAdminItem) -> Dom {
+fn presentation_results_tab(campaign: &CampaignItemState) -> Dom {
     html!("section", {
         .class(styles::adm_empty_state())
         .attr("data-testid", "admin-presentation-results-panel")
@@ -241,10 +242,11 @@ fn presentation_results_tab(campaign: &CampaignAdminItem) -> Dom {
         }))
         .child(html!("p", {
             .style("margin", "0")
-            .text(&format!(
-                "Отправлено поздравлений: {} из {}.",
-                campaign.submitted_count, campaign.participant_count
-            ))
+            .text_signal(map_ref! {
+                let submitted = campaign.submitted_count.signal(),
+                let total = campaign.participant_count.signal() =>
+                    format!("Отправлено поздравлений: {} из {}.", submitted, total)
+            })
         }))
         .child(html!("p", {
             .class(styles::muted())
@@ -257,7 +259,7 @@ fn presentation_results_tab(campaign: &CampaignAdminItem) -> Dom {
     })
 }
 
-fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+fn settings_tab(state: &AppState, campaign: &CampaignItemState) -> Dom {
     let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     html!("div", {
         .child(emergency_reissue_panel(state, campaign))
@@ -271,7 +273,7 @@ fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
                     .attr("type", "text")
                     .attr("disabled", "")
                     .attr("title", "Переименование кампании пока не поддерживается серверным API.")
-                    .prop("value", &campaign.name)
+                    .prop_signal("value", campaign.name.signal_cloned())
                 }))
             }))
             .child(unavailable_button(
@@ -293,7 +295,7 @@ fn settings_tab(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
 
 /// Emergency recovery stays available in every campaign phase without exposing
 /// the participant roster during voting or presentation.
-fn emergency_reissue_panel(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+fn emergency_reissue_panel(state: &AppState, campaign: &CampaignItemState) -> Dom {
     let slot_input = Mutable::new(String::new());
     let campaign_id = campaign.id.clone();
     html!("section", {
@@ -360,7 +362,7 @@ fn emergency_reissue_panel(state: &AppState, campaign: &CampaignAdminItem) -> Do
 }
 
 /// Удаление кампании: единственное место, откуда оно запускается.
-fn danger_zone(state: &AppState, campaign: &CampaignAdminItem, protected: bool) -> Dom {
+fn danger_zone(state: &AppState, campaign: &CampaignItemState, protected: bool) -> Dom {
     html!("section", {
         .class(styles::adm_danger_zone())
         .child(html!("h3", {.class(styles::adm_settings_title()).text("Опасная зона")}))
@@ -478,10 +480,10 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
     let state = state.clone();
     let campaign_name = state
         .admin
-        .selected_campaign
-        .lock_ref()
-        .as_ref()
-        .map(|campaign| campaign.name.clone())
+        .selected_id
+        .get_cloned()
+        .and_then(|id| state.admin.campaign_by_id(&id))
+        .map(|campaign| campaign.name.get_cloned())
         .unwrap_or_else(|| "нашей ёлке".to_owned());
     let reminder = format!(
         "Привет! Приглашаем тебя оставить поздравление в кампании «{campaign_name}». Открой личную ссылку и добавь своё пожелание. Будем рады твоему участию!"

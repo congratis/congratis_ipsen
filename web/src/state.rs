@@ -1,8 +1,8 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
 use crate::models::{
-    CampaignAdminItem, CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink,
-    LeaderboardEntry, ParticipantItemState,
+    CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink, LeaderboardEntry,
+    ParticipantItemState,
 };
 use crate::prelude::*;
 use crate::presentation::{resolve_numbers, Clock, Cursor, Playback};
@@ -222,21 +222,6 @@ session_state!(CampaignForm {
     campaign_creating: bool = false,
 });
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PhaseNoticeKind {
-    Success,
-    Warning,
-    Error,
-}
-
-/// Сообщение о переходе фазы, привязанное к кампании.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PhaseNotice {
-    pub(crate) campaign_id: String,
-    pub(crate) kind: PhaseNoticeKind,
-    pub(crate) text: String,
-}
-
 /// Realtime presence is kept outside server snapshots so frequent updates do not rebuild
 /// the campaign list or overwrite authoritative campaign data.
 #[derive(Clone)]
@@ -261,22 +246,18 @@ impl AdminPresence {
 pub(crate) struct AdminState {
     /// Кампания, для которой выполняется переход фазы (защита от повторных нажатий).
     pub(crate) phase_busy: Mutable<Option<String>>,
-    /// Итог последнего перехода фазы; переживает пересборку панели кампании.
-    pub(crate) phase_notice: Mutable<Option<PhaseNotice>>,
     pub(crate) campaigns: MutableVec<CampaignItemState>,
     pub(crate) campaigns_status: Mutable<Remote<()>>,
-    pub(crate) selected_campaign: Mutable<Option<CampaignAdminItem>>,
-    /// Одноразовый запрос сфокусировать заголовок выбранной кампании после вставки.
-    pub(crate) focus_campaign_title: Mutable<bool>,
+    pub(crate) selected_id: Mutable<Option<String>>,
     pub(crate) campaign_participants: MutableVec<ParticipantItemState>,
-    /// Campaign owning the keyed participant rows and their realtime fields.
-    pub(crate) campaign_participants_for: Mutable<String>,
+    /// Monotonic owner token for the current participant request; stale responses are discarded.
+    pub(crate) campaign_participants_revision: Mutable<u64>,
     pub(crate) campaign_participants_status: Mutable<Remote<()>>,
     pub(crate) presence: AdminPresence,
     /// Страница «Ссылки»: постоянные ссылки и активность участников.
     pub(crate) campaign_links: Mutable<Remote<CampaignLinks>>,
-    /// Кампания, которой принадлежит снимок `campaign_links`.
-    pub(crate) campaign_links_for: Mutable<String>,
+    /// Monotonic owner token for the current links request.
+    pub(crate) campaign_links_revision: Mutable<u64>,
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
     pub(crate) login: LoginForm,
@@ -285,19 +266,31 @@ pub(crate) struct AdminState {
     pub(crate) invite_urls: Mutable<Vec<InvitationLink>>,
 }
 impl AdminState {
+    /// Возвращает стабильный дескриптор строки кампании из упорядоченного списка.
+    ///
+    /// Клонируется только handle `CampaignItemState`, а не данные кампании:
+    /// все Mutable-поля остаются общими с элементом в `campaigns`.
+    pub(crate) fn campaign_by_id(&self, campaign_id: &str) -> Option<CampaignItemState> {
+        self.campaigns
+            .lock_ref()
+            .iter()
+            .find(|campaign| campaign.id == campaign_id)
+            .cloned()
+    }
+
     pub(crate) fn reset_for_session(&self) {
         self.phase_busy.set(None);
-        self.phase_notice.set(None);
         self.campaigns.lock_mut().clear();
         self.campaigns_status.set(Remote::Loading);
-        self.selected_campaign.set(None);
-        self.focus_campaign_title.set(false);
+        self.selected_id.set(None);
+        self.campaign_participants_revision
+            .set(self.campaign_participants_revision.get().wrapping_add(1));
         self.campaign_participants.lock_mut().clear();
-        self.campaign_participants_for.set(String::new());
         self.campaign_participants_status.set(Remote::Loading);
         self.presence.reset_for_session();
         self.campaign_links.set(Remote::Loading);
-        self.campaign_links_for.set(String::new());
+        self.campaign_links_revision
+            .set(self.campaign_links_revision.get().wrapping_add(1));
         self.campaign_invite_count.set("5".into());
         self.participant_filter.set(ParticipantFilter::All);
         self.login.reset_for_session();
@@ -309,17 +302,15 @@ impl AdminState {
     pub(crate) fn new() -> Self {
         Self {
             phase_busy: Mutable::new(None),
-            phase_notice: Mutable::new(None),
             campaigns: MutableVec::new(),
             campaigns_status: Mutable::new(Remote::Loading),
-            selected_campaign: Mutable::new(None),
-            focus_campaign_title: Mutable::new(false),
+            selected_id: Mutable::new(None),
             campaign_participants: MutableVec::new(),
-            campaign_participants_for: Mutable::new(String::new()),
+            campaign_participants_revision: Mutable::new(0),
             campaign_participants_status: Mutable::new(Remote::Loading),
             presence: AdminPresence::new(),
             campaign_links: Mutable::new(Remote::Loading),
-            campaign_links_for: Mutable::new(String::new()),
+            campaign_links_revision: Mutable::new(0),
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),
             login: LoginForm::new(),

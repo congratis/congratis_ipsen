@@ -4,9 +4,9 @@
 
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, confirm, copy_text, download_text, invite_url};
-use crate::data::{load_campaign_links, load_campaigns};
+use crate::data::{load_campaign_links, load_campaign_links_at_revision, load_campaigns};
 use crate::dialog::open_admin_dialog;
-use crate::models::{CampaignAdminItem, CampaignLinks, InvitationLink, InvitationLinkItem};
+use crate::models::{CampaignItemState, CampaignLinks, InvitationLink, InvitationLinkItem};
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::styles;
@@ -28,7 +28,8 @@ struct Ctx {
     copied: Mutable<Option<i16>>,
 }
 
-pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom {
+    let campaign = campaign.clone();
     let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
     let ctx = Ctx {
         state: state.clone(),
@@ -36,64 +37,47 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignAdminItem) -> Dom 
         menu: Mutable::new(None),
         copied: Mutable::new(None),
     };
-    let stage = campaign.phase.stage_label();
-    let campaign_name = campaign.name.clone();
+
     html!("section", {
         .class(styles::lk_sheet())
         .attr("data-testid", "admin-links-page")
         .global_event(clone!(ctx => move |event: events::KeyDown| {
             if event.key() == "Escape" { ctx.menu.set(None); }
         }))
-        .future(state.admin.selected_campaign.signal_cloned().map(|selected| {
-            selected.map(|campaign| campaign.id)
-        }).dedupe_cloned().for_each(clone!(state => move |selected_id| {
+        .future(state.admin.selected_id.signal_cloned().dedupe_cloned().map_future(clone!(state => move |selected_id| {
             let state = state.clone();
-            match selected_id {
-                Some(campaign_id)
-                    if *state.admin.campaign_links_for.lock_ref() != campaign_id =>
-                {
-                    // Повторное построение DOM для той же кампании не запускает загрузку заново.
-                    state.admin.campaign_links_for.set(campaign_id.clone());
-                    state.admin.campaign_links.set(Remote::Loading);
-                    let current = state.clone();
-                    state.session_tasks.clone().spawn(async move {
-                        load_campaign_links(current, &campaign_id, true).await;
-                    });
+            async move {
+                let revision = state.admin.campaign_links_revision.get().wrapping_add(1);
+                state.admin.campaign_links_revision.set(revision);
+                state.admin.campaign_links.set(Remote::Loading);
+                if let Some(campaign_id) = selected_id {
+                    load_campaign_links_at_revision(state, &campaign_id, true, revision).await;
                 }
-                None if !state.admin.campaign_links_for.lock_ref().is_empty() => {
-                    state.admin.campaign_links_for.set(String::new());
-                    state.admin.campaign_links.set(Remote::Loading);
-                }
-                _ => {}
             }
-            async {}
-        })))
-        .future(clone!(state => async move {
+        })).for_each(|_| async {}))
+        .future(clone!(state, campaign_id => async move {
             loop {
                 TimeoutFuture::new(REFRESH_MS).await;
-                let campaign_id = state.admin.selected_campaign.lock_ref()
-                    .as_ref()
-                    .map(|campaign| campaign.id.clone());
-                if let Some(campaign_id) = campaign_id {
-                    if *state.admin.campaign_links_for.lock_ref() == campaign_id {
-                        load_campaign_links(state.clone(), &campaign_id, false).await;
-                    }
+                if state.admin.selected_id.get_cloned().as_deref() == Some(campaign_id.as_ref()) {
+                    load_campaign_links(state.clone(), campaign_id.as_ref(), false).await;
                 }
             }
         }))
         .child(html!("div", {
             .class(styles::lk_top())
             .child(html!("div", {
-                .child(html!("div", {.class(styles::lk_kicker()).text(stage)}))
+                .child(html!("div", {.class(styles::lk_kicker()).text_signal(campaign.phase.signal().map(|phase| phase.stage_label()))}))
                 .child(html!("h2", {.class(styles::lk_title()).text("Ссылки кампании")}))
                 .child(html!("div", {
                     .class(styles::lk_subtitle())
-                    .text_signal(ctx.state.admin.campaign_links.signal_cloned().map(clone!(campaign_name => move |remote| {
-                        match remote.data() {
-                            Some(links) => subtitle(&campaign_name, links),
-                            None => campaign_name.clone(),
-                        }
-                    })))
+                    .text_signal(map_ref! {
+                        let remote = ctx.state.admin.campaign_links.signal_cloned(),
+                        let campaign_name = campaign.name.signal_cloned() =>
+                            match remote.data() {
+                                Some(links) => subtitle(campaign_name, links),
+                                None => campaign_name.clone(),
+                            }
+                    })
                 }))
             }))
             .child(csv_button(&ctx))

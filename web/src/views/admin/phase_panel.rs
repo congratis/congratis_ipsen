@@ -9,9 +9,9 @@ use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::{
     admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger,
 };
-use crate::models::CampaignAdminItem;
+use crate::models::{CampaignItemState, PhaseNotice, PhaseNoticeKind};
 use crate::prelude::*;
-use crate::state::{AppState, PhaseNotice, PhaseNoticeKind};
+use crate::state::AppState;
 use crate::styles;
 use crate::views::components::{modal, ModalCfg};
 use congratis_api_types::campaigns::CampaignPhase;
@@ -102,23 +102,25 @@ fn step_kind(step: CampaignPhase, current: CampaignPhase) -> &'static str {
 }
 
 fn set_notice(state: &AppState, campaign_id: &str, kind: PhaseNoticeKind, text: String) {
-    state.admin.phase_notice.set(Some(PhaseNotice {
-        campaign_id: campaign_id.to_owned(),
-        kind,
-        text,
-    }));
+    if let Some(campaign) = state.admin.campaign_by_id(campaign_id) {
+        campaign.phase_notice.set(Some(PhaseNotice {
+            campaign_id: campaign_id.to_owned(),
+            kind,
+            text,
+        }));
+    }
 }
 
 /// Выполняет переход. Повторные нажатия во время запроса игнорируются;
 /// `phase_busy` сбрасывается в любом исходе, в том числе по таймауту.
-fn advance(state: &AppState, campaign: &CampaignAdminItem, dialog_id: Option<String>) {
-    if state.admin.phase_busy.lock_ref().is_some() || campaign.phase.next().is_none() {
+fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<String>) {
+    if state.admin.phase_busy.lock_ref().is_some() || campaign.phase.get().next().is_none() {
         return;
     }
     let id = campaign.id.clone();
-    let expected = campaign.phase;
+    let expected = campaign.phase.get();
     state.admin.phase_busy.set(Some(id.clone()));
-    state.admin.phase_notice.set(None);
+    campaign.phase_notice.set(None);
 
     let csrf = state.csrf();
     let session_revision = state.session_revision.get();
@@ -189,24 +191,25 @@ fn advance(state: &AppState, campaign: &CampaignAdminItem, dialog_id: Option<Str
     });
 }
 
-pub(crate) fn phase_panel(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+pub(crate) fn phase_panel(state: &AppState, campaign: &CampaignItemState) -> Dom {
     let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
-    let phase = campaign.phase;
+    let campaign = campaign.clone();
     html!("section", {
         .class(styles::ph_card())
         .attr("data-testid", "admin-phase-panel")
-        .attr("data-phase", phase.as_str())
-        .child(stepper(phase))
-        .child_signal(state.admin.phase_notice.signal_cloned().map(clone!(state, campaign_id => move |notice| {
-            notice
-                .filter(|notice| *notice.campaign_id == *campaign_id)
+        .attr_signal("data-phase", campaign.phase.signal().map(|phase| phase.as_str()))
+        .child_signal(campaign.phase.signal().map(|phase| Some(stepper(phase))))
+        .child_signal(campaign.phase_notice.signal_cloned().map(clone!(state, campaign_id => move |notice| {
+            notice.filter(|notice| *notice.campaign_id == *campaign_id)
                 .map(|notice| notice_dom(&state, notice))
         })))
-        .child(match phase {
-            CampaignPhase::Writing => writing_body(state, campaign),
-            CampaignPhase::Voting => voting_body(state, campaign),
-            CampaignPhase::Presentation => presentation_body(),
-        })
+        .child_signal(campaign.phase.signal().map(clone!(state, campaign => move |phase| {
+            Some(match phase {
+                CampaignPhase::Writing => writing_body(&state, &campaign),
+                CampaignPhase::Voting => voting_body(&state, &campaign),
+                CampaignPhase::Presentation => presentation_body(),
+            })
+        })))
     })
 }
 
@@ -251,7 +254,11 @@ fn notice_dom(state: &AppState, notice: PhaseNotice) -> Dom {
             .attr("type", "button")
             .attr("aria-label", "Скрыть сообщение")
             .text("×")
-            .event(clone!(state => move |_: events::Click| state.admin.phase_notice.set(None)))
+            .event(clone!(state => move |_: events::Click| {
+                if let Some(campaign) = state.admin.campaign_by_id(&notice.campaign_id) {
+                    campaign.phase_notice.set(None);
+                }
+            }))
         }))
     })
 }
@@ -260,21 +267,40 @@ fn busy_signal(state: &AppState) -> impl futures_signals::signal::Signal<Item = 
     state.admin.phase_busy.signal_ref(|busy| busy.is_some())
 }
 
-fn writing_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
-    let (submitted, total, ready) =
-        writing_readiness(campaign.submitted_count, campaign.participant_count);
+fn writing_body(state: &AppState, campaign: &CampaignItemState) -> Dom {
+    let campaign = campaign.clone();
+    let submitted = campaign.submitted_count.signal();
+    let total = campaign.participant_count.signal();
+    let ready = map_ref! {
+        let submitted = submitted,
+        let total = total =>
+            writing_readiness(*submitted, *total).2
+    };
     let min = congratis_domain::MIN_GREETINGS_FOR_VOTING;
-    let percent = (submitted.min(min) * 100).checked_div(min).unwrap_or(0);
-    let readiness = if ready {
-        format!(
-            "Минимум для голосования достигнут: {min} {}.",
-            greetings_word(min)
-        )
-    } else {
-        format!(
-            "Для перехода к голосованию нужно минимум {min} {}.",
-            greetings_word(min)
-        )
+    let ready_class = map_ref! {
+        let submitted = campaign.submitted_count.signal(),
+        let total = campaign.participant_count.signal() =>
+            writing_readiness(*submitted, *total).2
+    };
+    let percent = map_ref! {
+        let submitted = campaign.submitted_count.signal(),
+        let total = campaign.participant_count.signal() =>
+            writing_readiness(*submitted, *total).0.min(min).saturating_mul(100).checked_div(min).unwrap_or(0)
+    };
+    let readiness = map_ref! {
+        let submitted = campaign.submitted_count.signal(),
+        let total = campaign.participant_count.signal() =>
+            if (*submitted).min(*total) >= min {
+                format!("Минимум для голосования достигнут: {min} {}.", greetings_word(min))
+            } else {
+                format!("Для перехода к голосованию нужно минимум {min} {}.", greetings_word(min))
+            }
+    };
+    let summary = map_ref! {
+        let submitted = campaign.submitted_count.signal(),
+        let total = campaign.participant_count.signal(),
+        let readiness = readiness =>
+            format!("Отправлено поздравлений: {} из {}. {}", (*submitted).min(*total), total, readiness)
     };
     html!("div", {
         .class(styles::ph_body())
@@ -284,7 +310,7 @@ fn writing_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
             .child(html!("p", {
                 .class(styles::ph_text())
                 .style("margin-top", "6px")
-                .text(&format!("Отправлено поздравлений: {submitted} из {total}. {readiness}"))
+                .text_signal(summary)
             }))
         }))
         .child(html!("div", {
@@ -293,10 +319,14 @@ fn writing_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
             .attr("aria-label", "Прогресс до голосования")
             .attr("aria-valuemin", "0")
             .attr("aria-valuemax", &min.to_string())
-            .attr("aria-valuenow", &submitted.min(min).to_string())
+            .attr_signal("aria-valuenow", map_ref! {
+                let submitted = campaign.submitted_count.signal(),
+                let total = campaign.participant_count.signal() =>
+                    (*submitted).min(*total).min(min).to_string()
+            })
             .child(html!("div", {
                 .class(styles::ph_fill())
-                .style("width", &format!("{percent}%"))
+                .style_signal("width", percent.map(|value| format!("{value}%")))
             }))
         }))
         .child(html!("div", {
@@ -305,16 +335,25 @@ fn writing_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
                 .class(styles::ph_primary())
                 .attr("type", "button")
                 .attr("data-testid", "admin-advance-to-voting")
-                .prop_signal("disabled", busy_signal(state).map(move |busy| busy || !ready))
+                .prop_signal("disabled", map_ref! {
+                    let busy = busy_signal(state),
+                    let ready = ready => *busy || !*ready
+                })
                 .attr_signal("aria-busy", busy_signal(state).map(|busy| busy.then_some("true")))
                 .text_signal(busy_signal(state).map(|busy| if busy { "Переходим…" } else { "Перейти к голосованию" }))
                 .event(clone!(state, campaign => move |_: events::Click| advance(&state, &campaign, None)))
             }))
             .child(html!("span", {
-                .class(styles::ph_need(ready))
+                .style("font-size", "14px")
+                .style("font-weight", "600")
+                .style_signal("color", ready_class.map(|ready| if ready { "#1F6B45" } else { "#7A5400" }))
                 .attr("role", "status")
                 .attr("data-testid", "admin-writing-readiness")
-                .text(&need_text(submitted))
+                .text_signal(map_ref! {
+                    let submitted = campaign.submitted_count.signal(),
+                    let total = campaign.participant_count.signal() =>
+                        need_text((*submitted).min(*total))
+                })
             }))
         }))
         .child(html!("p", {
@@ -324,7 +363,7 @@ fn writing_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
     })
 }
 
-fn voting_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+fn voting_body(state: &AppState, campaign: &CampaignItemState) -> Dom {
     let state = (*state).clone();
     let campaign = campaign.clone();
     let dialog_id = format!("phase-confirm-{}", campaign.id);
@@ -362,7 +401,7 @@ fn voting_body(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
 
 fn confirm_dialog(
     state: &AppState,
-    campaign: &CampaignAdminItem,
+    campaign: &CampaignItemState,
     dialog_id: &str,
     title_id: &str,
 ) -> Dom {

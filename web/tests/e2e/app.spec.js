@@ -1702,6 +1702,177 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
   await expect.poll(() => calls.links).toBeGreaterThan(1);
 });
 
+test("admin keeps the selected tab mounted across greeting_submitted reconciliation", async ({ page }) => {
+  await page.addInitScript(() => {
+    class MockEventSource {
+      static instances = [];
+      listeners = new Map();
+      constructor(url) {
+        this.url = url;
+        MockEventSource.instances.push(this);
+      }
+      addEventListener(name, callback) {
+        const listeners = this.listeners.get(name) || [];
+        listeners.push(callback);
+        this.listeners.set(name, listeners);
+      }
+      removeEventListener(name, callback) {
+        this.listeners.set(name, (this.listeners.get(name) || []).filter(item => item !== callback));
+      }
+      close() {}
+    }
+    window.EventSource = MockEventSource;
+    window.__emitCongratisEvent = name => {
+      for (const source of MockEventSource.instances) {
+        for (const callback of source.listeners.get(name) || []) callback(new Event(name));
+      }
+    };
+  });
+
+  const campaign = {
+    id: "sse-tab-campaign",
+    phase: "writing",
+    name: "Кампания SSE",
+    created_at: 1,
+    participant_count: 8,
+    submitted_count: 1,
+    online_count: 0
+  };
+  let campaignListRequests = 0;
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/campaign", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ phase: "presentation", participant_count: 0, submitted_count: 0 }) })
+  );
+  await page.route("**/api/greetings", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
+  );
+  await page.route("**/api/admin/campaigns", route => {
+    campaignListRequests += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([campaign])
+    });
+  });
+  await page.route("**/api/admin/campaigns/sse-tab-campaign/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns/sse-tab-campaign/links", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ phase: "writing", likes_limit: 5, items: [] })
+    })
+  );
+
+  await page.goto("/#/admin");
+  const card = page.locator("[data-testid=admin-item]").filter({ hasText: "Кампания SSE" });
+  await card.getByRole("button", { name: "Участники и приглашения" }).click();
+  await page.getByRole("tab", { name: "Ссылки" }).click();
+  await expect(page.getByTestId("admin-links-page")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Ссылки" })).toHaveAttribute("aria-selected", "true");
+
+  campaign.submitted_count = 2;
+  await page.evaluate(() => window.__emitCongratisEvent("greeting_submitted"));
+  await expect.poll(() => campaignListRequests).toBeGreaterThan(1);
+  await expect(page.getByText("2 / 8")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Ссылки" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("admin-links-page")).toBeVisible();
+});
+
+
+test("admin discards stale participant responses across an A to B to A campaign switch", async ({ page }) => {
+  await page.addInitScript(() => {
+    class MockEventSource {
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    }
+    window.EventSource = MockEventSource;
+  });
+
+  const campaignA = {
+    id: "campaign-a", phase: "writing", name: "Кампания A", created_at: 1,
+    participant_count: 1, submitted_count: 0, online_count: 0
+  };
+  const campaignB = {
+    id: "campaign-b", phase: "writing", name: "Кампания B", created_at: 2,
+    participant_count: 1, submitted_count: 0, online_count: 0
+  };
+  const participant = ornament_number => ({
+    ornament_number, activated: false, submitted: false, revoked: false,
+    display_name: null, surname: null, first_name: null, avatar_filename: null,
+    created_at: 1, used_at: null
+  });
+  let aRequests = 0;
+
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([campaignA, campaignB])
+    })
+  );
+  await page.route("**/api/admin/campaigns/campaign-a/participants", async route => {
+    aRequests += 1;
+    if (aRequests === 1) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      try {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([participant(1)])
+        });
+      } catch {
+        // The selected-ID signal may have cancelled this obsolete fetch.
+      }
+      return;
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([participant(3)])
+    });
+  });
+  await page.route("**/api/admin/campaigns/campaign-b/participants", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([participant(2)])
+    })
+  );
+
+  await page.goto("/#/admin");
+  await expect.poll(() => aRequests).toBeGreaterThan(0);
+  const initialARequests = aRequests;
+  const cardB = page.locator("[data-testid=admin-item]").filter({ hasText: "Кампания B" });
+  await cardB.getByRole("button", { name: "Участники и приглашения" }).click();
+  await expect(page.getByRole("heading", { name: "Кампания B" })).toBeVisible();
+  await expect(page.getByText("Шар №2")).toBeVisible();
+
+  const cardA = page.locator("[data-testid=admin-item]").filter({ hasText: "Кампания A" });
+  await cardA.getByRole("button", { name: "Участники и приглашения" }).click();
+  await expect(page.getByRole("heading", { name: "Кампания A" })).toBeVisible();
+  await expect(page.getByText("Шар №3")).toBeVisible();
+  await expect.poll(() => aRequests).toBeGreaterThan(initialARequests);
+
+  await page.waitForTimeout(600);
+  await expect(page.getByText("Шар №3")).toBeVisible();
+  await expect(page.getByText("Шар №1")).toHaveCount(0);
+});
+
+
 test("admin Writing phase shows collection progress and hides the premature leaderboard", async ({ page }) => {
   const campaign = {
     id: "writing-campaign",
