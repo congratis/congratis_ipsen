@@ -500,7 +500,7 @@ pub(crate) fn play_presentation_audio(state: AppState) {
         state.presentation.audio.set(Some(audio.clone()));
         state
             .presentation
-            .runtime
+            .audio_listeners
             .bind_audio_state_handlers(&audio, state.presentation.music_playing.clone());
         audio
     };
