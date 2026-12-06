@@ -8,6 +8,7 @@ use crate::state::{ActiveDialog, AppState};
 use crate::util::set_note;
 use gloo_timers::future::TimeoutFuture;
 use std::cell::{Cell, RefCell};
+use std::future::Future;
 use wasm_bindgen::JsValue;
 
 /// Слушатели состояния аудио хранятся вместе с runtime и снимаются при выходе.
@@ -345,9 +346,9 @@ pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 
             Some((cursor, deadline)) => {
                 let remaining_ms = (deadline - now()).ceil().max(1.0) as u32;
                 TimeoutFuture::new(remaining_ms).await;
-                Some(cursor)
+                cursor
             }
-            None => std::future::pending::<Option<Cursor>>().await,
+            None => std::future::pending::<Cursor>().await,
         }
     })
     .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
