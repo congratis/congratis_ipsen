@@ -3,6 +3,7 @@
 use crate::prelude::*;
 use crate::state::{AppState, Auth, Session};
 use gloo_timers::future::TimeoutFuture;
+use wasm_bindgen::JsValue;
 
 const INITIAL_RECONNECT_DELAY_MS: u32 = 2_500;
 const MAX_RECONNECT_DELAY_MS: u32 = 60_000;
