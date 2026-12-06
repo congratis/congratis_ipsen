@@ -86,6 +86,7 @@ fn dialog(state: &AppState) -> Dom {
 
     html!("dialog", {
         .future(crate::presentation::presentation_timer(state.clone()))
+        .future(crate::presentation::audio_playback_results(state.clone()))
         .class(styles::presentation_overlay())
         .attr("id", "presentation-dialog")
         .after_inserted(clone!(state => move |element: HtmlElement| {

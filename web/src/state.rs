@@ -37,6 +37,7 @@ pub(crate) struct PresentationState {
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
+    pub(crate) audio_play_request: Mutable<Option<crate::presentation::AudioPlayRequest>>,
     /// Узел диалога, принадлежащий текущему presentation view.
     pub(crate) fullscreen_element: Mutable<Option<HtmlElement>>,
     /// Фактическое состояние Fullscreen API, синхронизируемое событием fullscreenchange.
@@ -47,10 +48,6 @@ pub(crate) struct PresentationState {
     pub(crate) heading_focused: Mutable<bool>,
 }
 impl PresentationState {
-    pub(crate) fn bump_audio_revision(&self) {
-        self.runtime.bump_audio_revision();
-    }
-
     /// Орнамент подсвечивается только во время активной презентации.
     pub(crate) fn ornament_signal(
         &self,
@@ -70,7 +67,7 @@ impl PresentationState {
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.bump_audio_revision();
+        self.audio_play_request.set(None);
         if let Some(audio) = self.audio.get_cloned() {
             let _ = audio.pause();
         }
@@ -98,6 +95,7 @@ impl PresentationState {
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),
             audio: Mutable::new(None),
+            audio_play_request: Mutable::new(None),
             fullscreen_element: Mutable::new(None),
             is_fullscreen: Mutable::new(false),
             focus_heading_after_insert: Mutable::new(false),

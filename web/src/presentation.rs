@@ -7,9 +7,16 @@ use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::util::set_note;
 use gloo_timers::future::TimeoutFuture;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::future::Future;
 use wasm_bindgen::JsValue;
+
+/// A play promise created synchronously by a user gesture and consumed by the dialog task.
+#[derive(Clone)]
+pub(crate) struct AudioPlayRequest {
+    pub(crate) audio: HtmlAudioElement,
+    pub(crate) promise: js_sys::Promise,
+}
 
 /// Слушатели состояния аудио хранятся вместе с runtime и снимаются при выходе.
 struct AudioStateHandlers {
@@ -21,20 +28,10 @@ struct AudioStateHandlers {
 /// Императивное состояние таймера и защиты от устаревших async-результатов.
 #[derive(Default)]
 pub(crate) struct PresentationRuntime {
-    audio_revision: Cell<u64>,
     audio_handlers: RefCell<Option<AudioStateHandlers>>,
 }
 
 impl PresentationRuntime {
-    pub(crate) fn bump_audio_revision(&self) {
-        self.audio_revision
-            .set(self.audio_revision.get().wrapping_add(1));
-    }
-
-    pub(crate) fn audio_revision(&self) -> u64 {
-        self.audio_revision.get()
-    }
-
     pub(crate) fn bind_audio_state_handlers(
         &self,
         audio: &HtmlAudioElement,
@@ -437,34 +434,20 @@ fn audio_play_error_name(error: &JsValue) -> Option<String> {
         .and_then(|value| value.as_string())
 }
 
-fn audio_request_is_current(
-    current_revision: u64,
-    request_revision: u64,
-    same_audio_element: bool,
-) -> bool {
-    current_revision == request_revision && same_audio_element
-}
-
-fn is_current_audio_request(state: &AppState, audio: &HtmlAudioElement, revision: u64) -> bool {
-    let same_audio_element = state
+fn is_current_audio_element(state: &AppState, audio: &HtmlAudioElement) -> bool {
+    state
         .presentation
         .audio
         .get_cloned()
-        .is_some_and(|current| current.is_same_node(Some(audio.as_ref())));
-    audio_request_is_current(
-        state.presentation.runtime.audio_revision(),
-        revision,
-        same_audio_element,
-    )
+        .is_some_and(|current| current.is_same_node(Some(audio.as_ref())))
 }
 
 fn handle_audio_play_error(
     state: &AppState,
     audio: &HtmlAudioElement,
-    revision: u64,
     error: &JsValue,
 ) {
-    if !is_current_audio_request(state, audio, revision) {
+    if !is_current_audio_element(state, audio) {
         return;
     }
 
@@ -473,11 +456,13 @@ fn handle_audio_play_error(
             // AbortError commonly means a newer pause interrupted this request.
             // Keep the element and reflect its actual media state.
             state.presentation.music_playing.set(!audio.paused());
+            state.presentation.audio_play_request.set(None);
         }
         AudioPlayError::NotAllowed => {
             // Keep the element so a deliberate user tap can retry play() on it.
             let _ = audio.pause();
             state.presentation.music_playing.set(false);
+            state.presentation.audio_play_request.set(None);
             let playback = state.presentation.playback.get();
             if !is_paused(playback.clock) {
                 state.presentation.playback.set(Playback {
@@ -494,6 +479,8 @@ fn handle_audio_play_error(
             let _ = audio.pause();
             state.presentation.runtime.clear_audio_state_handlers();
             state.presentation.audio.set(None);
+    state.presentation.audio_play_request.set(None);
+            state.presentation.audio_play_request.set(None);
             state.presentation.music_playing.set(false);
             set_note(state, MUSIC_UNAVAILABLE_NOTE);
         }
@@ -501,9 +488,9 @@ fn handle_audio_play_error(
 }
 
 pub(crate) fn play_presentation_audio(state: AppState) {
-    // Each attempt invalidates every older promise, including retries on the same element.
-    state.presentation.runtime.bump_audio_revision();
-    let revision = state.presentation.runtime.audio_revision();
+    // Replacing the signal value cancels the previous promise waiter, including
+    // retries on the same media element. play() itself remains synchronous.
+    state.presentation.audio_play_request.set(None);
     let audio = if let Some(audio) = state.presentation.audio.get_cloned() {
         audio
     } else {
@@ -525,26 +512,40 @@ pub(crate) fn play_presentation_audio(state: AppState) {
 
     match audio.play() {
         Ok(promise) => {
-            let current = state.clone();
-            let requested_audio = audio.clone();
-            spawn_local(async move {
-                match JsFuture::from(promise).await {
-                    Ok(_) => {
-                        if is_current_audio_request(&current, &requested_audio, revision) {
-                            current
-                                .presentation
-                                .music_playing
-                                .set(!requested_audio.paused());
-                        }
-                    }
-                    Err(error) => {
-                        handle_audio_play_error(&current, &requested_audio, revision, &error);
+            state
+                .presentation
+                .audio_play_request
+                .set(Some(AudioPlayRequest { audio, promise }));
+        }
+        Err(error) => handle_audio_play_error(&state, &audio, &error),
+    }
+}
+
+/// Resolves only the latest play promise. The presentation dialog owns this
+/// waiter, so closing the dialog cancels it and drops its pending continuation.
+pub(crate) fn audio_playback_results(state: AppState) -> impl Future<Output = ()> + 'static {
+    state
+        .presentation
+        .audio_play_request
+        .signal_cloned()
+        .map_future(|request| async move {
+            let Some(request) = request else {
+                return std::future::pending::<(HtmlAudioElement, Result<JsValue, JsValue>)>().await;
+            };
+            let result = JsFuture::from(request.promise).await;
+            (request.audio, result)
+        })
+        .for_each(clone!(state => move |result: Option<(HtmlAudioElement, Result<JsValue, JsValue>)>| {
+            if let Some((audio, result)) = result {
+                if is_current_audio_element(&state, &audio) {
+                    match result {
+                        Ok(_) => state.presentation.music_playing.set(!audio.paused()),
+                        Err(error) => handle_audio_play_error(&state, &audio, &error),
                     }
                 }
-            });
-        }
-        Err(error) => handle_audio_play_error(&state, &audio, revision, &error),
-    }
+            }
+            async {}
+        }))
 }
 
 /// Панель музыки управляет тем же таймером: пауза и продолжение всегда согласованы.
@@ -552,7 +553,7 @@ pub(crate) fn toggle_presentation_media(state: AppState) {
     let playback = state.presentation.playback.get();
     if state.presentation.music_playing.get() {
         if is_paused(playback.clock) {
-            state.presentation.bump_audio_revision();
+            state.presentation.audio_play_request.set(None);
             if let Some(audio) = state.presentation.audio.get_cloned() {
                 let _ = audio.pause();
             }
@@ -570,7 +571,7 @@ pub(crate) fn toggle_presentation_media(state: AppState) {
 }
 
 pub(crate) fn start_presentation(state: AppState) {
-    state.presentation.bump_audio_revision();
+    state.presentation.audio_play_request.set(None);
     state.active_dialog.set(Some(ActiveDialog::Presentation));
     state.leaderboard.set(Vec::new());
     let first_cursor = {
@@ -680,14 +681,7 @@ pub(crate) fn exit_presentation(state: AppState) {
 
 #[cfg(test)]
 mod audio_play_error_tests {
-    use super::{audio_request_is_current, classify_audio_play_error, AudioPlayError};
-
-    #[test]
-    fn async_results_require_the_current_revision_and_audio_element() {
-        assert!(audio_request_is_current(7, 7, true));
-        assert!(!audio_request_is_current(8, 7, true));
-        assert!(!audio_request_is_current(7, 7, false));
-    }
+    use super::{classify_audio_play_error, AudioPlayError};
 
     #[test]
     fn distinguishes_abort_and_autoplay_denial_from_other_failures() {
