@@ -582,7 +582,7 @@ test("a device with a rotated participant session shows the recovery instruction
   await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
   // Trigger the reconnect probe only after invitation exchange has installed the session.
   await page.evaluate(() => window.__emitCongratisEvent("error"));
-  await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toBeVisible();
+  await expect(page.getByTestId("session-ended-notice")).toContainText("Вы вошли с другого устройства. Войдите заново, чтобы продолжить.");
 });
 
 test("failed invalid invite exchange clears the token from the address", async ({ page }) => {
@@ -2740,7 +2740,7 @@ test("expired voting session disables likes and offers re-login", async ({ page 
         contentType: "application/json",
         body: JSON.stringify(votingResponse([{
           id: "10000000-0000-4000-8000-000000000002",
-          ornament_number: 1,
+          ornament_number: 2,
           message: "Мира и добра!",
           is_mine: false,
           liked_by_me: false,
