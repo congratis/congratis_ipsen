@@ -36,6 +36,7 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
         .child_signal(state.admin.selected_id.signal_cloned().dedupe_cloned().map(clone!(state => move |selected_id| {
             let state = state.clone();
             selected_id.and_then(|id| state.admin.campaign_by_id(&id)).map(move |campaign_row| {
+                // Разовое чтение: стартовая вкладка выбирается один раз при выборе кампании.
                 let active_tab = Mutable::new(phase_tabs(campaign_row.phase.get())[0].0);
                 let campaign_id: Rc<str> = Rc::from(campaign_row.id.as_str());
                 let campaign_ctx = CampaignCtx { state: state.clone(), id: campaign_id.clone() };
@@ -70,15 +71,16 @@ pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
                     .child_signal(map_ref! {
                         let phase = campaign_row_for_tabs.phase.signal(),
                         let tab = active_tab.signal_cloned() => {
-                            if allowed_tab(*phase, *tab) { *tab } else { phase_tabs(*phase)[0].0 }
+                            let effective = if allowed_tab(*phase, *tab) { *tab } else { phase_tabs(*phase)[0].0 };
+                            (*phase, effective)
                         }
-                    }.map(clone!(campaign_ctx, campaign_row_for_tabs, state => move |tab| {
+                    }.map(clone!(campaign_ctx, campaign_row_for_tabs, state => move |(phase, tab)| {
                         let campaign = campaign_row_for_tabs.clone();
                         Some(html!("div", {
                             .attr("id", "campaign-tabpanel")
                             .attr("role", "tabpanel")
                             .attr("tabindex", "0")
-                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab, campaign.phase.get())))
+                            .attr("aria-labelledby", &choice_option_id("Разделы кампании", admin_tab_index(tab, phase)))
                             .child(match tab {
                                 AdminTab::Participants => participants_tab(campaign_ctx.clone()),
                                 AdminTab::Invitations => invitations_tab(campaign_ctx.clone(), &campaign),
@@ -493,18 +495,16 @@ fn filter_bar(filter: &Mutable<ParticipantFilter>, items: &[Status]) -> Dom {
 }
 
 /// Пустое состояние до первого поздравления с действующей кнопкой напоминания.
-fn no_greetings_reminder(state: &AppState) -> Dom {
+/// Текст напоминания участникам. Имя неизвестно, пока кампания не найдена в списке.
+fn reminder_text(campaign_name: Option<&str>) -> String {
+    let name = campaign_name.unwrap_or("нашей ёлке");
+    format!(
+        "Привет! Приглашаем тебя оставить поздравление в кампании «{name}». Открой личную ссылку и добавь своё пожелание. Будем рады твоему участию!"
+    )
+}
+
+fn no_greetings_reminder(state: &AppState, campaign_id: Rc<str>) -> Dom {
     let state = state.clone();
-    let campaign_name = state
-        .admin
-        .selected_id
-        .get_cloned()
-        .and_then(|id| state.admin.campaign_by_id(&id))
-        .map(|campaign| campaign.name.get_cloned())
-        .unwrap_or_else(|| "нашей ёлке".to_owned());
-    let reminder = format!(
-        "Привет! Приглашаем тебя оставить поздравление в кампании «{campaign_name}». Открой личную ссылку и добавь своё пожелание. Будем рады твоему участию!"
-    );
     html!("section", {
         .class(styles::adm_empty_state())
         .child(html!("strong", {.text("Пока никто не отправил поздравление")}))
@@ -513,9 +513,11 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
             .class(styles::adm_header_button())
             .attr("type", "button")
             .text("Копировать текст напоминания")
-            .event(clone!(state, reminder => move |_: events::Click| {
+            .event(clone!(state, campaign_id => move |_: events::Click| {
+                // Текст нигде не показывается, поэтому имя читается в момент копирования.
+                let name = state.admin.campaign_by_id(&campaign_id).map(|campaign| campaign.name.get_cloned());
+                let reminder = reminder_text(name.as_deref());
                 let note = state.note.clone();
-                let reminder = reminder.clone();
                 state.session_tasks.clone().spawn(async move {
                     note.set(if copy_text(&reminder).await {
                         "Текст напоминания скопирован.".to_owned()
@@ -543,10 +545,10 @@ pub(crate) fn participants_table(state: AppState, campaign_id: Rc<str>) -> Dom {
                 .signal_vec_cloned()
                 .map_signal(|participant| participant_status_signal(&participant))
                 .to_signal_cloned()
-                .map(clone!(state, filter_state => move |statuses| {
+                .map(clone!(state, filter_state, campaign_id => move |statuses| {
                     let show_reminder = statuses.iter().all(|status| *status != Status::Submitted);
                     Some(html!("div", {
-                        .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state)))
+                        .apply_if(show_reminder, |b| b.child(no_greetings_reminder(&state, campaign_id.clone())))
                         .child(filter_bar(&filter_state, &statuses))
                     }))
                 }))
@@ -1035,5 +1037,16 @@ mod status_tests {
         assert!(matches(F::Filling, &filling) && !matches(F::Filling, &opened));
         assert!(matches(F::Submitted, &done) && !matches(F::Submitted, &revoked));
         assert!(matches(F::Revoked, &revoked) && !matches(F::Revoked, &waiting));
+    }
+}
+
+#[cfg(test)]
+mod reminder_tests {
+    use super::reminder_text;
+
+    #[test]
+    fn reminder_names_the_campaign_or_falls_back() {
+        assert!(reminder_text(Some("Отдел продаж")).contains("«Отдел продаж»"));
+        assert!(reminder_text(None).contains("«нашей ёлке»"));
     }
 }

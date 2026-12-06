@@ -207,15 +207,17 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
     })
 }
 
+/// Подтверждение удаления: точное совпадение с текущим названием кампании.
+fn deletion_confirmed(input: &str, campaign_name: &str) -> bool {
+    input == campaign_name
+}
+
 pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemState) -> Dom {
-    let greetings_state = (*state).clone();
-    let photos_state = (*state).clone();
-    let likes_state = (*state).clone();
+    // Одна сводка на все три строки; сам диалог собирается при открытии.
+    let stats = campaign_stats_signal(&state.admin.campaign_participants).broadcast();
     let state = state.clone();
     let campaign_id = campaign.id.clone();
-    let campaign_name = campaign.name.get_cloned();
-    let invitation_count = campaign.participant_count.get();
-    let submitted_count = campaign.submitted_count.get();
+    let campaign = campaign.clone();
     let dialog_id = format!("delete-campaign-{campaign_id}");
     let title_id = format!("{dialog_id}-title");
     let confirmation = Mutable::new(String::new());
@@ -227,10 +229,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
             .text("Удалить кампанию…")
             .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_admin_dialog(&state, dialog_id.clone()); }))
         }))
-        .child_signal(admin_dialog_signal(&state, dialog_id.clone(), clone!(state, dialog_id, title_id, campaign_name, greetings_state, photos_state, likes_state, confirmation, confirmation_error, campaign_id => move || {
-            let greetings_state = greetings_state.clone();
-            let photos_state = photos_state.clone();
-            let likes_state = likes_state.clone();
+        .child_signal(admin_dialog_signal(&state, dialog_id.clone(), clone!(state, dialog_id, title_id, campaign, confirmation, confirmation_error, campaign_id => move || {
             crate::views::components::modal(
             crate::views::components::ModalCfg {
                 id: &dialog_id,
@@ -255,7 +254,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
                 }))
                 .child(html!("p", {
                     .class(styles::muted())
-                    .text(&format!("«{campaign_name}» будет удалена безвозвратно."))
+                    .text_signal(campaign.name.signal_cloned().map(|name| format!("«{name}» будет удалена безвозвратно.")))
                 }))
                 .child(html!("ul", {
                     .style("margin", "0")
@@ -265,24 +264,29 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
                     .style("gap", "6px")
                     .style("text-align", "left")
                     .child(html!("li", {
-                        .text_signal(campaign_stats_signal(&greetings_state.admin.campaign_participants).map(
-                            move |stats| {
-                                let count = if stats.greetings == 0 { submitted_count } else { stats.greetings };
+                        .text_signal(map_ref! {
+                            let stats = stats.signal(),
+                            let submitted = campaign.submitted_count.signal() => {
+                                let count = if stats.greetings == 0 { *submitted } else { stats.greetings };
                                 format!("{count} поздравлений")
-                            },
-                        ))
+                            }
+                        })
                     }))
                     .child(html!("li", {
-                        .text_signal(campaign_stats_signal(&photos_state.admin.campaign_participants).map(
+                        .text_signal(stats.signal().map(
                             |stats| format!("{} фотографий (файлы тоже удаляются)", stats.photos),
                         ))
                     }))
                     .child(html!("li", {
-                        .text_signal(campaign_stats_signal(&likes_state.admin.campaign_participants).map(
+                        .text_signal(stats.signal().map(
                             |stats| format!("{} лайков", stats.likes),
                         ))
                     }))
-                    .child(html!("li", {.text(&format!("{invitation_count} приглашений: все ссылки перестанут работать"))}))
+                    .child(html!("li", {
+                        .text_signal(campaign.participant_count.signal().map(
+                            |count| format!("{count} приглашений: все ссылки перестанут работать"),
+                        ))
+                    }))
                 }))
                 .child(crate::views::components::admin_field(
                     "Введите название кампании для подтверждения",
@@ -310,8 +314,10 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
                         .class(styles::adm_danger_button())
                         .attr("type", "button")
                         .text("Удалить навсегда")
-                        .event(clone!(state, dialog_id, campaign_id, campaign_name, confirmation, confirmation_error => move |_: events::Click| {
-                            if confirmation.get_cloned() != campaign_name {
+                        .event(clone!(state, dialog_id, campaign_id, campaign, confirmation, confirmation_error => move |_: events::Click| {
+                            // Имя читается один раз: им же подтверждается удаление на сервере и формируется сообщение.
+                            let campaign_name = campaign.name.get_cloned();
+                            if !deletion_confirmed(&confirmation.get_cloned(), &campaign_name) {
                                 confirmation_error.set(Some("Название кампании не совпадает".into()));
                                 return;
                             }
@@ -505,4 +511,17 @@ pub(crate) fn campaigns_panel(state: AppState, search: Mutable<String>) -> Dom {
             )
         }))
     })
+}
+
+#[cfg(test)]
+mod delete_confirmation_tests {
+    use super::deletion_confirmed;
+
+    #[test]
+    fn confirmation_requires_exact_current_name() {
+        assert!(deletion_confirmed("Отдел", "Отдел"));
+        assert!(!deletion_confirmed("отдел", "Отдел"));
+        assert!(!deletion_confirmed("Отдел ", "Отдел"));
+        assert!(!deletion_confirmed("Старое имя", "Новое имя"));
+    }
 }

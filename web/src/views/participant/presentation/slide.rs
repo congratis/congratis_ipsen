@@ -127,18 +127,14 @@ fn counter_text_numbers(numbers: &[i16], cursor: Cursor) -> String {
     }
 }
 
-pub(super) fn slide(state: &AppState, cursor: Cursor) -> Dom {
+/// `identity_kind` приходит из ключа хоста (`slide_identity_key`): при смене вида слайда
+/// хост пересоздаёт слайд, поэтому `finale` здесь не нужно пересчитывать из состояния.
+pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) -> Dom {
     // Lifecycle callbacks outlive this function, so capture an owned application state.
     let state = state.clone();
     let focus_heading_after_insert = state.presentation.focus_heading_after_insert.clone();
     let heading_focused = state.presentation.heading_focused.clone();
-    let initial_numbers = state
-        .greetings
-        .lock_ref()
-        .iter()
-        .map(|item| item.ornament_number)
-        .collect::<Vec<_>>();
-    let finale = slide_kind(&initial_numbers, cursor) == SlideKind::Finale;
+    let finale = identity_kind == SlideKind::Finale;
 
     html!("div", {
         .class(styles::presentation_content(finale))

@@ -123,12 +123,12 @@ fn dialog(state: &AppState) -> Dom {
                     (playback.cursor, slide::slide_identity_key(ornament_numbers, playback.cursor))
             }
             .dedupe_cloned()
-            .map(clone!(state => move |(cursor, _slide_key)| {
+            .map(clone!(state => move |(cursor, (kind, _len))| {
                 let heading_was_focused = state.presentation.heading_focused.get();
                 if heading_was_focused {
                     state.presentation.focus_heading_after_insert.set(true);
                 }
-                Some(slide::slide(&state, cursor))
+                Some(slide::slide(&state, cursor, kind))
             })))
             .child_signal(controls::footer_controls(state))
         }))
