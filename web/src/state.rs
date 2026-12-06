@@ -366,6 +366,13 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Compare the identity represented by /api/me with this session.
+    pub(crate) fn matches_user(&self, user: &User) -> bool {
+        self.user == *user
+    }
+}
+
 /// Single source of truth for authentication and its in-flight transitions.
 #[derive(Clone)]
 pub(crate) enum Auth {
@@ -380,6 +387,25 @@ pub(crate) enum Auth {
 }
 
 impl Auth {
+    pub(crate) fn is_exchanging(&self) -> bool {
+        matches!(self, Self::Exchanging { .. })
+    }
+
+    /// Compare transition identity without cloning the Auth payload.
+    pub(crate) fn is_same_transition(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Restoring, Self::Restoring) | (Self::Anonymous, Self::Anonymous) => true,
+            (Self::Authenticated(start), Self::Authenticated(current)) => {
+                Rc::ptr_eq(start, current)
+            }
+            (
+                Self::Exchanging { ticket: start, .. },
+                Self::Exchanging { ticket: current, .. },
+            ) => start == current,
+            _ => false,
+        }
+    }
+
     /// The active session, including the previous session retained during exchange.
     pub(crate) fn session(&self) -> Option<Rc<Session>> {
         match self {
