@@ -463,10 +463,10 @@ impl AppState {
     /// Reactively observes the end reason of the currently retained session.
     pub(crate) fn session_ended_signal(
         &self,
-    ) -> impl futures_signals::signal::Signal<Item = bool> + 'static {
+    ) -> Box<dyn futures_signals::signal::Signal<Item = bool> + 'static> {
         match self.current_session() {
-            Some(session) => session.ended.signal().map(|reason| reason.is_some()),
-            None => futures_signals::signal::always(false),
+            Some(session) => Box::new(session.ended.signal().map(|reason| reason.is_some())),
+            None => Box::new(futures_signals::signal::always(false)),
         }
     }
 
