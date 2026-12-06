@@ -60,9 +60,11 @@ pub(crate) fn watch_presence_events(state: AppState) {
                     close_presence_socket(&state);
                     return;
                 };
-                let session = state.auth.get_cloned().session().filter(|session| {
-                    Rc::as_ptr(session) as usize == session_id
-                });
+                let session = state
+                    .auth
+                    .get_cloned()
+                    .session()
+                    .filter(|session| Rc::as_ptr(session) as usize == session_id);
                 if let Some(session) = session {
                     run_presence_loop(state, session).await;
                 }

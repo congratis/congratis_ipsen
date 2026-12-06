@@ -22,7 +22,11 @@ impl Subscription {
         })
     }
 
-    fn listen(&mut self, event_name: &'static str, callback: impl FnMut(&web_sys::Event) + 'static) {
+    fn listen(
+        &mut self,
+        event_name: &'static str,
+        callback: impl FnMut(&web_sys::Event) + 'static,
+    ) {
         self.handlers.push(gloo_events::EventListener::new(
             self.source.unchecked_ref(),
             event_name,
@@ -142,7 +146,10 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
 
     // Reconciliation is session-owned, not connection-owned. It captures the full
     // data state but cannot form a cycle through the EventSource subscription.
-    state.session_tasks.clone().spawn(reconciler(state.clone(), is_admin));
+    state
+        .session_tasks
+        .clone()
+        .spawn(reconciler(state.clone(), is_admin));
 
     subscription.listen("open", move |_: &web_sys::Event| {
         request_reconcile(&reconcile_revision);

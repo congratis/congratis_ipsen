@@ -442,11 +442,7 @@ fn is_current_audio_element(state: &AppState, audio: &HtmlAudioElement) -> bool 
         .is_some_and(|current| current.is_same_node(Some(audio.as_ref())))
 }
 
-fn handle_audio_play_error(
-    state: &AppState,
-    audio: &HtmlAudioElement,
-    error: &JsValue,
-) {
+fn handle_audio_play_error(state: &AppState, audio: &HtmlAudioElement, error: &JsValue) {
     if !is_current_audio_element(state, audio) {
         return;
     }
@@ -529,22 +525,25 @@ pub(crate) fn audio_playback_results(state: AppState) -> impl Future<Output = ()
         .signal_cloned()
         .map_future(|request| async move {
             let Some(request) = request else {
-                return std::future::pending::<(HtmlAudioElement, Result<JsValue, JsValue>)>().await;
+                return std::future::pending::<(HtmlAudioElement, Result<JsValue, JsValue>)>()
+                    .await;
             };
             let result = JsFuture::from(request.promise).await;
             (request.audio, result)
         })
-        .for_each(clone!(state => move |result: Option<(HtmlAudioElement, Result<JsValue, JsValue>)>| {
-            if let Some((audio, result)) = result {
-                if is_current_audio_element(&state, &audio) {
-                    match result {
-                        Ok(_) => state.presentation.music_playing.set(!audio.paused()),
-                        Err(error) => handle_audio_play_error(&state, &audio, &error),
+        .for_each(
+            clone!(state => move |result: Option<(HtmlAudioElement, Result<JsValue, JsValue>)>| {
+                if let Some((audio, result)) = result {
+                    if is_current_audio_element(&state, &audio) {
+                        match result {
+                            Ok(_) => state.presentation.music_playing.set(!audio.paused()),
+                            Err(error) => handle_audio_play_error(&state, &audio, &error),
+                        }
                     }
                 }
-            }
-            async {}
-        }))
+                async {}
+            }),
+        )
 }
 
 /// Панель музыки управляет тем же таймером: пауза и продолжение всегда согласованы.

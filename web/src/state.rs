@@ -692,6 +692,32 @@ mod tests {
     }
 
     #[test]
+    fn phase_operation_timeout_unlocks_and_stale_tickets_cannot_finish_new_work() {
+        let admin = super::AdminState::new();
+        let first = admin.begin_phase("campaign-1").unwrap();
+
+        assert!(admin.phase_is_busy());
+        assert!(admin.begin_phase("campaign-2").is_none());
+        assert!(super::mark_phase_timed_out(
+            &admin.phase_op,
+            "campaign-1",
+            &first
+        ));
+        assert!(!admin.phase_is_busy());
+
+        let second = admin.begin_phase("campaign-1").unwrap();
+        assert!(!super::mark_phase_timed_out(
+            &admin.phase_op,
+            "campaign-1",
+            &first
+        ));
+        assert!(!admin.finish_phase("campaign-1", &first));
+        assert!(admin.phase_is_current("campaign-1", &second));
+        assert!(admin.finish_phase("campaign-1", &second));
+        assert!(!admin.phase_is_busy());
+    }
+
+    #[test]
     fn session_reset_clears_submission_form_state() {
         let form = SubmissionState::new();
         let message = form.message.clone();

@@ -1,7 +1,7 @@
 //! Загрузка данных с сервера и лайки.
 
-use crate::api::{get_json, post_json};
 use crate::api::admin::{self as admin_api, AdvanceError};
+use crate::api::{get_json, post_json};
 use crate::avatars::preload_avatar_images;
 use crate::models::{
     CampaignAdminItem, CampaignItemState, CampaignSummary, GreetingItemState, LikeResponse,
@@ -27,12 +27,7 @@ pub(crate) fn advance_campaign_phase(
     ticket: Rc<()>,
     expected: CampaignPhase,
     csrf: String,
-    on_result: impl FnOnce(
-            &AppState,
-            &str,
-            &Result<AdvanceCampaignPhaseResponse, AdvanceError>,
-        ) -> bool
-        + 'static,
+    on_result: impl FnOnce(&AppState, &str, &Result<AdvanceCampaignPhaseResponse, AdvanceError>) -> bool + 'static,
 ) {
     let id = campaign.id.clone();
 
