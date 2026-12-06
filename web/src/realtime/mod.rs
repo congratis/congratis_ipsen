@@ -4,6 +4,7 @@ pub(crate) mod presence;
 pub(crate) mod sse;
 
 use crate::prelude::Mutable;
+use crate::state::ResetTo;
 
 /// Realtime signals and the currently active presence socket.
 #[derive(Clone)]
@@ -20,13 +21,25 @@ pub(crate) struct RealtimeState {
 
 impl RealtimeState {
     pub(crate) fn reset_for_session(&self) {
-        self.presence_tasks.cancel_all();
-        if let Some(socket) = self.presence_socket.get_cloned() {
+        // Исчерпывающая деструктуризация: новое поле без решения о сбросе не скомпилируется.
+        let Self {
+            // Подписка закрывается в `session::reset_session_state`.
+            sse_connection: _,
+            presence_socket,
+            presence_tasks,
+            // Монотонный токен: сброс позволил бы устаревшему событию выглядеть новым.
+            reconcile_revision: _,
+            online_count,
+            presence_activity_at,
+        } = self;
+        let fresh = Self::new();
+        presence_tasks.cancel_all();
+        if let Some(socket) = presence_socket.get_cloned() {
             let _ = socket.close();
         }
-        self.presence_socket.set(None);
-        self.online_count.set(0);
-        self.presence_activity_at.set(0.0);
+        presence_socket.reset_to(&fresh.presence_socket);
+        online_count.reset_to(&fresh.online_count);
+        presence_activity_at.reset_to(&fresh.presence_activity_at);
     }
 
     pub(crate) fn new() -> Self {

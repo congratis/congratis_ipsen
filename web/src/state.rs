@@ -10,6 +10,18 @@ use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
 use futures_signals::signal_map::MutableBTreeMap;
 use std::collections::HashSet;
 
+/// Сброс `Mutable` к значению из свежесозданного состояния: начальные значения
+/// определены только в `new()`, а не повторяются в каждом `reset_for_session`.
+pub(crate) trait ResetTo {
+    fn reset_to(&self, fresh: &Self);
+}
+
+impl<T: Clone> ResetTo for Mutable<T> {
+    fn reset_to(&self, fresh: &Self) {
+        self.set(fresh.get_cloned());
+    }
+}
+
 macro_rules! session_state {
     ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
         #[derive(Clone)]
@@ -67,21 +79,34 @@ impl PresentationState {
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.audio_play_request.set(None);
-        if let Some(audio) = self.audio.get_cloned() {
-            let _ = audio.pause();
+        // Исчерпывающая деструктуризация: новое поле без решения о сбросе не скомпилируется.
+        let Self {
+            playback,
+            audio_listeners,
+            // Пользовательские настройки звука переживают смену сессии.
+            music_muted: _,
+            music_volume: _,
+            music_playing,
+            audio,
+            audio_play_request,
+            fullscreen_element,
+            is_fullscreen,
+            focus_heading_after_insert,
+            heading_focused,
+        } = self;
+        let fresh = Self::new();
+        audio_play_request.reset_to(&fresh.audio_play_request);
+        if let Some(element) = audio.get_cloned() {
+            let _ = element.pause();
         }
-        self.audio_listeners.clear_audio_state_handlers();
-        self.audio.set(None);
-        self.fullscreen_element.set(None);
-        self.is_fullscreen.set(false);
-        self.focus_heading_after_insert.set(false);
-        self.heading_focused.set(false);
-        self.playback.set(Playback {
-            cursor: Cursor::End,
-            clock: Clock::Idle,
-        });
-        self.music_playing.set(false);
+        audio_listeners.clear_audio_state_handlers();
+        audio.reset_to(&fresh.audio);
+        fullscreen_element.reset_to(&fresh.fullscreen_element);
+        is_fullscreen.reset_to(&fresh.is_fullscreen);
+        focus_heading_after_insert.reset_to(&fresh.focus_heading_after_insert);
+        heading_focused.reset_to(&fresh.heading_focused);
+        playback.reset_to(&fresh.playback);
+        music_playing.reset_to(&fresh.music_playing);
     }
 
     pub(crate) fn new() -> Self {
@@ -367,22 +392,42 @@ impl AdminState {
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.phase_timeout_tasks.cancel_all();
-        self.phase_op.set(PhaseOp::Idle);
-        self.campaigns.lock_mut().clear();
-        self.campaigns_status.set(Remote::Loading);
-        self.selected_id.set(None);
-        self.campaign_participants.lock_mut().clear();
-        self.campaign_participants_status.set(Remote::Loading);
-        self.presence.reset_for_session();
-        self.campaign_links.set(Remote::Loading);
-        self.selection_refresh.set(());
-        self.campaign_invite_count.set("5".into());
-        self.participant_filter.set(ParticipantFilter::All);
-        self.login.reset_for_session();
-        self.campaign_form.reset_for_session();
-        self.invite_url.set(String::new());
-        self.invite_urls.set(Vec::new());
+        // Исчерпывающая деструктуризация: новое поле без решения о сбросе не скомпилируется.
+        let Self {
+            phase_op,
+            phase_timeout_tasks,
+            campaigns,
+            campaigns_status,
+            selected_id,
+            campaign_participants,
+            campaign_participants_status,
+            presence,
+            campaign_links,
+            selection_refresh,
+            campaign_invite_count,
+            participant_filter,
+            login,
+            campaign_form,
+            invite_url,
+            invite_urls,
+        } = self;
+        let fresh = Self::new();
+        phase_timeout_tasks.cancel_all();
+        phase_op.reset_to(&fresh.phase_op);
+        campaigns.lock_mut().clear();
+        campaigns_status.reset_to(&fresh.campaigns_status);
+        selected_id.reset_to(&fresh.selected_id);
+        campaign_participants.lock_mut().clear();
+        campaign_participants_status.reset_to(&fresh.campaign_participants_status);
+        presence.reset_for_session();
+        campaign_links.reset_to(&fresh.campaign_links);
+        selection_refresh.reset_to(&fresh.selection_refresh);
+        campaign_invite_count.reset_to(&fresh.campaign_invite_count);
+        participant_filter.reset_to(&fresh.participant_filter);
+        login.reset_for_session();
+        campaign_form.reset_for_session();
+        invite_url.reset_to(&fresh.invite_url);
+        invite_urls.reset_to(&fresh.invite_urls);
     }
 
     pub(crate) fn new() -> Self {
@@ -594,6 +639,55 @@ impl AppState {
         )
     }
 
+    /// Сбрасывает данные, принадлежащие сессии; начальные значения берутся из `new()`.
+    /// Задачи, сокеты и SSE-подписка закрываются в `session::reset_session_state` до вызова.
+    pub(crate) fn reset_session_data(&self) {
+        // Исчерпывающая деструктуризация: новое поле без решения о сбросе не скомпилируется.
+        let Self {
+            // Auth меняет конечный автомат, который вызвал сброс.
+            auth: _,
+            // Отменяются раньше всего в `reset_session_state`.
+            session_tasks: _,
+            // Долгоживущие наблюдатели приложения переживают смену сессии.
+            app_tasks: _,
+            greetings,
+            greetings_status,
+            activity,
+            greetings_projection,
+            pending_likes,
+            leaderboard,
+            campaign_title,
+            campaign_count,
+            submitted_count,
+            active_dialog,
+            presentation,
+            submission,
+            admin,
+            realtime,
+            note,
+            dialog_return_focus,
+            dialog_fallback_focus,
+        } = self;
+        let fresh = Self::new();
+        greetings.lock_mut().clear();
+        greetings_status.reset_to(&fresh.greetings_status);
+        activity.reset_to(&fresh.activity);
+        greetings_projection.reset_to(&fresh.greetings_projection);
+        pending_likes.reset_to(&fresh.pending_likes);
+        leaderboard.reset_to(&fresh.leaderboard);
+        campaign_title.reset_to(&fresh.campaign_title);
+        campaign_count.reset_to(&fresh.campaign_count);
+        submitted_count.reset_to(&fresh.submitted_count);
+        active_dialog.reset_to(&fresh.active_dialog);
+        presentation.reset_for_session();
+        admin.reset_for_session();
+        submission.reset_for_session();
+        realtime.reset_for_session();
+        dialog_return_focus.reset_to(&fresh.dialog_return_focus);
+        dialog_fallback_focus.reset_to(&fresh.dialog_fallback_focus);
+        note.reset_to(&fresh.note);
+    }
+
     pub(crate) fn mark_auth_reconcile(&self) {
         let auth = self.auth.get_cloned();
         if let Auth::Exchanging {
@@ -612,6 +706,48 @@ impl AppState {
         self.current_session()
             .map(|session| session.user.csrf_token.clone())
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod reset_tests {
+    use super::{AdminState, ParticipantFilter, PresentationState};
+    use crate::presentation::{Clock, Cursor, Playback};
+
+    #[test]
+    fn admin_reset_restores_the_defaults_defined_in_new() {
+        let admin = AdminState::new();
+        let defaults = AdminState::new();
+        admin.campaign_invite_count.set("9".into());
+        admin.participant_filter.set(ParticipantFilter::Revoked);
+        admin.selected_id.set(Some("campaign".into()));
+        admin.invite_url.set("https://example.test".into());
+        admin.reset_for_session();
+        assert_eq!(
+            admin.campaign_invite_count.get_cloned(),
+            defaults.campaign_invite_count.get_cloned()
+        );
+        assert_eq!(admin.participant_filter.get(), ParticipantFilter::All);
+        assert_eq!(admin.selected_id.get_cloned(), None);
+        assert!(admin.invite_url.get_cloned().is_empty());
+    }
+
+    #[test]
+    fn presentation_reset_restores_playback_but_keeps_sound_preferences() {
+        let presentation = PresentationState::new();
+        presentation.playback.set(Playback {
+            cursor: Cursor::Greeting(3),
+            clock: Clock::Idle,
+        });
+        presentation.music_playing.set(true);
+        presentation.music_muted.set(true);
+        presentation.reset_for_session();
+        assert_eq!(
+            presentation.playback.get(),
+            PresentationState::new().playback.get()
+        );
+        assert!(!presentation.music_playing.get());
+        assert!(presentation.music_muted.get());
     }
 }
 

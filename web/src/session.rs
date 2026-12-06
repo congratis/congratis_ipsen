@@ -234,28 +234,8 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.session_tasks.cancel_all();
     clear_avatar_preloads();
     state.realtime.sse_connection.borrow_mut().take();
-    if let Some(audio) = state.presentation.audio.get_cloned() {
-        let _ = audio.pause();
-    }
-    state.presentation.audio.set(None);
-
-    state.greetings.lock_mut().clear();
-    state.greetings_status.set(crate::state::Remote::Loading);
-    state.activity.set(Vec::new());
-    state.greetings_projection.set(None);
-    state.pending_likes.lock_mut().clear();
-    state.leaderboard.set(Vec::new());
-    state.campaign_title.set(String::new());
-    state.campaign_count.set(0);
-    state.submitted_count.set(0);
-    state.active_dialog.set(None);
-    state.presentation.reset_for_session();
-    state.admin.reset_for_session();
-    state.submission.reset_for_session();
-    state.realtime.reset_for_session();
-    state.dialog_return_focus.set(None);
-    state.dialog_fallback_focus.set(None);
-    state.note.set(String::new());
+    // Звук ставится на паузу в `PresentationState::reset_for_session`.
+    state.reset_session_data();
 }
 
 /// Session data requests are cancellable GET work and therefore belong to session_tasks.
