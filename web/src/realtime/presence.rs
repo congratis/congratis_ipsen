@@ -1,7 +1,7 @@
 //! Онлайн-присутствие через WebSocket.
 
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{AppState, Auth, Session};
 use gloo_timers::callback::Timeout;
 
 const INITIAL_RECONNECT_DELAY_MS: u32 = 2_500;
@@ -40,7 +40,7 @@ pub(crate) fn disconnect_presence_events(state: &AppState) {
 }
 
 fn schedule_presence_reconnect(state: AppState) {
-    if state.user.lock_ref().is_none()
+    if state.authenticated_session().is_none()
         || state.realtime.presence_reconnect_timeout.borrow().is_some()
     {
         return;
@@ -60,7 +60,7 @@ fn schedule_presence_reconnect(state: AppState) {
             .presence_reconnect_timeout
             .borrow_mut()
             .take();
-        if retry_state.user.lock_ref().is_some() {
+        if retry_state.authenticated_session().is_some() {
             connect_presence_events(retry_state);
         }
     });
@@ -71,13 +71,22 @@ fn schedule_presence_reconnect(state: AppState) {
 pub(crate) fn watch_presence_events(state: AppState) {
     state.app_tasks.clone().spawn(
         state
-            .user
-            .signal_ref(|user| user.is_some())
+            .auth
+            .signal_cloned()
+            .map(|auth| match auth {
+                Auth::Authenticated(session) if session.ended.get().is_none() => {
+                    Some(Rc::as_ptr(&session) as usize)
+                }
+                Auth::Restoring
+                | Auth::Exchanging { .. }
+                | Auth::Anonymous
+                | Auth::Authenticated(_) => None,
+            })
             .dedupe()
-            .for_each(move |authenticated| {
+            .for_each(move |session_id| {
                 let state = state.clone();
                 async move {
-                    if authenticated {
+                    if session_id.is_some() {
                         connect_presence_events(state);
                     } else {
                         disconnect_presence_events(&state);
@@ -138,6 +147,10 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
 }
 
 pub(crate) fn connect_presence_events(state: AppState) {
+    if state.authenticated_session().is_none() {
+        disconnect_presence_events(&state);
+        return;
+    }
     disconnect_presence_socket(&state);
     let Some(window) = web_sys::window() else {
         schedule_presence_reconnect(state);
@@ -189,6 +202,14 @@ pub(crate) fn connect_presence_events(state: AppState) {
         _open_handler: open_handler,
         _close_handler: close_handler,
     });
+}
+
+/// Marks only the exact active Session as replaced and stops its presence socket.
+pub(crate) fn mark_session_ended(state: &AppState, session: &Rc<Session>) {
+    if state.is_authenticated_session(session) {
+        session.ended.set(Some(crate::state::EndReason::Replaced));
+        disconnect_presence_events(state);
+    }
 }
 
 pub(crate) fn send_presence_activity(state: &AppState) {

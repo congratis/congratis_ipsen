@@ -174,17 +174,28 @@ fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
                     }
                 };
                 let csrf = ctx.state.csrf();
+                let Some(session) = ctx.state.authenticated_session() else {
+                    return;
+                };
                 let campaign_id = ctx.id.clone();
                 run(&ctx.state, move |current| async move {
-                    let created = admin_api::add_invitations(&campaign_id, count, &csrf).await?;
+                    let result = admin_api::add_invitations(&campaign_id, count, &csrf).await;
+                    if !current.is_authenticated_session(&session) {
+                        return Ok(None);
+                    }
+                    let created = result?;
                     let links = created.into_iter().map(|invitation| InvitationLink {
                         ornament_number: invitation.ornament_number,
                         url: invite_url(&invitation.token),
                     }).collect();
                     current.admin.invite_urls.set(links);
                     open_admin_dialog(&current, "admin-links-dialog");
-                    load_campaign_participants(current.clone(), &campaign_id).await;
-                    load_campaigns(current.clone()).await;
+                    let refresh_state = current.clone();
+                    let refresh_campaign_id = campaign_id.clone();
+                    current.session_tasks.clone().spawn(async move {
+                        load_campaign_participants(refresh_state.clone(), &refresh_campaign_id).await;
+                        load_campaigns(refresh_state).await;
+                    });
                     Ok(Some("Новые приглашения созданы. Ссылки доступны на этой странице в любой момент.".to_owned()))
                 });
             }))
@@ -341,16 +352,25 @@ fn emergency_reissue_panel(state: &AppState, campaign: &CampaignItemState) -> Do
                     return;
                 }
                 let csrf = state.csrf();
+                let Some(session) = state.authenticated_session() else {
+                    return;
+                };
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
-                    let data = admin_api::reissue(&campaign_id, number, &csrf).await?;
+                    let result = admin_api::reissue(&campaign_id, number, &csrf).await;
+                    if !current.is_authenticated_session(&session) {
+                        return Ok(None);
+                    }
+                    let data = result?;
                     current.admin.invite_url.set(String::new());
                     current.admin.invite_urls.set(vec![InvitationLink {
                         ornament_number: number,
                         url: invite_url(&data.token),
                     }]);
                     open_admin_dialog(&current, "admin-links-dialog");
-                    refresh_selected(current).await;
+                    current.session_tasks.clone().spawn(async move {
+                        refresh_selected(current).await;
+                    });
                     Ok(None)
                 });
             }))
@@ -790,9 +810,16 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
             .text("Перевыпустить ссылку")
             .event(clone!(state, campaign_id => move |_: events::Click| {
                 let csrf = state.csrf();
+                let Some(session) = state.authenticated_session() else {
+                    return;
+                };
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
-                    let data = admin_api::reissue(&campaign_id, number, &csrf).await?;
+                    let result = admin_api::reissue(&campaign_id, number, &csrf).await;
+                    if !current.is_authenticated_session(&session) {
+                        return Ok(None);
+                    }
+                    let data = result?;
                     let url = invite_url(&data.token);
                     current.admin.invite_url.set(String::new());
                     current.admin.invite_urls.set(vec![InvitationLink {
@@ -800,7 +827,9 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                         url,
                     }]);
                     open_admin_dialog(&current, "admin-links-dialog");
-                    refresh_selected(current).await;
+                    current.session_tasks.clone().spawn(async move {
+                        refresh_selected(current).await;
+                    });
                     Ok(None)
                 });
             }))
@@ -813,10 +842,20 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                 let confirmed = confirm(&format!("Отозвать приглашение для шара №{number}? Ссылка перестанет работать."));
                 if !confirmed { return; }
                 let csrf = state.csrf();
+                let Some(session) = state.authenticated_session() else {
+                    return;
+                };
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
-                    admin_api::revoke(&campaign_id, number, &csrf).await?;
-                    refresh_selected(current.clone()).await;
+                    let result = admin_api::revoke(&campaign_id, number, &csrf).await;
+                    if !current.is_authenticated_session(&session) {
+                        return Ok(None);
+                    }
+                    result?;
+                    let refresh_state = current.clone();
+                    current.session_tasks.clone().spawn(async move {
+                        refresh_selected(refresh_state).await;
+                    });
                     restore_dialog_focus(&current);
                     Ok(None)
                 });

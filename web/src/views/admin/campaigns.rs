@@ -169,8 +169,21 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                             let count = state.admin.campaign_form.campaign_size.get();
                             state.admin.campaign_form.campaign_creating.set(true);
                             let csrf = state.csrf();
+                            let Some(session) = state.authenticated_session() else {
+                                state.admin.campaign_form.campaign_creating.set(false);
+                                return;
+                            };
                             run(&state, move |current| async move {
                                 let result = admin_api::create_campaign(&name, count, &csrf).await;
+                                if !current.is_authenticated_session(&session) {
+                                    if current
+                                        .current_session()
+                                        .is_some_and(|active| Rc::ptr_eq(&active, &session))
+                                    {
+                                        current.admin.campaign_form.campaign_creating.set(false);
+                                    }
+                                    return Ok(None);
+                                }
                                 current.admin.campaign_form.campaign_creating.set(false);
                                 let created = result?;
                                 let links = created.invitations.into_iter().map(|invitation| InvitationLink {
@@ -180,7 +193,10 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                                 current.admin.invite_urls.set(links);
                                 open_admin_dialog(&current, "admin-links-dialog");
                                 current.admin.campaign_form.campaign_name.set(String::new());
-                                load_campaigns(current.clone()).await;
+                                let refresh_state = current.clone();
+                                current.session_tasks.clone().spawn(async move {
+                                    load_campaigns(refresh_state).await;
+                                });
                                 close_admin_dialog(&current, "admin-create-campaign-dialog");
                                 Ok(Some(format!("Кампания «{}» создана. Сохраните одноразовые ссылки.", created.campaign.name)))
                             });
@@ -301,15 +317,25 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
                             }
                             confirmation_error.set(None);
                             let csrf = state.csrf();
+                            let Some(session) = state.authenticated_session() else {
+                                return;
+                            };
                             let deleted_id = campaign_id.clone();
                             let deleted_name = campaign_name.clone();
                             let dialog_id = dialog_id.clone();
                             run(&state, move |current| async move {
-                                admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await?;
+                                let result = admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await;
+                                if !current.is_authenticated_session(&session) {
+                                    return Ok(None);
+                                }
+                                result?;
                                 if current.admin.selected_id.get_cloned().as_deref() == Some(deleted_id.as_str()) {
                                     current.admin.select(None);
                                 }
-                                load_campaigns(current.clone()).await;
+                                let refresh_state = current.clone();
+                                current.session_tasks.clone().spawn(async move {
+                                    load_campaigns(refresh_state).await;
+                                });
                                 close_admin_dialog(&current, &dialog_id);
                                 Ok(Some(format!("Кампания «{deleted_name}» удалена.")))
                             });

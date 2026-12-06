@@ -24,8 +24,10 @@ pub(crate) fn admin_header(state: &AppState) -> Dom {
             .class(styles::adm_header_actions())
             .child(html!("span", {
                 .class(styles::adm_header_user())
-                .text_signal(state.user.signal_cloned().map(|user| {
-                    user.map(|user| user.subject_id).unwrap_or_else(|| "admin".to_owned())
+                .text_signal(state.auth.signal_cloned().map(|auth| {
+                    auth.user()
+                        .map(|user| user.subject_id)
+                        .unwrap_or_else(|| "admin".to_owned())
                 }))
             }))
             .child(html!("button", {

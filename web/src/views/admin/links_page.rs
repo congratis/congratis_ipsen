@@ -405,13 +405,23 @@ fn reissue(ctx: &Ctx, number: i16, label: &str) {
         return;
     }
     let csrf = ctx.state.csrf();
+    let Some(session) = ctx.state.authenticated_session() else {
+        return;
+    };
     let campaign_id = ctx.campaign_id.clone();
     run(&ctx.state, move |current| async move {
-        let issued = admin_api::reissue(&campaign_id, number, &csrf).await?;
+        let result = admin_api::reissue(&campaign_id, number, &csrf).await;
+        if !current.is_authenticated_session(&session) {
+            return Ok(None);
+        }
+        let issued = result?;
         if current.admin.selected_id.get_cloned().as_deref() == Some(campaign_id.as_ref()) {
             current.admin.refresh_selection();
         }
-        load_campaigns(current.clone()).await;
+        let refresh_state = current.clone();
+        current.session_tasks.clone().spawn(async move {
+            load_campaigns(refresh_state).await;
+        });
         // The reissue token is only returned once; always show it immediately.
         current.admin.invite_urls.set(vec![InvitationLink {
             ornament_number: number,

@@ -2,7 +2,7 @@
 
 use crate::api::ApiError;
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{AppState, Auth};
 use std::future::Future;
 use wasm_bindgen_futures::spawn_local;
 
@@ -94,7 +94,18 @@ pub(crate) fn report<T>(
     result: Result<T, crate::api::ApiError>,
 ) -> Option<T> {
     result
-        .map_err(|error| set_note(state, format!("{context}: {error}")))
+        .map_err(|error| match (&error, state.auth.get_cloned()) {
+            (ApiError::Unauthorized | ApiError::SessionReplaced, Auth::Authenticated(session))
+                if session.ended.get().is_none() =>
+            {
+                if matches!(&error, ApiError::SessionReplaced) {
+                    crate::realtime::presence::mark_session_ended(state, &session);
+                }
+                set_note(state, format!("{context}: {error}"));
+            }
+            (ApiError::Unauthorized | ApiError::SessionReplaced, _) => {}
+            _ => set_note(state, format!("{context}: {error}")),
+        })
         .ok()
 }
 
@@ -104,10 +115,44 @@ where
     Fut: Future<Output = Result<Option<String>, ApiError>> + 'static,
 {
     let state = state.clone();
+    let auth_at_start = state.auth.get_cloned();
+    let session = match &auth_at_start {
+        Auth::Authenticated(session) => Some(session.clone()),
+        Auth::Restoring | Auth::Exchanging { .. } | Auth::Anonymous => None,
+    };
     spawn_local(async move {
-        match task(state.clone()).await {
+        let result = task(state.clone()).await;
+        let auth_is_current = match (&auth_at_start, state.auth.get_cloned()) {
+            (Auth::Authenticated(start), Auth::Authenticated(current)) => {
+                Rc::ptr_eq(start, &current)
+            }
+            (Auth::Anonymous, Auth::Anonymous) | (Auth::Restoring, Auth::Restoring) => true,
+            (
+                Auth::Exchanging { ticket: start, .. },
+                Auth::Exchanging {
+                    ticket: current, ..
+                },
+            ) => start == &current,
+            _ => false,
+        };
+        if !auth_is_current {
+            return;
+        }
+        match result {
             Ok(Some(message)) => set_note(&state, message),
             Ok(None) => {}
+            Err(error) if matches!(&error, ApiError::Unauthorized | ApiError::SessionReplaced) => {
+                // Auth failures are valid only for the exact current Authenticated Session.
+                if let Some(session) = session
+                    .as_ref()
+                    .filter(|session| state.is_authenticated_session(session))
+                {
+                    if matches!(&error, ApiError::SessionReplaced) {
+                        crate::realtime::presence::mark_session_ended(&state, session);
+                    }
+                    set_note(&state, error);
+                }
+            }
             Err(error) => set_note(&state, error),
         }
     });

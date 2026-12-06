@@ -132,6 +132,9 @@ fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&GreetingI
 }
 
 pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) {
+    let Some(session) = state.authenticated_session() else {
+        return;
+    };
     let previous = state
         .greetings
         .lock_ref()
@@ -160,6 +163,23 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         Some(&csrf),
     )
     .await;
+    // The POST may complete after logout or a session exchange. Its server effect
+    // remains, but only its originating authenticated session may update this UI.
+    if !state.is_authenticated_session(&session) {
+        // If this is still the retained predecessor, roll back only the optimistic
+        // UI state. A successful exchange will have reset this collection already.
+        if state
+            .current_session()
+            .is_some_and(|current| Rc::ptr_eq(&current, &session))
+        {
+            state.pending_likes.lock_mut().remove(&ornament_number);
+            update_greeting(&state, ornament_number, |greeting| {
+                greeting.like_count.set(previous.like_count);
+                greeting.liked_by_me.set(previous.liked_by_me);
+            });
+        }
+        return;
+    }
     match report(&state, "Не удалось сохранить лайк", result) {
         Some(response) => {
             state.pending_likes.lock_mut().remove(&ornament_number);

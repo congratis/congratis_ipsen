@@ -1,4 +1,4 @@
-//! Сессия: восстановление, сброс, приглашения.
+//! Authentication state machine and session lifecycle.
 
 use crate::api::{fetch_me, post_empty, post_json, ApiError};
 use crate::avatars::clear_avatar_preloads;
@@ -9,69 +9,193 @@ use crate::draft::restore_draft;
 use crate::prelude::*;
 use crate::realtime::presence::disconnect_presence_events;
 use crate::realtime::sse::connect_events;
-use crate::state::AppState;
-use crate::util::{set_note, spawn_cancelable, trace};
+use crate::state::{AppState, Auth, Session};
+use crate::util::{set_note, trace};
 
-pub(crate) async fn restore_session(
-    state: &AppState,
-    during_exchange: bool,
-) -> Result<(), ApiError> {
-    // A delayed startup restore must never invalidate a session that an invitation
-    // exchange has already installed. Failed exchanges opt in explicitly via
-    // during_exchange so they can recover the pre-existing cookie session.
-    if !during_exchange && (state.exchanging.get() || state.user.lock_ref().is_some()) {
-        return Ok(());
+/// One driver owns the idempotent /api/me restore. Changing Auth away from
+/// Restoring drops only this GET future; non-idempotent POSTs use app_tasks.
+pub(crate) fn start_auth_driver(state: AppState) {
+    let restore_state = state.clone();
+    let driver = state
+        .auth
+        .signal_cloned()
+        .map(|auth| matches!(auth, Auth::Restoring))
+        .dedupe()
+        .map_future(move |is_restoring| {
+            let state = restore_state.clone();
+            async move {
+                if !is_restoring || !matches!(state.auth.get_cloned(), Auth::Restoring) {
+                    return;
+                }
+
+                match fetch_me().await {
+                    Ok(Some(user)) if matches!(state.auth.get_cloned(), Auth::Restoring) => {
+                        install_session(&state, user)
+                    }
+                    Ok(Some(_)) | Ok(None) => {
+                        if matches!(state.auth.get_cloned(), Auth::Restoring) {
+                            state.auth.set(Auth::Anonymous);
+                        }
+                    }
+                    Err(ApiError::SessionReplaced) => {
+                        if matches!(state.auth.get_cloned(), Auth::Restoring) {
+                            set_note(&state, ApiError::SessionReplaced);
+                            state.auth.set(Auth::Anonymous);
+                        }
+                    }
+                    Err(error) => {
+                        if matches!(state.auth.get_cloned(), Auth::Restoring) {
+                            set_note(&state, format!("Не удалось проверить сессию: {error}"));
+                            state.auth.set(Auth::Anonymous);
+                        }
+                    }
+                }
+            }
+        })
+        .for_each(|_| async {});
+    state.app_tasks.clone().spawn(driver);
+}
+
+/// The single entry point for installing an authenticated session.
+fn install_session(state: &AppState, user: User) {
+    if state.current_session().is_some() {
+        reset_session_state(state);
     }
-
-    let revision = state.session_revision.get().wrapping_add(1);
-    state.session_revision.set(revision);
-
-    let still_free = |state: &AppState| {
-        state.session_revision.get() == revision
-            && (during_exchange || !state.exchanging.get())
-            && state.user.lock_ref().is_none()
-    };
-
-    let Some(user) = fetch_me().await? else {
-        return Ok(());
-    };
-    if !still_free(state) {
-        return Ok(());
-    }
-
     if user.role.is_participant() {
         restore_draft(state, &user.subject_id);
     }
-
-    // Authentication is established by /api/me. Render the authenticated route
-    // immediately; campaign/feed/SSE initialization must not keep the app on
-    // its startup loading screen.
-    state.user.set(Some(user.clone()));
-    start_session_data(state, user);
-    Ok(())
+    let session = Rc::new(Session::new(user));
+    state.auth.set(Auth::Authenticated(session.clone()));
+    start_session_data(state, session);
 }
 
-/// Выход: серверный logout, затем сброс локального состояния и переход на главную.
-pub(crate) fn logout(state: AppState) {
-    let csrf = state.csrf();
-    spawn_local(async move {
-        match post_empty("/api/auth/logout", &csrf).await {
-            Ok(()) => {
-                reset_session_state(&state);
-                routing::go_to_url("/");
+/// Applies an admin login response through the auth state machine.
+pub(crate) fn complete_admin_login(state: &AppState, user: User) {
+    if matches!(state.auth.get_cloned(), Auth::Exchanging { .. }) {
+        // The POST may have won the browser's cookie race; reconcile after exchange.
+        state.mark_auth_reconcile();
+        return;
+    }
+    set_note(state, "");
+    install_session(state, user);
+}
+
+/// Reconcile the cookie after an ambiguous auth POST response. The GET is
+/// app-scoped and its result is applied only if the Auth snapshot is unchanged.
+pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
+    let auth_snapshot = state.auth.get_cloned();
+    if matches!(auth_snapshot, Auth::Exchanging { .. }) {
+        state.mark_auth_reconcile();
+        return;
+    }
+    let previous = auth_snapshot.session();
+    let current = state.clone();
+    current.app_tasks.clone().spawn(async move {
+        let result = fetch_me().await;
+        let auth_is_current = match (&auth_snapshot, current.auth.get_cloned()) {
+            (Auth::Authenticated(start), Auth::Authenticated(active)) => Rc::ptr_eq(start, &active),
+            (Auth::Anonymous, Auth::Anonymous) | (Auth::Restoring, Auth::Restoring) => true,
+            (Auth::Exchanging { ticket: start, .. }, Auth::Exchanging { ticket: active, .. }) => {
+                start == &active
             }
-            Err(error) => set_note(&state, error),
+            _ => false,
+        };
+        if !auth_is_current {
+            return;
+        }
+
+        match result {
+            Ok(Some(user)) => {
+                let same_session = previous.as_ref().is_some_and(|session| {
+                    session.user.subject_id == user.subject_id
+                        && session.user.role == user.role
+                        && session.user.csrf_token == user.csrf_token
+                });
+                if !same_session {
+                    install_session(&current, user);
+                }
+            }
+            Ok(None) => {
+                if previous.is_some() {
+                    reset_session_state(&current);
+                }
+                current.auth.set(Auth::Anonymous);
+            }
+            Err(ApiError::SessionReplaced) => {
+                if let Some(session) = previous {
+                    crate::realtime::presence::mark_session_ended(&current, &session);
+                }
+                set_note(&current, ApiError::SessionReplaced);
+            }
+            Err(error) => set_note(&current, error),
         }
     });
 }
 
+/// Logout is a server mutation, so its waiter belongs to the application lifetime.
+/// A result arriving during Exchanging marks reconciliation instead of interrupting it.
+pub(crate) fn logout(state: AppState) {
+    // A logout cannot begin while an invitation exchange is already in flight.
+    // The session handle also lets the completion prove it still owns the UI.
+    let Some(session) = state.authenticated_session() else {
+        return;
+    };
+    let csrf = session.user.csrf_token.clone();
+    state.app_tasks.clone().spawn(async move {
+        match post_empty("/api/auth/logout", &csrf).await {
+            Ok(()) if matches!(state.auth.get_cloned(), Auth::Exchanging { .. }) => {
+                state.mark_auth_reconcile();
+            }
+            Ok(()) if state.is_authenticated_session(&session) => {
+                reset_session_state(&state);
+                state.auth.set(Auth::Anonymous);
+                routing::go_to_url("/");
+            }
+            Ok(()) => {
+                // A different auth transition won while logout was pending. The
+                // cookie in the browser is authoritative; never clear a newer UI
+                // session based solely on this older POST's completion.
+                reconcile_cookie_after_auth_post(&state);
+            }
+            Err(error) if matches!(state.auth.get_cloned(), Auth::Exchanging { .. }) => {
+                // Even an unreadable POST response may have applied Set-Cookie.
+                state.mark_auth_reconcile();
+                if !matches!(&error, ApiError::Unauthorized | ApiError::SessionReplaced) {
+                    set_note(&state, error);
+                }
+            }
+            Err(error)
+                if matches!(
+                    &error,
+                    ApiError::Network | ApiError::BadResponse | ApiError::Server
+                ) =>
+            {
+                reconcile_cookie_after_auth_post(&state);
+                set_note(&state, error);
+            }
+            Err(error) if state.is_authenticated_session(&session) => {
+                if matches!(&error, ApiError::SessionReplaced) {
+                    crate::realtime::presence::mark_session_ended(&state, &session);
+                }
+                set_note(&state, error);
+            }
+            Err(error) => {
+                // Even an auth error can race a newer cookie-setting POST. If this
+                // logout no longer owns the active Session, reconcile instead of
+                // either ending or silently retaining whichever session is visible.
+                reconcile_cookie_after_auth_post(&state);
+                if !matches!(&error, ApiError::Unauthorized | ApiError::SessionReplaced) {
+                    set_note(&state, error);
+                }
+            }
+        }
+    });
+}
+
+/// Clears data and tasks owned by the previous authenticated session.
+/// Auth itself is changed by the state-machine transition that called this.
 pub(crate) fn reset_session_state(state: &AppState) {
-    // Сначала отменяем загрузку старой сессии: после этого она уже ничего не запишет.
-    state.session_task.borrow_mut().take();
     state.session_tasks.cancel_all();
-    state
-        .session_revision
-        .set(state.session_revision.get().wrapping_add(1));
     clear_avatar_preloads();
     state.realtime.sse_connection.borrow_mut().take();
     disconnect_presence_events(state);
@@ -80,7 +204,6 @@ pub(crate) fn reset_session_state(state: &AppState) {
     }
     state.presentation.audio.set(None);
 
-    state.user.set(None);
     state.greetings.lock_mut().clear();
     state.greetings_status.set(crate::state::Remote::Loading);
     state.activity.set(Vec::new());
@@ -95,24 +218,25 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.admin.reset_for_session();
     state.submission.reset_for_session();
     state.realtime.reset_for_session();
+    state.dialog_return_focus.set(None);
+    state.dialog_fallback_focus.set(None);
     state.note.set(String::new());
     state
         .note_revision
         .set(state.note_revision.get().wrapping_add(1));
 }
 
-/// Запускает начальную загрузку данных сессии. Дескриптор хранится в состоянии:
-/// новая сессия или `reset_session_state` отменяют предыдущую загрузку.
-pub(crate) fn start_session_data(state: &AppState, user: User) {
+/// Session data requests are cancellable GET work and therefore belong to session_tasks.
+fn start_session_data(state: &AppState, session: Rc<Session>) {
     let task_state = state.clone();
-    let task = spawn_cancelable(async move {
-        load_session_data_inner(task_state, &user).await;
+    state.session_tasks.spawn(async move {
+        load_session_data_inner(task_state, session).await;
     });
-    *state.session_task.borrow_mut() = Some(task);
 }
 
-async fn load_session_data_inner(state: AppState, user: &User) {
-    if should_load_campaign_summary(user.role.is_admin()) {
+async fn load_session_data_inner(state: AppState, session: Rc<Session>) {
+    let is_admin = session.user.role.is_admin();
+    if should_load_campaign_summary(is_admin) {
         trace("data: loading campaign");
         load_campaign(state.clone()).await;
         trace("data: campaign loaded");
@@ -120,11 +244,11 @@ async fn load_session_data_inner(state: AppState, user: &User) {
     load_greetings(state.clone()).await;
     load_activity(state.clone()).await;
     trace("data: greetings and activity loaded");
-    if user.role.is_admin() {
+    if is_admin {
         load_campaigns(state.clone()).await;
         trace("data: campaigns loaded");
     }
-    connect_events(state, user.role.is_admin());
+    connect_events(state, session);
     trace("data: SSE connected");
 }
 
@@ -133,53 +257,143 @@ async fn exchange_invitation(token: String) -> Result<User, ApiError> {
     post_json::<User>("/api/auth/participant/exchange", &body, None).await
 }
 
-fn accept_invitation_session(state: AppState, user: User) {
-    reset_session_state(&state);
-    restore_draft(&state, &user.subject_id);
-    state.user.set(Some(user.clone()));
-
-    // Authentication is complete once the exchanged user is installed. Load the
-    // initial snapshot in the background so auth_ready is never held by data/SSE work.
-    start_session_data(&state, user);
-}
-
 pub(crate) fn begin_invitation(state: AppState, token: String) {
-    if state.exchanging.replace(true) {
+    let current = state.auth.get_cloned();
+    if matches!(current, Auth::Exchanging { .. }) {
         trace("invite: exchange skipped (already exchanging)");
         return;
     }
 
-    state
-        .session_revision
-        .set(state.session_revision.get().wrapping_add(1));
+    let ticket = state.next_auth_ticket.get().wrapping_add(1);
+    state.next_auth_ticket.set(ticket);
+    let previous = current.session();
+    state.auth.set(Auth::Exchanging {
+        ticket,
+        previous,
+        reconcile: false,
+    });
 
-    spawn_local(async move {
+    // The transaction and its Set-Cookie response must outlive auth transitions.
+    state.app_tasks.clone().spawn(async move {
         trace("invite: exchange started");
-        let result = exchange_invitation(token).await;
+        let result = exchange_invitation(token.clone()).await;
 
-        // The reusable invitation token stays in the URL fragment only until this exchange attempt.
-        // Always leave the invitation route so a failed exchange cannot be restarted by watch_routes.
-        routing::replace_url("/");
+        let current_url = web_sys::window()
+            .and_then(|window| window.location().href().ok())
+            .unwrap_or_default();
+        if crate::route::Route::from_url(&current_url) == crate::route::Route::Invitation(token) {
+            routing::replace_url("/");
+        }
+
+        let (previous, reconcile) = match state.auth.get_cloned() {
+            Auth::Exchanging {
+                ticket: active_ticket,
+                previous,
+                reconcile,
+            } if active_ticket == ticket => (previous, reconcile),
+            // The POST has already reached the server. If its local state was
+            // superseded, trust the cookie through a fresh idempotent /api/me.
+            _ => {
+                state.auth.set(Auth::Restoring);
+                return;
+            }
+        };
+
+        // Network/decoding/server failures are ambiguous: the transaction may
+        // have committed and the browser may already have applied Set-Cookie.
+        // Reconcile those cases even when an older session was being preserved.
+        let reconcile = reconcile
+            || (previous.is_some()
+                && matches!(
+                    &result,
+                    Err(ApiError::Network | ApiError::BadResponse | ApiError::Server)
+                ));
+
+        if reconcile {
+            loop {
+                // Clear the flag before each GET. Any further auth POST result that
+                // arrives while /api/me is pending sets it again and forces another
+                // read, so this GET cannot race past a later Set-Cookie.
+                state.auth.set(Auth::Exchanging {
+                    ticket,
+                    previous: previous.clone(),
+                    reconcile: false,
+                });
+                let result = fetch_me().await;
+                let changed_again = matches!(
+                    state.auth.get_cloned(),
+                    Auth::Exchanging {
+                        ticket: active_ticket,
+                        reconcile: true,
+                        ..
+                    } if active_ticket == ticket
+                );
+                if changed_again {
+                    continue;
+                }
+
+                match result {
+                    Ok(Some(user)) => {
+                        let same_session = previous.as_ref().is_some_and(|session| {
+                            session.user.subject_id == user.subject_id
+                                && session.user.role == user.role
+                                && session.user.csrf_token == user.csrf_token
+                        });
+                        if same_session {
+                            if let Some(session) = previous.clone() {
+                                state.auth.set(Auth::Authenticated(session));
+                            }
+                        } else {
+                            install_session(&state, user);
+                        }
+                    }
+                    Ok(None) => {
+                        if previous.is_some() {
+                            reset_session_state(&state);
+                        }
+                        state.auth.set(Auth::Anonymous);
+                    }
+                    Err(ApiError::SessionReplaced) => {
+                        if let Some(session) = previous.clone() {
+                            crate::realtime::presence::mark_session_ended(&state, &session);
+                            state.auth.set(Auth::Authenticated(session));
+                        } else {
+                            state.auth.set(Auth::Anonymous);
+                        }
+                        set_note(&state, ApiError::SessionReplaced);
+                    }
+                    Err(error) => {
+                        set_note(&state, error);
+                        if let Some(session) = previous.clone() {
+                            state.auth.set(Auth::Authenticated(session));
+                        } else {
+                            state.auth.set(Auth::Restoring);
+                        }
+                    }
+                }
+                break;
+            }
+            return;
+        }
 
         match result {
             Ok(user) => {
                 trace("exchange ok");
-                accept_invitation_session(state.clone(), user);
+                install_session(&state, user);
                 trace("invitation session accepted");
             }
             Err(error) => {
                 trace(&format!("exchange error: {error}"));
                 set_note(&state, format!("Не удалось войти по приглашению: {error}"));
-                // Keep exchanging=true while restoring a pre-existing cookie session,
-                // so the landing page is not rendered between the failed exchange and recovery.
-                if let Err(restore_error) = restore_session(&state, true).await {
-                    set_note(&state, restore_error);
+                // Failed exchange does not destroy an existing session. With no
+                // previous session, return to Restoring so /api/me checks the cookie.
+                if let Some(session) = previous {
+                    state.auth.set(Auth::Authenticated(session));
+                } else {
+                    state.auth.set(Auth::Restoring);
                 }
-                trace("error: session restore finished");
             }
         }
-        state.auth_ready.set_neq(true);
-        state.exchanging.set(false);
         trace("done");
     });
 }
