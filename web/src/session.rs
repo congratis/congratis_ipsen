@@ -443,6 +443,9 @@ mod logout_tests {
     #[test]
     fn unauthorized_logout_is_already_complete() {
         assert!(logout_unauthorized_is_complete(&ApiError::Unauthorized));
+        assert!(logout_unauthorized_is_complete(&ApiError::UnauthorizedMessage(
+            "Сессия истекла".into()
+        )));
     }
 
     #[test]
