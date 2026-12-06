@@ -36,10 +36,10 @@ fn close_presence_socket(state: &AppState) {
     state.realtime.presence_socket.set(None);
 }
 
-/// One auth-scoped loop owns connection, backoff and cancellation. A new auth
-/// value cancels the current wait and drops the connection before starting again.
+/// An application watcher starts exactly one reconnect loop in the active
+/// Session's TaskScope. Leaving that scope cancels the socket and its backoff.
 pub(crate) fn watch_presence_events(state: AppState) {
-    let driver_state = state.clone();
+    let watcher_state = state.clone();
     let pipeline = state
         .auth
         .signal_cloned()
@@ -53,9 +53,11 @@ pub(crate) fn watch_presence_events(state: AppState) {
             | Auth::Authenticated(_) => None,
         })
         .dedupe()
-        .map_future(move |session_id| {
-            let state = driver_state.clone();
+        .for_each(move |session_id| {
+            let state = watcher_state.clone();
             async move {
+                // A changed auth identity ends all work owned by the previous Session.
+                state.session_tasks.cancel_all();
                 let Some(session_id) = session_id else {
                     close_presence_socket(&state);
                     return;
@@ -66,14 +68,15 @@ pub(crate) fn watch_presence_events(state: AppState) {
                     .session()
                     .filter(|session| Rc::as_ptr(session) as usize == session_id);
                 if let Some(session) = session {
-                    run_presence_loop(state, session).await;
+                    state
+                        .session_tasks
+                        .clone()
+                        .spawn(run_presence_loop(state.clone(), session));
                 }
             }
-        })
-        .for_each(|_| async {});
+        });
     state.app_tasks.clone().spawn(pipeline);
 }
-
 async fn run_presence_loop(state: AppState, session: Rc<Session>) {
     let mut retry_delay = INITIAL_RECONNECT_DELAY_MS;
     loop {
