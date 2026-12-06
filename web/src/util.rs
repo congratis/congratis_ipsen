@@ -3,8 +3,8 @@
 use crate::api::ApiError;
 use crate::prelude::*;
 use crate::state::{AppState, Auth, EndReason};
-use std::future::Future;
 use gloo_timers::future::TimeoutFuture;
+use std::future::Future;
 use wasm_bindgen_futures::spawn_local;
 
 pub(crate) fn trace(msg: &str) {
