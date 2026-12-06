@@ -3,7 +3,7 @@
 use crate::api::post_json;
 use crate::prelude::*;
 use crate::session::{complete_admin_login, reconcile_cookie_after_auth_post};
-use crate::state::{AppState, Auth};
+use crate::state::AppState;
 use crate::styles;
 use crate::util::set_note;
 use crate::views::components::field;
@@ -62,7 +62,7 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                             "password": password
                         });
                         match post_json::<User>("/api/auth/admin/login", &body, None).await {
-                            Ok(_) if matches!(current.auth.get_cloned(), Auth::Exchanging { .. }) => {
+                            Ok(_) if current.auth.lock_ref().is_exchanging() => {
                                 current.mark_auth_reconcile();
                                 current.admin.login.admin_password.set(String::new());
                                 current.admin.login.logging_in.set(false);
@@ -74,15 +74,10 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                             }
                             Err(error) => {
                                 current.admin.login.logging_in.set(false);
-                                if matches!(current.auth.get_cloned(), Auth::Exchanging { .. }) {
+                                if current.auth.lock_ref().is_exchanging() {
                                     // Even an unreadable POST response may have applied Set-Cookie.
                                     current.mark_auth_reconcile();
-                                } else if matches!(
-                                    &error,
-                                    crate::api::ApiError::Network
-                                        | crate::api::ApiError::BadResponse
-                                        | crate::api::ApiError::Server
-                                ) {
+                                } else if error.is_ambiguous() {
                                     reconcile_cookie_after_auth_post(&current);
                                     set_note(&current, error);
                                 } else {

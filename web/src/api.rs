@@ -19,6 +19,24 @@ pub(crate) enum ApiError {
     Message(String),
 }
 
+impl ApiError {
+    /// Whether a failed auth mutation may have reached the server and changed its cookie.
+    pub(crate) fn is_ambiguous(&self) -> bool {
+        match self {
+            Self::Network | Self::BadResponse | Self::Server => true,
+            Self::Unauthorized
+            | Self::UnauthorizedMessage(_)
+            | Self::SessionReplaced
+            | Self::Forbidden
+            | Self::NotFound
+            | Self::Conflict
+            | Self::TooLarge
+            | Self::RateLimited
+            | Self::Message(_) => false,
+        }
+    }
+}
+
 impl fmt::Display for ApiError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {

@@ -4,6 +4,7 @@
 
 mod api;
 mod app;
+mod auth_flow;
 mod avatars;
 mod browser;
 mod data;
