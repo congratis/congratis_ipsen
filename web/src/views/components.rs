@@ -4,8 +4,9 @@ use crate::dialog::{mount_modal, DialogClose};
 use crate::draft::persist_draft;
 use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
-use crate::state::AppState;
+use crate::state::{AppState, EndReason};
 use crate::styles;
+use futures_signals::signal::Signal;
 
 /// Визуальное оформление общей группы выбора.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,10 +189,32 @@ pub(crate) fn field(
     draft_state: Option<AppState>,
     draft_subject_id: Option<String>,
 ) -> Dom {
+    field_with_disabled(
+        label,
+        placeholder,
+        value,
+        is_textarea,
+        draft_state,
+        draft_subject_id,
+        futures_signals::signal::always(false),
+    )
+}
+
+/// Form field whose editability follows the current session lifecycle.
+pub(crate) fn field_with_disabled<S: Signal<Item = bool> + 'static>(
+    label: &'static str,
+    placeholder: &'static str,
+    value: Mutable<String>,
+    is_textarea: bool,
+    draft_state: Option<AppState>,
+    draft_subject_id: Option<String>,
+    disabled: S,
+) -> Dom {
     if is_textarea {
         html!("label", { .class(styles::form_field_label()).text(label).child(html!("textarea", {
             .class(styles::form_field_input())
             .attr("rows", "4").attr("maxlength", "500").attr("placeholder", placeholder)
+            .prop_signal("disabled", disabled)
             .prop_signal("value", value.signal_cloned())
             .event(clone!(value, draft_state, draft_subject_id => move |event: events::Input| {
                 if let Some(target) = event.target() {
@@ -209,6 +232,7 @@ pub(crate) fn field(
         html!("label", { .class(styles::form_field_label()).text(label).child(html!("input", {
             .class(styles::form_field_input())
             .attr("type", "text").attr("maxlength", "80").attr("placeholder", placeholder)
+            .prop_signal("disabled", disabled)
             .prop_signal("value", value.signal_cloned())
             .event(clone!(value, draft_state, draft_subject_id => move |event: events::Input| {
                 if let Some(target) = event.target() {
@@ -224,6 +248,48 @@ pub(crate) fn field(
         })) })
     }
 }
+
+/// Persistent recovery prompt driven by the session lifecycle.
+pub(crate) fn session_ended_notice(state: &AppState) -> impl Signal<Item = Option<Dom>> {
+    let ended = state
+        .current_session()
+        .expect("session recovery notice requires an authenticated view")
+        .ended
+        .signal();
+    let state = state.clone();
+    ended.map(move |reason| {
+        reason.map(|reason| {
+            let message = match reason {
+                EndReason::Expired => {
+                    "Срок действия сессии истёк. Войдите заново, чтобы продолжить."
+                }
+                EndReason::Replaced => {
+                    "Вы вошли с другого устройства. Войдите заново, чтобы продолжить."
+                }
+            };
+            html!("section", {
+                .class(styles::note())
+                .attr("role", "alert")
+                .attr("data-testid", "session-ended-notice")
+                .style("display", "flex")
+                .style("align-items", "center")
+                .style("justify-content", "space-between")
+                .style("gap", "12px")
+                .child(html!("span", {.text(message)}))
+                .child(html!("button", {
+                    .class(styles::secondary())
+                    .attr("type", "button")
+                    .attr("data-testid", "session-relogin")
+                    .text("Войти заново")
+                    .event(clone!(state => move |_: events::Click| {
+                        crate::session::restart_login(state.clone());
+                    }))
+                }))
+            })
+        })
+    })
+}
+
 pub(crate) fn ipsen_brand() -> Dom {
     html!("a", {
         .class(styles::ipsen_brand())

@@ -132,9 +132,22 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
     });
 }
 
+/// Clears the ended session and returns to the appropriate login entry point.
+pub(crate) fn restart_login(state: AppState) {
+    let is_admin = state
+        .current_session()
+        .is_some_and(|session| session.user.role.is_admin());
+    reset_session_state(&state);
+    state.auth.set(Auth::Anonymous);
+    routing::go_to_url(if is_admin { "/#/admin" } else { "/" });
+}
+
 /// A 401 from logout means the server-side session is already absent.
 fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
-    matches!(error, ApiError::Unauthorized)
+    matches!(
+        error,
+        ApiError::Unauthorized | ApiError::UnauthorizedMessage(_)
+    )
 }
 
 /// Logout is a server mutation, so its waiter belongs to the application lifetime.
@@ -177,7 +190,12 @@ pub(crate) fn logout(state: AppState) {
             Err(error) if matches!(state.auth.get_cloned(), Auth::Exchanging { .. }) => {
                 // Even an unreadable POST response may have applied Set-Cookie.
                 state.mark_auth_reconcile();
-                if !matches!(&error, ApiError::Unauthorized | ApiError::SessionReplaced) {
+                if !matches!(
+                    &error,
+                    ApiError::Unauthorized
+                        | ApiError::UnauthorizedMessage(_)
+                        | ApiError::SessionReplaced
+                ) {
                     set_note(&state, error);
                 }
             }
@@ -211,7 +229,12 @@ pub(crate) fn logout(state: AppState) {
                 // logout no longer owns the active Session, reconcile instead of
                 // either ending or silently retaining whichever session is visible.
                 reconcile_cookie_after_auth_post(&state);
-                if !matches!(&error, ApiError::Unauthorized | ApiError::SessionReplaced) {
+                if !matches!(
+                    &error,
+                    ApiError::Unauthorized
+                        | ApiError::UnauthorizedMessage(_)
+                        | ApiError::SessionReplaced
+                ) {
                     set_note(&state, error);
                 }
             }
@@ -433,6 +456,9 @@ mod logout_tests {
     #[test]
     fn unauthorized_logout_is_already_complete() {
         assert!(logout_unauthorized_is_complete(&ApiError::Unauthorized));
+        assert!(logout_unauthorized_is_complete(
+            &ApiError::UnauthorizedMessage("Сессия истекла".into())
+        ));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::api::ApiError;
 use crate::prelude::*;
-use crate::state::{AppState, Auth};
+use crate::state::{AppState, Auth, EndReason};
 use std::future::Future;
 use wasm_bindgen_futures::spawn_local;
 
@@ -88,25 +88,66 @@ pub(crate) fn set_submission_note(state: &AppState, value: impl ToString) {
     );
 }
 
-pub(crate) fn report<T>(
+fn end_reason_for_error(error: &ApiError) -> Option<EndReason> {
+    match error {
+        ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) => Some(EndReason::Expired),
+        ApiError::SessionReplaced => Some(EndReason::Replaced),
+        _ => None,
+    }
+}
+
+/// Converts an authentication failure into a durable end state only for the
+/// exact session that owned the request. A request started while anonymous must
+/// never be allowed to expire a session installed while it was in flight.
+pub(crate) fn mark_session_end_for_session(
     state: &AppState,
+    request_session: Option<&Rc<crate::state::Session>>,
+    error: &ApiError,
+) {
+    let Some(reason) = end_reason_for_error(error) else {
+        return;
+    };
+    let Some(session) = request_session.filter(|session| state.is_authenticated_session(session))
+    else {
+        return;
+    };
+    match reason {
+        EndReason::Expired => crate::realtime::presence::mark_session_expired(state, session),
+        EndReason::Replaced => crate::realtime::presence::mark_session_ended(state, session),
+    }
+}
+
+/// Compatibility helper for synchronous/current-session error paths.
+pub(crate) fn mark_session_end_for_error(state: &AppState, error: &ApiError) {
+    let session = state.current_session();
+    mark_session_end_for_session(state, session.as_ref(), error);
+}
+
+/// Reports a request result against the session that initiated that request.
+pub(crate) fn report_for_session<T>(
+    state: &AppState,
+    request_session: Option<&Rc<crate::state::Session>>,
     context: &str,
-    result: Result<T, crate::api::ApiError>,
+    result: Result<T, ApiError>,
 ) -> Option<T> {
-    result
-        .map_err(|error| match (&error, state.auth.get_cloned()) {
-            (ApiError::Unauthorized | ApiError::SessionReplaced, Auth::Authenticated(session))
-                if session.ended.get().is_none() =>
-            {
-                if matches!(&error, ApiError::SessionReplaced) {
-                    crate::realtime::presence::mark_session_ended(state, &session);
-                }
-                set_note(state, format!("{context}: {error}"));
-            }
-            (ApiError::Unauthorized | ApiError::SessionReplaced, _) => {}
-            _ => set_note(state, format!("{context}: {error}")),
-        })
-        .ok()
+    match result {
+        Ok(value) => Some(value),
+        Err(error)
+            if matches!(
+                &error,
+                ApiError::Unauthorized
+                    | ApiError::UnauthorizedMessage(_)
+                    | ApiError::SessionReplaced
+            ) =>
+        {
+            mark_session_end_for_session(state, request_session, &error);
+            None
+        }
+        Err(error) => {
+            set_note(state, format!("{context}: {error}"));
+            None
+        }
+    }
 }
 
 /// Запускает async-команду и централизованно отображает её результат.
@@ -141,19 +182,41 @@ where
         match result {
             Ok(Some(message)) => set_note(&state, message),
             Ok(None) => {}
-            Err(error) if matches!(&error, ApiError::Unauthorized | ApiError::SessionReplaced) => {
+            Err(error)
+                if matches!(
+                    &error,
+                    ApiError::Unauthorized
+                        | ApiError::UnauthorizedMessage(_)
+                        | ApiError::SessionReplaced
+                ) =>
+            {
                 // Auth failures are valid only for the exact current Authenticated Session.
-                if let Some(session) = session
+                if session
                     .as_ref()
-                    .filter(|session| state.is_authenticated_session(session))
+                    .is_some_and(|session| state.is_authenticated_session(session))
                 {
-                    if matches!(&error, ApiError::SessionReplaced) {
-                        crate::realtime::presence::mark_session_ended(&state, session);
-                    }
-                    set_note(&state, error);
+                    mark_session_end_for_error(&state, &error);
                 }
             }
             Err(error) => set_note(&state, error),
         }
     });
+}
+
+#[cfg(test)]
+mod session_end_error_tests {
+    use super::{end_reason_for_error, ApiError, EndReason};
+
+    #[test]
+    fn unauthorized_and_replaced_sessions_have_distinct_end_reasons() {
+        assert_eq!(
+            end_reason_for_error(&ApiError::Unauthorized),
+            Some(EndReason::Expired)
+        );
+        assert_eq!(
+            end_reason_for_error(&ApiError::SessionReplaced),
+            Some(EndReason::Replaced)
+        );
+        assert_eq!(end_reason_for_error(&ApiError::Network), None);
+    }
 }

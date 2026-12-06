@@ -59,6 +59,38 @@ function votingResponse(items) {
   return { phase: "voting", items };
 }
 
+// Keep EventSource deterministic in tests: a finite mocked SSE response otherwise
+// closes immediately and races the invitation exchange with an artificial /api/me probe.
+async function mockEventSource(page) {
+  await page.addInitScript(() => {
+    class MockEventSource {
+      static instances = [];
+      listeners = new Map();
+      constructor(url) {
+        this.url = url;
+        MockEventSource.instances.push(this);
+      }
+      addEventListener(name, callback) {
+        const listeners = this.listeners.get(name) || [];
+        listeners.push(callback);
+        this.listeners.set(name, listeners);
+        if (name === "error") window.__congratisErrorListenerReady = true;
+      }
+      removeEventListener(name, callback) {
+        this.listeners.set(name, (this.listeners.get(name) || []).filter(item => item !== callback));
+      }
+      close() {}
+    }
+    window.EventSource = MockEventSource;
+    window.__congratisErrorListenerReady = false;
+    window.__emitCongratisEvent = name => {
+      for (const source of MockEventSource.instances) {
+        for (const callback of source.listeners.get(name) || []) callback(new Event(name));
+      }
+    };
+  });
+}
+
 test.beforeEach(async ({ page }) => {
   page.on("console", message => console.log("[console]", message.type(), message.text()));
   page.on("pageerror", error => {
@@ -103,11 +135,16 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function mockParticipantSession(page, { exchangeStatus = 200, participantCount = 20, meUser = null } = {}) {
-  await page.route("**/api/me", route =>
-    meUser
-      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(meUser) })
-      : route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) })
-  );
+  // Before invitation exchange the browser is anonymous; afterwards /api/me
+  // must reflect the participant cookie. SSE reconnect checks use this endpoint
+  // to distinguish a transient EventSource failure from an actually expired session.
+  let participantSessionEstablished = false;
+  await page.route("**/api/me", route => {
+    const user = meUser || (participantSessionEstablished ? participant : null);
+    return user
+      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(user) })
+      : route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) });
+  });
   await page.route("**/api/auth/participant/exchange", route => {
     if (exchangeStatus !== 200) {
       return route.fulfill({
@@ -116,6 +153,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
         body: JSON.stringify({ message: "Приглашение отозвано или недействительно" })
       });
     }
+    participantSessionEstablished = true;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -467,6 +505,8 @@ for (const participantCount of [1, 2, 20, 35]) {
           documentWidth: document.documentElement.scrollWidth,
           frameLeft: frame.left,
           frameRight: frame.right,
+          frameTop: frame.top,
+          frameBottom: frame.bottom,
           ornaments: items.map(rect => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }))
         };
       });
@@ -475,7 +515,8 @@ for (const participantCount of [1, 2, 20, 35]) {
       for (const item of layout.ornaments) {
         expect(item.left).toBeGreaterThanOrEqual(layout.frameLeft - 1);
         expect(item.right).toBeLessThanOrEqual(layout.frameRight + 1);
-        expect(item.top).toBeGreaterThanOrEqual(0);
+        expect(item.top).toBeGreaterThanOrEqual(layout.frameTop - 1);
+        expect(item.bottom).toBeLessThanOrEqual(layout.frameBottom + 1);
       }
       await page.unrouteAll({ behavior: "wait" });
     }
@@ -518,26 +559,33 @@ test("a participant can exchange the same personal invitation again", async ({ p
 });
 
 test("a device with a rotated participant session shows the recovery instruction", async ({ page }) => {
+  await mockEventSource(page);
   await mockParticipantSession(page);
-  let meCalls = 0;
-  await page.route("**/api/me", route => {
-    meCalls += 1;
+  let invitationExchanged = false;
+  // Initial restore is anonymous; only the post-exchange SSE probe represents rotation.
+  await page.route("**/api/auth/participant/exchange", route => {
+    invitationExchanged = true;
     return route.fulfill({
-      status: 401,
+      status: 200,
       contentType: "application/json",
-      body: JSON.stringify({
-        ...(meCalls === 1 ? {} : { code: "SESSION_REVOKED" }),
-        message: meCalls === 1
-          ? "Требуется авторизация"
-          : "Текст причины отзыва сессии может измениться."
-      })
+      headers: { "set-cookie": "congratis_session=rotated-test; Path=/; SameSite=Lax" },
+      body: JSON.stringify(participant)
     });
   });
-  await page.route("**/api/events", route => route.abort());
-
+  await page.route("**/api/me", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify(invitationExchanged
+      ? { code: "SESSION_REVOKED", message: "Текст причины отзыва сессии может измениться." }
+      : { message: "Требуется авторизация" })
+  }));
   await page.goto("/#invite=reusable-personal-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toBeVisible();
+  // Wait until connect_events has attached its listener; scene rendering precedes SSE setup.
+  await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
+  // Trigger the reconnect probe only after invitation exchange has installed the session.
+  await page.evaluate(() => window.__emitCongratisEvent("error"));
+  await expect(page.getByTestId("session-ended-notice")).toContainText("Вы вошли с другого устройства. Войдите заново, чтобы продолжить.");
 });
 
 test("failed invalid invite exchange clears the token from the address", async ({ page }) => {
@@ -2535,9 +2583,9 @@ test("401 from a previous-session request is ignored during invitation exchange"
   await expect(page.getByText("Сессия истекла")).toHaveCount(0);
 
   releaseExchange();
-  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByText("Сессия истекла")).toHaveCount(0);
+  await expect(page.getByTestId("session-ended-notice")).toHaveCount(0);
 });
 
 test("SessionReplaced from the previous SSE connection is ignored during invitation exchange", async ({ page }) => {
@@ -2644,4 +2692,99 @@ test("logout completing during invitation exchange reconciles the final browser 
   await expect.poll(() => meCalls).toBeGreaterThanOrEqual(2);
   // The participant session must not start admin-only data loading.
   await expect.poll(() => adminCampaignCalls).toBe(1);
+});
+
+
+test("expired submission session disables the form and offers re-login", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(writingResponse([])) });
+    }
+    return route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Сессия истекла. Войдите снова." })
+    });
+  });
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByRole("button", { name: "Написать поздравление" }).click();
+  await page.getByPlaceholder("Твоя фамилия").fill("Иванов");
+  await page.getByPlaceholder("Твоё имя").fill("Иван");
+  await page.getByPlaceholder("Пусть в новом году...").fill("Счастья и добра!");
+  await page.getByRole("button", { name: "Опубликовать поздравление" }).click();
+
+  await expect(page.getByTestId("session-ended-notice")).toContainText("Срок действия сессии истёк");
+  await expect(page.getByPlaceholder("Твоя фамилия")).toBeDisabled();
+  await expect(page.getByPlaceholder("Твоё имя")).toBeDisabled();
+  await expect(page.getByPlaceholder("Пусть в новом году...")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Опубликовать поздравление" })).toBeDisabled();
+  await expect(page.getByTestId("session-relogin")).toBeVisible();
+});
+
+test("expired voting session disables likes and offers re-login", async ({ page }) => {
+  await mockEventSource(page);
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "voting", participant_count: 20, submitted_count: 4, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(votingResponse([
+        {
+          id: "10000000-0000-4000-8000-000000000002",
+          ornament_number: 2,
+          message: "Мира и добра!",
+          is_mine: false,
+          liked_by_me: false,
+          can_like: true
+        },
+        {
+          id: "10000000-0000-4000-8000-000000000003",
+          ornament_number: 3,
+          message: "Больше радостных встреч!",
+          is_mine: false,
+          liked_by_me: false,
+          can_like: true
+        },
+        {
+          id: "10000000-0000-4000-8000-000000000004",
+          ornament_number: 4,
+          message: "Здоровья всей семье!",
+          is_mine: false,
+          liked_by_me: false,
+          can_like: true
+        }
+      ]))
+      });
+    }
+    return route.continue();
+  });
+  await page.route("**/api/greetings/*/like", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ message: "Сессия истекла. Войдите снова." })
+  }));
+
+  await page.goto("/#invite=valid-invite-token");
+  await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
+  await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
+  const likeButton = page.getByTestId("voting-like").first();
+  await expect(likeButton).toBeEnabled();
+  await likeButton.click();
+
+  await expect(page.getByTestId("session-ended-notice")).toContainText("Срок действия сессии истёк");
+  await expect(page.getByTestId("voting-like").first()).toBeDisabled();
+  await expect(page.getByTestId("session-relogin")).toBeVisible();
 });
