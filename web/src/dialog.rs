@@ -65,14 +65,7 @@ pub(crate) fn close_submission(state: &AppState) {
     if state.active_dialog.get_cloned() == Some(ActiveDialog::Submission) {
         state.active_dialog.set(None);
     }
-    state
-        .submission
-        .avatar_read_revision
-        .set(state.submission.avatar_read_revision.get().wrapping_add(1));
     state.submission.notice.set(String::new());
-    state
-        .submission_notice_revision
-        .set(state.submission_notice_revision.get().wrapping_add(1));
 }
 
 /// Активирует админский диалог по стабильному id.

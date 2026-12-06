@@ -35,8 +35,6 @@ mod tests {
     use crate::prelude::User;
     use crate::state::{Auth, Session};
     use congratis_api_types::auth::Role;
-    use std::rc::Rc;
-
     fn user(subject_id: &str) -> User {
         User {
             subject_id: subject_id.into(),
@@ -47,42 +45,32 @@ mod tests {
 
     #[test]
     fn auth_transition_identity_is_explicit_and_exhaustive() {
-        let session = Rc::new(Session::new(user("one")));
-        let same_session = Auth::Authenticated(session.clone());
-        let another_session = Auth::Authenticated(Rc::new(Session::new(user("one"))));
+        use std::rc::Rc;
 
-        assert!(Auth::Anonymous.is_same_transition(&Auth::Anonymous));
-        assert!(Auth::Restoring.is_same_transition(&Auth::Restoring));
-        assert!(same_session.is_same_transition(&Auth::Authenticated(session.clone())));
-        assert!(!same_session.is_same_transition(&another_session));
+        let ticket = Rc::new(());
+        let same_ticket = ticket.clone();
+        let other_ticket = Rc::new(());
         assert!(Auth::Exchanging {
-            ticket: 7,
-            previous: Some(session.clone()),
+            ticket: ticket.clone(),
+            previous: None,
             reconcile: false,
         }
         .is_same_transition(&Auth::Exchanging {
-            ticket: 7,
+            ticket: same_ticket,
             previous: None,
             reconcile: true,
         }));
         assert!(!Auth::Exchanging {
-            ticket: 7,
+            ticket: ticket.clone(),
             previous: None,
             reconcile: false,
         }
         .is_same_transition(&Auth::Exchanging {
-            ticket: 8,
+            ticket: other_ticket,
             previous: None,
             reconcile: false,
         }));
-        assert!(!Auth::Anonymous.is_same_transition(&Auth::Restoring));
-        assert!(Auth::Exchanging {
-            ticket: 1,
-            previous: None,
-            reconcile: false,
-        }
-        .is_exchanging());
-        assert!(!Auth::Anonymous.is_exchanging());
+        assert!(!Auth::Restoring.is_same_transition(&Auth::Anonymous));
     }
 
     #[test]

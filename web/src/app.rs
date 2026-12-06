@@ -182,7 +182,7 @@ mod tests {
     fn exchanging_preserves_the_previous_authenticated_screen() {
         let previous = session(Role::Participant);
         let auth = Auth::Exchanging {
-            ticket: 1,
+            ticket: std::rc::Rc::new(()),
             previous: Some(previous),
             reconcile: false,
         };
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn exchanging_without_a_previous_session_shows_loading() {
         let auth = Auth::Exchanging {
-            ticket: 1,
+            ticket: std::rc::Rc::new(()),
             previous: None,
             reconcile: false,
         };

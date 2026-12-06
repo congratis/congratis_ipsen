@@ -32,11 +32,12 @@ macro_rules! session_state {
 pub(crate) struct PresentationState {
     /// Единый источник истины для часов презентации.
     pub(crate) playback: Mutable<Playback>,
-    pub(crate) runtime: Rc<crate::presentation::PresentationRuntime>,
+    pub(crate) audio_listeners: Rc<crate::presentation::PresentationAudioListeners>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
     pub(crate) audio: Mutable<Option<HtmlAudioElement>>,
+    pub(crate) audio_play_request: Mutable<Option<crate::presentation::AudioPlayRequest>>,
     /// Узел диалога, принадлежащий текущему presentation view.
     pub(crate) fullscreen_element: Mutable<Option<HtmlElement>>,
     /// Фактическое состояние Fullscreen API, синхронизируемое событием fullscreenchange.
@@ -47,10 +48,6 @@ pub(crate) struct PresentationState {
     pub(crate) heading_focused: Mutable<bool>,
 }
 impl PresentationState {
-    pub(crate) fn bump_audio_revision(&self) {
-        self.runtime.bump_audio_revision();
-    }
-
     /// Орнамент подсвечивается только во время активной презентации.
     pub(crate) fn ornament_signal(
         &self,
@@ -70,11 +67,11 @@ impl PresentationState {
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.bump_audio_revision();
+        self.audio_play_request.set(None);
         if let Some(audio) = self.audio.get_cloned() {
             let _ = audio.pause();
         }
-        self.runtime.clear_audio_state_handlers();
+        self.audio_listeners.clear_audio_state_handlers();
         self.audio.set(None);
         self.fullscreen_element.set(None);
         self.is_fullscreen.set(false);
@@ -93,11 +90,12 @@ impl PresentationState {
                 cursor: Cursor::End,
                 clock: Clock::Idle,
             }),
-            runtime: Rc::new(crate::presentation::PresentationRuntime::default()),
+            audio_listeners: Rc::new(crate::presentation::PresentationAudioListeners::default()),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),
             audio: Mutable::new(None),
+            audio_play_request: Mutable::new(None),
             fullscreen_element: Mutable::new(None),
             is_fullscreen: Mutable::new(false),
             focus_heading_after_insert: Mutable::new(false),
@@ -141,7 +139,6 @@ session_state!(SubmissionState {
     name: String = String::new(),
     first_name: String = String::new(),
     avatar_data_url: Option<String> = None,
-    avatar_read_revision: u32 = 0,
     message: String = String::new(),
     submitting: bool = false,
     notice: String = String::new(),
@@ -241,11 +238,53 @@ impl AdminPresence {
     }
 }
 
+/// Lifecycle of the current non-interruptible phase mutation.
+#[derive(Clone)]
+pub(crate) enum PhaseOp {
+    Idle,
+    InFlight { campaign_id: String, ticket: Rc<()> },
+    TimedOut { campaign_id: String, ticket: Rc<()> },
+}
+
+impl PhaseOp {
+    fn belongs_to(&self, campaign_id: &str, ticket: &Rc<()>) -> bool {
+        match self {
+            Self::InFlight {
+                campaign_id: current,
+                ticket: current_ticket,
+            }
+            | Self::TimedOut {
+                campaign_id: current,
+                ticket: current_ticket,
+            } => current == campaign_id && Rc::ptr_eq(current_ticket, ticket),
+            Self::Idle => false,
+        }
+    }
+}
+
+/// Timeout task uses only the operation signal, not the AppState aggregate.
+pub(crate) fn mark_phase_timed_out(
+    operation: &Mutable<PhaseOp>,
+    campaign_id: &str,
+    ticket: &Rc<()>,
+) -> bool {
+    if !operation.get_cloned().belongs_to(campaign_id, ticket) {
+        return false;
+    }
+    operation.set(PhaseOp::TimedOut {
+        campaign_id: campaign_id.to_owned(),
+        ticket: ticket.clone(),
+    });
+    true
+}
+
 /// Данные кампаний и независимые формы админки.
 #[derive(Clone)]
 pub(crate) struct AdminState {
-    /// Кампания, для которой выполняется переход фазы (защита от повторных нажатий).
-    pub(crate) phase_busy: Mutable<Option<String>>,
+    /// Explicit lifecycle of the current phase mutation.
+    pub(crate) phase_op: Mutable<PhaseOp>,
+    /// The current operation owns only its cancellable client-side timeout.
+    pub(crate) phase_timeout_tasks: crate::util::TaskScope,
     pub(crate) campaigns: MutableVec<CampaignItemState>,
     pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_id: Mutable<Option<String>>,
@@ -255,7 +294,7 @@ pub(crate) struct AdminState {
     /// Страница «Ссылки»: постоянные ссылки и активность участников.
     pub(crate) campaign_links: Mutable<Remote<CampaignLinks>>,
     /// Explicit refresh input shared by selection-driven admin data loaders.
-    pub(crate) selection_refresh: Mutable<u64>,
+    pub(crate) selection_refresh: Mutable<()>,
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
     pub(crate) login: LoginForm,
@@ -264,6 +303,40 @@ pub(crate) struct AdminState {
     pub(crate) invite_urls: Mutable<Vec<InvitationLink>>,
 }
 impl AdminState {
+    pub(crate) fn phase_is_busy(&self) -> bool {
+        matches!(self.phase_op.get_cloned(), PhaseOp::InFlight { .. })
+    }
+
+    pub(crate) fn begin_phase(&self, campaign_id: &str) -> Option<Rc<()>> {
+        if self.phase_is_busy() {
+            return None;
+        }
+        self.phase_timeout_tasks.cancel_all();
+        let ticket = Rc::new(());
+        self.phase_op.set(PhaseOp::InFlight {
+            campaign_id: campaign_id.to_owned(),
+            ticket: ticket.clone(),
+        });
+        Some(ticket)
+    }
+
+    pub(crate) fn phase_is_current(&self, campaign_id: &str, ticket: &Rc<()>) -> bool {
+        self.phase_op.get_cloned().belongs_to(campaign_id, ticket)
+    }
+
+    pub(crate) fn cancel_phase_timeout(&self) {
+        self.phase_timeout_tasks.cancel_all();
+    }
+
+    pub(crate) fn finish_phase(&self, campaign_id: &str, ticket: &Rc<()>) -> bool {
+        if !self.phase_is_current(campaign_id, ticket) {
+            return false;
+        }
+        self.phase_timeout_tasks.cancel_all();
+        self.phase_op.set(PhaseOp::Idle);
+        true
+    }
+
     /// Возвращает стабильный дескриптор строки кампании из упорядоченного списка.
     ///
     /// Клонируется только handle `CampaignItemState`, а не данные кампании:
@@ -290,12 +363,12 @@ impl AdminState {
 
     /// Re-run selection-scoped loaders without changing the selected campaign.
     pub(crate) fn refresh_selection(&self) {
-        self.selection_refresh
-            .set(self.selection_refresh.get().wrapping_add(1));
+        self.selection_refresh.set(());
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.phase_busy.set(None);
+        self.phase_timeout_tasks.cancel_all();
+        self.phase_op.set(PhaseOp::Idle);
         self.campaigns.lock_mut().clear();
         self.campaigns_status.set(Remote::Loading);
         self.selected_id.set(None);
@@ -303,8 +376,7 @@ impl AdminState {
         self.campaign_participants_status.set(Remote::Loading);
         self.presence.reset_for_session();
         self.campaign_links.set(Remote::Loading);
-        self.selection_refresh
-            .set(self.selection_refresh.get().wrapping_add(1));
+        self.selection_refresh.set(());
         self.campaign_invite_count.set("5".into());
         self.participant_filter.set(ParticipantFilter::All);
         self.login.reset_for_session();
@@ -315,7 +387,8 @@ impl AdminState {
 
     pub(crate) fn new() -> Self {
         Self {
-            phase_busy: Mutable::new(None),
+            phase_op: Mutable::new(PhaseOp::Idle),
+            phase_timeout_tasks: crate::util::TaskScope::default(),
             campaigns: MutableVec::new(),
             campaigns_status: Mutable::new(Remote::Loading),
             selected_id: Mutable::new(None),
@@ -323,7 +396,7 @@ impl AdminState {
             campaign_participants_status: Mutable::new(Remote::Loading),
             presence: AdminPresence::new(),
             campaign_links: Mutable::new(Remote::Loading),
-            selection_refresh: Mutable::new(0),
+            selection_refresh: Mutable::new(()),
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),
             login: LoginForm::new(),
@@ -378,7 +451,7 @@ impl Session {
 pub(crate) enum Auth {
     Restoring,
     Exchanging {
-        ticket: u64,
+        ticket: Rc<()>,
         previous: Option<Rc<Session>>,
         reconcile: bool,
     },
@@ -403,7 +476,7 @@ impl Auth {
                 Self::Exchanging {
                     ticket: current, ..
                 },
-            ) => start == current,
+            ) => Rc::ptr_eq(start, current),
             _ => false,
         }
     }
@@ -425,8 +498,6 @@ impl Auth {
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) auth: Mutable<Auth>,
-    /// Monotonic ticket source for non-interruptible auth POST operations.
-    pub(crate) next_auth_ticket: Mutable<u64>,
     /// Requests owned by the current authenticated session; reset cancels idempotent work.
     pub(crate) session_tasks: crate::util::TaskScope,
     /// Long-lived application observers and non-idempotent auth POST waiters.
@@ -448,10 +519,6 @@ pub(crate) struct AppState {
     pub(crate) admin: AdminState,
     pub(crate) realtime: crate::realtime::RealtimeState,
     pub(crate) note: Mutable<String>,
-    /// Invalidates pending global-notice expiry callbacks.
-    pub(crate) note_revision: Mutable<u32>,
-    /// Keeps submission-notice expiry generations independent from session resets.
-    pub(crate) submission_notice_revision: Mutable<u32>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
     /// Fallback focus target owned by the currently mounted screen's main view.
     pub(crate) dialog_fallback_focus: Mutable<Option<web_sys::HtmlElement>>,
@@ -460,7 +527,6 @@ impl AppState {
     pub(crate) fn new() -> Self {
         Self {
             auth: Mutable::new(Auth::Restoring),
-            next_auth_ticket: Mutable::new(0),
             session_tasks: crate::util::TaskScope::default(),
             app_tasks: crate::util::TaskScope::default(),
             greetings: MutableVec::new(),
@@ -478,8 +544,6 @@ impl AppState {
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
             note: Mutable::new(String::new()),
-            note_revision: Mutable::new(0),
-            submission_notice_revision: Mutable::new(0),
             dialog_return_focus: Mutable::new(None),
             dialog_fallback_focus: Mutable::new(None),
         }
@@ -625,6 +689,32 @@ mod tests {
         greetings.insert(0, greeting(3));
 
         assert_eq!(current_ornament(true, cursor, &greetings), Some(8));
+    }
+
+    #[test]
+    fn phase_operation_timeout_unlocks_and_stale_tickets_cannot_finish_new_work() {
+        let admin = super::AdminState::new();
+        let first = admin.begin_phase("campaign-1").unwrap();
+
+        assert!(admin.phase_is_busy());
+        assert!(admin.begin_phase("campaign-2").is_none());
+        assert!(super::mark_phase_timed_out(
+            &admin.phase_op,
+            "campaign-1",
+            &first
+        ));
+        assert!(!admin.phase_is_busy());
+
+        let second = admin.begin_phase("campaign-1").unwrap();
+        assert!(!super::mark_phase_timed_out(
+            &admin.phase_op,
+            "campaign-1",
+            &first
+        ));
+        assert!(!admin.finish_phase("campaign-1", &first));
+        assert!(admin.phase_is_current("campaign-1", &second));
+        assert!(admin.finish_phase("campaign-1", &second));
+        assert!(!admin.phase_is_busy());
     }
 
     #[test]

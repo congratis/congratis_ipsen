@@ -10,7 +10,7 @@ use crate::models::{CampaignItemState, CampaignLinks, InvitationLink, Invitation
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
 use crate::styles;
-use crate::util::{run, set_note};
+use crate::util::{run, set_note, TaskScope};
 use gloo_timers::future::TimeoutFuture;
 
 /// Период фонового обновления страницы («онлайн»).
@@ -26,6 +26,7 @@ struct Ctx {
     menu: Mutable<Option<i16>>,
     /// Слот, для которого показана подсказка «Ссылка скопирована».
     copied: Mutable<Option<i16>>,
+    copy_tasks: TaskScope,
 }
 
 pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom {
@@ -36,6 +37,7 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom 
         campaign_id: campaign_id.clone(),
         menu: Mutable::new(None),
         copied: Mutable::new(None),
+        copy_tasks: TaskScope::default(),
     };
 
     html!("section", {
@@ -48,7 +50,7 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom 
             let selected_id = state.admin.selected_id.signal_cloned(),
             let refresh = state.admin.selection_refresh.signal() =>
                 ((*selected_id).clone(), *refresh)
-        }.map_future(clone!(state => move |(selected_id, _refresh): (Option<String>, u64)| {
+        }.map_future(clone!(state => move |(selected_id, _refresh): (Option<String>, ())| {
             let state = state.clone();
             async move {
                 if let Some(campaign_id) = selected_id {
@@ -305,14 +307,16 @@ fn actions(ctx: &Ctx, item: &InvitationLinkItem, label: &str) -> Dom {
             ], 20))
             .event(clone!(ctx => move |_: events::Click| {
                 let Some(url) = url.clone() else { return };
-                let ctx = ctx.clone();
-                spawn_local(async move {
+                let tasks = ctx.copy_tasks.clone();
+                let copied = ctx.copied.clone();
+                let note = ctx.state.note.clone();
+                tasks.spawn(async move {
                     if copy_text(&url).await {
-                        ctx.copied.set(Some(number));
+                        copied.set(Some(number));
                         TimeoutFuture::new(TIP_MS).await;
-                        if ctx.copied.get() == Some(number) { ctx.copied.set(None); }
+                        if copied.get() == Some(number) { copied.set(None); }
                     } else {
-                        set_note(&ctx.state, "Автоматическое копирование недоступно: скачайте ссылки в CSV.");
+                        note.set("Автоматическое копирование недоступно: скачайте ссылки в CSV.".to_owned());
                     }
                 });
             }))

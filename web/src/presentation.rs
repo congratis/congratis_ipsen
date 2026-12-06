@@ -7,34 +7,42 @@ use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::util::set_note;
 use gloo_timers::future::TimeoutFuture;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
+use std::future::Future;
 use wasm_bindgen::JsValue;
 
-/// Слушатели состояния аудио хранятся вместе с runtime и снимаются при выходе.
-struct AudioStateHandlers {
+/// A play promise created synchronously by a user gesture and consumed by the dialog task.
+#[derive(Clone)]
+pub(crate) struct AudioPlayRequest {
+    pub(crate) audio: HtmlAudioElement,
+    pub(crate) promise: js_sys::Promise,
+}
+
+/// Owns only the audio element's DOM listeners; dropping it detaches them.
+struct AudioEventListeners {
     audio: HtmlAudioElement,
     on_play: Closure<dyn FnMut(web_sys::Event)>,
     on_pause: Closure<dyn FnMut(web_sys::Event)>,
 }
 
-/// Императивное состояние таймера и защиты от устаревших async-результатов.
-#[derive(Default)]
-pub(crate) struct PresentationRuntime {
-    audio_revision: Cell<u64>,
-    timer_task_started: Cell<bool>,
-    audio_handlers: RefCell<Option<AudioStateHandlers>>,
+impl Drop for AudioEventListeners {
+    fn drop(&mut self) {
+        let _ = self
+            .audio
+            .remove_event_listener_with_callback("play", self.on_play.as_ref().unchecked_ref());
+        let _ = self
+            .audio
+            .remove_event_listener_with_callback("pause", self.on_pause.as_ref().unchecked_ref());
+    }
 }
 
-impl PresentationRuntime {
-    pub(crate) fn bump_audio_revision(&self) {
-        self.audio_revision
-            .set(self.audio_revision.get().wrapping_add(1));
-    }
+/// RAII owner for audio DOM listeners, not playback or timer state.
+#[derive(Default)]
+pub(crate) struct PresentationAudioListeners {
+    listeners: RefCell<Option<AudioEventListeners>>,
+}
 
-    pub(crate) fn audio_revision(&self) -> u64 {
-        self.audio_revision.get()
-    }
-
+impl PresentationAudioListeners {
     pub(crate) fn bind_audio_state_handlers(
         &self,
         audio: &HtmlAudioElement,
@@ -55,7 +63,7 @@ impl PresentationRuntime {
         let _ = audio.add_event_listener_with_callback("play", on_play.as_ref().unchecked_ref());
         let _ = audio.add_event_listener_with_callback("pause", on_pause.as_ref().unchecked_ref());
 
-        *self.audio_handlers.borrow_mut() = Some(AudioStateHandlers {
+        *self.listeners.borrow_mut() = Some(AudioEventListeners {
             audio: audio.clone(),
             on_play,
             on_pause,
@@ -63,24 +71,7 @@ impl PresentationRuntime {
     }
 
     pub(crate) fn clear_audio_state_handlers(&self) {
-        if let Some(handlers) = self.audio_handlers.borrow_mut().take() {
-            let _ = handlers.audio.remove_event_listener_with_callback(
-                "play",
-                handlers.on_play.as_ref().unchecked_ref(),
-            );
-            let _ = handlers.audio.remove_event_listener_with_callback(
-                "pause",
-                handlers.on_pause.as_ref().unchecked_ref(),
-            );
-        }
-    }
-
-    pub(crate) fn timer_task_started(&self) -> bool {
-        self.timer_task_started.get()
-    }
-
-    pub(crate) fn mark_timer_task_started(&self) {
-        self.timer_task_started.set(true);
+        self.listeners.borrow_mut().take();
     }
 }
 
@@ -336,50 +327,46 @@ pub(crate) fn timer_target(active: bool, clock: Clock, cursor: Cursor) -> Option
     }
 }
 
-/// Таймер привязан к ornament_number, а не к позиции в изменяемом списке.
-pub(crate) fn start_presentation_timer(state: &AppState) {
-    if state.presentation.runtime.timer_task_started() {
-        return;
-    }
-    state.presentation.runtime.mark_timer_task_started();
+/// Таймер привязан к ornament_number и к жизни presentation dialog.
+/// Пересоздание слайда отменяет старое ожидание через map_future; закрытие диалога
+/// уничтожает весь конвейер вместе с DOM-узлом.
+pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 'static {
     let current = state.clone();
-    state.app_tasks.clone().spawn(
-        map_ref! {
-            let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
-            let playback = state.presentation.playback.signal(),
-            let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
-                timer_target(*active, playback.clock, resolve_numbers(greetings, playback.cursor))
+    map_ref! {
+        let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
+        let playback = state.presentation.playback.signal(),
+        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
+            timer_target(*active, playback.clock, resolve_numbers(greetings, playback.cursor))
+    }
+    .dedupe()
+    .map_future(|target| async move {
+        match target {
+            Some((cursor, deadline)) => {
+                let remaining_ms = (deadline - now()).ceil().max(1.0) as u32;
+                TimeoutFuture::new(remaining_ms).await;
+                cursor
+            }
+            None => std::future::pending::<Cursor>().await,
         }
-        .dedupe()
-        .map_future(|target| async move {
-            match target {
-                Some((cursor, deadline)) => {
-                    let remaining_ms = (deadline - now()).ceil().max(1.0) as u32;
-                    TimeoutFuture::new(remaining_ms).await;
-                    cursor
+    })
+    .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
+        if let Some(fired_cursor) = fired_cursor {
+            let current_cursor = current.presentation.playback.get().cursor;
+            let following = {
+                let greetings = current.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+                let resolved = resolve_numbers(&greetings, current_cursor);
+                if resolved == fired_cursor {
+                    next_number(&greetings, resolved)
+                } else {
+                    current_cursor
                 }
-                None => std::future::pending::<Cursor>().await,
+            };
+            if following != current_cursor {
+                set_presentation_cursor(&current, following);
             }
-        })
-        .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
-            if let Some(fired_cursor) = fired_cursor {
-                let current_cursor = current.presentation.playback.get().cursor;
-                let following = {
-                    let greetings = current.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
-                    let resolved = resolve_numbers(&greetings, current_cursor);
-                    if resolved == fired_cursor {
-                        next_number(&greetings, resolved)
-                    } else {
-                        current_cursor
-                    }
-                };
-                if following != current_cursor {
-                    set_presentation_cursor(&current, following);
-                }
-            }
-            async {}
-        })),
-    );
+        }
+        async {}
+    }))
 }
 
 /// Устанавливает стабильную идентичность и обновляет часы одним переходом.
@@ -449,34 +436,16 @@ fn audio_play_error_name(error: &JsValue) -> Option<String> {
         .and_then(|value| value.as_string())
 }
 
-fn audio_request_is_current(
-    current_revision: u64,
-    request_revision: u64,
-    same_audio_element: bool,
-) -> bool {
-    current_revision == request_revision && same_audio_element
-}
-
-fn is_current_audio_request(state: &AppState, audio: &HtmlAudioElement, revision: u64) -> bool {
-    let same_audio_element = state
+fn is_current_audio_element(state: &AppState, audio: &HtmlAudioElement) -> bool {
+    state
         .presentation
         .audio
         .get_cloned()
-        .is_some_and(|current| current.is_same_node(Some(audio.as_ref())));
-    audio_request_is_current(
-        state.presentation.runtime.audio_revision(),
-        revision,
-        same_audio_element,
-    )
+        .is_some_and(|current| current.is_same_node(Some(audio.as_ref())))
 }
 
-fn handle_audio_play_error(
-    state: &AppState,
-    audio: &HtmlAudioElement,
-    revision: u64,
-    error: &JsValue,
-) {
-    if !is_current_audio_request(state, audio, revision) {
+fn handle_audio_play_error(state: &AppState, audio: &HtmlAudioElement, error: &JsValue) {
+    if !is_current_audio_element(state, audio) {
         return;
     }
 
@@ -485,11 +454,13 @@ fn handle_audio_play_error(
             // AbortError commonly means a newer pause interrupted this request.
             // Keep the element and reflect its actual media state.
             state.presentation.music_playing.set(!audio.paused());
+            state.presentation.audio_play_request.set(None);
         }
         AudioPlayError::NotAllowed => {
             // Keep the element so a deliberate user tap can retry play() on it.
             let _ = audio.pause();
             state.presentation.music_playing.set(false);
+            state.presentation.audio_play_request.set(None);
             let playback = state.presentation.playback.get();
             if !is_paused(playback.clock) {
                 state.presentation.playback.set(Playback {
@@ -504,8 +475,12 @@ fn handle_audio_play_error(
         }
         AudioPlayError::Other => {
             let _ = audio.pause();
-            state.presentation.runtime.clear_audio_state_handlers();
+            state
+                .presentation
+                .audio_listeners
+                .clear_audio_state_handlers();
             state.presentation.audio.set(None);
+            state.presentation.audio_play_request.set(None);
             state.presentation.music_playing.set(false);
             set_note(state, MUSIC_UNAVAILABLE_NOTE);
         }
@@ -513,9 +488,9 @@ fn handle_audio_play_error(
 }
 
 pub(crate) fn play_presentation_audio(state: AppState) {
-    // Each attempt invalidates every older promise, including retries on the same element.
-    state.presentation.runtime.bump_audio_revision();
-    let revision = state.presentation.runtime.audio_revision();
+    // Replacing the signal value cancels the previous promise waiter, including
+    // retries on the same media element. play() itself remains synchronous.
+    state.presentation.audio_play_request.set(None);
     let audio = if let Some(audio) = state.presentation.audio.get_cloned() {
         audio
     } else {
@@ -530,33 +505,50 @@ pub(crate) fn play_presentation_audio(state: AppState) {
         state.presentation.audio.set(Some(audio.clone()));
         state
             .presentation
-            .runtime
+            .audio_listeners
             .bind_audio_state_handlers(&audio, state.presentation.music_playing.clone());
         audio
     };
 
     match audio.play() {
         Ok(promise) => {
-            let current = state.clone();
-            let requested_audio = audio.clone();
-            spawn_local(async move {
-                match JsFuture::from(promise).await {
-                    Ok(_) => {
-                        if is_current_audio_request(&current, &requested_audio, revision) {
-                            current
-                                .presentation
-                                .music_playing
-                                .set(!requested_audio.paused());
+            state
+                .presentation
+                .audio_play_request
+                .set(Some(AudioPlayRequest { audio, promise }));
+        }
+        Err(error) => handle_audio_play_error(&state, &audio, &error),
+    }
+}
+
+/// Resolves only the latest play promise. The presentation dialog owns this
+/// waiter, so closing the dialog cancels it and drops its pending continuation.
+pub(crate) fn audio_playback_results(state: AppState) -> impl Future<Output = ()> + 'static {
+    state
+        .presentation
+        .audio_play_request
+        .signal_cloned()
+        .map_future(|request| async move {
+            let Some(request) = request else {
+                return std::future::pending::<(HtmlAudioElement, Result<JsValue, JsValue>)>()
+                    .await;
+            };
+            let result = JsFuture::from(request.promise).await;
+            (request.audio, result)
+        })
+        .for_each(
+            clone!(state => move |result: Option<(HtmlAudioElement, Result<JsValue, JsValue>)>| {
+                if let Some((audio, result)) = result {
+                    if is_current_audio_element(&state, &audio) {
+                        match result {
+                            Ok(_) => state.presentation.music_playing.set(!audio.paused()),
+                            Err(error) => handle_audio_play_error(&state, &audio, &error),
                         }
                     }
-                    Err(error) => {
-                        handle_audio_play_error(&current, &requested_audio, revision, &error);
-                    }
                 }
-            });
-        }
-        Err(error) => handle_audio_play_error(&state, &audio, revision, &error),
-    }
+                async {}
+            }),
+        )
 }
 
 /// Панель музыки управляет тем же таймером: пауза и продолжение всегда согласованы.
@@ -564,7 +556,7 @@ pub(crate) fn toggle_presentation_media(state: AppState) {
     let playback = state.presentation.playback.get();
     if state.presentation.music_playing.get() {
         if is_paused(playback.clock) {
-            state.presentation.bump_audio_revision();
+            state.presentation.audio_play_request.set(None);
             if let Some(audio) = state.presentation.audio.get_cloned() {
                 let _ = audio.pause();
             }
@@ -582,8 +574,7 @@ pub(crate) fn toggle_presentation_media(state: AppState) {
 }
 
 pub(crate) fn start_presentation(state: AppState) {
-    state.presentation.bump_audio_revision();
-    start_presentation_timer(&state);
+    state.presentation.audio_play_request.set(None);
     state.active_dialog.set(Some(ActiveDialog::Presentation));
     state.leaderboard.set(Vec::new());
     let first_cursor = {
@@ -618,7 +609,6 @@ pub(crate) fn start_presentation(state: AppState) {
 }
 
 pub(crate) fn toggle_presentation_pause(state: AppState) {
-    state.presentation.bump_audio_revision();
     let playback = state.presentation.playback.get();
     let paused = !is_paused(playback.clock);
     let next_clock = if paused {
@@ -631,6 +621,7 @@ pub(crate) fn toggle_presentation_pause(state: AppState) {
         ..playback
     });
     if paused {
+        state.presentation.audio_play_request.set(None);
         if let Some(audio) = state.presentation.audio.get_cloned() {
             let _ = audio.pause();
         }
@@ -657,11 +648,14 @@ pub(crate) fn set_music_volume(state: &AppState, volume: f64) {
 }
 
 pub(crate) fn exit_presentation(state: AppState) {
-    state.presentation.bump_audio_revision();
+    state.presentation.audio_play_request.set(None);
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
-    state.presentation.runtime.clear_audio_state_handlers();
+    state
+        .presentation
+        .audio_listeners
+        .clear_audio_state_handlers();
     state.presentation.audio.set(None);
     if crate::browser::document()
         .and_then(|document| document.fullscreen_element())
@@ -693,14 +687,7 @@ pub(crate) fn exit_presentation(state: AppState) {
 
 #[cfg(test)]
 mod audio_play_error_tests {
-    use super::{audio_request_is_current, classify_audio_play_error, AudioPlayError};
-
-    #[test]
-    fn async_results_require_the_current_revision_and_audio_element() {
-        assert!(audio_request_is_current(7, 7, true));
-        assert!(!audio_request_is_current(8, 7, true));
-        assert!(!audio_request_is_current(7, 7, false));
-    }
+    use super::{classify_audio_play_error, AudioPlayError};
 
     #[test]
     fn distinguishes_abort_and_autoplay_denial_from_other_failures() {

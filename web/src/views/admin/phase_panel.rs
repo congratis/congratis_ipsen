@@ -4,22 +4,16 @@
 //! Состояние запроса и итоговое сообщение живут в `AdminState`: панель пересобирается
 //! при каждом обновлении выбранной кампании, а локальные `Mutable` при этом терялись бы.
 
-use crate::api::admin::{self as admin_api, AdvanceError};
-use crate::data::{load_campaign_participants, load_campaigns};
+use crate::api::admin::AdvanceError;
 use crate::dialog::{
     admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger,
 };
 use crate::models::{CampaignItemState, PhaseNotice, PhaseNoticeKind};
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{AppState, PhaseOp};
 use crate::styles;
 use crate::views::components::{modal, ModalCfg};
 use congratis_api_types::campaigns::CampaignPhase;
-use gloo_timers::future::TimeoutFuture;
-use std::cell::Cell;
-
-/// Если сервер не ответил за это время, кнопка разблокируется и показывается ошибка.
-const REQUEST_TIMEOUT_MS: u32 = 20_000;
 
 const STEPS: [(CampaignPhase, &str, &str); 3] = [
     (
@@ -107,18 +101,14 @@ fn set_notice(state: &AppState, campaign_id: &str, kind: PhaseNoticeKind, text: 
     }
 }
 
-/// Выполняет переход. Повторные нажатия во время запроса игнорируются;
-/// `phase_busy` сбрасывается в любом исходе, в том числе по таймауту.
+/// Starts a data-layer command; this view only presents its outcome.
 fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<String>) {
-    if state.admin.phase_busy.lock_ref().is_some() || campaign.phase.get().next().is_none() {
+    if state.admin.phase_is_busy() || campaign.phase.get().next().is_none() {
         return;
     }
     let id = campaign.id.clone();
     let expected = campaign.phase.get();
     let Some(session) = state.authenticated_session() else {
-        // Do not leave the action permanently busy when the session was ended
-        // by a concurrent request. logout() performs the local transition to Anonymous.
-        state.admin.phase_busy.set(None);
         if state
             .current_session()
             .is_some_and(|current| current.ended.get().is_some())
@@ -134,100 +124,42 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
         }
         return;
     };
-    state.admin.phase_busy.set(Some(id.clone()));
+    let Some(ticket) = state.admin.begin_phase(&id) else {
+        return;
+    };
     campaign.phase_notice.set(None);
     let csrf = state.csrf();
-    let timeout_session = session.clone();
-    let request_session = session.clone();
-    let timed_out = Rc::new(Cell::new(false));
-    let finished = Rc::new(Cell::new(false));
 
-    // Таймаут — клиентская операция текущей сессии, её можно отменить при logout.
-    state.session_tasks.clone().spawn(
-        clone!(state, id, timed_out, finished, timeout_session => async move {
-            TimeoutFuture::new(REQUEST_TIMEOUT_MS).await;
-            if !state
-                .current_session()
-                .is_some_and(|current| Rc::ptr_eq(&current, &timeout_session))
-            {
-                return;
+    crate::data::advance_campaign_phase(
+        state.clone(),
+        campaign.clone(),
+        session,
+        ticket,
+        expected,
+        csrf,
+        move |state, campaign_id, result| {
+            if let Some(dialog_id) = dialog_id {
+                close_admin_dialog(state, &dialog_id);
             }
-            let still_busy = state.admin.phase_busy.get_cloned().as_deref() == Some(id.as_str());
-            if !finished.get() && still_busy {
-                timed_out.set(true);
-                state.admin.phase_busy.set(None);
-                set_notice(
-                    &state,
-                    &id,
-                    PhaseNoticeKind::Error,
-                    "Сервер не отвечает. Обновите данные кампании и повторите попытку.".to_owned(),
-                );
+            match result {
+                Ok(done) => {
+                    set_notice(
+                        state,
+                        campaign_id,
+                        PhaseNoticeKind::Success,
+                        success_text(done.phase).to_owned(),
+                    );
+                    true
+                }
+                Err(error) => {
+                    let (kind, text) = failure_notice(error);
+                    set_notice(state, campaign_id, kind, text);
+                    should_refresh(error)
+                }
             }
-        }),
+        },
     );
-
-    // Не привязываем уже отправленный mutation request к session scope:
-    // отмена клиентского ожидания не может отменить серверную транзакцию.
-    let state = state.clone();
-    spawn_local(async move {
-        let result = admin_api::advance_phase(&id, expected, &csrf).await;
-        finished.set(true);
-        // Auth errors end only the exact Session that initiated this mutation.
-        if let Err(AdvanceError::Other(error)) = &result {
-            crate::util::mark_session_end_for_session(&state, Some(&request_session), error);
-        }
-        // Сервер мог завершить запрос уже после logout. Не даём старому ответу
-        // менять состояние новой сессии; следующая загрузка получит серверный snapshot.
-        if !state.is_authenticated_session(&request_session) {
-            if state
-                .current_session()
-                .is_some_and(|current| Rc::ptr_eq(&current, &request_session))
-            {
-                state.admin.phase_busy.set(None);
-            }
-            return;
-        }
-        if let Some(dialog_id) = &dialog_id {
-            close_admin_dialog(&state, dialog_id);
-        }
-        let refresh = match &result {
-            Ok(done) => {
-                set_notice(
-                    &state,
-                    &id,
-                    PhaseNoticeKind::Success,
-                    success_text(done.phase).to_owned(),
-                );
-                true
-            }
-            Err(error) => {
-                let (kind, text) = failure_notice(error);
-                set_notice(&state, &id, kind, text);
-                should_refresh(error)
-            }
-        };
-        if refresh {
-            // Follow-up reads are idempotent and cancellable with their Session.
-            // Keep the action disabled until both snapshots have been refreshed.
-            let refresh_state = state.clone();
-            let refresh_session = request_session.clone();
-            let refresh_id = id.clone();
-            state.session_tasks.clone().spawn(async move {
-                load_campaigns(refresh_state.clone()).await;
-                if !refresh_state.is_authenticated_session(&refresh_session) {
-                    return;
-                }
-                load_campaign_participants(refresh_state.clone(), &refresh_id).await;
-                if !timed_out.get() && refresh_state.is_authenticated_session(&refresh_session) {
-                    refresh_state.admin.phase_busy.set(None);
-                }
-            });
-        } else if !timed_out.get() {
-            state.admin.phase_busy.set(None);
-        }
-    });
 }
-
 pub(crate) fn phase_panel(state: &AppState, campaign: &CampaignItemState) -> Dom {
     let campaign = campaign.clone();
     html!("section", {
@@ -298,7 +230,10 @@ fn notice_dom(campaign: &CampaignItemState, notice: PhaseNotice) -> Dom {
 }
 
 fn busy_signal(state: &AppState) -> impl futures_signals::signal::Signal<Item = bool> {
-    state.admin.phase_busy.signal_ref(|busy| busy.is_some())
+    state
+        .admin
+        .phase_op
+        .signal_ref(|operation| matches!(operation, PhaseOp::InFlight { .. }))
 }
 
 fn writing_body(state: &AppState, campaign: &CampaignItemState) -> Dom {
@@ -422,7 +357,7 @@ fn voting_body(state: &AppState, campaign: &CampaignItemState) -> Dom {
                 .prop_signal("disabled", busy_signal(&state))
                 .text("Перейти к презентации")
                 .event(clone!(state, dialog_id => move |event: events::Click| {
-                    if state.admin.phase_busy.lock_ref().is_some() { return; }
+                    if state.admin.phase_is_busy() { return; }
                     remember_dialog_trigger(&state, &event);
                     open_admin_dialog(&state, dialog_id.clone());
                 }))
@@ -441,7 +376,7 @@ fn confirm_dialog(
 ) -> Dom {
     let dialog_owned = dialog_id.to_owned();
     let cancel = clone!(state, dialog_owned => move || {
-        if state.admin.phase_busy.lock_ref().is_none() {
+        if !state.admin.phase_is_busy() {
             close_admin_dialog(&state, &dialog_owned);
         }
     });

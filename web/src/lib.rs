@@ -40,6 +40,7 @@ pub fn main() {
     watch_routes(state.clone());
     start_auth_driver(state.clone());
     watch_presence_events(state.clone());
+    crate::util::watch_timed_notices(&state);
 
     let app = render(state.clone());
     if let Some(root) = crate::browser::element_by_id::<web_sys::Element>("app") {
