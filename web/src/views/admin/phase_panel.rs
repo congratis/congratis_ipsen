@@ -150,11 +150,7 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
             .session()
             .is_some_and(|current| Rc::ptr_eq(&current, &timeout_session));
         if session_is_current
-            && crate::state::mark_phase_timed_out(
-                &timeout_operation,
-                &timeout_id,
-                &timeout_ticket,
-            )
+            && crate::state::mark_phase_timed_out(&timeout_operation, &timeout_id, &timeout_ticket)
         {
             timeout_notice.set(Some(PhaseNotice {
                 kind: PhaseNoticeKind::Error,
@@ -216,13 +212,17 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
             refresh_state.session_tasks.clone().spawn(async move {
                 load_campaigns(refresh_state.clone()).await;
                 if !refresh_state.is_authenticated_session(&refresh_session)
-                    || !refresh_state.admin.phase_is_current(&refresh_id, &refresh_ticket)
+                    || !refresh_state
+                        .admin
+                        .phase_is_current(&refresh_id, &refresh_ticket)
                 {
                     return;
                 }
                 load_campaign_participants(refresh_state.clone(), &refresh_id).await;
                 if refresh_state.is_authenticated_session(&refresh_session) {
-                    refresh_state.admin.finish_phase(&refresh_id, &refresh_ticket);
+                    refresh_state
+                        .admin
+                        .finish_phase(&refresh_id, &refresh_ticket);
                 }
             });
         } else {
@@ -300,7 +300,10 @@ fn notice_dom(campaign: &CampaignItemState, notice: PhaseNotice) -> Dom {
 }
 
 fn busy_signal(state: &AppState) -> impl futures_signals::signal::Signal<Item = bool> {
-    state.admin.phase_op.signal_ref(|operation| matches!(operation, PhaseOp::InFlight { .. }))
+    state
+        .admin
+        .phase_op
+        .signal_ref(|operation| matches!(operation, PhaseOp::InFlight { .. }))
 }
 
 fn writing_body(state: &AppState, campaign: &CampaignItemState) -> Dom {

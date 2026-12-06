@@ -251,10 +251,14 @@ pub(crate) enum PhaseOp {
 impl PhaseOp {
     fn belongs_to(&self, campaign_id: &str, ticket: &Rc<()>) -> bool {
         match self {
-            Self::InFlight { campaign_id: current, ticket: current_ticket }
-            | Self::TimedOut { campaign_id: current, ticket: current_ticket } => {
-                current == campaign_id && Rc::ptr_eq(current_ticket, ticket)
+            Self::InFlight {
+                campaign_id: current,
+                ticket: current_ticket,
             }
+            | Self::TimedOut {
+                campaign_id: current,
+                ticket: current_ticket,
+            } => current == campaign_id && Rc::ptr_eq(current_ticket, ticket),
             Self::Idle => false,
         }
     }
@@ -319,9 +323,7 @@ impl AdminState {
     }
 
     pub(crate) fn phase_is_current(&self, campaign_id: &str, ticket: &Rc<()>) -> bool {
-        self.phase_op
-            .get_cloned()
-            .belongs_to(campaign_id, ticket)
+        self.phase_op.get_cloned().belongs_to(campaign_id, ticket)
     }
 
     pub(crate) fn cancel_phase_timeout(&self) {
