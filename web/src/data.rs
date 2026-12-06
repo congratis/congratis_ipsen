@@ -326,51 +326,6 @@ pub(crate) async fn load_greetings(state: AppState) {
 pub(crate) const STALE_DATA_NOTE: &str =
     "Показаны последние загруженные данные; они могут быть устаревшими";
 
-/// Результат сверки свежего списка кампаний с локальным снимком.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Reconciled {
-    pub(crate) items: Vec<CampaignAdminItem>,
-    pub(crate) selected: Option<CampaignAdminItem>,
-    pub(crate) changed: bool,
-}
-
-/// Сверяет серверный снимок с локальным состоянием без обращения к браузеру.
-pub(crate) fn reconcile_campaigns(
-    previous: &[CampaignAdminItem],
-    fetched: Vec<CampaignAdminItem>,
-    selected: Option<&CampaignAdminItem>,
-) -> Reconciled {
-    // Realtime online counts live in AdminPresence, not in this server snapshot.
-    let items = fetched;
-    let selected = selected.map(|current| {
-        items
-            .iter()
-            .find(|item| item.id == current.id)
-            .cloned()
-            .map(|item| CampaignAdminItem {
-                // The selected campaign is a server snapshot too; its live counter
-                // is rendered from AdminPresence and must not trigger a selection update.
-                online_count: current.online_count,
-                ..item
-            })
-            .unwrap_or_else(|| current.clone())
-    });
-    let changed = previous.len() != items.len()
-        || previous.iter().zip(&items).any(|(old, new)| {
-            old.id != new.id
-                || old.phase != new.phase
-                || old.name != new.name
-                || old.created_at != new.created_at
-                || old.participant_count != new.participant_count
-                || old.submitted_count != new.submitted_count
-        });
-    Reconciled {
-        items,
-        selected,
-        changed,
-    }
-}
-
 pub(crate) async fn load_campaigns(state: AppState) {
     let first_load = state.admin.campaigns_status.lock_ref().data().is_none();
     if first_load {
@@ -391,43 +346,23 @@ pub(crate) async fn load_campaigns(state: AppState) {
             return;
         }
     };
-
-    // Seed each campaign's keyed counter only once. Realtime owns subsequent updates.
     let missing_presence = {
         let presence = state.admin.presence.campaign_online.lock_ref();
         fetched
             .iter()
-            .filter(|campaign| !presence.contains_key(&campaign.id))
-            .map(|campaign| (campaign.id.clone(), campaign.online_count))
+            .filter(|item| !presence.contains_key(&item.id))
+            .map(|item| (item.id.clone(), item.online_count))
             .collect::<Vec<_>>()
     };
     if !missing_presence.is_empty() {
         let mut presence = state.admin.presence.campaign_online.lock_mut();
-        for (campaign_id, online_count) in missing_presence {
-            presence.insert_cloned(campaign_id, online_count);
+        for (id, count) in missing_presence {
+            presence.insert_cloned(id, count);
         }
     }
-
-    let previous = state
-        .admin
-        .campaigns
-        .lock_ref()
-        .iter()
-        .map(CampaignItemState::to_api)
-        .collect::<Vec<_>>();
-    let selected = state.admin.selected_campaign.lock_ref().clone();
-    let reconciled = reconcile_campaigns(&previous, fetched, selected.as_ref());
-
-    state
-        .admin
-        .selected_campaign
-        .set_neq(reconciled.selected.clone());
-
-    // Keyed reconciliation emits insert/move/remove diffs and updates stable row models
-    // in place, preserving each row's Mutable handles and its DOM subtree.
     sync_keyed(
         &mut state.admin.campaigns.lock_mut(),
-        &reconciled.items,
+        &fetched,
         |row, item| row.id == item.id,
         CampaignItemState::update_from,
         CampaignItemState::new,
@@ -437,56 +372,59 @@ pub(crate) async fn load_campaigns(state: AppState) {
         stale_error: None,
     });
 
-    // Автовыбор первой кампании выполняется только при самой первой загрузке.
-    if first_load && selected.is_none() {
-        if let Some(first) = reconciled.items.first() {
-            state.admin.selected_campaign.set_neq(Some(first.clone()));
-            load_campaign_participants(state.clone(), &first.id).await;
+    let selected_id = state.admin.selected_id.get_cloned();
+    let selected_exists = selected_id
+        .as_deref()
+        .is_some_and(|id| state.admin.campaign_by_id(id).is_some());
+    if selected_id.is_some() && !selected_exists {
+        state.admin.selected_id.set(None);
+        state.admin.campaign_participants.lock_mut().clear();
+        state
+            .admin
+            .campaign_participants_status
+            .set(Remote::Loading);
+        state.admin.campaign_links.set(Remote::Loading);
+    }
+    if first_load && state.admin.selected_id.get_cloned().is_none() {
+        let first_id = state
+            .admin
+            .campaigns
+            .lock_ref()
+            .first()
+            .map(|row| row.id.clone());
+        if let Some(id) = first_id {
+            state.admin.selected_id.set(Some(id));
         }
     }
 }
 
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    // A request may only start for the campaign that is still selected.
-    if !state
+    let revision = state
         .admin
-        .selected_campaign
-        .lock_ref()
-        .as_ref()
-        .is_some_and(|campaign| campaign.id == campaign_id)
+        .campaign_participants_revision
+        .get()
+        .wrapping_add(1);
+    state.admin.campaign_participants_revision.set(revision);
+    load_campaign_participants_at_revision(state, campaign_id, revision).await;
+}
+
+/// Loads one campaign's participants. The request is owned by both the selected ID
+/// and a monotonic revision, so A → B → A cannot admit an obsolete response from A.
+pub(crate) async fn load_campaign_participants_at_revision(
+    state: AppState,
+    campaign_id: &str,
+    revision: u64,
+) {
+    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id)
+        || state.admin.campaign_participants_revision.get() != revision
     {
         return;
     }
-
-    // The marker scopes both keyed reconciliation and live-field carry-over.
-    // Never let equal ornament numbers make rows from different campaigns match.
-    if *state.admin.campaign_participants_for.lock_ref() != campaign_id {
-        state.admin.campaign_participants.lock_mut().clear();
-        state
-            .admin
-            .campaign_participants_for
-            .set(campaign_id.to_owned());
-        state
-            .admin
-            .campaign_participants_status
-            .set(Remote::Loading);
-    }
-
     let selected_phase = state
         .admin
-        .selected_campaign
-        .lock_ref()
-        .as_ref()
-        .filter(|campaign| campaign.id == campaign_id)
-        .map(|campaign| campaign.phase);
-    let listed_phase = state
-        .admin
-        .campaigns
-        .lock_ref()
-        .iter()
-        .find(|campaign| campaign.id == campaign_id)
-        .map(|campaign| campaign.phase.get());
-    if selected_phase.or(listed_phase) == Some(CampaignPhase::Voting) {
+        .campaign_by_id(campaign_id)
+        .map(|row| row.phase.get());
+    if selected_phase == Some(CampaignPhase::Voting) {
         state.admin.campaign_participants.lock_mut().clear();
         state.admin.campaign_participants_status.set(Remote::Ready {
             data: (),
@@ -494,7 +432,6 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
         });
         return;
     }
-
     if state
         .admin
         .campaign_participants_status
@@ -507,24 +444,15 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             .campaign_participants_status
             .set(Remote::Loading);
     }
-
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     let fetched = get_json::<Vec<Participant>>(&path).await;
-
-    // Discard both success and failure from a campaign that is no longer selected.
     let still_current = || {
-        state
-            .admin
-            .selected_campaign
-            .lock_ref()
-            .as_ref()
-            .is_some_and(|campaign| campaign.id == campaign_id)
-            && *state.admin.campaign_participants_for.lock_ref() == campaign_id
+        state.admin.selected_id.get_cloned().as_deref() == Some(campaign_id)
+            && state.admin.campaign_participants_revision.get() == revision
     };
     if !still_current() {
         return;
     }
-
     let fetched = match fetched {
         Ok(items) => items,
         Err(error) => {
@@ -541,8 +469,6 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
             return;
         }
     };
-
-    // Preserve online/filling only within this campaign's own keyed rows.
     sync_keyed(
         &mut state.admin.campaign_participants.lock_mut(),
         &fetched,
@@ -563,10 +489,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
 
 pub(crate) async fn refresh_selected(state: AppState) {
     load_campaigns(state.clone()).await;
-    let campaign_id = {
-        let selected = state.admin.selected_campaign.lock_ref();
-        (*selected).as_ref().map(|campaign| campaign.id.clone())
-    };
+    let campaign_id = state.admin.selected_id.get_cloned();
     if let Some(campaign_id) = campaign_id {
         load_campaign_participants(state, &campaign_id).await;
     }
@@ -575,12 +498,30 @@ pub(crate) async fn refresh_selected(state: AppState) {
 /// Загружает страницу «Ссылки». `notify = false` для фонового обновления: ошибка
 /// сохраняет прежний снимок и не засоряет уведомления.
 pub(crate) async fn load_campaign_links(state: AppState, campaign_id: &str, notify: bool) {
+    let revision = state.admin.campaign_links_revision.get().wrapping_add(1);
+    state.admin.campaign_links_revision.set(revision);
+    load_campaign_links_at_revision(state, campaign_id, notify, revision).await;
+}
+
+/// Campaign links are scoped to both the selected ID and the request generation.
+pub(crate) async fn load_campaign_links_at_revision(
+    state: AppState,
+    campaign_id: &str,
+    notify: bool,
+    revision: u64,
+) {
+    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id)
+        || state.admin.campaign_links_revision.get() != revision
+    {
+        return;
+    }
     if state.admin.campaign_links.lock_ref().data().is_none() {
         state.admin.campaign_links.set(Remote::Loading);
     }
     let result = crate::api::admin::campaign_links(campaign_id).await;
-    // Ответ чужой кампании (администратор успел переключиться) отбрасывается.
-    if *state.admin.campaign_links_for.lock_ref() != campaign_id {
+    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id)
+        || state.admin.campaign_links_revision.get() != revision
+    {
         return;
     }
     match result {
@@ -626,11 +567,11 @@ pub(crate) async fn load_campaign(state: AppState) {
 #[cfg(test)]
 mod reducer_tests {
     use super::{
-        apply_like, merge_greetings, merge_phase_greetings, reconcile_campaigns,
-        should_apply_phase_response, sync_keyed, toggled,
+        apply_like, merge_greetings, merge_phase_greetings, should_apply_phase_response,
+        sync_keyed, toggled,
     };
     use crate::models::{GreetingItemState, LikeResponse};
-    use congratis_api_types::{campaigns::CampaignAdminItem, greetings::Greeting};
+    use congratis_api_types::greetings::Greeting;
 
     fn greeting(number: i16, message: &str) -> Greeting {
         Greeting {
@@ -829,53 +770,5 @@ mod reducer_tests {
             !rows[1].online.get(),
             "новая строка начинает с чистыми live-полями"
         );
-    }
-
-    fn campaign(id: &str, name: &str, online_count: usize) -> CampaignAdminItem {
-        CampaignAdminItem {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            created_at: 0,
-            participant_count: 10,
-            submitted_count: 2,
-            phase: congratis_api_types::campaigns::CampaignPhase::Writing,
-            online_count,
-        }
-    }
-
-    #[test]
-    fn reconcile_campaigns_uses_fresh_server_counts_and_reports_no_change() {
-        let previous = vec![campaign("a", "Alpha", 4)];
-        let result = reconcile_campaigns(&previous, vec![campaign("a", "Alpha", 0)], None);
-
-        assert_eq!(result.items, vec![campaign("a", "Alpha", 0)]);
-        assert_eq!(result.selected, None);
-        assert!(!result.changed);
-    }
-
-    #[test]
-    fn reconcile_campaigns_updates_selected_campaign_from_fresh_snapshot() {
-        let previous = vec![campaign("a", "Old name", 1)];
-        let selected = previous[0].clone();
-        let result = reconcile_campaigns(
-            &previous,
-            vec![campaign("a", "New name", 3)],
-            Some(&selected),
-        );
-
-        assert_eq!(result.selected, Some(campaign("a", "New name", 1)));
-        assert_eq!(result.items[0].online_count, 3);
-        assert!(result.changed);
-    }
-
-    #[test]
-    fn reconcile_campaigns_keeps_selection_when_selected_item_is_absent() {
-        let previous = vec![campaign("a", "Alpha", 0)];
-        let selected = campaign("removed", "Removed campaign", 0);
-        let result =
-            reconcile_campaigns(&previous, vec![campaign("b", "Beta", 0)], Some(&selected));
-
-        assert_eq!(result.selected, Some(selected));
-        assert!(result.changed);
     }
 }

@@ -1,5 +1,6 @@
 //! Админка: рабочая область.
 
+use crate::data::load_campaign_participants_at_revision;
 use crate::dialog::admin_dialog_signal;
 use crate::prelude::*;
 use crate::state::AppState;
@@ -12,6 +13,20 @@ use crate::views::admin::sidebar::sidebar;
 
 pub(crate) fn admin_screen(state: AppState) -> Dom {
     html!("main", {
+        .future(state.admin.selected_id.signal_cloned().dedupe_cloned().map_future(clone!(state => move |selected_id| {
+            let state = state.clone();
+            async move {
+                let revision = state.admin.campaign_participants_revision.get().wrapping_add(1);
+                state.admin.campaign_participants_revision.set(revision);
+                state.admin.campaign_links_revision.set(state.admin.campaign_links_revision.get().wrapping_add(1));
+                state.admin.campaign_participants.lock_mut().clear();
+                state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
+                state.admin.campaign_links.set(crate::state::Remote::Loading);
+                if let Some(campaign_id) = selected_id {
+                    load_campaign_participants_at_revision(state, &campaign_id, revision).await;
+                }
+            }
+        })).for_each(|_| async {}))
         .after_inserted(clone!(state => move |element| {
             crate::dialog::remember_dialog_fallback(&state, element);
         }))
@@ -24,13 +39,13 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
         .child(html!("div", {
             .class(styles::adm_workspace())
             .child(html!("div", {
-                .class_signal(styles::adm_mobile_sidebar_hidden(), state.admin.selected_campaign.signal_ref(|selected| selected.is_some()))
+                .class_signal(styles::adm_mobile_sidebar_hidden(), state.admin.selected_id.signal_ref(|selected| selected.is_some()))
                 .child(sidebar(state.clone()))
             }))
             .child(html!("section", {
                 .class(styles::adm_main())
-                // dedupe: обновления онлайна меняют `selected_campaign`, но панель (и её вкладка) пересобираться не должна.
-                .child_signal(state.admin.selected_campaign.signal_ref(|selected| selected.is_some()).dedupe().map(clone!(state => move |selected| {
+                // dedupe: обновления онлайна не меняют `selected_id`, но панель (и её вкладка) пересобираться не должна.
+                .child_signal(state.admin.selected_id.signal_ref(|selected| selected.is_some()).dedupe().map(clone!(state => move |selected| {
                     Some(if selected {
                         campaign_participants_panel(state.clone())
                     } else {

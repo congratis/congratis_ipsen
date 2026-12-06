@@ -119,12 +119,8 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
 
             // Update only the matching participant's live signals; keep the row object
             // and its DOM node stable across realtime presence messages.
-            let selected_matches = state
-                .admin
-                .selected_campaign
-                .lock_ref()
-                .as_ref()
-                .is_some_and(|campaign| campaign.id == campaign_id);
+            let selected_matches =
+                state.admin.selected_id.get_cloned().as_deref() == Some(campaign_id.as_str());
             if selected_matches {
                 if let Some(participant) = state
                     .admin

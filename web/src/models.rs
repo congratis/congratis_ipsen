@@ -79,16 +79,31 @@ impl From<&[Participant]> for CampaignStats {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PhaseNoticeKind {
+    Success,
+    Warning,
+    Error,
+}
+
+/// Сообщение о переходе фазы, принадлежащее стабильной строке кампании.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PhaseNotice {
+    pub(crate) campaign_id: String,
+    pub(crate) kind: PhaseNoticeKind,
+    pub(crate) text: String,
+}
+
 /// Reactive campaign row. Identity is stable across server refreshes; fields update in place.
 #[derive(Clone)]
 pub(crate) struct CampaignItemState {
     pub(crate) id: String,
     pub(crate) name: Mutable<String>,
     pub(crate) phase: Mutable<congratis_api_types::campaigns::CampaignPhase>,
-    pub(crate) created_at: Mutable<i64>,
     pub(crate) participant_count: Mutable<usize>,
     pub(crate) submitted_count: Mutable<usize>,
     pub(crate) online_count: Mutable<usize>,
+    pub(crate) phase_notice: Mutable<Option<PhaseNotice>>,
 }
 
 impl CampaignItemState {
@@ -97,33 +112,20 @@ impl CampaignItemState {
             id: item.id.clone(),
             name: Mutable::new(item.name.clone()),
             phase: Mutable::new(item.phase),
-            created_at: Mutable::new(item.created_at),
             participant_count: Mutable::new(item.participant_count),
             submitted_count: Mutable::new(item.submitted_count),
             online_count: Mutable::new(item.online_count),
+            phase_notice: Mutable::new(None),
         }
     }
 
     pub(crate) fn update_from(&self, item: &CampaignAdminItem) {
         self.name.set_neq(item.name.clone());
         self.phase.set_neq(item.phase);
-        self.created_at.set_neq(item.created_at);
         self.participant_count.set_neq(item.participant_count);
         self.submitted_count.set_neq(item.submitted_count);
         // Online presence is owned by AdminPresence and must not be overwritten
         // by a potentially stale campaign snapshot.
-    }
-
-    pub(crate) fn to_api(&self) -> CampaignAdminItem {
-        CampaignAdminItem {
-            id: self.id.clone(),
-            name: self.name.get_cloned(),
-            phase: self.phase.get(),
-            created_at: self.created_at.get(),
-            participant_count: self.participant_count.get(),
-            submitted_count: self.submitted_count.get(),
-            online_count: self.online_count.get(),
-        }
     }
 }
 

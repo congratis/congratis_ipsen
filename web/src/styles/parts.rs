@@ -1339,13 +1339,6 @@ pub(crate) fn ph_secondary() -> String {
         &[Ext::Pseudo(":disabled", "opacity:.5;cursor:not-allowed")],
     )
 }
-pub(crate) fn ph_need(ready: bool) -> String {
-    sx(if ready {
-        "font-size:14px;font-weight:600;color:#1F6B45"
-    } else {
-        "font-size:14px;font-weight:600;color:#7A5400"
-    })
-}
 pub(crate) fn ph_hint() -> String {
     sx("margin:0;font-size:12.5px;color:#5E6A62;text-align:left")
 }

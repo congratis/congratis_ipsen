@@ -2,7 +2,7 @@
 
 use crate::data::{load_campaign_participants, load_campaigns};
 use crate::dialog::restore_dialog_focus;
-use crate::models::{campaign_stats_signal, CampaignAdminItem};
+use crate::models::{campaign_stats_signal, CampaignItemState};
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -10,14 +10,15 @@ use crate::views::admin::phase_panel::phase_panel;
 
 use congratis_api_types::campaigns::CampaignPhase;
 
-pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) -> Dom {
+pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignItemState) -> Dom {
+    let state = state.clone();
+    let campaign = campaign.clone();
     let campaign_id = campaign.id.clone();
-    let title = campaign.name.clone();
     let participants_state = state.clone();
     let system = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
-    let phase = campaign.phase;
+
     html!("section", {
-        .attr("data-phase", campaign.phase.as_str())
+        .attr_signal("data-phase", campaign.phase.signal().map(|phase| phase.as_str()))
         .class(styles::adm_detail())
         .child(html!("div", {
             .class(styles::adm_detail_header())
@@ -27,17 +28,11 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .class(styles::adm_detail_title())
                     .attr("id", "campaign-detail-title")
                     .attr("tabindex", "-1")
-                    .after_inserted(clone!(state => move |element| {
-                        if state.admin.focus_campaign_title.get() {
-                            state.admin.focus_campaign_title.set(false);
-                            let _ = element.focus();
-                        }
-                    }))
-                    .text(&title)
+                    .text_signal(campaign.name.signal_cloned())
                 }))
                 .child(html!("p", {
                     .class(styles::adm_detail_subtitle())
-                    .text(&format!("{} · {} шаров", if system { "Системная кампания" } else { "Кампания" }, campaign.participant_count))
+                    .text_signal(campaign.participant_count.signal().map(move |count| format!("{} · {count} шаров", if system { "Системная кампания" } else { "Кампания" })))
                 }))
             }))
             .child(html!("div", {
@@ -48,31 +43,31 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     .attr("aria-label", "Назад к кампаниям")
                     .text("‹ Кампании")
                     .event(clone!(participants_state => move |_: events::Click| {
-                        participants_state.admin.selected_campaign.set(None);
+                        participants_state.admin.selected_id.set(None);
                         participants_state.admin.campaign_participants.lock_mut().clear();
-                        participants_state.admin.campaign_participants_for.set(String::new());
                         participants_state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
                         restore_dialog_focus(&participants_state);
                     }))
                 }))
                 .child(open_tree_button(system))
-                .apply_if(phase == CampaignPhase::Presentation, |builder| {
-                    builder.child(html!("button", {
+                .child_signal(campaign.phase.signal().map(|phase| {
+                    (phase == CampaignPhase::Presentation).then(|| html!("button", {
                         .class(styles::adm_unavailable_button())
                         .attr("type", "button")
                         .attr("disabled", "")
                         .attr("title", "Презентация именованной кампании от лица администратора пока не поддерживается.")
                         .text("Запустить презентацию")
                     }))
-                })
+                }))
                 .child(html!("button", {
                     .class(styles::adm_header_button())
                     .text("Обновить")
-                    .event(clone!(participants_state, campaign_id, phase => move |_: events::Click| {
+                    .event(clone!(participants_state, campaign_id => move |_: events::Click| {
                         let current = participants_state.clone();
                         let id = campaign_id.clone();
                         participants_state.session_tasks.clone().spawn(async move {
-                            if phase != CampaignPhase::Voting {
+                            let phase = current.admin.campaign_by_id(&id).map(|row| row.phase.get());
+                            if phase != Some(CampaignPhase::Voting) {
                                 load_campaign_participants(current.clone(), &id).await;
                             }
                             load_campaigns(current).await;
@@ -82,11 +77,15 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
 
             }))
         }))
-        .child(phase_panel(state, campaign))
-        .apply_if(phase == CampaignPhase::Writing, |builder| {
-            builder.child(html!("div", {
+        .child(phase_panel(&state, &campaign))
+        .child_signal(campaign.phase.signal().map(clone!(state, campaign => move |phase| {
+            (phase == CampaignPhase::Writing).then(|| html!("div", {
                 .class(styles::adm_kpis())
-                .child(kpi("Поздравления", &format!("{} / {}", campaign.submitted_count, campaign.participant_count)))
+                .child_signal(map_ref! {
+                    let submitted = campaign.submitted_count.signal(),
+                    let total = campaign.participant_count.signal() =>
+                        Some(kpi("Поздравления", &format!("{submitted} / {total}")))
+                })
                 .child_signal(state.admin.campaign_participants_status.signal_cloned().map(|remote| {
                     match remote {
                         crate::state::Remote::Loading => Some(kpi("Открыли ссылку", "—")),
@@ -98,7 +97,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignAdminItem) ->
                     |stats| Some(kpi("Открыли ссылку", &stats.activated.to_string())),
                 ))
             }))
-        })
+        })))
     })
 }
 
