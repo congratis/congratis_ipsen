@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use crate::state::{AppState, Auth, Session};
-use gloo_timers::callback::Timeout;
+use gloo_timers::future::TimeoutFuture;
 
 const INITIAL_RECONNECT_DELAY_MS: u32 = 2_500;
 const MAX_RECONNECT_DELAY_MS: u32 = 60_000;
@@ -13,87 +13,98 @@ fn next_presence_retry_delay(current: u32) -> u32 {
 
 pub(crate) struct PresenceConnection {
     pub(crate) socket: WebSocket,
-    pub(crate) _message_handler: Closure<dyn FnMut(MessageEvent)>,
-    pub(crate) _open_handler: Closure<dyn FnMut(web_sys::Event)>,
-    pub(crate) _close_handler: Closure<dyn FnMut(web_sys::Event)>,
+    _message_handler: Closure<dyn FnMut(MessageEvent)>,
+    _open_handler: Closure<dyn FnMut(web_sys::Event)>,
+    _close_handler: Closure<dyn FnMut(web_sys::Event)>,
+    opened: Mutable<bool>,
+    closed: Mutable<bool>,
 }
 
-fn disconnect_presence_socket(state: &AppState) {
-    let Some(connection) = state.realtime.presence_connection.borrow_mut().take() else {
-        return;
-    };
-    connection.socket.set_onmessage(None);
-    connection.socket.set_onopen(None);
-    connection.socket.set_onclose(None);
-    let _ = connection.socket.close();
-}
-
-pub(crate) fn disconnect_presence_events(state: &AppState) {
-    // Dropping Timeout cancels a pending retry instead of leaving a detached timer alive.
-    state
-        .realtime
-        .presence_reconnect_timeout
-        .borrow_mut()
-        .take();
-    *state.realtime.presence_retry_delay_ms.borrow_mut() = INITIAL_RECONNECT_DELAY_MS;
-    disconnect_presence_socket(state);
-}
-
-fn schedule_presence_reconnect(state: AppState) {
-    if state.authenticated_session().is_none()
-        || state.realtime.presence_reconnect_timeout.borrow().is_some()
-    {
-        return;
+impl Drop for PresenceConnection {
+    fn drop(&mut self) {
+        self.socket.set_onmessage(None);
+        self.socket.set_onopen(None);
+        self.socket.set_onclose(None);
+        let _ = self.socket.close();
     }
-
-    let delay = {
-        let mut next_delay = state.realtime.presence_retry_delay_ms.borrow_mut();
-        let delay = *next_delay;
-        *next_delay = next_presence_retry_delay(delay);
-        delay
-    };
-
-    let retry_state = state.clone();
-    let timeout = Timeout::new(delay, move || {
-        retry_state
-            .realtime
-            .presence_reconnect_timeout
-            .borrow_mut()
-            .take();
-        if retry_state.authenticated_session().is_some() {
-            connect_presence_events(retry_state);
-        }
-    });
-    *state.realtime.presence_reconnect_timeout.borrow_mut() = Some(timeout);
 }
 
-/// One lifetime-bound watcher owns the connection: logout/session reset cancels retries.
+fn close_presence_socket(state: &AppState) {
+    if let Some(socket) = state.realtime.presence_socket.get_cloned() {
+        let _ = socket.close();
+    }
+    state.realtime.presence_socket.set(None);
+}
+
+/// One auth-scoped loop owns connection, backoff and cancellation. A new auth
+/// value cancels the current wait and drops the connection before starting again.
 pub(crate) fn watch_presence_events(state: AppState) {
-    state.app_tasks.clone().spawn(
-        state
-            .auth
-            .signal_cloned()
-            .map(|auth| match auth {
-                Auth::Authenticated(session) if session.ended.get().is_none() => {
-                    Some(Rc::as_ptr(&session) as usize)
+    let driver_state = state.clone();
+    let pipeline = state
+        .auth
+        .signal_cloned()
+        .map(|auth| match auth {
+            Auth::Authenticated(session) if session.ended.get().is_none() => {
+                Some(Rc::as_ptr(&session) as usize)
+            }
+            Auth::Restoring
+            | Auth::Exchanging { .. }
+            | Auth::Anonymous
+            | Auth::Authenticated(_) => None,
+        })
+        .dedupe()
+        .map_future(move |session_id| {
+            let state = driver_state.clone();
+            async move {
+                let Some(session_id) = session_id else {
+                    close_presence_socket(&state);
+                    return;
+                };
+                let session = state.auth.get_cloned().session().filter(|session| {
+                    Rc::as_ptr(session) as usize == session_id
+                });
+                if let Some(session) = session {
+                    run_presence_loop(state, session).await;
                 }
-                Auth::Restoring
-                | Auth::Exchanging { .. }
-                | Auth::Anonymous
-                | Auth::Authenticated(_) => None,
-            })
-            .dedupe()
-            .for_each(move |session_id| {
-                let state = state.clone();
-                async move {
-                    if session_id.is_some() {
-                        connect_presence_events(state);
-                    } else {
-                        disconnect_presence_events(&state);
-                    }
-                }
-            }),
-    );
+            }
+        })
+        .for_each(|_| async {});
+    state.app_tasks.clone().spawn(pipeline);
+}
+
+async fn run_presence_loop(state: AppState, session: Rc<Session>) {
+    let mut retry_delay = INITIAL_RECONNECT_DELAY_MS;
+    loop {
+        if !state.is_authenticated_session(&session) {
+            return;
+        }
+        let Some(connection) = connect_presence_events(&state) else {
+            TimeoutFuture::new(retry_delay).await;
+            retry_delay = next_presence_retry_delay(retry_delay);
+            continue;
+        };
+        let socket = connection.socket.clone();
+        state.realtime.presence_socket.set(Some(socket.clone()));
+        let _ = connection.closed.signal().wait_for(|closed| *closed).await;
+        let opened = connection.opened.get();
+        if state
+            .realtime
+            .presence_socket
+            .get_cloned()
+            .is_some_and(|active| active.is_same_node(Some(socket.as_ref())))
+        {
+            state.realtime.presence_socket.set(None);
+        }
+        drop(connection);
+        if !state.is_authenticated_session(&session) {
+            return;
+        }
+        if opened {
+            retry_delay = INITIAL_RECONNECT_DELAY_MS;
+        }
+        TimeoutFuture::new(retry_delay).await;
+        retry_delay = next_presence_retry_delay(retry_delay);
+    }
 }
 
 fn apply_presence_update(state: &AppState, message: PresenceMsg) {
@@ -146,30 +157,13 @@ fn apply_presence_update(state: &AppState, message: PresenceMsg) {
     }
 }
 
-pub(crate) fn connect_presence_events(state: AppState) {
-    if state.authenticated_session().is_none() {
-        disconnect_presence_events(&state);
-        return;
-    }
-    disconnect_presence_socket(&state);
-    let Some(window) = web_sys::window() else {
-        schedule_presence_reconnect(state);
-        return;
-    };
-    let Ok(protocol) = window.location().protocol() else {
-        schedule_presence_reconnect(state);
-        return;
-    };
-    let Ok(host) = window.location().host() else {
-        schedule_presence_reconnect(state);
-        return;
-    };
+fn connect_presence_events(state: &AppState) -> Option<PresenceConnection> {
+    let window = web_sys::window()?;
+    let protocol = window.location().protocol().ok()?;
+    let host = window.location().host().ok()?;
     let scheme = if protocol == "https:" { "wss:" } else { "ws:" };
     let url = format!("{scheme}//{host}/api/presence");
-    let Ok(socket) = WebSocket::new(&url) else {
-        schedule_presence_reconnect(state);
-        return;
-    };
+    let socket = WebSocket::new(&url).ok()?;
 
     let message_state = state.clone();
     let message_handler = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
@@ -185,25 +179,29 @@ pub(crate) fn connect_presence_events(state: AppState) {
     });
     socket.set_onmessage(Some(message_handler.as_ref().unchecked_ref()));
 
-    let open_state = state.clone();
+    let opened = Mutable::new(false);
+    let open_state = opened.clone();
     let open_handler = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-        *open_state.realtime.presence_retry_delay_ms.borrow_mut() = INITIAL_RECONNECT_DELAY_MS;
+        open_state.set(true);
     });
     socket.set_onopen(Some(open_handler.as_ref().unchecked_ref()));
 
-    let close_state = state.clone();
+    let closed = Mutable::new(false);
+    let close_state = closed.clone();
     let close_handler = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-        schedule_presence_reconnect(close_state.clone());
+        close_state.set(true);
     });
     socket.set_onclose(Some(close_handler.as_ref().unchecked_ref()));
-    *state.realtime.presence_connection.borrow_mut() = Some(PresenceConnection {
+
+    Some(PresenceConnection {
         socket,
         _message_handler: message_handler,
         _open_handler: open_handler,
         _close_handler: close_handler,
-    });
+        opened,
+        closed,
+    })
 }
-
 /// Marks only the exact active Session as ended and stops its presence socket.
 fn mark_session_ended_with_reason(
     state: &AppState,
@@ -212,7 +210,7 @@ fn mark_session_ended_with_reason(
 ) {
     if state.is_authenticated_session(session) {
         session.ended.set(Some(reason));
-        disconnect_presence_events(state);
+        close_presence_socket(state);
     }
 }
 
@@ -226,18 +224,14 @@ pub(crate) fn mark_session_expired(state: &AppState, session: &Rc<Session>) {
 
 pub(crate) fn send_presence_activity(state: &AppState) {
     let now = crate::presentation::now();
-    let mut last_sent = state.realtime.presence_activity_at.borrow_mut();
-    if now - *last_sent < 2000.0 {
+    if now - state.realtime.presence_activity_at.get() < 2000.0 {
         return;
     }
-    if let Some(connection) = state.realtime.presence_connection.borrow().as_ref() {
-        if connection.socket.ready_state() == WebSocket::OPEN
-            && connection
-                .socket
-                .send_with_str(r#"{"type":"activity"}"#)
-                .is_ok()
+    if let Some(socket) = state.realtime.presence_socket.get_cloned() {
+        if socket.ready_state() == WebSocket::OPEN
+            && socket.send_with_str(r#"{"type":"activity"}"#).is_ok()
         {
-            *last_sent = now;
+            state.realtime.presence_activity_at.set(now);
         }
     }
 }
