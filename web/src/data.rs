@@ -959,7 +959,10 @@ mod reducer_tests {
         let merged = merge_activity(&previous, snapshot);
 
         assert_eq!(
-            merged.iter().map(|i| i.participant_number).collect::<Vec<_>>(),
+            merged
+                .iter()
+                .map(|i| i.participant_number)
+                .collect::<Vec<_>>(),
             vec![7, 2, 1]
         );
         // Для общего ключа побеждает снимок сервера.
@@ -974,7 +977,11 @@ mod reducer_tests {
 
         apply_activity(
             &vec,
-            &[activity(3, "c", 30), activity(2, "b2", 20), activity(1, "a", 10)],
+            &[
+                activity(3, "c", 30),
+                activity(2, "b2", 20),
+                activity(1, "a", 10),
+            ],
         );
 
         assert_eq!(numbers(&vec), vec![3, 2, 1]);
