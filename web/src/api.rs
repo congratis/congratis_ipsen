@@ -7,6 +7,7 @@ use std::fmt;
 pub(crate) enum ApiError {
     Network,
     Unauthorized,
+    UnauthorizedMessage(String),
     SessionReplaced,
     Forbidden,
     NotFound,
@@ -25,6 +26,7 @@ impl fmt::Display for ApiError {
                 "Не удалось связаться с сервером. Проверьте подключение и повторите попытку."
             }
             Self::Unauthorized => "Сессия истекла. Войдите снова.",
+            Self::UnauthorizedMessage(message) => message,
             Self::SessionReplaced => "Вы вошли с другого устройства. Откройте свою ссылку ещё раз.",
             Self::Forbidden => "Недостаточно прав для выполнения действия.",
             Self::NotFound => "Запрашиваемые данные не найдены.",
@@ -75,9 +77,15 @@ fn error_from_parts(status: u16, body: &str) -> ApiError {
         {
             return ApiError::SessionReplaced;
         }
-        // HTTP 401 is an expired/invalid session unless the server explicitly
-        // identifies the stronger SESSION_REVOKED condition above.
-        return ApiError::Unauthorized;
+        // Keep the server's 401 message for login and recovery UI while still
+        // preserving its authentication-failure classification.
+        return value
+            .as_ref()
+            .and_then(|value| value.get("message"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|message| !message.trim().is_empty())
+            .map(|message| ApiError::UnauthorizedMessage(message.to_owned()))
+            .unwrap_or(ApiError::Unauthorized);
     }
     if let Some(value) = value {
         if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
@@ -367,7 +375,7 @@ mod advance_error_tests {
         );
         assert_eq!(
             error_from_parts(401, r#"{"message":"Срок действия сессии истёк"}"#),
-            ApiError::Unauthorized
+            ApiError::UnauthorizedMessage("Срок действия сессии истёк".into())
         );
     }
 
