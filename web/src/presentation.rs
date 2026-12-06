@@ -74,7 +74,6 @@ impl PresentationRuntime {
             );
         }
     }
-
 }
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";

@@ -83,7 +83,10 @@ fn notice_expiry(notice: Mutable<String>) -> impl Future<Output = ()> + 'static 
 
 /// Own notice timers for the application lifetime.
 pub(crate) fn watch_timed_notices(state: &AppState) {
-    state.app_tasks.clone().spawn(notice_expiry(state.note.clone()));
+    state
+        .app_tasks
+        .clone()
+        .spawn(notice_expiry(state.note.clone()));
     state
         .app_tasks
         .clone()
