@@ -72,7 +72,7 @@ pub(super) fn activity_feed(state: &AppState) -> Dom {
                     .children_signal_vec(
                         activity
                             .signal_vec_cloned()
-                            .map(|item| activity_card(&item)),
+                            .map(|item| activity_card(&item))
                     )
                 })
             })
