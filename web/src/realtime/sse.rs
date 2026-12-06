@@ -6,7 +6,7 @@ use crate::data::{
 };
 use crate::prelude::*;
 use crate::state::{AppState, Session};
-use crate::util::{set_note, spawn_cancelable, TaskHandle};
+use crate::util::{spawn_cancelable, TaskHandle};
 use wasm_bindgen::JsValue;
 
 /// Обработчик события, удерживаемый до закрытия EventSource.
@@ -130,13 +130,18 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
         let state = error_state.clone();
         let session = error_session.clone();
         state.session_tasks.clone().spawn(async move {
-            if matches!(fetch_me().await, Err(ApiError::SessionReplaced)) {
-                // A stale connection may report after another session was installed.
-                // Only mark the exact Session that owns this EventSource.
-                if state.is_authenticated_session(&session) {
+            let result = fetch_me().await;
+            // A stale connection may report after another session was installed.
+            // Only mark the exact Session that owns this EventSource.
+            if !state.is_authenticated_session(&session) {
+                return;
+            }
+            match result {
+                Ok(None) => crate::realtime::presence::mark_session_expired(&state, &session),
+                Err(ApiError::SessionReplaced) => {
                     crate::realtime::presence::mark_session_ended(&state, &session);
-                    set_note(&state, ApiError::SessionReplaced);
                 }
+                Ok(Some(_)) | Err(_) => {}
             }
         });
     });
