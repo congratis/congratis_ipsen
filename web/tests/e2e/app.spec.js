@@ -2741,14 +2741,32 @@ test("expired voting session disables likes and offers re-login", async ({ page 
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(votingResponse([{
+        body: JSON.stringify(votingResponse([
+        {
           id: "10000000-0000-4000-8000-000000000002",
           ornament_number: 2,
           message: "Мира и добра!",
           is_mine: false,
           liked_by_me: false,
           can_like: true
-        }]))
+        },
+        {
+          id: "10000000-0000-4000-8000-000000000003",
+          ornament_number: 3,
+          message: "Больше радостных встреч!",
+          is_mine: false,
+          liked_by_me: false,
+          can_like: true
+        },
+        {
+          id: "10000000-0000-4000-8000-000000000004",
+          ornament_number: 4,
+          message: "Здоровья всей семье!",
+          is_mine: false,
+          liked_by_me: false,
+          can_like: true
+        }
+      ]))
       });
     }
     return route.continue();
