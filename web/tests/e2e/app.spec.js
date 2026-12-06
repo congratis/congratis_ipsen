@@ -59,6 +59,36 @@ function votingResponse(items) {
   return { phase: "voting", items };
 }
 
+// Keep EventSource deterministic in tests: a finite mocked SSE response otherwise
+// closes immediately and races the invitation exchange with an artificial /api/me probe.
+async function mockEventSource(page) {
+  await page.addInitScript(() => {
+    class MockEventSource {
+      static instances = [];
+      listeners = new Map();
+      constructor(url) {
+        this.url = url;
+        MockEventSource.instances.push(this);
+      }
+      addEventListener(name, callback) {
+        const listeners = this.listeners.get(name) || [];
+        listeners.push(callback);
+        this.listeners.set(name, listeners);
+      }
+      removeEventListener(name, callback) {
+        this.listeners.set(name, (this.listeners.get(name) || []).filter(item => item !== callback));
+      }
+      close() {}
+    }
+    window.EventSource = MockEventSource;
+    window.__emitCongratisEvent = name => {
+      for (const source of MockEventSource.instances) {
+        for (const callback of source.listeners.get(name) || []) callback(new Event(name));
+      }
+    };
+  });
+}
+
 test.beforeEach(async ({ page }) => {
   page.on("console", message => console.log("[console]", message.type(), message.text()));
   page.on("pageerror", error => {
@@ -524,6 +554,7 @@ test("a participant can exchange the same personal invitation again", async ({ p
 });
 
 test("a device with a rotated participant session shows the recovery instruction", async ({ page }) => {
+  await mockEventSource(page);
   await mockParticipantSession(page);
   let meCalls = 0;
   await page.route("**/api/me", route => {
@@ -539,10 +570,10 @@ test("a device with a rotated participant session shows the recovery instruction
       })
     });
   });
-  await page.route("**/api/events", route => route.abort());
-
   await page.goto("/#invite=reusable-personal-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  // Trigger the reconnect probe only after invitation exchange has installed the session.
+  await page.evaluate(() => window.__emitCongratisEvent("error"));
   await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toBeVisible();
 });
 
@@ -2687,6 +2718,7 @@ test("expired submission session disables the form and offers re-login", async (
 });
 
 test("expired voting session disables likes and offers re-login", async ({ page }) => {
+  await mockEventSource(page);
   await mockParticipantSession(page);
   await page.route("**/api/campaign", route => route.fulfill({
     status: 200,
