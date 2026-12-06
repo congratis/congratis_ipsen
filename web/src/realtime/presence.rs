@@ -196,15 +196,37 @@ fn connect_presence_events(state: &AppState) -> Option<PresenceConnection> {
     })
 }
 /// Marks only the exact active Session as ended and stops its presence socket.
+pub(crate) fn mark_session_ended_for_handles(
+    auth: &Mutable<Auth>,
+    presence_socket: &Mutable<Option<WebSocket>>,
+    session: &Rc<Session>,
+    reason: crate::state::EndReason,
+) {
+    let is_current = matches!(
+        auth.get_cloned(),
+        Auth::Authenticated(current)
+            if Rc::ptr_eq(&current, session) && current.ended.get().is_none()
+    );
+    if is_current {
+        session.ended.set(Some(reason));
+        if let Some(socket) = presence_socket.get_cloned() {
+            let _ = socket.close();
+        }
+        presence_socket.set(None);
+    }
+}
+
 fn mark_session_ended_with_reason(
     state: &AppState,
     session: &Rc<Session>,
     reason: crate::state::EndReason,
 ) {
-    if state.is_authenticated_session(session) {
-        session.ended.set(Some(reason));
-        close_presence_socket(state);
-    }
+    mark_session_ended_for_handles(
+        &state.auth,
+        &state.realtime.presence_socket,
+        session,
+        reason,
+    );
 }
 
 pub(crate) fn mark_session_ended(state: &AppState, session: &Rc<Session>) {
