@@ -84,7 +84,10 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                 if liked { "Убрать отметку. Нравится".to_owned() } else { "Нравится".to_owned() }
             }))
             .attr("title", "Нравится")
-            .prop_signal("disabled", greeting.can_like.signal().map(|can_like| !can_like))
+            .prop_signal("disabled", map_ref! {
+                let can_like = greeting.can_like.signal(),
+                let ended = state.session_ended_signal() => !*can_like || *ended
+            })
             .class(styles::feed_like_button())
             .style_signal("color", greeting.liked_by_me.signal().map(|liked| {
                 if liked { "var(--gold)" } else { "var(--muted)" }
