@@ -135,7 +135,9 @@ pub(crate) fn report_for_session<T>(
         Err(error)
             if matches!(
                 &error,
-                ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) | ApiError::SessionReplaced
+                ApiError::Unauthorized
+                    | ApiError::UnauthorizedMessage(_)
+                    | ApiError::SessionReplaced
             ) =>
         {
             mark_session_end_for_session(state, request_session, &error);
@@ -147,7 +149,6 @@ pub(crate) fn report_for_session<T>(
         }
     }
 }
-
 
 /// Запускает async-команду и централизованно отображает её результат.
 pub(crate) fn run<Fut>(state: &AppState, task: impl FnOnce(AppState) -> Fut + 'static)
