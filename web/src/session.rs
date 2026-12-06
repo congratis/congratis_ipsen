@@ -137,9 +137,21 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
 pub(crate) fn logout(state: AppState) {
     // A logout cannot begin while an invitation exchange is already in flight.
     // The session handle also lets the completion prove it still owns the UI.
-    let Some(session) = state.authenticated_session() else {
-        return;
+    let session = match state.auth.get_cloned() {
+        Auth::Authenticated(session) => session,
+        // Never start a second auth mutation while an invitation exchange owns the cookie.
+        Auth::Exchanging { .. } | Auth::Restoring | Auth::Anonymous => return,
     };
+
+    // A replaced/ended session cannot authenticate a logout POST. Finish the local
+    // logout immediately so the still-mounted toolbar cannot become a dead control.
+    if session.ended.get().is_some() {
+        reset_session_state(&state);
+        state.auth.set(Auth::Anonymous);
+        routing::go_to_url("/");
+        return;
+    }
+
     let csrf = session.user.csrf_token.clone();
     state.app_tasks.clone().spawn(async move {
         match post_empty("/api/auth/logout", &csrf).await {
@@ -172,6 +184,13 @@ pub(crate) fn logout(state: AppState) {
             {
                 reconcile_cookie_after_auth_post(&state);
                 set_note(&state, error);
+            }
+            Err(ApiError::Unauthorized) if state.is_authenticated_session(&session) => {
+                // A 401 means the server no longer recognizes this cookie: logout
+                // is already effective, even if the client still held stale auth state.
+                reset_session_state(&state);
+                state.auth.set(Auth::Anonymous);
+                routing::go_to_url("/");
             }
             Err(error) if state.is_authenticated_session(&session) => {
                 if matches!(&error, ApiError::SessionReplaced) {
