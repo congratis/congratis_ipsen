@@ -22,7 +22,7 @@ impl Subscription {
         })
     }
 
-    fn listen(&mut self, event_name: &'static str, callback: impl FnMut(web_sys::Event) + 'static) {
+    fn listen(&mut self, event_name: &'static str, callback: impl FnMut(&web_sys::Event) + 'static) {
         self.handlers.push(gloo_events::EventListener::new(
             self.source.unchecked_ref(),
             event_name,
@@ -83,7 +83,7 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
     // The event intentionally carries no greeting text or author details.
     let reconcile_revision = state.realtime.reconcile_revision.clone();
     let greeting_revision = reconcile_revision.clone();
-    subscription.listen("greeting_submitted", move |_: web_sys::Event| {
+    subscription.listen("greeting_submitted", move |_: &web_sys::Event| {
         request_reconcile(&greeting_revision);
     });
 
