@@ -27,14 +27,12 @@ struct AudioEventListeners {
 
 impl Drop for AudioEventListeners {
     fn drop(&mut self) {
-        let _ = self.audio.remove_event_listener_with_callback(
-            "play",
-            self.on_play.as_ref().unchecked_ref(),
-        );
-        let _ = self.audio.remove_event_listener_with_callback(
-            "pause",
-            self.on_pause.as_ref().unchecked_ref(),
-        );
+        let _ = self
+            .audio
+            .remove_event_listener_with_callback("play", self.on_play.as_ref().unchecked_ref());
+        let _ = self
+            .audio
+            .remove_event_listener_with_callback("pause", self.on_pause.as_ref().unchecked_ref());
     }
 }
 
