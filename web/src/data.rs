@@ -201,8 +201,12 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
 pub(crate) async fn refresh_leaderboard(state: AppState) {
     let request_session = state.current_session();
     let result = get_json::<Vec<crate::models::LeaderboardEntry>>("/api/leaderboard").await;
-    if let Some(entries) = report_for_session(&state, request_session.as_ref(), "Не удалось обновить рейтинг", result)
-    {
+    if let Some(entries) = report_for_session(
+        &state,
+        request_session.as_ref(),
+        "Не удалось обновить рейтинг",
+        result,
+    ) {
         state.leaderboard.set(entries);
     }
 }
@@ -211,8 +215,12 @@ pub(crate) async fn refresh_leaderboard(state: AppState) {
 pub(crate) async fn load_activity(state: AppState) {
     let request_session = state.current_session();
     let result = get_json::<ActivityFeed>("/api/activity").await;
-    if let Some(snapshot) = report_for_session(&state, request_session.as_ref(), "Не удалось обновить ленту событий", result)
-    {
+    if let Some(snapshot) = report_for_session(
+        &state,
+        request_session.as_ref(),
+        "Не удалось обновить ленту событий",
+        result,
+    ) {
         let previous = state.activity.get_cloned();
         let mut items = snapshot.items;
         for item in previous {
@@ -246,8 +254,12 @@ pub(crate) async fn load_greetings(state: AppState) {
         state.greetings_status.set(Remote::Loading);
     }
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
-    if let Some(response) = report_for_session(&state, request_session.as_ref(), "Не удалось загрузить поздравления", result)
-    {
+    if let Some(response) = report_for_session(
+        &state,
+        request_session.as_ref(),
+        "Не удалось загрузить поздравления",
+        result,
+    ) {
         let previous_phase = state
             .greetings_projection
             .get_cloned()
@@ -566,9 +578,12 @@ pub(crate) const fn should_load_campaign_summary(is_admin: bool) -> bool {
 pub(crate) async fn load_campaign(state: AppState) {
     let request_session = state.current_session();
     let result = get_json::<CampaignSummary>("/api/campaign").await;
-    if let Some(summary) =
-        report_for_session(&state, request_session.as_ref(), "Не удалось загрузить параметры кампании", result)
-    {
+    if let Some(summary) = report_for_session(
+        &state,
+        request_session.as_ref(),
+        "Не удалось загрузить параметры кампании",
+        result,
+    ) {
         state.campaign_count.set_neq(summary.participant_count);
         state
             .submitted_count
