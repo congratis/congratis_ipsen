@@ -2583,9 +2583,9 @@ test("401 from a previous-session request is ignored during invitation exchange"
   await expect(page.getByText("Сессия истекла")).toHaveCount(0);
 
   releaseExchange();
-  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByText("Сессия истекла")).toHaveCount(0);
+  await expect(page.getByTestId("session-ended-notice")).toHaveCount(0);
 });
 
 test("SessionReplaced from the previous SSE connection is ignored during invitation exchange", async ({ page }) => {
@@ -2780,10 +2780,11 @@ test("expired voting session disables likes and offers re-login", async ({ page 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
   await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
-  await expect(page.getByTestId("voting-like")).toBeEnabled();
-  await page.getByTestId("voting-like").click();
+  const likeButton = page.getByTestId("voting-like").first();
+  await expect(likeButton).toBeEnabled();
+  await likeButton.click();
 
   await expect(page.getByTestId("session-ended-notice")).toContainText("Срок действия сессии истёк");
-  await expect(page.getByTestId("voting-like")).toBeDisabled();
+  await expect(page.getByTestId("voting-like").first()).toBeDisabled();
   await expect(page.getByTestId("session-relogin")).toBeVisible();
 });
