@@ -463,11 +463,12 @@ impl AppState {
     /// Reactively observes the end reason of the currently retained session.
     pub(crate) fn session_ended_signal(
         &self,
-    ) -> Box<dyn futures_signals::signal::Signal<Item = bool> + 'static> {
-        match self.current_session() {
-            Some(session) => Box::new(session.ended.signal().map(|reason| reason.is_some())),
-            None => Box::new(futures_signals::signal::always(false)),
-        }
+    ) -> impl futures_signals::signal::Signal<Item = bool> + 'static {
+        self.current_session()
+            .expect("session lifecycle signal requires an authenticated view")
+            .ended
+            .signal()
+            .map(|reason| reason.is_some())
     }
 
     pub(crate) fn authenticated_session(&self) -> Option<Rc<Session>> {
