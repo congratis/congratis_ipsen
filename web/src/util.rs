@@ -162,9 +162,9 @@ where
             Ok(None) => {}
             Err(error) if matches!(&error, ApiError::Unauthorized | ApiError::SessionReplaced) => {
                 // Auth failures are valid only for the exact current Authenticated Session.
-                if let Some(session) = session
+                if session
                     .as_ref()
-                    .filter(|session| state.is_authenticated_session(session))
+                    .is_some_and(|session| state.is_authenticated_session(session))
                 {
                     mark_session_end_for_error(&state, &error);
                 }
