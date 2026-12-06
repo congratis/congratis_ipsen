@@ -14,8 +14,9 @@ src/
 ├── models.rs               API DTO re-exports и реактивные модели строк
 ├── prelude.rs              общие импорты Dominator, futures-signals и web APIs
 ├── api.rs                  HTTP-клиент, API errors и JSON helpers
-├── session.rs              restore_session, reset_session_state, start_session_data,
-│                           load_session_data_inner и invitation exchange
+├── auth_flow.rs            чистые решения о переходах аутентификации (`exchange_outcome`)
+├── session.rs              start_auth_driver, install_session, begin_invitation, logout,
+│                           reset_session_state, start_session_data и load_session_data_inner
 ├── data.rs                 загрузка/reconciliation данных, likes и sync_keyed
 ├── realtime/
 │   ├── mod.rs              realtime state и общие exports
@@ -75,13 +76,19 @@ src/
 
 ## Поток запуска и сессии
 
-1. `lib.rs::main` создаёт `AppState`, устанавливает dialog keyboard handler и presence
-   listener, запускает `watch_routes` и монтирует `render`.
-2. Для обычной загрузки `session::restore_session` проверяет cookie через `/api/me`.
-   Для URL приглашения восстановление cookie-сессии не запускается параллельно с exchange.
-3. После успешной аутентификации `start_session_data` создаёт cancelable task, которая
-   выполняет `load_session_data_inner`: при необходимости загружает campaign summary,
-   затем greetings и activity, для admin — campaigns, после чего подключает SSE.
+1. `lib.rs::main` создаёт `AppState` и запускает `watch_routes`, `start_auth_driver`,
+   `watch_presence_events` и `util::watch_timed_notices`, затем монтирует `app::render`.
+   Обработчик клавиатуры диалогов подключается на корневом элементе в `render`.
+   `watch_routes` синхронно начинает обмен приглашения, если оно есть в URL.
+2. `session::start_auth_driver` подписан на `Auth` через `map_future`: пока состояние
+   `Auth::Restoring`, он проверяет cookie через `/api/me`; смена состояния отбрасывает
+   этот GET. Для URL приглашения `Auth` уже вышло из `Restoring`, поэтому восстановление
+   не идёт параллельно с exchange. Решение, чем закончить обмен приглашения, принимает
+   чистая `auth_flow::exchange_outcome`.
+3. После успешной аутентификации `install_session` вызывает `start_session_data`, которая
+   создаёт cancelable task с `load_session_data_inner`: при необходимости загружает
+   campaign summary, затем greetings и activity, для admin — campaigns, после чего
+   подключает SSE.
 4. `reset_session_state` отменяет session task и realtime subscriptions до очистки
    пользовательского состояния. Invitation exchange устанавливает сессию тем же путём
    и запускает загрузку данных в фоне.
