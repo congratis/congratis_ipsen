@@ -2,7 +2,7 @@
 
 use crate::api::ApiError;
 use crate::prelude::*;
-use crate::state::{AppState, Auth};
+use crate::state::{AppState, Auth, EndReason};
 use std::future::Future;
 use wasm_bindgen_futures::spawn_local;
 
@@ -88,22 +88,28 @@ pub(crate) fn set_submission_note(state: &AppState, value: impl ToString) {
     );
 }
 
+fn end_reason_for_error(error: &ApiError) -> Option<EndReason> {
+    match error {
+        ApiError::Unauthorized => Some(EndReason::Expired),
+        ApiError::SessionReplaced => Some(EndReason::Replaced),
+        _ => None,
+    }
+}
+
 /// Converts an authentication failure into a durable Session end state.
 pub(crate) fn mark_session_end_for_error(state: &AppState, error: &ApiError) {
+    let Some(reason) = end_reason_for_error(error) else {
+        return;
+    };
     let Some(session) = state.current_session() else {
         return;
     };
     if !state.is_authenticated_session(&session) {
         return;
     }
-    match error {
-        ApiError::Unauthorized => {
-            crate::realtime::presence::mark_session_expired(state, &session);
-        }
-        ApiError::SessionReplaced => {
-            crate::realtime::presence::mark_session_ended(state, &session);
-        }
-        _ => {}
+    match reason {
+        EndReason::Expired => crate::realtime::presence::mark_session_expired(state, &session),
+        EndReason::Replaced => crate::realtime::presence::mark_session_ended(state, &session),
     }
 }
 
@@ -170,12 +176,18 @@ where
 
 #[cfg(test)]
 mod session_end_error_tests {
-    use super::ApiError;
+    use super::{end_reason_for_error, ApiError, EndReason};
 
     #[test]
-    fn auth_failures_are_distinguished_from_transient_errors() {
-        assert!(matches!(ApiError::Unauthorized, ApiError::Unauthorized));
-        assert!(matches!(ApiError::SessionReplaced, ApiError::SessionReplaced));
-        assert!(!matches!(ApiError::Network, ApiError::Unauthorized | ApiError::SessionReplaced));
+    fn unauthorized_and_replaced_sessions_have_distinct_end_reasons() {
+        assert_eq!(
+            end_reason_for_error(&ApiError::Unauthorized),
+            Some(EndReason::Expired)
+        );
+        assert_eq!(
+            end_reason_for_error(&ApiError::SessionReplaced),
+            Some(EndReason::Replaced)
+        );
+        assert_eq!(end_reason_for_error(&ApiError::Network), None);
     }
 }
