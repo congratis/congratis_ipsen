@@ -180,7 +180,8 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         }
         return;
     }
-    match report_for_session(&state, Some(&session), "Не удалось сохранить лайк", result) {
+    match report_for_session(&state, Some(&session), "Не удалось сохранить лайк", result)
+    {
         Some(response) => {
             state.pending_likes.lock_mut().remove(&ornament_number);
             update_greeting(&state, ornament_number, |greeting| {
