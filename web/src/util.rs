@@ -74,7 +74,7 @@ fn notice_expiry(notice: Mutable<String>) -> impl Future<Output = ()> + 'static 
             }
         })
         .for_each(move |expired| {
-            if expired {
+            if expired == Some(true) {
                 notice.set(String::new());
             }
             async {}
