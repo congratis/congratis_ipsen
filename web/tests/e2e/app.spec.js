@@ -2603,6 +2603,8 @@ test("logout completing during invitation exchange reconciles the final browser 
       body: JSON.stringify(user)
     });
   });
+  // Keep the initial SSE connection from triggering its independent campaign refresh.
+  await page.route("**/api/events", route => route.abort());
   await page.route("**/api/admin/campaigns", async route => {
     adminCampaignCalls += 1;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
