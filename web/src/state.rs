@@ -400,7 +400,9 @@ impl Auth {
             }
             (
                 Self::Exchanging { ticket: start, .. },
-                Self::Exchanging { ticket: current, .. },
+                Self::Exchanging {
+                    ticket: current, ..
+                },
             ) => start == current,
             _ => false,
         }

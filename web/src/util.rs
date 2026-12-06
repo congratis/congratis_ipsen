@@ -163,19 +163,7 @@ where
     };
     spawn_local(async move {
         let result = task(state.clone()).await;
-        let auth_is_current = match (&auth_at_start, state.auth.get_cloned()) {
-            (Auth::Authenticated(start), Auth::Authenticated(current)) => {
-                Rc::ptr_eq(start, &current)
-            }
-            (Auth::Anonymous, Auth::Anonymous) | (Auth::Restoring, Auth::Restoring) => true,
-            (
-                Auth::Exchanging { ticket: start, .. },
-                Auth::Exchanging {
-                    ticket: current, ..
-                },
-            ) => start == &current,
-            _ => false,
-        };
+        let auth_is_current = auth_at_start.is_same_transition(&state.auth.get_cloned());
         if !auth_is_current {
             return;
         }
