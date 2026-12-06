@@ -37,7 +37,7 @@ impl Drop for Subscription {
     }
 }
 
-/// Событие только «поднимает ревизию»; саму сверку выполняет один конвейер (`spawn_reconciler`).
+/// Событие только «поднимает ревизию»; саму сверку выполняет один конвейер (`reconciler`).
 fn request_reconcile(revision: &Mutable<u32>) {
     revision.set(revision.get().wrapping_add(1));
 }
