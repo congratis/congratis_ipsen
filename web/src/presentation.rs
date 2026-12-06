@@ -479,7 +479,6 @@ fn handle_audio_play_error(
             let _ = audio.pause();
             state.presentation.runtime.clear_audio_state_handlers();
             state.presentation.audio.set(None);
-    state.presentation.audio_play_request.set(None);
             state.presentation.audio_play_request.set(None);
             state.presentation.music_playing.set(false);
             set_note(state, MUSIC_UNAVAILABLE_NOTE);
@@ -606,7 +605,6 @@ pub(crate) fn start_presentation(state: AppState) {
 }
 
 pub(crate) fn toggle_presentation_pause(state: AppState) {
-    state.presentation.bump_audio_revision();
     let playback = state.presentation.playback.get();
     let paused = !is_paused(playback.clock);
     let next_clock = if paused {
@@ -619,6 +617,7 @@ pub(crate) fn toggle_presentation_pause(state: AppState) {
         ..playback
     });
     if paused {
+        state.presentation.audio_play_request.set(None);
         if let Some(audio) = state.presentation.audio.get_cloned() {
             let _ = audio.pause();
         }
@@ -645,7 +644,7 @@ pub(crate) fn set_music_volume(state: &AppState, volume: f64) {
 }
 
 pub(crate) fn exit_presentation(state: AppState) {
-    state.presentation.bump_audio_revision();
+    state.presentation.audio_play_request.set(None);
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
