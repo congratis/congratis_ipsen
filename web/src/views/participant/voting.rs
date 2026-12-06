@@ -66,6 +66,7 @@ fn like_enabled(
     let pending = state.pending_likes.clone();
     let greetings = state.greetings.clone();
     let number = greeting.ornament_number;
+    let ended = state.session_ended_signal();
 
     map_ref! {
         let own = own.signal(),
@@ -75,9 +76,10 @@ fn like_enabled(
         let used = greetings.signal_vec_cloned()
             .filter_signal_cloned(|item| item.liked_by_me.signal())
             .len(),
-        let total = greetings.signal_vec_cloned().len() => {
+        let total = greetings.signal_vec_cloned().len(),
+        let ended = ended => {
             let limit = congratis_domain::voting_like_limit(*total);
-            !*own && *can_like && (*liked || *used < limit) && !*in_flight
+            !*ended && !*own && *can_like && (*liked || *used < limit) && !*in_flight
         }
     }
 }
