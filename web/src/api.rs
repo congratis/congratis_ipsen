@@ -65,11 +65,21 @@ async fn response_error(response: gloo_net::http::Response) -> ApiError {
 
 /// Чистая часть разбора ошибки: статус и тело ответа → `ApiError`.
 fn error_from_parts(status: u16, body: &str) -> ApiError {
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
-        let code = value.get("code").and_then(serde_json::Value::as_str);
-        if status == 401 && code == Some("SESSION_REVOKED") {
+    let value = serde_json::from_str::<serde_json::Value>(body).ok();
+    if status == 401 {
+        if value
+            .as_ref()
+            .and_then(|value| value.get("code"))
+            .and_then(serde_json::Value::as_str)
+            == Some("SESSION_REVOKED")
+        {
             return ApiError::SessionReplaced;
         }
+        // HTTP 401 is an expired/invalid session unless the server explicitly
+        // identifies the stronger SESSION_REVOKED condition above.
+        return ApiError::Unauthorized;
+    }
+    if let Some(value) = value {
         if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
             if !message.trim().is_empty() {
                 return ApiError::Message(message.to_owned());
@@ -356,8 +366,8 @@ mod advance_error_tests {
             ApiError::SessionReplaced
         );
         assert_eq!(
-            error_from_parts(401, r#"{"message":"Сессия отозвана. Старый текст"}"#),
-            ApiError::Message("Сессия отозвана. Старый текст".into())
+            error_from_parts(401, r#"{"message":"Срок действия сессии истёк"}"#),
+            ApiError::Unauthorized
         );
     }
 
