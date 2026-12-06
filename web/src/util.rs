@@ -100,8 +100,9 @@ pub(crate) fn report<T>(
             {
                 if matches!(&error, ApiError::SessionReplaced) {
                     crate::realtime::presence::mark_session_ended(state, &session);
+                } else {
+                    crate::realtime::presence::mark_session_expired(state, &session);
                 }
-                set_note(state, format!("{context}: {error}"));
             }
             (ApiError::Unauthorized | ApiError::SessionReplaced, _) => {}
             _ => set_note(state, format!("{context}: {error}")),
@@ -149,8 +150,9 @@ where
                 {
                     if matches!(&error, ApiError::SessionReplaced) {
                         crate::realtime::presence::mark_session_ended(&state, session);
+                    } else {
+                        crate::realtime::presence::mark_session_expired(&state, session);
                     }
-                    set_note(&state, error);
                 }
             }
             Err(error) => set_note(&state, error),
