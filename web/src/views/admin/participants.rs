@@ -514,17 +514,14 @@ fn no_greetings_reminder(state: &AppState) -> Dom {
             .attr("type", "button")
             .text("Копировать текст напоминания")
             .event(clone!(state, reminder => move |_: events::Click| {
-                let current = state.clone();
+                let note = state.note.clone();
                 let reminder = reminder.clone();
-                spawn_local(async move {
-                    set_note(
-                        &current,
-                        if copy_text(&reminder).await {
-                            "Текст напоминания скопирован."
-                        } else {
-                            "Не удалось скопировать текст. Проверьте разрешение браузера."
-                        },
-                    );
+                state.session_tasks.clone().spawn(async move {
+                    note.set(if copy_text(&reminder).await {
+                        "Текст напоминания скопирован.".to_owned()
+                    } else {
+                        "Не удалось скопировать текст. Проверьте разрешение браузера.".to_owned()
+                    });
                 });
             }))
         }))

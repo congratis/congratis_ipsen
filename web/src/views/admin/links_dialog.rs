@@ -6,6 +6,7 @@ use crate::models::InvitationLink;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
+use crate::util::TaskScope;
 
 /// Сколько ссылок видно сразу; остальные доступны в «Копировать все» и CSV.
 const PREVIEW: usize = 5;
@@ -16,6 +17,7 @@ struct LinksDialogState {
     expanded: Mutable<bool>,
     copied: Mutable<Option<String>>,
     notice: Mutable<Option<&'static str>>,
+    tasks: TaskScope,
 }
 
 impl LinksDialogState {
@@ -25,6 +27,7 @@ impl LinksDialogState {
             expanded: Mutable::new(total <= PREVIEW),
             copied: Mutable::new(None),
             notice: Mutable::new(None),
+            tasks: TaskScope::default(),
         }
     }
 }
@@ -63,6 +66,7 @@ fn copy_button(
     label: &'static str,
     text: String,
     class: String,
+    tasks: &TaskScope,
 ) -> Dom {
     html!("button", {
         .class(class)
@@ -70,12 +74,12 @@ fn copy_button(
         .text_signal(copied.signal_cloned().map(clone!(key => move |current| {
             if current.as_deref() == Some(key.as_str()) { "Скопировано" } else { label }
         })))
-        .event(clone!(copied, notice, key => move |_: events::Click| {
+        .event(clone!(copied, notice, key, tasks => move |_: events::Click| {
             let copied = copied.clone();
             let notice = notice.clone();
             let key = key.clone();
             let text = text.clone();
-            spawn_local(async move {
+            tasks.spawn(async move {
                 if copy_text(&text).await {
                     notice.set(None);
                     copied.set(Some(key));
@@ -111,6 +115,7 @@ fn link_row(dialog: &LinksDialogState, link: &InvitationLink) -> Dom {
             "Копировать",
             link.url.clone(),
             styles::adm_item_button(),
+            &dialog.tasks,
         ))
     })
 }
@@ -141,6 +146,7 @@ fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom 
             "Копировать все",
             links_lines(&links),
             styles::adm_item_button(),
+            &dialog.tasks,
         ))
         .child(html!("button", {
             .class(styles::adm_item_button())
@@ -159,6 +165,7 @@ fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom 
             "Текст для рассылки",
             mailing_text(&links),
             styles::adm_item_button(),
+            &dialog.tasks,
         ))
     })
 }
