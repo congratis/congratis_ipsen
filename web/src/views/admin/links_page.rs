@@ -48,7 +48,7 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom 
             let selected_id = state.admin.selected_id.signal_cloned(),
             let refresh = state.admin.selection_refresh.signal() =>
                 ((*selected_id).clone(), *refresh)
-        }.map_future(clone!(state => move |(selected_id, _refresh): (Option<String>, u64)| {
+        }.map_future(clone!(state => move |(selected_id, _refresh): (Option<String>, ())| {
             let state = state.clone();
             async move {
                 if let Some(campaign_id) = selected_id {
