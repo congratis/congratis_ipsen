@@ -90,7 +90,7 @@ pub(crate) fn set_submission_note(state: &AppState, value: impl ToString) {
 
 fn end_reason_for_error(error: &ApiError) -> Option<EndReason> {
     match error {
-        ApiError::Unauthorized => Some(EndReason::Expired),
+        ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) => Some(EndReason::Expired),
         ApiError::SessionReplaced => Some(EndReason::Replaced),
         _ => None,
     }
@@ -120,7 +120,7 @@ pub(crate) fn report<T>(
 ) -> Option<T> {
     result
         .map_err(|error| match (&error, state.auth.get_cloned()) {
-            (ApiError::Unauthorized | ApiError::SessionReplaced, _) => {
+            (ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) | ApiError::SessionReplaced, _) => {
                 mark_session_end_for_error(state, &error);
             }
             _ => set_note(state, format!("{context}: {error}")),
@@ -160,7 +160,7 @@ where
         match result {
             Ok(Some(message)) => set_note(&state, message),
             Ok(None) => {}
-            Err(error) if matches!(&error, ApiError::Unauthorized | ApiError::SessionReplaced) => {
+            Err(error) if matches!(&error, ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) | ApiError::SessionReplaced) => {
                 // Auth failures are valid only for the exact current Authenticated Session.
                 if session
                     .as_ref()
