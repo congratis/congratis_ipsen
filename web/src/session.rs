@@ -179,7 +179,18 @@ pub(crate) fn logout(state: AppState) {
                 }
                 set_note(&state, error);
             }
-            Err(_) => {}
+            Err(error) => {
+                // Even an auth error can race a newer cookie-setting POST. If this
+                // logout no longer owns the active Session, reconcile instead of
+                // either ending or silently retaining whichever session is visible.
+                reconcile_cookie_after_auth_post(&state);
+                if !matches!(
+                    &error,
+                    ApiError::Unauthorized | ApiError::SessionReplaced
+                ) {
+                    set_note(&state, error);
+                }
+            }
         }
     });
 }
