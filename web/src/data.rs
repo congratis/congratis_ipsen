@@ -27,7 +27,8 @@ pub(crate) fn advance_campaign_phase(
     ticket: Rc<()>,
     expected: CampaignPhase,
     csrf: String,
-    on_result: impl FnOnce(&AppState, &str, &Result<AdvanceCampaignPhaseResponse, AdvanceError>) -> bool + 'static,
+    on_result: impl FnOnce(&AppState, &str, &Result<AdvanceCampaignPhaseResponse, AdvanceError>) -> bool
+        + 'static,
 ) {
     let id = campaign.id.clone();
 
