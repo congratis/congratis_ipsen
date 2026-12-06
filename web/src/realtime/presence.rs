@@ -204,12 +204,24 @@ pub(crate) fn connect_presence_events(state: AppState) {
     });
 }
 
-/// Marks only the exact active Session as replaced and stops its presence socket.
-pub(crate) fn mark_session_ended(state: &AppState, session: &Rc<Session>) {
+/// Marks only the exact active Session as ended and stops its presence socket.
+fn mark_session_ended_with_reason(
+    state: &AppState,
+    session: &Rc<Session>,
+    reason: crate::state::EndReason,
+) {
     if state.is_authenticated_session(session) {
-        session.ended.set(Some(crate::state::EndReason::Replaced));
+        session.ended.set(Some(reason));
         disconnect_presence_events(state);
     }
+}
+
+pub(crate) fn mark_session_ended(state: &AppState, session: &Rc<Session>) {
+    mark_session_ended_with_reason(state, session, crate::state::EndReason::Replaced);
+}
+
+pub(crate) fn mark_session_expired(state: &AppState, session: &Rc<Session>) {
+    mark_session_ended_with_reason(state, session, crate::state::EndReason::Expired);
 }
 
 pub(crate) fn send_presence_activity(state: &AppState) {
