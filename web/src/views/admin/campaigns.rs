@@ -307,9 +307,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
                             run(&state, move |current| async move {
                                 admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await?;
                                 if current.admin.selected_id.get_cloned().as_deref() == Some(deleted_id.as_str()) {
-                                    current.admin.selected_id.set(None);
-                                    current.admin.campaign_participants.lock_mut().clear();
-                                    current.admin.campaign_participants_status.set(crate::state::Remote::Loading);
+                                    current.admin.select(None);
                                 }
                                 load_campaigns(current.clone()).await;
                                 close_admin_dialog(&current, &dialog_id);
@@ -326,11 +324,13 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
     let protected = campaign.id == congratis_domain::LEGACY_CAMPAIGN_ID;
     let campaign_id = campaign.id.clone();
     let campaign_for_manage = campaign.clone();
-    let campaign_online_count = map_ref! {
-        let presence = state.admin.presence.campaign_online.signal_map_cloned().key_cloned(campaign.id.clone()),
-        let initial = campaign.online_count.signal() =>
-            presence.unwrap_or(*initial)
-    };
+    let campaign_online_count = state
+        .admin
+        .presence
+        .campaign_online
+        .signal_map_cloned()
+        .key_cloned(campaign.id.clone())
+        .map(|count| count.unwrap_or(0));
     let summary = map_ref! {
         let online = campaign_online_count,
         let participants = campaign.participant_count.signal(),
@@ -392,9 +392,7 @@ fn campaign_card(state: AppState, campaign: CampaignItemState) -> Dom {
             .text("Участники и приглашения")
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
-                state.admin.campaign_participants.lock_mut().clear();
-                state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
-                state.admin.selected_id.set(Some(campaign_for_manage.id.clone()));
+                state.admin.select(Some(campaign_for_manage.id.clone()));
                 state.admin.campaign_invite_count.set("5".into());
                 state.admin.participant_filter.set(crate::state::ParticipantFilter::All);
             }))

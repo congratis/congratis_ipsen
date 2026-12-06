@@ -2276,3 +2276,80 @@ test("admin can see participant identities, entry counts and likes on the links 
   await expect(linksPage.locator('[data-testid="admin-link-row"]')).toHaveCount(2);
   await expect(linksPage.getByRole("button", { name: "Скачать ссылки CSV" })).toBeVisible();
 });
+
+
+test("admin repeated click keeps selected participants loaded and changing campaign focuses its title", async ({ page }) => {
+  const campaigns = [
+    {
+      id: "campaign-a",
+      phase: "writing",
+      name: "Первая кампания",
+      created_at: 1,
+      participant_count: 2,
+      submitted_count: 1,
+      online_count: 0
+    },
+    {
+      id: "campaign-b",
+      phase: "writing",
+      name: "Вторая кампания",
+      created_at: 2,
+      participant_count: 2,
+      submitted_count: 0,
+      online_count: 0
+    }
+  ];
+  const participantRow = {
+    ornament_number: 1,
+    activated: true,
+    submitted: true,
+    revoked: false,
+    online: false,
+    filling: false,
+    display_name: "Иванов Алексей",
+    surname: "Иванов",
+    first_name: "Алексей",
+    avatar_filename: null,
+    created_at: 1,
+    used_at: 2,
+    like_count: 0
+  };
+  const requests = { "campaign-a": 0, "campaign-b": 0 };
+
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(campaigns) })
+  );
+  await page.route("**/api/admin/campaigns/*/participants", route => {
+    const id = route.request().url().includes("campaign-a") ? "campaign-a" : "campaign-b";
+    requests[id] += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([participantRow])
+    });
+  });
+
+  await page.goto("/#/admin");
+  await expect(page.getByText("Иванов Алексей", { exact: true })).toBeVisible();
+  const initialParticipantRequests = requests["campaign-a"];
+  expect(initialParticipantRequests).toBeGreaterThan(0);
+
+  const firstCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Первая кампания" }).first();
+  await firstCard.getByRole("button", { name: "Участники и приглашения" }).click();
+
+  // Selecting the already active ID must be a no-op: no cleared table and no second request.
+  await expect(page.getByText("Иванов Алексей", { exact: true })).toBeVisible();
+  expect(requests["campaign-a"]).toBe(initialParticipantRequests);
+
+  const secondCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Вторая кампания" }).first();
+  await secondCard.getByRole("button", { name: "Участники и приглашения" }).click();
+  const heading = page.getByRole("heading", { name: "Вторая кампания" });
+  await expect(heading).toBeFocused();
+  await expect.poll(() => requests["campaign-b"]).toBeGreaterThan(0);
+});

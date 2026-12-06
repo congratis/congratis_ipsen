@@ -89,7 +89,6 @@ pub(crate) enum PhaseNoticeKind {
 /// Сообщение о переходе фазы, принадлежащее стабильной строке кампании.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PhaseNotice {
-    pub(crate) campaign_id: String,
     pub(crate) kind: PhaseNoticeKind,
     pub(crate) text: String,
 }
@@ -102,7 +101,6 @@ pub(crate) struct CampaignItemState {
     pub(crate) phase: Mutable<congratis_api_types::campaigns::CampaignPhase>,
     pub(crate) participant_count: Mutable<usize>,
     pub(crate) submitted_count: Mutable<usize>,
-    pub(crate) online_count: Mutable<usize>,
     pub(crate) phase_notice: Mutable<Option<PhaseNotice>>,
 }
 
@@ -114,7 +112,6 @@ impl CampaignItemState {
             phase: Mutable::new(item.phase),
             participant_count: Mutable::new(item.participant_count),
             submitted_count: Mutable::new(item.submitted_count),
-            online_count: Mutable::new(item.online_count),
             phase_notice: Mutable::new(None),
         }
     }

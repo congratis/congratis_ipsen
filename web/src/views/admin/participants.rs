@@ -2,9 +2,7 @@
 
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, bind, confirm, copy_text, invite_url};
-use crate::data::{
-    load_campaign_links, load_campaign_participants, load_campaigns, refresh_selected,
-};
+use crate::data::{load_campaign_participants, load_campaigns, refresh_selected};
 use crate::dialog::{open_admin_dialog, remember_dialog_trigger, restore_dialog_focus};
 #[cfg(test)]
 use crate::models::Participant;
@@ -35,7 +33,7 @@ use crate::views::components::{
 pub(crate) fn campaign_participants_panel(state: AppState) -> Dom {
     html!("section", {
         .class(styles::adm_invite_list())
-        .child_signal(state.admin.selected_id.signal_cloned().map(clone!(state => move |selected_id| {
+        .child_signal(state.admin.selected_id.signal_cloned().dedupe_cloned().map(clone!(state => move |selected_id| {
             let state = state.clone();
             selected_id.and_then(|id| state.admin.campaign_by_id(&id)).map(move |campaign_row| {
                 let active_tab = Mutable::new(phase_tabs(campaign_row.phase.get())[0].0);
@@ -186,7 +184,6 @@ fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
                     current.admin.invite_urls.set(links);
                     open_admin_dialog(&current, "admin-links-dialog");
                     load_campaign_participants(current.clone(), &campaign_id).await;
-                    load_campaign_links(current.clone(), &campaign_id, false).await;
                     load_campaigns(current.clone()).await;
                     Ok(Some("Новые приглашения созданы. Ссылки доступны на этой странице в любой момент.".to_owned()))
                 });

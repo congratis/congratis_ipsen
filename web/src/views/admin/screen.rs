@@ -1,6 +1,6 @@
 //! Админка: рабочая область.
 
-use crate::data::load_campaign_participants_at_revision;
+use crate::data::fetch_campaign_participants;
 use crate::dialog::admin_dialog_signal;
 use crate::prelude::*;
 use crate::state::AppState;
@@ -13,17 +13,15 @@ use crate::views::admin::sidebar::sidebar;
 
 pub(crate) fn admin_screen(state: AppState) -> Dom {
     html!("main", {
-        .future(state.admin.selected_id.signal_cloned().dedupe_cloned().map_future(clone!(state => move |selected_id| {
+        .future(map_ref! {
+            let selected_id = state.admin.selected_id.signal_cloned(),
+            let refresh = state.admin.selection_refresh.signal() =>
+                ((*selected_id).clone(), *refresh)
+        }.map_future(clone!(state => move |(selected_id, _refresh): (Option<String>, u64)| {
             let state = state.clone();
             async move {
-                let revision = state.admin.campaign_participants_revision.get().wrapping_add(1);
-                state.admin.campaign_participants_revision.set(revision);
-                state.admin.campaign_links_revision.set(state.admin.campaign_links_revision.get().wrapping_add(1));
-                state.admin.campaign_participants.lock_mut().clear();
-                state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
-                state.admin.campaign_links.set(crate::state::Remote::Loading);
                 if let Some(campaign_id) = selected_id {
-                    load_campaign_participants_at_revision(state, &campaign_id, revision).await;
+                    fetch_campaign_participants(state, &campaign_id).await;
                 }
             }
         })).for_each(|_| async {}))
