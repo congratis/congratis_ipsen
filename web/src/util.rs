@@ -96,20 +96,55 @@ fn end_reason_for_error(error: &ApiError) -> Option<EndReason> {
     }
 }
 
-/// Converts an authentication failure into a durable Session end state.
-pub(crate) fn mark_session_end_for_error(state: &AppState, error: &ApiError) {
+/// Converts an authentication failure into a durable end state only for the
+/// exact session that owned the request. A request started while anonymous must
+/// never be allowed to expire a session installed while it was in flight.
+pub(crate) fn mark_session_end_for_session(
+    state: &AppState,
+    request_session: Option<&Rc<crate::state::Session>>,
+    error: &ApiError,
+) {
     let Some(reason) = end_reason_for_error(error) else {
         return;
     };
-    let Some(session) = state.current_session() else {
+    let Some(session) = request_session.filter(|session| state.is_authenticated_session(session))
+    else {
         return;
     };
-    if !state.is_authenticated_session(&session) {
-        return;
-    }
     match reason {
-        EndReason::Expired => crate::realtime::presence::mark_session_expired(state, &session),
-        EndReason::Replaced => crate::realtime::presence::mark_session_ended(state, &session),
+        EndReason::Expired => crate::realtime::presence::mark_session_expired(state, session),
+        EndReason::Replaced => crate::realtime::presence::mark_session_ended(state, session),
+    }
+}
+
+/// Compatibility helper for synchronous/current-session error paths.
+pub(crate) fn mark_session_end_for_error(state: &AppState, error: &ApiError) {
+    let session = state.current_session();
+    mark_session_end_for_session(state, session.as_ref(), error);
+}
+
+/// Reports a request result against the session that initiated that request.
+pub(crate) fn report_for_session<T>(
+    state: &AppState,
+    request_session: Option<&Rc<crate::state::Session>>,
+    context: &str,
+    result: Result<T, ApiError>,
+) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error)
+            if matches!(
+                &error,
+                ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) | ApiError::SessionReplaced
+            ) =>
+        {
+            mark_session_end_for_session(state, request_session, &error);
+            None
+        }
+        Err(error) => {
+            set_note(state, format!("{context}: {error}"));
+            None
+        }
     }
 }
 
