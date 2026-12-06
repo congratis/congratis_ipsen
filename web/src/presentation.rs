@@ -18,22 +18,10 @@ pub(crate) struct AudioPlayRequest {
     pub(crate) promise: js_sys::Promise,
 }
 
-/// Owns only the audio element's DOM listeners; dropping it detaches them.
+/// Owns only the audio element's DOM listeners; dropping them detaches both.
 struct AudioEventListeners {
-    audio: HtmlAudioElement,
-    on_play: Closure<dyn FnMut(web_sys::Event)>,
-    on_pause: Closure<dyn FnMut(web_sys::Event)>,
-}
-
-impl Drop for AudioEventListeners {
-    fn drop(&mut self) {
-        let _ = self
-            .audio
-            .remove_event_listener_with_callback("play", self.on_play.as_ref().unchecked_ref());
-        let _ = self
-            .audio
-            .remove_event_listener_with_callback("pause", self.on_pause.as_ref().unchecked_ref());
-    }
+    _on_play: gloo_events::EventListener,
+    _on_pause: gloo_events::EventListener,
 }
 
 /// RAII owner for audio DOM listeners, not playback or timer state.
@@ -48,25 +36,21 @@ impl PresentationAudioListeners {
         audio: &HtmlAudioElement,
         music_playing: Mutable<bool>,
     ) {
+        // Drop the previous pair first so two sets are never attached at once.
         self.clear_audio_state_handlers();
 
-        let playing_state = music_playing.clone();
-        let playing_audio = audio.clone();
-        let on_play = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
-            playing_state.set(!playing_audio.paused());
-        });
-        let paused_audio = audio.clone();
-        let on_pause = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
-            music_playing.set(!paused_audio.paused());
-        });
-
-        let _ = audio.add_event_listener_with_callback("play", on_play.as_ref().unchecked_ref());
-        let _ = audio.add_event_listener_with_callback("pause", on_pause.as_ref().unchecked_ref());
+        // `play` and `pause` both mirror the element's real state into the signal.
+        let listen = |event_name: &'static str| {
+            let music_playing = music_playing.clone();
+            let audio_for_state = audio.clone();
+            gloo_events::EventListener::new(audio, event_name, move |_| {
+                music_playing.set(!audio_for_state.paused());
+            })
+        };
 
         *self.listeners.borrow_mut() = Some(AudioEventListeners {
-            audio: audio.clone(),
-            on_play,
-            on_pause,
+            _on_play: listen("play"),
+            _on_pause: listen("pause"),
         });
     }
 

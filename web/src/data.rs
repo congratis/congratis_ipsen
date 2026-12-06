@@ -224,6 +224,16 @@ fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&GreetingI
     }
 }
 
+/// Запускает переключение лайка в `app_tasks`, а не в `session_tasks`: POST меняет
+/// состояние на сервере и не должен отменяться сбросом сессии. Устаревший ответ
+/// безопасен, потому что `toggle_greeting_like` сверяет исходную сессию после `await`.
+pub(crate) fn spawn_toggle_like(state: &AppState, ornament_number: i16) {
+    let task_state = state.clone();
+    state.app_tasks.clone().spawn(async move {
+        toggle_greeting_like(task_state, ornament_number).await;
+    });
+}
+
 pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) {
     let Some(session) = state.authenticated_session() else {
         return;

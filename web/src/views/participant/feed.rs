@@ -1,6 +1,6 @@
 //! Лента поздравлений участников.
 
-use crate::data::toggle_greeting_like;
+use crate::data::spawn_toggle_like;
 use crate::dialog::remember_dialog_trigger;
 use crate::models::GreetingItemState;
 use crate::prelude::*;
@@ -97,8 +97,7 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                 .text_signal(greeting.liked_by_me.signal().map(|liked| if liked { "♥" } else { "♡" }))
             }))
             .event(clone!(state => move |_: events::Click| {
-                let state = state.clone();
-                state.app_tasks.clone().spawn(async move { toggle_greeting_like(state, ornament_number).await; });
+                spawn_toggle_like(&state, ornament_number);
             }))
         }))
     })

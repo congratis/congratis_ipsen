@@ -12,20 +12,17 @@ fn next_presence_retry_delay(current: u32) -> u32 {
     current.saturating_mul(2).min(MAX_RECONNECT_DELAY_MS)
 }
 
+/// Сокет и владелец его слушателей. Слушатели снимаются при `drop`; сокет закрывается
+/// в `Drop` до снятия слушателей (поля дропаются после тела `drop`).
 pub(crate) struct PresenceConnection {
     pub(crate) socket: WebSocket,
-    _message_handler: Closure<dyn FnMut(MessageEvent)>,
-    _open_handler: Closure<dyn FnMut(web_sys::Event)>,
-    _close_handler: Closure<dyn FnMut(web_sys::Event)>,
+    _listeners: [gloo_events::EventListener; 3],
     opened: Mutable<bool>,
     closed: Mutable<bool>,
 }
 
 impl Drop for PresenceConnection {
     fn drop(&mut self) {
-        self.socket.set_onmessage(None);
-        self.socket.set_onopen(None);
-        self.socket.set_onclose(None);
         let _ = self.socket.close();
     }
 }
@@ -178,38 +175,37 @@ fn connect_presence_events(state: &AppState) -> Option<PresenceConnection> {
     let socket = WebSocket::new(&url).ok()?;
 
     let message_state = state.clone();
-    let message_handler = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
-        if let Some(raw) = event.data().as_string() {
-            match serde_json::from_str::<PresenceMsg>(&raw) {
-                Ok(message) => apply_presence_update(&message_state, message),
-                Err(error) => web_sys::console::warn_2(
-                    &"Ignoring malformed presence message".into(),
-                    &format!("{error}: {raw}").into(),
-                ),
-            }
+    let on_message = gloo_events::EventListener::new(&socket, "message", move |event| {
+        let Some(raw) = event
+            .dyn_ref::<MessageEvent>()
+            .and_then(|event| event.data().as_string())
+        else {
+            return;
+        };
+        match serde_json::from_str::<PresenceMsg>(&raw) {
+            Ok(message) => apply_presence_update(&message_state, message),
+            Err(error) => web_sys::console::warn_2(
+                &"Ignoring malformed presence message".into(),
+                &format!("{error}: {raw}").into(),
+            ),
         }
     });
-    socket.set_onmessage(Some(message_handler.as_ref().unchecked_ref()));
 
     let opened = Mutable::new(false);
-    let open_state = opened.clone();
-    let open_handler = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-        open_state.set(true);
+    let open_flag = opened.clone();
+    let on_open = gloo_events::EventListener::new(&socket, "open", move |_| {
+        open_flag.set(true);
     });
-    socket.set_onopen(Some(open_handler.as_ref().unchecked_ref()));
 
     let closed = Mutable::new(false);
-    let close_state = closed.clone();
-    let close_handler = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-        close_state.set(true);
+    let close_flag = closed.clone();
+    let on_close = gloo_events::EventListener::new(&socket, "close", move |_| {
+        close_flag.set(true);
     });
-    socket.set_onclose(Some(close_handler.as_ref().unchecked_ref()));
 
     Some(PresenceConnection {
         socket,
-        _message_handler: message_handler,
-        _open_handler: open_handler,
-        _close_handler: close_handler,
+        _listeners: [on_message, on_open, on_close],
         opened,
         closed,
     })
