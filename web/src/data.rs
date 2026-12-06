@@ -8,7 +8,7 @@ use crate::models::{
 };
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
-use crate::util::{report, set_note};
+use crate::util::{report, report_for_session, set_note};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
 use std::collections::HashSet;
@@ -180,7 +180,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         }
         return;
     }
-    match report(&state, "Не удалось сохранить лайк", result) {
+    match report_for_session(&state, Some(&session), "Не удалось сохранить лайк", result) {
         Some(response) => {
             state.pending_likes.lock_mut().remove(&ornament_number);
             update_greeting(&state, ornament_number, |greeting| {
@@ -199,8 +199,9 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
 }
 
 pub(crate) async fn refresh_leaderboard(state: AppState) {
+    let request_session = state.current_session();
     let result = get_json::<Vec<crate::models::LeaderboardEntry>>("/api/leaderboard").await;
-    if let Some(entries) = report(&state, "Не удалось обновить рейтинг", result)
+    if let Some(entries) = report_for_session(&state, request_session.as_ref(), "Не удалось обновить рейтинг", result)
     {
         state.leaderboard.set(entries);
     }
@@ -208,8 +209,9 @@ pub(crate) async fn refresh_leaderboard(state: AppState) {
 
 /// Loads the text-free activity snapshot on entry and after SSE reconnects.
 pub(crate) async fn load_activity(state: AppState) {
+    let request_session = state.current_session();
     let result = get_json::<ActivityFeed>("/api/activity").await;
-    if let Some(snapshot) = report(&state, "Не удалось обновить ленту событий", result)
+    if let Some(snapshot) = report_for_session(&state, request_session.as_ref(), "Не удалось обновить ленту событий", result)
     {
         let previous = state.activity.get_cloned();
         let mut items = snapshot.items;
@@ -230,6 +232,7 @@ pub(crate) async fn load_activity(state: AppState) {
 }
 
 pub(crate) async fn load_greetings(state: AppState) {
+    let request_session = state.current_session();
     // Capture the collection before awaiting the request. Only additions made after
     // this point may be retained alongside the authoritative server snapshot.
     let initial_live = state
@@ -243,7 +246,7 @@ pub(crate) async fn load_greetings(state: AppState) {
         state.greetings_status.set(Remote::Loading);
     }
     let result = get_json::<GreetingsResponse>("/api/greetings").await;
-    if let Some(response) = report(&state, "Не удалось загрузить поздравления", result)
+    if let Some(response) = report_for_session(&state, request_session.as_ref(), "Не удалось загрузить поздравления", result)
     {
         let previous_phase = state
             .greetings_projection
@@ -347,6 +350,7 @@ pub(crate) const STALE_DATA_NOTE: &str =
     "Показаны последние загруженные данные; они могут быть устаревшими";
 
 pub(crate) async fn load_campaigns(state: AppState) {
+    let request_session = state.current_session();
     let first_load = state.admin.campaigns_status.lock_ref().data().is_none();
     if first_load {
         state.admin.campaigns_status.set(Remote::Loading);
@@ -354,7 +358,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
     let fetched = match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(items) => items,
         Err(error) => {
-            crate::util::mark_session_end_for_error(&state, &error);
+            crate::util::mark_session_end_for_session(&state, request_session.as_ref(), &error);
             let previous = std::mem::take(&mut *state.admin.campaigns_status.lock_mut());
             state
                 .admin
@@ -430,6 +434,7 @@ pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &st
 /// The screen's selection future owns this request. Changing the selected ID or refresh input
 /// drops the previous future, while the ID check protects against late completion.
 pub(crate) async fn fetch_campaign_participants(state: AppState, campaign_id: &str) {
+    let request_session = state.current_session();
     if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id) {
         return;
     }
@@ -465,7 +470,7 @@ pub(crate) async fn fetch_campaign_participants(state: AppState, campaign_id: &s
     let fetched = match fetched {
         Ok(items) => items,
         Err(error) => {
-            crate::util::mark_session_end_for_error(&state, &error);
+            crate::util::mark_session_end_for_session(&state, request_session.as_ref(), &error);
             let previous =
                 std::mem::take(&mut *state.admin.campaign_participants_status.lock_mut());
             state
@@ -512,6 +517,7 @@ pub(crate) async fn refresh_selected(state: AppState) {
 /// Загружает страницу «Ссылки». `notify = false` для фонового обновления: ошибка
 /// сохраняет прежний снимок и не засоряет уведомления.
 pub(crate) async fn load_campaign_links(state: AppState, campaign_id: &str, notify: bool) {
+    let request_session = state.current_session();
     if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id) {
         return;
     }
@@ -528,7 +534,7 @@ pub(crate) async fn load_campaign_links(state: AppState, campaign_id: &str, noti
             stale_error: None,
         }),
         Err(error) => {
-            crate::util::mark_session_end_for_error(&state, &error);
+            crate::util::mark_session_end_for_session(&state, request_session.as_ref(), &error);
             let message = error.to_string();
             let previous = std::mem::take(&mut *state.admin.campaign_links.lock_mut());
             state
@@ -558,9 +564,10 @@ pub(crate) const fn should_load_campaign_summary(is_admin: bool) -> bool {
 }
 
 pub(crate) async fn load_campaign(state: AppState) {
+    let request_session = state.current_session();
     let result = get_json::<CampaignSummary>("/api/campaign").await;
     if let Some(summary) =
-        crate::util::report(&state, "Не удалось загрузить параметры кампании", result)
+        report_for_session(&state, request_session.as_ref(), "Не удалось загрузить параметры кампании", result)
     {
         state.campaign_count.set_neq(summary.participant_count);
         state
