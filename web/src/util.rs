@@ -176,7 +176,7 @@ where
         Auth::Authenticated(session) => Some(session.clone()),
         Auth::Restoring | Auth::Exchanging { .. } | Auth::Anonymous => None,
     };
-    spawn_local(async move {
+    state.app_tasks.clone().spawn(async move {
         let result = task(state.clone()).await;
         let auth_is_current = auth_at_start.is_same_transition(&state.auth.get_cloned());
         if !auth_is_current {

@@ -294,7 +294,7 @@ pub(crate) struct AdminState {
     /// Страница «Ссылки»: постоянные ссылки и активность участников.
     pub(crate) campaign_links: Mutable<Remote<CampaignLinks>>,
     /// Explicit refresh input shared by selection-driven admin data loaders.
-    pub(crate) selection_refresh: Mutable<u64>,
+    pub(crate) selection_refresh: Mutable<()>,
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
     pub(crate) login: LoginForm,
@@ -363,8 +363,7 @@ impl AdminState {
 
     /// Re-run selection-scoped loaders without changing the selected campaign.
     pub(crate) fn refresh_selection(&self) {
-        self.selection_refresh
-            .set(self.selection_refresh.get().wrapping_add(1));
+        self.selection_refresh.set(());
     }
 
     pub(crate) fn reset_for_session(&self) {
@@ -398,7 +397,7 @@ impl AdminState {
             campaign_participants_status: Mutable::new(Remote::Loading),
             presence: AdminPresence::new(),
             campaign_links: Mutable::new(Remote::Loading),
-            selection_refresh: Mutable::new(0),
+            selection_refresh: Mutable::new(()),
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),
             login: LoginForm::new(),
