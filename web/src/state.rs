@@ -376,8 +376,7 @@ impl AdminState {
         self.campaign_participants_status.set(Remote::Loading);
         self.presence.reset_for_session();
         self.campaign_links.set(Remote::Loading);
-        self.selection_refresh
-            .set(self.selection_refresh.get().wrapping_add(1));
+        self.selection_refresh.set(());
         self.campaign_invite_count.set("5".into());
         self.participant_filter.set(ParticipantFilter::All);
         self.login.reset_for_session();

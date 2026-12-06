@@ -35,8 +35,6 @@ mod tests {
     use crate::prelude::User;
     use crate::state::{Auth, Session};
     use congratis_api_types::auth::Role;
-    use std::rc::Rc;
-
     fn user(subject_id: &str) -> User {
         User {
             subject_id: subject_id.into(),
