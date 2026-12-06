@@ -144,7 +144,10 @@ pub(crate) fn restart_login(state: AppState) {
 
 /// A 401 from logout means the server-side session is already absent.
 fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
-    matches!(error, ApiError::Unauthorized | ApiError::UnauthorizedMessage(_))
+    matches!(
+        error,
+        ApiError::Unauthorized | ApiError::UnauthorizedMessage(_)
+    )
 }
 
 /// Logout is a server mutation, so its waiter belongs to the application lifetime.
@@ -187,7 +190,12 @@ pub(crate) fn logout(state: AppState) {
             Err(error) if matches!(state.auth.get_cloned(), Auth::Exchanging { .. }) => {
                 // Even an unreadable POST response may have applied Set-Cookie.
                 state.mark_auth_reconcile();
-                if !matches!(&error, ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) | ApiError::SessionReplaced) {
+                if !matches!(
+                    &error,
+                    ApiError::Unauthorized
+                        | ApiError::UnauthorizedMessage(_)
+                        | ApiError::SessionReplaced
+                ) {
                     set_note(&state, error);
                 }
             }
@@ -443,9 +451,9 @@ mod logout_tests {
     #[test]
     fn unauthorized_logout_is_already_complete() {
         assert!(logout_unauthorized_is_complete(&ApiError::Unauthorized));
-        assert!(logout_unauthorized_is_complete(&ApiError::UnauthorizedMessage(
-            "Сессия истекла".into()
-        )));
+        assert!(logout_unauthorized_is_complete(
+            &ApiError::UnauthorizedMessage("Сессия истекла".into())
+        ));
     }
 
     #[test]
