@@ -2645,3 +2645,76 @@ test("logout completing during invitation exchange reconciles the final browser 
   // The participant session must not start admin-only data loading.
   await expect.poll(() => adminCampaignCalls).toBe(1);
 });
+
+
+test("expired submission session disables the form and offers re-login", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(writingResponse([])) });
+    }
+    return route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Сессия истекла. Войдите снова." })
+    });
+  });
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByRole("button", { name: "Написать поздравление" }).click();
+  await page.getByPlaceholder("Твоя фамилия").fill("Иванов");
+  await page.getByPlaceholder("Твоё имя").fill("Иван");
+  await page.getByPlaceholder("Пусть в новом году...").fill("Счастья и добра!");
+  await page.getByRole("button", { name: "Опубликовать поздравление" }).click();
+
+  await expect(page.getByTestId("session-ended-notice")).toContainText("Срок действия сессии истёк");
+  await expect(page.getByPlaceholder("Твоя фамилия")).toBeDisabled();
+  await expect(page.getByPlaceholder("Твоё имя")).toBeDisabled();
+  await expect(page.getByPlaceholder("Пусть в новом году...")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Опубликовать поздравление" })).toBeDisabled();
+  await expect(page.getByTestId("session-relogin")).toBeVisible();
+});
+
+test("expired voting session disables likes and offers re-login", async ({ page }) => {
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "voting", participant_count: 20, submitted_count: 4, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(votingResponse([{
+          id: "10000000-0000-4000-8000-000000000002",
+          ornament_number: 1,
+          message: "Мира и добра!",
+          is_mine: false,
+          liked_by_me: false,
+          can_like: true
+        }]))
+      });
+    }
+    return route.continue();
+  });
+  await page.route("**/api/greetings/*/like", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ message: "Сессия истекла. Войдите снова." })
+  }));
+
+  await page.goto("/#invite=valid-invite-token");
+  await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
+  await page.getByTestId("voting-like").click();
+
+  await expect(page.getByTestId("session-ended-notice")).toContainText("Срок действия сессии истёк");
+  await expect(page.getByTestId("voting-like")).toBeDisabled();
+  await expect(page.getByTestId("session-relogin")).toBeVisible();
+});
