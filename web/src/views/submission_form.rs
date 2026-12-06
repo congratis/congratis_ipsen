@@ -24,11 +24,9 @@ impl dominator::traits::StaticEvent for FilePickerCancel {
     }
 }
 
-fn clear_avatar_selection(state: &AppState) -> u32 {
-    let revision = state.submission.avatar_read_revision.get().wrapping_add(1);
-    state.submission.avatar_read_revision.set(revision);
+fn clear_avatar_selection(state: &AppState, selected_file: &Mutable<Option<gloo_file::Blob>>) {
+    selected_file.set(None);
     state.submission.avatar_data_url.set(None);
-    revision
 }
 
 /// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
@@ -54,6 +52,7 @@ fn dialog(state: &AppState) -> Dom {
     let form_state = state.clone();
     let close_element = Mutable::new(None::<HtmlElement>);
     let submit_element = Mutable::new(None::<HtmlElement>);
+    let avatar_file = Mutable::new(None::<gloo_file::Blob>);
     let subject_id = state
         .current_session()
         .map(|session| session.user.subject_id.clone())
@@ -112,10 +111,28 @@ fn dialog(state: &AppState) -> Dom {
                 .class(styles::form_file_input())
                 .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
                 .prop_signal("disabled", form_state.session_ended_signal())
-                .event(clone!(form_state => move |event: events::Change| {
+                .future(avatar_file.signal_cloned().map_future(clone!(form_state => move |file| async move {
+                    match file {
+                        Some(file) => Some(gloo_file::futures::read_as_data_url(&file).await),
+                        None => None,
+                    }
+                })).for_each(clone!(form_state => move |result| {
+                    match result {
+                        Some(Some(Ok(data))) => {
+                            form_state.submission.avatar_data_url.set(Some(data));
+                            set_submission_note(&form_state, "Фотография добавлена");
+                        }
+                        Some(Some(Err(_))) => {
+                            set_submission_note(&form_state, "Не удалось прочитать фотографию");
+                        }
+                        _ => {}
+                    }
+                    async {}
+                })))
+                .event(clone!(form_state, avatar_file => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
-                    // Любое новое событие выбора инвалидирует предыдущий файл и его чтение.
-                    let revision = clear_avatar_selection(&form_state);
+                    // Updating the signal cancels any older file read in map_future.
+                    clear_avatar_selection(&form_state, &avatar_file);
 
                     let Some(file) = input.files().and_then(|files| files.get(0)) else {
                         return;
@@ -131,24 +148,10 @@ fn dialog(state: &AppState) -> Dom {
                         set_submission_note(&form_state, "Поддерживаются только JPEG, PNG и WebP");
                         return;
                     }
-
-                    let current = form_state.clone();
-                    spawn_local(async move {
-                        match gloo_file::futures::read_as_data_url(&file).await {
-                            Ok(data) if current.submission.avatar_read_revision.get() == revision => {
-                                current.submission.avatar_data_url.set(Some(data));
-                                set_submission_note(&current, "Фотография добавлена");
-                            }
-                            Ok(_) => {}
-                            Err(_) if current.submission.avatar_read_revision.get() == revision => {
-                                set_submission_note(&current, "Не удалось прочитать фотографию");
-                            }
-                            Err(_) => {}
-                        }
-                    });
+                    avatar_file.set(Some(file));
                 }))
-                .event(clone!(form_state => move |_: FilePickerCancel| {
-                    clear_avatar_selection(&form_state);
+                .event(clone!(form_state, avatar_file => move |_: FilePickerCancel| {
+                    clear_avatar_selection(&form_state, &avatar_file);
                 }))
             })) }))
             .child(field_with_disabled("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone()), form_state.session_ended_signal()))

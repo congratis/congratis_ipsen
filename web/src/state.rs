@@ -141,7 +141,6 @@ session_state!(SubmissionState {
     name: String = String::new(),
     first_name: String = String::new(),
     avatar_data_url: Option<String> = None,
-    avatar_read_revision: u32 = 0,
     message: String = String::new(),
     submitting: bool = false,
     notice: String = String::new(),
