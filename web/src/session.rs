@@ -229,7 +229,12 @@ pub(crate) fn logout(state: AppState) {
                 // logout no longer owns the active Session, reconcile instead of
                 // either ending or silently retaining whichever session is visible.
                 reconcile_cookie_after_auth_post(&state);
-                if !matches!(&error, ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) | ApiError::SessionReplaced) {
+                if !matches!(
+                    &error,
+                    ApiError::Unauthorized
+                        | ApiError::UnauthorizedMessage(_)
+                        | ApiError::SessionReplaced
+                ) {
                     set_note(&state, error);
                 }
             }
