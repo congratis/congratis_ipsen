@@ -303,11 +303,12 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         return;
     }
 
-    let ticket = state.next_auth_ticket.get().wrapping_add(1);
-    state.next_auth_ticket.set(ticket);
+    // Identity token, not a counter: the POST is non-interruptible, so stale
+    // responses must be compared without owning or cancelling the request.
+    let ticket = Rc::new(());
     let previous = current.session();
     state.auth.set(Auth::Exchanging {
-        ticket,
+        ticket: ticket.clone(),
         previous,
         reconcile: false,
     });
@@ -329,7 +330,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
                 ticket: active_ticket,
                 previous,
                 reconcile,
-            } if active_ticket == ticket => (previous, reconcile),
+            } if Rc::ptr_eq(&active_ticket, &ticket) => (previous, reconcile),
             // The POST has already reached the server. If its local state was
             // superseded, trust the cookie through a fresh idempotent /api/me.
             _ => {
@@ -349,7 +350,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
                 // arrives while /api/me is pending sets it again and forces another
                 // read, so this GET cannot race past a later Set-Cookie.
                 state.auth.set(Auth::Exchanging {
-                    ticket,
+                    ticket: ticket.clone(),
                     previous: previous.clone(),
                     reconcile: false,
                 });
@@ -360,7 +361,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
                         ticket: active_ticket,
                         reconcile: true,
                         ..
-                    } if active_ticket == ticket
+                    } if Rc::ptr_eq(&active_ticket, &ticket)
                 );
                 if changed_again {
                     continue;
@@ -471,7 +472,7 @@ mod session_transition_tests {
             csrf_token: "csrf".into(),
         }));
         state.auth.set(Auth::Exchanging {
-            ticket: 1,
+            ticket: Rc::new(()),
             previous: Some(session.clone()),
             reconcile: false,
         });

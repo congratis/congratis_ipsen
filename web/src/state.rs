@@ -452,7 +452,7 @@ impl Session {
 pub(crate) enum Auth {
     Restoring,
     Exchanging {
-        ticket: u64,
+        ticket: Rc<()>,
         previous: Option<Rc<Session>>,
         reconcile: bool,
     },
@@ -477,7 +477,7 @@ impl Auth {
                 Self::Exchanging {
                     ticket: current, ..
                 },
-            ) => start == current,
+            ) => Rc::ptr_eq(start, current),
             _ => false,
         }
     }
@@ -499,8 +499,6 @@ impl Auth {
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) auth: Mutable<Auth>,
-    /// Monotonic ticket source for non-interruptible auth POST operations.
-    pub(crate) next_auth_ticket: Mutable<u64>,
     /// Requests owned by the current authenticated session; reset cancels idempotent work.
     pub(crate) session_tasks: crate::util::TaskScope,
     /// Long-lived application observers and non-idempotent auth POST waiters.
@@ -530,7 +528,6 @@ impl AppState {
     pub(crate) fn new() -> Self {
         Self {
             auth: Mutable::new(Auth::Restoring),
-            next_auth_ticket: Mutable::new(0),
             session_tasks: crate::util::TaskScope::default(),
             app_tasks: crate::util::TaskScope::default(),
             greetings: MutableVec::new(),
