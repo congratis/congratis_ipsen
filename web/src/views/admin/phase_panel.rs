@@ -11,7 +11,7 @@ use crate::dialog::{
 };
 use crate::models::{CampaignItemState, PhaseNotice, PhaseNoticeKind};
 use crate::prelude::*;
-use crate::state::{AppState, Auth, PhaseOp};
+use crate::state::{AppState, PhaseOp};
 use crate::styles;
 use crate::views::components::{modal, ModalCfg};
 use congratis_api_types::campaigns::CampaignPhase;
@@ -106,8 +106,7 @@ fn set_notice(state: &AppState, campaign_id: &str, kind: PhaseNoticeKind, text: 
     }
 }
 
-/// Выполняет переход. Повторные нажатия во время запроса игнорируются;
-/// `phase_busy` сбрасывается в любом исходе, в том числе по таймауту.
+/// Starts the phase command. The operation state owns the timeout and rejects duplicates.
 fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<String>) {
     if state.admin.phase_is_busy() || campaign.phase.get().next().is_none() {
         return;
