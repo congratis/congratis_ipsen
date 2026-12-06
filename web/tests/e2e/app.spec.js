@@ -505,6 +505,8 @@ for (const participantCount of [1, 2, 20, 35]) {
           documentWidth: document.documentElement.scrollWidth,
           frameLeft: frame.left,
           frameRight: frame.right,
+          frameTop: frame.top,
+          frameBottom: frame.bottom,
           ornaments: items.map(rect => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }))
         };
       });
@@ -513,7 +515,8 @@ for (const participantCount of [1, 2, 20, 35]) {
       for (const item of layout.ornaments) {
         expect(item.left).toBeGreaterThanOrEqual(layout.frameLeft - 1);
         expect(item.right).toBeLessThanOrEqual(layout.frameRight + 1);
-        expect(item.top).toBeGreaterThanOrEqual(0);
+        expect(item.top).toBeGreaterThanOrEqual(layout.frameTop - 1);
+        expect(item.bottom).toBeLessThanOrEqual(layout.frameBottom + 1);
       }
       await page.unrouteAll({ behavior: "wait" });
     }
