@@ -32,7 +32,7 @@ macro_rules! session_state {
 pub(crate) struct PresentationState {
     /// Единый источник истины для часов презентации.
     pub(crate) playback: Mutable<Playback>,
-    pub(crate) runtime: Rc<crate::presentation::PresentationRuntime>,
+    pub(crate) audio_listeners: Rc<crate::presentation::PresentationAudioListeners>,
     pub(crate) music_muted: Mutable<bool>,
     pub(crate) music_playing: Mutable<bool>,
     pub(crate) music_volume: Mutable<f64>,
@@ -71,7 +71,7 @@ impl PresentationState {
         if let Some(audio) = self.audio.get_cloned() {
             let _ = audio.pause();
         }
-        self.runtime.clear_audio_state_handlers();
+        self.audio_listeners.clear_audio_state_handlers();
         self.audio.set(None);
         self.fullscreen_element.set(None);
         self.is_fullscreen.set(false);
@@ -90,7 +90,7 @@ impl PresentationState {
                 cursor: Cursor::End,
                 clock: Clock::Idle,
             }),
-            runtime: Rc::new(crate::presentation::PresentationRuntime::default()),
+            audio_listeners: Rc::new(crate::presentation::PresentationAudioListeners::default()),
             music_muted: Mutable::new(false),
             music_playing: Mutable::new(false),
             music_volume: Mutable::new(0.65),

@@ -18,20 +18,20 @@ pub(crate) struct AudioPlayRequest {
     pub(crate) promise: js_sys::Promise,
 }
 
-/// Слушатели состояния аудио хранятся вместе с runtime и снимаются при выходе.
-struct AudioStateHandlers {
+/// Owns only the audio element's DOM listeners; dropping it detaches them.
+struct AudioEventListeners {
     audio: HtmlAudioElement,
     on_play: Closure<dyn FnMut(web_sys::Event)>,
     on_pause: Closure<dyn FnMut(web_sys::Event)>,
 }
 
-/// Императивное состояние таймера и защиты от устаревших async-результатов.
+/// RAII owner for audio DOM listeners, not playback or timer state.
 #[derive(Default)]
-pub(crate) struct PresentationRuntime {
-    audio_handlers: RefCell<Option<AudioStateHandlers>>,
+pub(crate) struct PresentationAudioListeners {
+    listeners: RefCell<Option<AudioEventListeners>>,
 }
 
-impl PresentationRuntime {
+impl PresentationAudioListeners {
     pub(crate) fn bind_audio_state_handlers(
         &self,
         audio: &HtmlAudioElement,
@@ -52,7 +52,7 @@ impl PresentationRuntime {
         let _ = audio.add_event_listener_with_callback("play", on_play.as_ref().unchecked_ref());
         let _ = audio.add_event_listener_with_callback("pause", on_pause.as_ref().unchecked_ref());
 
-        *self.audio_handlers.borrow_mut() = Some(AudioStateHandlers {
+        *self.listeners.borrow_mut() = Some(AudioEventListeners {
             audio: audio.clone(),
             on_play,
             on_pause,
@@ -60,7 +60,7 @@ impl PresentationRuntime {
     }
 
     pub(crate) fn clear_audio_state_handlers(&self) {
-        if let Some(handlers) = self.audio_handlers.borrow_mut().take() {
+        if let Some(handlers) = self.listeners.borrow_mut().take() {
             let _ = handlers.audio.remove_event_listener_with_callback(
                 "play",
                 handlers.on_play.as_ref().unchecked_ref(),
