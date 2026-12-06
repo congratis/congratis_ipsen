@@ -10,7 +10,7 @@ use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::util::{set_note, set_submission_note};
-use crate::views::components::field;
+use crate::views::components::field_with_disabled;
 use futures_signals::signal::Signal;
 
 /// Нативное событие отмены диалога выбора файла.
@@ -33,7 +33,9 @@ fn clear_avatar_selection(state: &AppState) -> u32 {
 
 /// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
 pub(crate) fn show_form(state: AppState) {
-    state.active_dialog.set(Some(ActiveDialog::Submission));
+    if state.authenticated_session().is_some() {
+        state.active_dialog.set(Some(ActiveDialog::Submission));
+    }
 }
 
 /// Диалог формы как реактивный потомок: Dominator создаёт узел только для активного
@@ -104,11 +106,12 @@ fn dialog(state: &AppState) -> Dom {
                 .class(styles::muted_in_dialog())
                 .text("Твоё приглашение одноразовое. После публикации поздравление появится у всей команды.")
             }))
-            .child(field("Фамилия", "Твоя фамилия", state.submission.name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
-            .child(field("Имя", "Твоё имя", state.submission.first_name.clone(), false, Some(form_state.clone()), Some(subject_id.clone())))
+            .child(field_with_disabled("Фамилия", "Твоя фамилия", state.submission.name.clone(), false, Some(form_state.clone()), Some(subject_id.clone()), form_state.session_ended_signal()))
+            .child(field_with_disabled("Имя", "Твоё имя", state.submission.first_name.clone(), false, Some(form_state.clone()), Some(subject_id.clone()), form_state.session_ended_signal()))
             .child(html!("label", { .class(styles::form_field_label()).text("Фотография (необязательно)") .child(html!("input", {
                 .class(styles::form_file_input())
                 .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
+                .prop_signal("disabled", form_state.session_ended_signal())
                 .event(clone!(form_state => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
                     // Любое новое событие выбора инвалидирует предыдущий файл и его чтение.
@@ -148,7 +151,7 @@ fn dialog(state: &AppState) -> Dom {
                     clear_avatar_selection(&form_state);
                 }))
             })) }))
-            .child(field("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone())))
+            .child(field_with_disabled("Твоё поздравление", "Пусть в новом году...", state.submission.message.clone(), true, Some(form_state.clone()), Some(subject_id.clone()), form_state.session_ended_signal()))
             .child(html!("div", {
                 .class(styles::note())
             .attr("data-testid", "status-note")
@@ -158,9 +161,12 @@ fn dialog(state: &AppState) -> Dom {
                 .class(styles::submission_submit())
                 .text("Опубликовать поздравление")
                 .after_inserted(clone!(submit_element => move |element| submit_element.set(Some(element))))
-                .prop_signal("disabled", state.submission.submitting.signal())
+                .prop_signal("disabled", map_ref! {
+                    let submitting = state.submission.submitting.signal(),
+                    let ended = form_state.session_ended_signal() => *submitting || *ended
+                })
                                 .event(clone!(form_state => move |_: events::Click| {
-                    if form_state.submission.submitting.get() {
+                    if form_state.submission.submitting.get() || form_state.authenticated_session().is_none() {
                         return;
                     }
                     let surname = form_state.submission.name.get_cloned();
