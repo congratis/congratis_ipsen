@@ -132,6 +132,16 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
     });
 }
 
+/// Clears the ended session and returns to the appropriate login entry point.
+pub(crate) fn restart_login(state: AppState) {
+    let is_admin = state
+        .current_session()
+        .is_some_and(|session| session.user.role.is_admin());
+    reset_session_state(&state);
+    state.auth.set(Auth::Anonymous);
+    routing::go_to_url(if is_admin { "/#/admin" } else { "/" });
+}
+
 /// A 401 from logout means the server-side session is already absent.
 fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
     matches!(error, ApiError::Unauthorized)
