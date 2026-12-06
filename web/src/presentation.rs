@@ -21,7 +21,6 @@ struct AudioStateHandlers {
 #[derive(Default)]
 pub(crate) struct PresentationRuntime {
     audio_revision: Cell<u64>,
-    timer_task_started: Cell<bool>,
     audio_handlers: RefCell<Option<AudioStateHandlers>>,
 }
 
@@ -75,13 +74,6 @@ impl PresentationRuntime {
         }
     }
 
-    pub(crate) fn timer_task_started(&self) -> bool {
-        self.timer_task_started.get()
-    }
-
-    pub(crate) fn mark_timer_task_started(&self) {
-        self.timer_task_started.set(true);
-    }
 }
 
 const PRESENTATION_AUDIO_URL: &str = "/music.mp3";
@@ -336,50 +328,46 @@ pub(crate) fn timer_target(active: bool, clock: Clock, cursor: Cursor) -> Option
     }
 }
 
-/// Таймер привязан к ornament_number, а не к позиции в изменяемом списке.
-pub(crate) fn start_presentation_timer(state: &AppState) {
-    if state.presentation.runtime.timer_task_started() {
-        return;
-    }
-    state.presentation.runtime.mark_timer_task_started();
+/// Таймер привязан к ornament_number и к жизни presentation dialog.
+/// Пересоздание слайда отменяет старое ожидание через map_future; закрытие диалога
+/// уничтожает весь конвейер вместе с DOM-узлом.
+pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 'static {
     let current = state.clone();
-    state.app_tasks.clone().spawn(
-        map_ref! {
-            let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
-            let playback = state.presentation.playback.signal(),
-            let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
-                timer_target(*active, playback.clock, resolve_numbers(greetings, playback.cursor))
+    map_ref! {
+        let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
+        let playback = state.presentation.playback.signal(),
+        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
+            timer_target(*active, playback.clock, resolve_numbers(greetings, playback.cursor))
+    }
+    .dedupe()
+    .map_future(|target| async move {
+        match target {
+            Some((cursor, deadline)) => {
+                let remaining_ms = (deadline - now()).ceil().max(1.0) as u32;
+                TimeoutFuture::new(remaining_ms).await;
+                Some(cursor)
+            }
+            None => std::future::pending::<Option<Cursor>>().await,
         }
-        .dedupe()
-        .map_future(|target| async move {
-            match target {
-                Some((cursor, deadline)) => {
-                    let remaining_ms = (deadline - now()).ceil().max(1.0) as u32;
-                    TimeoutFuture::new(remaining_ms).await;
-                    cursor
+    })
+    .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
+        if let Some(fired_cursor) = fired_cursor {
+            let current_cursor = current.presentation.playback.get().cursor;
+            let following = {
+                let greetings = current.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+                let resolved = resolve_numbers(&greetings, current_cursor);
+                if resolved == fired_cursor {
+                    next_number(&greetings, resolved)
+                } else {
+                    current_cursor
                 }
-                None => std::future::pending::<Cursor>().await,
+            };
+            if following != current_cursor {
+                set_presentation_cursor(&current, following);
             }
-        })
-        .for_each(clone!(current => move |fired_cursor: Option<Cursor>| {
-            if let Some(fired_cursor) = fired_cursor {
-                let current_cursor = current.presentation.playback.get().cursor;
-                let following = {
-                    let greetings = current.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
-                    let resolved = resolve_numbers(&greetings, current_cursor);
-                    if resolved == fired_cursor {
-                        next_number(&greetings, resolved)
-                    } else {
-                        current_cursor
-                    }
-                };
-                if following != current_cursor {
-                    set_presentation_cursor(&current, following);
-                }
-            }
-            async {}
-        })),
-    );
+        }
+        async {}
+    }))
 }
 
 /// Устанавливает стабильную идентичность и обновляет часы одним переходом.
@@ -583,7 +571,6 @@ pub(crate) fn toggle_presentation_media(state: AppState) {
 
 pub(crate) fn start_presentation(state: AppState) {
     state.presentation.bump_audio_revision();
-    start_presentation_timer(&state);
     state.active_dialog.set(Some(ActiveDialog::Presentation));
     state.leaderboard.set(Vec::new());
     let first_cursor = {
