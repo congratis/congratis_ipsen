@@ -473,7 +473,7 @@ fn handle_audio_play_error(state: &AppState, audio: &HtmlAudioElement, error: &J
         }
         AudioPlayError::Other => {
             let _ = audio.pause();
-            state.presentation.runtime.clear_audio_state_handlers();
+            state.presentation.audio_listeners.clear_audio_state_handlers();
             state.presentation.audio.set(None);
             state.presentation.audio_play_request.set(None);
             state.presentation.music_playing.set(false);
@@ -647,7 +647,7 @@ pub(crate) fn exit_presentation(state: AppState) {
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }
-    state.presentation.runtime.clear_audio_state_handlers();
+    state.presentation.audio_listeners.clear_audio_state_handlers();
     state.presentation.audio.set(None);
     if crate::browser::document()
         .and_then(|document| document.fullscreen_element())
