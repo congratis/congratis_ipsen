@@ -251,10 +251,11 @@ pub(crate) fn field_with_disabled<S: Signal<Item = bool> + 'static>(
 
 /// Persistent recovery prompt driven by the session lifecycle.
 pub(crate) fn session_ended_notice(state: &AppState) -> impl Signal<Item = Option<Dom>> {
+    // Без сессии напоминать не о чем: уведомление не показывается.
     let ended = state
         .current_session()
-        .expect("session recovery notice requires an authenticated view")
-        .ended
+        .map(|session| session.ended.clone())
+        .unwrap_or_else(|| Mutable::new(None))
         .signal();
     let state = state.clone();
     ended.map(move |reason| {

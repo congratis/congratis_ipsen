@@ -74,6 +74,22 @@ mod tests {
     }
 
     #[test]
+    fn session_identity_is_a_comparable_id_not_a_pointer() {
+        use std::rc::Rc;
+
+        let first = Session::new(user("participant"));
+        let second = Session::new(user("participant"));
+        assert_ne!(first.id, second.id);
+        // Клон разделяет идентичность и состояние завершения.
+        assert_eq!(first.clone().id, first.id);
+        let a = Auth::Authenticated(Rc::new(first.clone()));
+        let b = Auth::Authenticated(Rc::new(first));
+        let c = Auth::Authenticated(Rc::new(second));
+        assert!(a.is_same_transition(&b));
+        assert!(!a.is_same_transition(&c));
+    }
+
+    #[test]
     fn session_matches_the_complete_user_identity() {
         let session = Session::new(user("participant"));
         assert!(session.matches_user(&user("participant")));

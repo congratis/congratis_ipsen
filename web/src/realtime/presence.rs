@@ -42,9 +42,7 @@ pub(crate) fn watch_presence_events(state: AppState) {
         .auth
         .signal_cloned()
         .map(|auth| match auth {
-            Auth::Authenticated(session) if session.ended.get().is_none() => {
-                Some(Rc::as_ptr(&session) as usize)
-            }
+            Auth::Authenticated(session) if session.ended.get().is_none() => Some(session.id),
             Auth::Restoring
             | Auth::Exchanging { .. }
             | Auth::Anonymous
@@ -64,7 +62,7 @@ pub(crate) fn watch_presence_events(state: AppState) {
                     .auth
                     .get_cloned()
                     .session()
-                    .filter(|session| Rc::as_ptr(session) as usize == session_id);
+                    .filter(|session| session.id == session_id);
                 if let Some(session) = session {
                     state
                         .realtime

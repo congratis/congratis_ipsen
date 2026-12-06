@@ -424,8 +424,20 @@ pub(crate) enum EndReason {
     Expired,
 }
 
+/// Стабильная идентичность сессии: сравнима и `Copy`, в отличие от `Rc<Session>` с вложенным `Mutable`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SessionId(u64);
+
+impl SessionId {
+    fn next() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Session {
+    pub(crate) id: SessionId,
     pub(crate) user: User,
     pub(crate) ended: Mutable<Option<EndReason>>,
 }
@@ -433,6 +445,7 @@ pub(crate) struct Session {
 impl Session {
     pub(crate) fn new(user: User) -> Self {
         Self {
+            id: SessionId::next(),
             user,
             ended: Mutable::new(None),
         }
@@ -468,9 +481,7 @@ impl Auth {
     pub(crate) fn is_same_transition(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Restoring, Self::Restoring) | (Self::Anonymous, Self::Anonymous) => true,
-            (Self::Authenticated(start), Self::Authenticated(current)) => {
-                Rc::ptr_eq(start, current)
-            }
+            (Self::Authenticated(start), Self::Authenticated(current)) => start.id == current.id,
             (
                 Self::Exchanging { ticket: start, .. },
                 Self::Exchanging {
@@ -553,12 +564,14 @@ impl AppState {
     }
 
     /// Reactively observes the end reason of the currently retained session.
+    /// Без сессии взаимодействовать не с чем, поэтому считается, что она закончилась:
+    /// поля и кнопки блокируются, а не паникуют в WASM.
     pub(crate) fn session_ended_signal(
         &self,
     ) -> impl futures_signals::signal::Signal<Item = bool> + 'static {
         self.current_session()
-            .expect("session lifecycle signal requires an authenticated view")
-            .ended
+            .map(|session| session.ended.clone())
+            .unwrap_or_else(|| Mutable::new(Some(EndReason::Expired)))
             .signal()
             .map(|reason| reason.is_some())
     }
