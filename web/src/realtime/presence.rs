@@ -99,9 +99,10 @@ async fn run_presence_loop(state: AppState, session: Rc<Session>) {
             .presence_socket
             .get_cloned()
             .is_some_and(|active| {
-                active
-                    .unchecked_ref::<JsValue>()
-                    .strict_eq(socket.unchecked_ref::<JsValue>())
+                js_sys::Object::is(
+                    active.unchecked_ref::<JsValue>(),
+                    socket.unchecked_ref::<JsValue>(),
+                )
             });
         if is_current_socket {
             state.realtime.presence_socket.set(None);
