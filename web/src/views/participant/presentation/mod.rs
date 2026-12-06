@@ -77,11 +77,11 @@ pub(super) fn presentation_dialog(state: &AppState) -> impl Signal<Item = Option
 }
 
 fn dialog(state: &AppState) -> Dom {
-    let activity = Mutable::new(0_u32);
+    let activity = Mutable::new(());
     let focus_inside = Mutable::new(false);
 
     let reveal = clone!(activity => move || {
-        activity.set(activity.get().wrapping_add(1));
+        activity.set(());
     });
 
     html!("dialog", {
@@ -139,11 +139,11 @@ fn dialog(state: &AppState) -> Dom {
             .style("transition", "opacity .25s ease")
             .event(clone!(focus_inside, activity => move |_: events::FocusIn| {
                 focus_inside.set(true);
-                activity.set(activity.get().wrapping_add(1));
+                activity.set(());
             }))
             .event(clone!(focus_inside, activity => move |_: events::FocusOut| {
                 focus_inside.set(false);
-                activity.set(activity.get().wrapping_add(1));
+                activity.set(());
             }))
             .child(controls::exit_control(state))
             .child(html!("div", {
@@ -159,7 +159,7 @@ fn dialog(state: &AppState) -> Dom {
 /// Новая активность заменяет ожидающий timeout, а фокус внутри панели
 /// удерживает её видимой без чтения activeElement или поиска DOM-узлов.
 fn controls_visibility_signal(
-    activity: Mutable<u32>,
+    activity: Mutable<()>,
     focus_inside: Mutable<bool>,
 ) -> impl Signal<Item = bool> {
     map_ref! {
