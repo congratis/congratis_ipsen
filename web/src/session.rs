@@ -132,6 +132,11 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
     });
 }
 
+/// A 401 from logout means the server-side session is already absent.
+fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
+    matches!(error, ApiError::Unauthorized)
+}
+
 /// Logout is a server mutation, so its waiter belongs to the application lifetime.
 /// A result arriving during Exchanging marks reconciliation instead of interrupting it.
 pub(crate) fn logout(state: AppState) {
@@ -185,7 +190,7 @@ pub(crate) fn logout(state: AppState) {
                 reconcile_cookie_after_auth_post(&state);
                 set_note(&state, error);
             }
-            Err(ApiError::Unauthorized) if state.is_authenticated_session(&session) => {
+            Err(error) if logout_unauthorized_is_complete(&error) && state.is_authenticated_session(&session) => {
                 // A 401 means the server no longer recognizes this cookie: logout
                 // is already effective, even if the client still held stale auth state.
                 reset_session_state(&state);
@@ -415,4 +420,22 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         }
         trace("done");
     });
+}
+
+
+#[cfg(test)]
+mod logout_tests {
+    use super::logout_unauthorized_is_complete;
+    use crate::api::ApiError;
+
+    #[test]
+    fn unauthorized_logout_is_already_complete() {
+        assert!(logout_unauthorized_is_complete(&ApiError::Unauthorized));
+    }
+
+    #[test]
+    fn other_logout_errors_are_not_treated_as_success() {
+        assert!(!logout_unauthorized_is_complete(&ApiError::Network));
+        assert!(!logout_unauthorized_is_complete(&ApiError::SessionReplaced));
+    }
 }
