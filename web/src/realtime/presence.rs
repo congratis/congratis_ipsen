@@ -85,7 +85,7 @@ async fn run_presence_loop(state: AppState, session: Rc<Session>) {
         };
         let socket = connection.socket.clone();
         state.realtime.presence_socket.set(Some(socket.clone()));
-        let _ = connection.closed.signal().wait_for(|closed: &bool| *closed).await;
+        let _ = connection.closed.signal().wait_for(true).await;
         let opened = connection.opened.get();
         state.realtime.presence_socket.set(None);
         drop(connection);
