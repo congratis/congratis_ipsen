@@ -25,6 +25,19 @@ struct AudioEventListeners {
     on_pause: Closure<dyn FnMut(web_sys::Event)>,
 }
 
+impl Drop for AudioEventListeners {
+    fn drop(&mut self) {
+        let _ = self.audio.remove_event_listener_with_callback(
+            "play",
+            self.on_play.as_ref().unchecked_ref(),
+        );
+        let _ = self.audio.remove_event_listener_with_callback(
+            "pause",
+            self.on_pause.as_ref().unchecked_ref(),
+        );
+    }
+}
+
 /// RAII owner for audio DOM listeners, not playback or timer state.
 #[derive(Default)]
 pub(crate) struct PresentationAudioListeners {
@@ -60,16 +73,7 @@ impl PresentationAudioListeners {
     }
 
     pub(crate) fn clear_audio_state_handlers(&self) {
-        if let Some(handlers) = self.listeners.borrow_mut().take() {
-            let _ = handlers.audio.remove_event_listener_with_callback(
-                "play",
-                handlers.on_play.as_ref().unchecked_ref(),
-            );
-            let _ = handlers.audio.remove_event_listener_with_callback(
-                "pause",
-                handlers.on_pause.as_ref().unchecked_ref(),
-            );
-        }
+        self.listeners.borrow_mut().take();
     }
 }
 
