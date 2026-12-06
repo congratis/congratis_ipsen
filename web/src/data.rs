@@ -8,7 +8,7 @@ use crate::models::{
 };
 use crate::prelude::*;
 use crate::state::{AppState, Remote};
-use crate::util::{report, report_for_session, set_note};
+use crate::util::{report_for_session, set_note};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
 use std::collections::HashSet;
