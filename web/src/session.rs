@@ -190,7 +190,10 @@ pub(crate) fn logout(state: AppState) {
                 reconcile_cookie_after_auth_post(&state);
                 set_note(&state, error);
             }
-            Err(error) if logout_unauthorized_is_complete(&error) && state.is_authenticated_session(&session) => {
+            Err(error)
+                if logout_unauthorized_is_complete(&error)
+                    && state.is_authenticated_session(&session) =>
+            {
                 // A 401 means the server no longer recognizes this cookie: logout
                 // is already effective, even if the client still held stale auth state.
                 reset_session_state(&state);
@@ -421,7 +424,6 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         trace("done");
     });
 }
-
 
 #[cfg(test)]
 mod logout_tests {
