@@ -2,8 +2,9 @@
 //!
 //! Слои: `models`/`state` → `api`/`data`/`session` → `realtime`/`presentation`/`dialog` → `views` → `app`.
 
-mod api;\nmod auth_flow;
+mod api;
 mod app;
+mod auth_flow;
 mod avatars;
 mod browser;
 mod data;
