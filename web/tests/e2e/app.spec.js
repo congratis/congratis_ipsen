@@ -558,20 +558,24 @@ test("a participant can exchange the same personal invitation again", async ({ p
 test("a device with a rotated participant session shows the recovery instruction", async ({ page }) => {
   await mockEventSource(page);
   await mockParticipantSession(page);
-  let meCalls = 0;
-  await page.route("**/api/me", route => {
-    meCalls += 1;
+  let invitationExchanged = false;
+  // Initial restore is anonymous; only the post-exchange SSE probe represents rotation.
+  await page.route("**/api/auth/participant/exchange", route => {
+    invitationExchanged = true;
     return route.fulfill({
-      status: 401,
+      status: 200,
       contentType: "application/json",
-      body: JSON.stringify({
-        ...(meCalls === 1 ? {} : { code: "SESSION_REVOKED" }),
-        message: meCalls === 1
-          ? "Требуется авторизация"
-          : "Текст причины отзыва сессии может измениться."
-      })
+      headers: { "set-cookie": "congratis_session=rotated-test; Path=/; SameSite=Lax" },
+      body: JSON.stringify(participant)
     });
   });
+  await page.route("**/api/me", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify(invitationExchanged
+      ? { code: "SESSION_REVOKED", message: "Текст причины отзыва сессии может измениться." }
+      : { message: "Требуется авторизация" })
+  }));
   await page.goto("/#invite=reusable-personal-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   // Wait until connect_events has attached its listener; scene rendering precedes SSE setup.
