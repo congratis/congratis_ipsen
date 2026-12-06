@@ -227,7 +227,15 @@ fn dialog(state: &AppState) -> Dom {
                             }
                             Err(error) if current.is_authenticated_session(&session) => {
                                 current.submission.submitting.set(false);
-                                set_submission_note(&current, error);
+                                match &error {
+                                    crate::api::ApiError::Unauthorized => {
+                                        crate::realtime::presence::mark_session_expired(&current, &session);
+                                    }
+                                    crate::api::ApiError::SessionReplaced => {
+                                        crate::realtime::presence::mark_session_ended(&current, &session);
+                                    }
+                                    _ => set_submission_note(&current, error),
+                                }
                             }
                             Err(_) => {
                                 if current
