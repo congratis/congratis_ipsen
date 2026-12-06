@@ -58,8 +58,8 @@ pub(crate) fn watch_presence_events(state: AppState) {
             async move {
                 // A changed auth identity ends all work owned by the previous Session.
                 state.realtime.presence_tasks.cancel_all();
+                close_presence_socket(&state);
                 let Some(session_id) = session_id else {
-                    close_presence_socket(&state);
                     return;
                 };
                 let session = state
@@ -93,7 +93,14 @@ async fn run_presence_loop(state: AppState, session: Rc<Session>) {
         state.realtime.presence_socket.set(Some(socket.clone()));
         let _ = connection.closed.signal().wait_for(true).await;
         let opened = connection.opened.get();
-        state.realtime.presence_socket.set(None);
+        let is_current_socket = state
+            .realtime
+            .presence_socket
+            .get_cloned()
+            .is_some_and(|active| active.as_ref().strict_eq(socket.as_ref()));
+        if is_current_socket {
+            state.realtime.presence_socket.set(None);
+        }
         drop(connection);
         if !state.is_authenticated_session(&session) {
             return;
