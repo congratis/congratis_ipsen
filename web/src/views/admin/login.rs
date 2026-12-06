@@ -2,8 +2,8 @@
 
 use crate::api::post_json;
 use crate::prelude::*;
-use crate::session::start_session_data;
-use crate::state::AppState;
+use crate::session::{complete_admin_login, reconcile_cookie_after_auth_post};
+use crate::state::{AppState, Auth};
 use crate::styles;
 use crate::util::set_note;
 use crate::views::components::field;
@@ -54,22 +54,40 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                     let username = state.admin.login.admin_name.get_cloned();
                     let password = state.admin.login.admin_password.get_cloned();
                     let current = state.clone();
-                    spawn_local(async move {
+                    // Login mutates the server cookie. Keep it alive for the app
+                    // lifetime; an auth transition must not cancel the POST waiter.
+                    current.app_tasks.clone().spawn(async move {
                         let body = serde_json::json!({
                             "username": username,
                             "password": password
                         });
                         match post_json::<User>("/api/auth/admin/login", &body, None).await {
-                            Ok(user) => {
-                                set_note(&current, "");
+                            Ok(_) if matches!(current.auth.get_cloned(), Auth::Exchanging { .. }) => {
+                                current.mark_auth_reconcile();
                                 current.admin.login.admin_password.set(String::new());
-                                current.user.set(Some(user.clone()));
                                 current.admin.login.logging_in.set(false);
-                                start_session_data(&current, user);
+                            }
+                            Ok(user) => {
+                                current.admin.login.admin_password.set(String::new());
+                                current.admin.login.logging_in.set(false);
+                                complete_admin_login(&current, user);
                             }
                             Err(error) => {
                                 current.admin.login.logging_in.set(false);
-                                set_note(&current, error);
+                                if matches!(current.auth.get_cloned(), Auth::Exchanging { .. }) {
+                                    // Even an unreadable POST response may have applied Set-Cookie.
+                                    current.mark_auth_reconcile();
+                                } else if matches!(
+                                    &error,
+                                    crate::api::ApiError::Network
+                                        | crate::api::ApiError::BadResponse
+                                        | crate::api::ApiError::Server
+                                ) {
+                                    reconcile_cookie_after_auth_post(&current);
+                                    set_note(&current, error);
+                                } else {
+                                    set_note(&current, error);
+                                }
                             }
                         }
                     });

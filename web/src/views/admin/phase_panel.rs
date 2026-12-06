@@ -118,18 +118,20 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
     state.admin.phase_busy.set(Some(id.clone()));
     campaign.phase_notice.set(None);
 
+    let Some(session) = state.authenticated_session() else {
+        return;
+    };
     let csrf = state.csrf();
-    let session_revision = state.session_revision.get();
+    let timeout_session = session.clone();
+    let request_session = session.clone();
     let timed_out = Rc::new(Cell::new(false));
     let finished = Rc::new(Cell::new(false));
 
     // Таймаут — клиентская операция текущей сессии, её можно отменить при logout.
-    state
-        .session_tasks
-        .clone()
-        .spawn(clone!(state, id, timed_out, finished => async move {
+    state.session_tasks.clone().spawn(
+        clone!(state, id, timed_out, finished, timeout_session => async move {
             TimeoutFuture::new(REQUEST_TIMEOUT_MS).await;
-            if state.session_revision.get() != session_revision {
+            if !state.is_authenticated_session(&timeout_session) {
                 return;
             }
             let still_busy = state.admin.phase_busy.get_cloned().as_deref() == Some(id.as_str());
@@ -143,7 +145,8 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
                     "Сервер не отвечает. Обновите данные кампании и повторите попытку.".to_owned(),
                 );
             }
-        }));
+        }),
+    );
 
     // Не привязываем уже отправленный mutation request к session scope:
     // отмена клиентского ожидания не может отменить серверную транзакцию.
@@ -153,7 +156,13 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
         finished.set(true);
         // Сервер мог завершить запрос уже после logout. Не даём старому ответу
         // менять состояние новой сессии; следующая загрузка получит серверный snapshot.
-        if state.session_revision.get() != session_revision {
+        if !state.is_authenticated_session(&request_session) {
+            if state
+                .current_session()
+                .is_some_and(|current| Rc::ptr_eq(&current, &request_session))
+            {
+                state.admin.phase_busy.set(None);
+            }
             return;
         }
         if let Some(dialog_id) = &dialog_id {
@@ -170,18 +179,34 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
                 true
             }
             Err(error) => {
+                if matches!(
+                    error,
+                    AdvanceError::Other(crate::api::ApiError::SessionReplaced)
+                ) {
+                    crate::realtime::presence::mark_session_ended(&state, &request_session);
+                }
                 let (kind, text) = failure_notice(error);
                 set_notice(&state, &id, kind, text);
                 should_refresh(error)
             }
         };
         if refresh {
-            // Кнопка остаётся заблокированной до обновления: иначе двойной клик
-            // отправил бы устаревшую фазу и показал бы ложное «Фаза уже изменена».
-            load_campaigns(state.clone()).await;
-            load_campaign_participants(state.clone(), &id).await;
-        }
-        if !timed_out.get() {
+            // Follow-up reads are idempotent and cancellable with their Session.
+            // Keep the action disabled until both snapshots have been refreshed.
+            let refresh_state = state.clone();
+            let refresh_session = request_session.clone();
+            let refresh_id = id.clone();
+            state.session_tasks.clone().spawn(async move {
+                load_campaigns(refresh_state.clone()).await;
+                if !refresh_state.is_authenticated_session(&refresh_session) {
+                    return;
+                }
+                load_campaign_participants(refresh_state.clone(), &refresh_id).await;
+                if !timed_out.get() && refresh_state.is_authenticated_session(&refresh_session) {
+                    refresh_state.admin.phase_busy.set(None);
+                }
+            });
+        } else if !timed_out.get() {
             state.admin.phase_busy.set(None);
         }
     });

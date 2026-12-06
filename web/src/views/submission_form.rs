@@ -53,10 +53,8 @@ fn dialog(state: &AppState) -> Dom {
     let close_element = Mutable::new(None::<HtmlElement>);
     let submit_element = Mutable::new(None::<HtmlElement>);
     let subject_id = state
-        .user
-        .lock_ref()
-        .as_ref()
-        .map(|user| user.subject_id.clone())
+        .current_session()
+        .map(|session| session.user.subject_id.clone())
         .unwrap_or_default();
     html!("dialog", {
         .class(styles::overlay())
@@ -177,10 +175,18 @@ fn dialog(state: &AppState) -> Dom {
                         return;
                     }
                     form_state.submission.submitting.set(true);
+                    let Some(session) = form_state.authenticated_session() else {
+                        form_state.submission.submitting.set(false);
+                        return;
+                    };
                     let csrf = form_state.csrf();
                     let current = form_state.clone();
-                    let subject_id = current.user.lock_ref().as_ref().map(|user| user.subject_id.clone()).unwrap_or_default();
-                    form_state.session_tasks.clone().spawn(async move {
+                    let subject_id = session.user.subject_id.clone();
+
+                    // Greeting creation is a server mutation. Keep the POST waiter
+                    // alive across session reset, but apply its result only to its
+                    // originating authenticated Session.
+                    form_state.app_tasks.clone().spawn(async move {
                         let body = serde_json::json!({
                             "surname": surname,
                             "first_name": first_name,
@@ -188,21 +194,42 @@ fn dialog(state: &AppState) -> Dom {
                             "message": message
                         });
                         match post_json::<serde_json::Value>("/api/greetings", &body, Some(&csrf)).await {
-                            Ok(_) => {
+                            Ok(_) if current.is_authenticated_session(&session) => {
                                 set_note(&current, "Поздравление опубликовано! ✨");
                                 clear_draft(&subject_id);
                                 current.submission.name.set(String::new());
                                 current.submission.first_name.set(String::new());
                                 current.submission.avatar_data_url.set(None);
                                 current.submission.message.set(String::new());
-                                load_greetings(current.clone()).await;
-                                load_campaign(current.clone()).await;
                                 current.submission.submitting.set(false);
                                 close_submission(&current);
+
+                                // Follow-up reads are idempotent and remain session-scoped.
+                                let refresh_state = current.clone();
+                                current.session_tasks.clone().spawn(async move {
+                                    load_greetings(refresh_state.clone()).await;
+                                    load_campaign(refresh_state).await;
+                                });
                             }
-                            Err(error) => {
+                            Ok(_) => {
+                                if current
+                                    .current_session()
+                                    .is_some_and(|active| Rc::ptr_eq(&active, &session))
+                                {
+                                    current.submission.submitting.set(false);
+                                }
+                            }
+                            Err(error) if current.is_authenticated_session(&session) => {
                                 current.submission.submitting.set(false);
                                 set_submission_note(&current, error);
+                            }
+                            Err(_) => {
+                                if current
+                                    .current_session()
+                                    .is_some_and(|active| Rc::ptr_eq(&active, &session))
+                                {
+                                    current.submission.submitting.set(false);
+                                }
                             }
                         }
                     });

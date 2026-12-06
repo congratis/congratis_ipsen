@@ -5,7 +5,7 @@ use crate::data::{
     load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary,
 };
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{AppState, Session};
 use crate::util::{set_note, spawn_cancelable, TaskHandle};
 use wasm_bindgen::JsValue;
 
@@ -87,7 +87,8 @@ fn spawn_reconciler(state: AppState, is_admin: bool) -> TaskHandle {
     spawn_cancelable(pipeline)
 }
 
-pub(crate) fn connect_events(state: AppState, is_admin: bool) {
+pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
+    let is_admin = session.user.role.is_admin();
     // Taking the previous subscription runs Drop before opening its replacement.
     state.realtime.sse_connection.borrow_mut().take();
     let Ok(mut subscription) = Subscription::new("/api/events") else {
@@ -124,11 +125,18 @@ pub(crate) fn connect_events(state: AppState, is_admin: bool) {
     // A revoked session is not exposed by EventSource as a readable HTTP response.
     // Probe /api/me on connection errors so the previous device gets an explicit notice.
     let error_state = callback_state.clone();
+    let error_session = session.clone();
     subscription.listen("error", move |_: web_sys::Event| {
         let state = error_state.clone();
+        let session = error_session.clone();
         state.session_tasks.clone().spawn(async move {
             if matches!(fetch_me().await, Err(ApiError::SessionReplaced)) {
-                set_note(&state, ApiError::SessionReplaced);
+                // A stale connection may report after another session was installed.
+                // Only mark the exact Session that owns this EventSource.
+                if state.is_authenticated_session(&session) {
+                    crate::realtime::presence::mark_session_ended(&state, &session);
+                    set_note(&state, ApiError::SessionReplaced);
+                }
             }
         });
     });

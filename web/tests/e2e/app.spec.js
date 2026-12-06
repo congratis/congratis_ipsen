@@ -2353,3 +2353,293 @@ test("admin repeated click keeps selected participants loaded and changing campa
   await expect(heading).toBeFocused();
   await expect.poll(() => requests["campaign-b"]).toBeGreaterThan(0);
 });
+
+
+test("changing invitation fragment during exchange never starts a second POST", async ({ page }) => {
+  let calls = 0;
+  let release;
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) })
+  );
+  await page.route("**/api/auth/participant/exchange", async route => {
+    calls += 1;
+    await new Promise(resolve => { release = resolve; });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "set-cookie": "congratis_session=exchange; Path=/; SameSite=Lax" },
+      body: JSON.stringify(participant)
+    });
+  });
+
+  await page.goto("/#invite=first-invitation-token");
+  await expect.poll(() => calls).toBe(1);
+  await page.evaluate(() => { location.hash = "#invite=second-invitation-token"; });
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=second-invitation-token");
+  expect(calls).toBe(1);
+
+  release();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  expect(calls).toBe(1);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=second-invitation-token");
+});
+
+test("failed invitation opened from an authenticated screen preserves the existing session", async ({ page }) => {
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participant) })
+  );
+  await page.route("**/api/auth/participant/exchange", route =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Приглашение недействительно" })
+    })
+  );
+
+  await page.goto("/");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await page.evaluate(() => { location.hash = "#invite=bad-invitation-token"; });
+
+  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+});
+
+test("navigation during invitation exchange is not overwritten when the POST completes", async ({ page }) => {
+  let release;
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) })
+  );
+  await page.route("**/api/auth/participant/exchange", async route => {
+    await new Promise(resolve => { release = resolve; });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "set-cookie": "congratis_session=exchange; Path=/; SameSite=Lax" },
+      body: JSON.stringify(participant)
+    });
+  });
+
+  await page.goto("/#invite=one-invitation-token");
+  await expect.poll(() => typeof release).toBe("function");
+  await page.evaluate(() => { location.hash = "#/home"; });
+  release();
+
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/home");
+});
+
+test("admin login completing during invitation exchange reconciles the final cookie with /api/me", async ({ page }) => {
+  let releaseLogin;
+  let releaseExchange;
+  let exchangeCalls = 0;
+  let meCalls = 0;
+  let adminCampaignCalls = 0;
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    return meCalls === 1
+      ? route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) })
+      : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participant) });
+  });
+  await page.route("**/api/admin/campaigns", async route => {
+    adminCampaignCalls += 1;
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+  });
+  await page.route("**/api/auth/admin/login", async route => {
+    await new Promise(resolve => { releaseLogin = resolve; });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "set-cookie": "congratis_session=admin; Path=/; SameSite=Lax" },
+      body: JSON.stringify(admin)
+    });
+  });
+  await page.route("**/api/auth/participant/exchange", async route => {
+    exchangeCalls += 1;
+    await new Promise(resolve => { releaseExchange = resolve; });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "set-cookie": "congratis_session=participant; Path=/; SameSite=Lax" },
+      body: JSON.stringify(admin)
+    });
+  });
+
+  await page.goto("/#/admin");
+  await page.getByRole("textbox", { name: "Логин" }).fill("admin");
+  await page.getByPlaceholder("Пароль администратора").fill("secret");
+  await page.getByRole("button", { name: "Войти" }).click();
+  await expect.poll(() => typeof releaseLogin).toBe("function");
+
+  await page.evaluate(() => { location.hash = "#invite=invitation-token"; });
+  await expect.poll(() => exchangeCalls).toBe(1);
+  releaseLogin();
+  await page.waitForResponse(response => response.url().includes("/api/auth/admin/login"));
+  await page.waitForTimeout(50);
+  releaseExchange();
+
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  expect(exchangeCalls).toBe(1);
+  // /api/me, not the overlapping login or exchange body, selects the final role.
+  await expect.poll(() => adminCampaignCalls).toBe(0);
+});
+
+
+test("401 from a previous-session request is ignored during invitation exchange", async ({ page }) => {
+  let releaseGreetings;
+  let releaseExchange;
+  let exchangeCalls = 0;
+  let greetingCalls = 0;
+
+  await page.route("**/api/me", route =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(participant)
+    })
+  );
+  await page.route("**/api/greetings", async route => {
+    greetingCalls += 1;
+    if (greetingCalls === 1) {
+      await new Promise(resolve => { releaseGreetings = resolve; });
+      return route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ message: "Сессия истекла" })
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ phase: "greeting", greetings: [] })
+    });
+  });
+  await page.route("**/api/auth/participant/exchange", async route => {
+    exchangeCalls += 1;
+    await new Promise(resolve => { releaseExchange = resolve; });
+    return route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Приглашение недействительно" })
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => typeof releaseGreetings).toBe("function");
+
+  await page.evaluate(() => { location.hash = "#invite=overlapping-invitation-token"; });
+  await expect.poll(() => exchangeCalls).toBe(1);
+  releaseGreetings();
+  await expect.poll(() => greetingCalls).toBeGreaterThanOrEqual(1);
+  await expect(page.getByText("Сессия истекла")).toHaveCount(0);
+
+  releaseExchange();
+  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByText("Сессия истекла")).toHaveCount(0);
+});
+
+test("SessionReplaced from the previous SSE connection is ignored during invitation exchange", async ({ page }) => {
+  let releaseEvents;
+  let releaseExchange;
+  let exchangeCalls = 0;
+  let meCalls = 0;
+
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    return meCalls === 1
+      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participant) })
+      : route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "SESSION_REVOKED", message: "Старая сессия отозвана" })
+        });
+  });
+  await page.route("**/api/events", async route => {
+    await new Promise(resolve => { releaseEvents = resolve; });
+    return route.abort();
+  });
+  await page.route("**/api/auth/participant/exchange", async route => {
+    exchangeCalls += 1;
+    await new Promise(resolve => { releaseExchange = resolve; });
+    return route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Приглашение недействительно" })
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => typeof releaseEvents).toBe("function");
+
+  await page.evaluate(() => { location.hash = "#invite=overlapping-invitation-token"; });
+  await expect.poll(() => exchangeCalls).toBe(1);
+  releaseEvents();
+  await expect.poll(() => meCalls).toBe(2);
+  await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toHaveCount(0);
+
+  releaseExchange();
+  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toHaveCount(0);
+});
+
+
+test("logout completing during invitation exchange reconciles the final browser cookie", async ({ page }) => {
+  let releaseLogout;
+  let releaseExchange;
+  let exchangeCalls = 0;
+  let meCalls = 0;
+  let adminCampaignCalls = 0;
+
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    const user = meCalls === 1 ? admin : participant;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(user)
+    });
+  });
+  await page.route("**/api/admin/campaigns", async route => {
+    adminCampaignCalls += 1;
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+  });
+  await page.route("**/api/auth/logout", async route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-admin");
+    await new Promise(resolve => { releaseLogout = resolve; });
+    return route.fulfill({ status: 200, body: "" });
+  });
+  await page.route("**/api/auth/participant/exchange", async route => {
+    exchangeCalls += 1;
+    await new Promise(resolve => { releaseExchange = resolve; });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "set-cookie": "congratis_session=participant; Path=/; SameSite=Lax" },
+      body: JSON.stringify(participant)
+    });
+  });
+
+  await page.goto("/#/admin");
+  await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
+  await expect.poll(() => adminCampaignCalls).toBe(1);
+  await page.getByRole("button", { name: "Выйти" }).click();
+  await expect.poll(() => typeof releaseLogout).toBe("function");
+
+  await page.evaluate(() => { location.hash = "#invite=logout-overlap-token"; });
+  await expect.poll(() => exchangeCalls).toBe(1);
+  releaseLogout();
+  await page.waitForResponse(response => response.url().includes("/api/auth/logout"));
+  // Let the browser's fetch continuation mark reconcile before exchange completes.
+  await page.waitForTimeout(50);
+  releaseExchange();
+
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => meCalls).toBeGreaterThanOrEqual(2);
+  // The participant session must not start admin-only data loading.
+  await expect.poll(() => adminCampaignCalls).toBe(1);
+});

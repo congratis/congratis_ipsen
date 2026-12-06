@@ -343,19 +343,65 @@ pub(crate) enum ActiveDialog {
     Admin(String),
 }
 
+/// Why a server-side session stopped being usable. A replaced session remains
+/// visible so the participant can read the existing recovery instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EndReason {
+    Replaced,
+}
+
+#[derive(Clone)]
+pub(crate) struct Session {
+    pub(crate) user: User,
+    pub(crate) ended: Mutable<Option<EndReason>>,
+}
+
+impl Session {
+    pub(crate) fn new(user: User) -> Self {
+        Self {
+            user,
+            ended: Mutable::new(None),
+        }
+    }
+}
+
+/// Single source of truth for authentication and its in-flight transitions.
+#[derive(Clone)]
+pub(crate) enum Auth {
+    Restoring,
+    Exchanging {
+        ticket: u64,
+        previous: Option<Rc<Session>>,
+        reconcile: bool,
+    },
+    Anonymous,
+    Authenticated(Rc<Session>),
+}
+
+impl Auth {
+    /// The active session, including the previous session retained during exchange.
+    pub(crate) fn session(&self) -> Option<Rc<Session>> {
+        match self {
+            Self::Exchanging { previous, .. } => previous.clone(),
+            Self::Authenticated(session) => Some(session.clone()),
+            Self::Restoring | Self::Anonymous => None,
+        }
+    }
+
+    pub(crate) fn user(&self) -> Option<User> {
+        self.session().map(|session| session.user.clone())
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
-    /// Invalidates asynchronous work started for an older authentication session.
-    pub(crate) session_revision: Mutable<u32>,
-    /// Начальная загрузка данных текущей сессии; `drop` отменяет её на середине.
-    pub(crate) session_task: Rc<RefCell<Option<crate::util::TaskHandle>>>,
-    /// Одноразовые сетевые задачи текущей сессии; `reset_session_state` их отменяет.
+    pub(crate) auth: Mutable<Auth>,
+    /// Monotonic ticket source for non-interruptible auth POST operations.
+    pub(crate) next_auth_ticket: Mutable<u64>,
+    /// Requests owned by the current authenticated session; reset cancels idempotent work.
     pub(crate) session_tasks: crate::util::TaskScope,
-    /// Долгоживущие наблюдатели приложения (presence, роутер, таймер презентации).
+    /// Long-lived application observers and non-idempotent auth POST waiters.
     pub(crate) app_tasks: crate::util::TaskScope,
-    pub(crate) user: Mutable<Option<User>>,
-    pub(crate) auth_ready: Mutable<bool>,
-    pub(crate) exchanging: Mutable<bool>,
     pub(crate) greetings: MutableVec<GreetingItemState>,
     pub(crate) greetings_status: Mutable<Remote<()>>,
     /// Safe author-only activity snapshot, independent of the current greeting phase.
@@ -384,13 +430,10 @@ pub(crate) struct AppState {
 impl AppState {
     pub(crate) fn new() -> Self {
         Self {
-            session_revision: Mutable::new(0),
-            session_task: Rc::new(RefCell::new(None)),
+            auth: Mutable::new(Auth::Restoring),
+            next_auth_ticket: Mutable::new(0),
             session_tasks: crate::util::TaskScope::default(),
             app_tasks: crate::util::TaskScope::default(),
-            user: Mutable::new(None),
-            auth_ready: Mutable::new(false),
-            exchanging: Mutable::new(false),
             greetings: MutableVec::new(),
             greetings_status: Mutable::new(Remote::Loading),
             activity: Mutable::new(Vec::new()),
@@ -412,11 +455,45 @@ impl AppState {
             dialog_fallback_focus: Mutable::new(None),
         }
     }
+    pub(crate) fn current_session(&self) -> Option<Rc<Session>> {
+        self.auth.lock_ref().session()
+    }
+
+    pub(crate) fn authenticated_session(&self) -> Option<Rc<Session>> {
+        match self.auth.get_cloned() {
+            Auth::Authenticated(session) if session.ended.get().is_none() => Some(session),
+            Auth::Restoring
+            | Auth::Exchanging { .. }
+            | Auth::Anonymous
+            | Auth::Authenticated(_) => None,
+        }
+    }
+
+    pub(crate) fn is_authenticated_session(&self, session: &Rc<Session>) -> bool {
+        matches!(
+            self.auth.get_cloned(),
+            Auth::Authenticated(current)
+                if Rc::ptr_eq(&current, session) && current.ended.get().is_none()
+        )
+    }
+
+    pub(crate) fn mark_auth_reconcile(&self) {
+        let auth = self.auth.get_cloned();
+        if let Auth::Exchanging {
+            ticket, previous, ..
+        } = auth
+        {
+            self.auth.set(Auth::Exchanging {
+                ticket,
+                previous,
+                reconcile: true,
+            });
+        }
+    }
+
     pub(crate) fn csrf(&self) -> String {
-        self.user
-            .lock_ref()
-            .as_ref()
-            .map(|u| u.csrf_token.clone())
+        self.current_session()
+            .map(|session| session.user.csrf_token.clone())
             .unwrap_or_default()
     }
 }

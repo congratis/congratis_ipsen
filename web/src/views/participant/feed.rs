@@ -95,7 +95,7 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
             }))
             .event(clone!(state => move |_: events::Click| {
                 let state = state.clone();
-                state.session_tasks.clone().spawn(async move { toggle_greeting_like(state, ornament_number).await; });
+                state.app_tasks.clone().spawn(async move { toggle_greeting_like(state, ornament_number).await; });
             }))
         }))
     })
