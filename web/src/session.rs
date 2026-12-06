@@ -8,7 +8,6 @@ use crate::data::{
 };
 use crate::draft::restore_draft;
 use crate::prelude::*;
-use crate::realtime::presence::disconnect_presence_events;
 use crate::realtime::sse::connect_events;
 use crate::state::{AppState, Auth, Session};
 use crate::util::{set_note, trace};
@@ -235,7 +234,6 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.session_tasks.cancel_all();
     clear_avatar_preloads();
     state.realtime.sse_connection.borrow_mut().take();
-    disconnect_presence_events(state);
     if let Some(audio) = state.presentation.audio.get_cloned() {
         let _ = audio.pause();
     }

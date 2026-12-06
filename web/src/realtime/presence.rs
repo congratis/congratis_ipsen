@@ -85,16 +85,9 @@ async fn run_presence_loop(state: AppState, session: Rc<Session>) {
         };
         let socket = connection.socket.clone();
         state.realtime.presence_socket.set(Some(socket.clone()));
-        let _ = connection.closed.signal().wait_for(|closed| *closed).await;
+        let _ = connection.closed.signal().wait_for(|closed: &bool| *closed).await;
         let opened = connection.opened.get();
-        if state
-            .realtime
-            .presence_socket
-            .get_cloned()
-            .is_some_and(|active| active.is_same_node(Some(socket.as_ref())))
-        {
-            state.realtime.presence_socket.set(None);
-        }
+        state.realtime.presence_socket.set(None);
         drop(connection);
         if !state.is_authenticated_session(&session) {
             return;
