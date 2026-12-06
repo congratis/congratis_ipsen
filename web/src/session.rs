@@ -132,14 +132,31 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
     });
 }
 
+/// A 401 from logout means the server-side session is already absent.
+fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
+    matches!(error, ApiError::Unauthorized)
+}
+
 /// Logout is a server mutation, so its waiter belongs to the application lifetime.
 /// A result arriving during Exchanging marks reconciliation instead of interrupting it.
 pub(crate) fn logout(state: AppState) {
     // A logout cannot begin while an invitation exchange is already in flight.
     // The session handle also lets the completion prove it still owns the UI.
-    let Some(session) = state.authenticated_session() else {
-        return;
+    let session = match state.auth.get_cloned() {
+        Auth::Authenticated(session) => session,
+        // Never start a second auth mutation while an invitation exchange owns the cookie.
+        Auth::Exchanging { .. } | Auth::Restoring | Auth::Anonymous => return,
     };
+
+    // A replaced/ended session cannot authenticate a logout POST. Finish the local
+    // logout immediately so the still-mounted toolbar cannot become a dead control.
+    if session.ended.get().is_some() {
+        reset_session_state(&state);
+        state.auth.set(Auth::Anonymous);
+        routing::go_to_url("/");
+        return;
+    }
+
     let csrf = session.user.csrf_token.clone();
     state.app_tasks.clone().spawn(async move {
         match post_empty("/api/auth/logout", &csrf).await {
@@ -172,6 +189,16 @@ pub(crate) fn logout(state: AppState) {
             {
                 reconcile_cookie_after_auth_post(&state);
                 set_note(&state, error);
+            }
+            Err(error)
+                if logout_unauthorized_is_complete(&error)
+                    && state.is_authenticated_session(&session) =>
+            {
+                // A 401 means the server no longer recognizes this cookie: logout
+                // is already effective, even if the client still held stale auth state.
+                reset_session_state(&state);
+                state.auth.set(Auth::Anonymous);
+                routing::go_to_url("/");
             }
             Err(error) if state.is_authenticated_session(&session) => {
                 if matches!(&error, ApiError::SessionReplaced) {
@@ -396,4 +423,21 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         }
         trace("done");
     });
+}
+
+#[cfg(test)]
+mod logout_tests {
+    use super::logout_unauthorized_is_complete;
+    use crate::api::ApiError;
+
+    #[test]
+    fn unauthorized_logout_is_already_complete() {
+        assert!(logout_unauthorized_is_complete(&ApiError::Unauthorized));
+    }
+
+    #[test]
+    fn other_logout_errors_are_not_treated_as_success() {
+        assert!(!logout_unauthorized_is_complete(&ApiError::Network));
+        assert!(!logout_unauthorized_is_complete(&ApiError::SessionReplaced));
+    }
 }
