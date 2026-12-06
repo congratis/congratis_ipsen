@@ -138,6 +138,7 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
                     crate::realtime::presence::mark_session_ended_for_handles(
                         &auth,
                         &presence_socket,
+                        &presence_tasks,
                         &session,
                         EndReason::Replaced,
                     );
