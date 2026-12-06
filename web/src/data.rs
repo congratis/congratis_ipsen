@@ -360,7 +360,12 @@ pub(crate) async fn load_campaigns(state: AppState) {
                 .admin
                 .campaigns_status
                 .set(previous.with_error(error.to_string()));
-            if !matches!(&error, crate::api::ApiError::Unauthorized | crate::api::ApiError::UnauthorizedMessage(_) | crate::api::ApiError::SessionReplaced) {
+            if !matches!(
+                &error,
+                crate::api::ApiError::Unauthorized
+                    | crate::api::ApiError::UnauthorizedMessage(_)
+                    | crate::api::ApiError::SessionReplaced
+            ) {
                 set_note(
                     &state,
                     format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."),
@@ -467,7 +472,12 @@ pub(crate) async fn fetch_campaign_participants(state: AppState, campaign_id: &s
                 .admin
                 .campaign_participants_status
                 .set(previous.with_error(error.to_string()));
-            if !matches!(&error, crate::api::ApiError::Unauthorized | crate::api::ApiError::UnauthorizedMessage(_) | crate::api::ApiError::SessionReplaced) {
+            if !matches!(
+                &error,
+                crate::api::ApiError::Unauthorized
+                    | crate::api::ApiError::UnauthorizedMessage(_)
+                    | crate::api::ApiError::SessionReplaced
+            ) {
                 set_note(
                     &state,
                     format!("Не удалось обновить участников кампании: {error}. {STALE_DATA_NOTE}."),
@@ -525,7 +535,14 @@ pub(crate) async fn load_campaign_links(state: AppState, campaign_id: &str, noti
                 .admin
                 .campaign_links
                 .set(previous.with_error(message.clone()));
-            if notify && !matches!(&error, crate::api::ApiError::Unauthorized | crate::api::ApiError::UnauthorizedMessage(_) | crate::api::ApiError::SessionReplaced) {
+            if notify
+                && !matches!(
+                    &error,
+                    crate::api::ApiError::Unauthorized
+                        | crate::api::ApiError::UnauthorizedMessage(_)
+                        | crate::api::ApiError::SessionReplaced
+                )
+            {
                 set_note(
                     &state,
                     format!("Не удалось обновить ссылки кампании: {message}. {STALE_DATA_NOTE}."),
