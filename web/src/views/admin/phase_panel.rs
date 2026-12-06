@@ -131,7 +131,10 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
     state.session_tasks.clone().spawn(
         clone!(state, id, timed_out, finished, timeout_session => async move {
             TimeoutFuture::new(REQUEST_TIMEOUT_MS).await;
-            if !state.is_authenticated_session(&timeout_session) {
+            if !state
+                .current_session()
+                .is_some_and(|current| Rc::ptr_eq(&current, &timeout_session))
+            {
                 return;
             }
             let still_busy = state.admin.phase_busy.get_cloned().as_deref() == Some(id.as_str());
