@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn exchanging_without_a_previous_session_shows_loading() {
         let auth = Auth::Exchanging {
-            ticket: 1,
+            ticket: std::rc::Rc::new(()),
             previous: None,
             reconcile: false,
         };
