@@ -65,12 +65,10 @@ fn dialog(state: &AppState) -> Dom {
         .future(
             avatar_file
                 .signal_cloned()
-                .map_future(move |file| {
-                    async move {
-                        match file {
-                            Some(file) => Some(gloo_file::futures::read_as_data_url(&file).await),
-                            None => None,
-                        }
+                .map_future(move |file| async move {
+                    match file {
+                        Some(file) => gloo_file::futures::read_as_data_url(&file).await,
+                        None => std::future::pending().await,
                     }
                 })
                 .for_each(clone!(form_state => move |result| {

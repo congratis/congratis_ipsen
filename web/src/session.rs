@@ -258,9 +258,7 @@ pub(crate) fn reset_session_state(state: &AppState) {
     state.dialog_return_focus.set(None);
     state.dialog_fallback_focus.set(None);
     state.note.set(String::new());
-    state
-        .note_revision
-        .set(state.note_revision.get().wrapping_add(1));
+    // Clearing the notice emits a new value and cancels its pending map_future timer.
 }
 
 /// Session data requests are cancellable GET work and therefore belong to session_tasks.

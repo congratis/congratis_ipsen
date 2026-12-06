@@ -67,16 +67,20 @@ pub(crate) fn timed_notice(notice: Mutable<String>) -> impl Future<Output = ()> 
     notice
         .signal_cloned()
         .map_future(move |message| async move {
+            let Some(message) = message else {
+                std::future::pending::<String>().await
+            };
             if message.is_empty() {
                 std::future::pending::<String>().await
-            } else {
-                TimeoutFuture::new(NOTICE_TTL_MS).await;
-                message
             }
+            TimeoutFuture::new(NOTICE_TTL_MS).await;
+            message
         })
         .for_each(move |expired| {
-            if expiry_notice.get_cloned() == expired {
-                expiry_notice.set(String::new());
+            if let Some(expired) = expired {
+                if expiry_notice.get_cloned() == expired {
+                    expiry_notice.set(String::new());
+                }
             }
             async {}
         })
