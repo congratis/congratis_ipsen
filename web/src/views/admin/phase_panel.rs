@@ -174,7 +174,7 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
         finished.set(true);
         // Auth errors end only the exact Session that initiated this mutation.
         if let Err(AdvanceError::Other(error)) = &result {
-            crate::util::mark_session_end_for_error(&state, error);
+            crate::util::mark_session_end_for_session(&state, Some(&request_session), error);
         }
         // Сервер мог завершить запрос уже после logout. Не даём старому ответу
         // менять состояние новой сессии; следующая загрузка получит серверный snapshot.
