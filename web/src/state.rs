@@ -240,11 +240,49 @@ impl AdminPresence {
     }
 }
 
+/// Lifecycle of the current non-interruptible phase mutation.
+#[derive(Clone)]
+pub(crate) enum PhaseOp {
+    Idle,
+    InFlight { campaign_id: String, ticket: Rc<()> },
+    TimedOut { campaign_id: String, ticket: Rc<()> },
+}
+
+impl PhaseOp {
+    fn belongs_to(&self, campaign_id: &str, ticket: &Rc<()>) -> bool {
+        match self {
+            Self::InFlight { campaign_id: current, ticket: current_ticket }
+            | Self::TimedOut { campaign_id: current, ticket: current_ticket } => {
+                current == campaign_id && Rc::ptr_eq(current_ticket, ticket)
+            }
+            Self::Idle => false,
+        }
+    }
+}
+
+/// Timeout task uses only the operation signal, not the AppState aggregate.
+pub(crate) fn mark_phase_timed_out(
+    operation: &Mutable<PhaseOp>,
+    campaign_id: &str,
+    ticket: &Rc<()>,
+) -> bool {
+    if !operation.get_cloned().belongs_to(campaign_id, ticket) {
+        return false;
+    }
+    operation.set(PhaseOp::TimedOut {
+        campaign_id: campaign_id.to_owned(),
+        ticket: ticket.clone(),
+    });
+    true
+}
+
 /// Данные кампаний и независимые формы админки.
 #[derive(Clone)]
 pub(crate) struct AdminState {
-    /// Кампания, для которой выполняется переход фазы (защита от повторных нажатий).
-    pub(crate) phase_busy: Mutable<Option<String>>,
+    /// Explicit lifecycle of the current phase mutation.
+    pub(crate) phase_op: Mutable<PhaseOp>,
+    /// The current operation owns only its cancellable client-side timeout.
+    pub(crate) phase_timeout_tasks: crate::util::TaskScope,
     pub(crate) campaigns: MutableVec<CampaignItemState>,
     pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_id: Mutable<Option<String>>,
@@ -263,6 +301,42 @@ pub(crate) struct AdminState {
     pub(crate) invite_urls: Mutable<Vec<InvitationLink>>,
 }
 impl AdminState {
+    pub(crate) fn phase_is_busy(&self) -> bool {
+        matches!(self.phase_op.get_cloned(), PhaseOp::InFlight { .. })
+    }
+
+    pub(crate) fn begin_phase(&self, campaign_id: &str) -> Option<Rc<()>> {
+        if self.phase_is_busy() {
+            return None;
+        }
+        self.phase_timeout_tasks.cancel_all();
+        let ticket = Rc::new(());
+        self.phase_op.set(PhaseOp::InFlight {
+            campaign_id: campaign_id.to_owned(),
+            ticket: ticket.clone(),
+        });
+        Some(ticket)
+    }
+
+    pub(crate) fn phase_is_current(&self, campaign_id: &str, ticket: &Rc<()>) -> bool {
+        self.phase_op
+            .get_cloned()
+            .belongs_to(campaign_id, ticket)
+    }
+
+    pub(crate) fn cancel_phase_timeout(&self) {
+        self.phase_timeout_tasks.cancel_all();
+    }
+
+    pub(crate) fn finish_phase(&self, campaign_id: &str, ticket: &Rc<()>) -> bool {
+        if !self.phase_is_current(campaign_id, ticket) {
+            return false;
+        }
+        self.phase_timeout_tasks.cancel_all();
+        self.phase_op.set(PhaseOp::Idle);
+        true
+    }
+
     /// Возвращает стабильный дескриптор строки кампании из упорядоченного списка.
     ///
     /// Клонируется только handle `CampaignItemState`, а не данные кампании:
@@ -294,7 +368,8 @@ impl AdminState {
     }
 
     pub(crate) fn reset_for_session(&self) {
-        self.phase_busy.set(None);
+        self.phase_timeout_tasks.cancel_all();
+        self.phase_op.set(PhaseOp::Idle);
         self.campaigns.lock_mut().clear();
         self.campaigns_status.set(Remote::Loading);
         self.selected_id.set(None);
@@ -314,7 +389,8 @@ impl AdminState {
 
     pub(crate) fn new() -> Self {
         Self {
-            phase_busy: Mutable::new(None),
+            phase_op: Mutable::new(PhaseOp::Idle),
+            phase_timeout_tasks: crate::util::TaskScope::default(),
             campaigns: MutableVec::new(),
             campaigns_status: Mutable::new(Remote::Loading),
             selected_id: Mutable::new(None),
