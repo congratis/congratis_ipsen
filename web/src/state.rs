@@ -250,14 +250,12 @@ pub(crate) struct AdminState {
     pub(crate) campaigns_status: Mutable<Remote<()>>,
     pub(crate) selected_id: Mutable<Option<String>>,
     pub(crate) campaign_participants: MutableVec<ParticipantItemState>,
-    /// Monotonic owner token for the current participant request; stale responses are discarded.
-    pub(crate) campaign_participants_revision: Mutable<u64>,
     pub(crate) campaign_participants_status: Mutable<Remote<()>>,
     pub(crate) presence: AdminPresence,
     /// Страница «Ссылки»: постоянные ссылки и активность участников.
     pub(crate) campaign_links: Mutable<Remote<CampaignLinks>>,
-    /// Monotonic owner token for the current links request.
-    pub(crate) campaign_links_revision: Mutable<u64>,
+    /// Explicit refresh input shared by selection-driven admin data loaders.
+    pub(crate) selection_refresh: Mutable<u64>,
     pub(crate) campaign_invite_count: Mutable<String>,
     pub(crate) participant_filter: Mutable<ParticipantFilter>,
     pub(crate) login: LoginForm,
@@ -278,19 +276,35 @@ impl AdminState {
             .cloned()
     }
 
+    /// Change the selected campaign and reset selection-owned data in one place.
+    /// Selecting the already active ID is deliberately a no-op.
+    pub(crate) fn select(&self, id: Option<String>) {
+        if *self.selected_id.lock_ref() == id {
+            return;
+        }
+        self.campaign_participants.lock_mut().clear();
+        self.campaign_participants_status.set(Remote::Loading);
+        self.campaign_links.set(Remote::Loading);
+        self.selected_id.set(id);
+    }
+
+    /// Re-run selection-scoped loaders without changing the selected campaign.
+    pub(crate) fn refresh_selection(&self) {
+        self.selection_refresh
+            .set(self.selection_refresh.get().wrapping_add(1));
+    }
+
     pub(crate) fn reset_for_session(&self) {
         self.phase_busy.set(None);
         self.campaigns.lock_mut().clear();
         self.campaigns_status.set(Remote::Loading);
         self.selected_id.set(None);
-        self.campaign_participants_revision
-            .set(self.campaign_participants_revision.get().wrapping_add(1));
         self.campaign_participants.lock_mut().clear();
         self.campaign_participants_status.set(Remote::Loading);
         self.presence.reset_for_session();
         self.campaign_links.set(Remote::Loading);
-        self.campaign_links_revision
-            .set(self.campaign_links_revision.get().wrapping_add(1));
+        self.selection_refresh
+            .set(self.selection_refresh.get().wrapping_add(1));
         self.campaign_invite_count.set("5".into());
         self.participant_filter.set(ParticipantFilter::All);
         self.login.reset_for_session();
@@ -306,11 +320,10 @@ impl AdminState {
             campaigns_status: Mutable::new(Remote::Loading),
             selected_id: Mutable::new(None),
             campaign_participants: MutableVec::new(),
-            campaign_participants_revision: Mutable::new(0),
             campaign_participants_status: Mutable::new(Remote::Loading),
             presence: AdminPresence::new(),
             campaign_links: Mutable::new(Remote::Loading),
-            campaign_links_revision: Mutable::new(0),
+            selection_refresh: Mutable::new(0),
             campaign_invite_count: Mutable::new("5".into()),
             participant_filter: Mutable::new(ParticipantFilter::All),
             login: LoginForm::new(),

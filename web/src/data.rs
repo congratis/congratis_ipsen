@@ -377,13 +377,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
         .as_deref()
         .is_some_and(|id| state.admin.campaign_by_id(id).is_some());
     if selected_id.is_some() && !selected_exists {
-        state.admin.selected_id.set(None);
-        state.admin.campaign_participants.lock_mut().clear();
-        state
-            .admin
-            .campaign_participants_status
-            .set(Remote::Loading);
-        state.admin.campaign_links.set(Remote::Loading);
+        state.admin.select(None);
     }
     if first_load && state.admin.selected_id.get_cloned().is_none() {
         let first_id = state
@@ -393,31 +387,22 @@ pub(crate) async fn load_campaigns(state: AppState) {
             .first()
             .map(|row| row.id.clone());
         if let Some(id) = first_id {
-            state.admin.selected_id.set(Some(id));
+            state.admin.select(Some(id));
         }
     }
 }
 
+/// Request a fresh selection-scoped participant snapshot through the shared signal.
 pub(crate) async fn load_campaign_participants(state: AppState, campaign_id: &str) {
-    let revision = state
-        .admin
-        .campaign_participants_revision
-        .get()
-        .wrapping_add(1);
-    state.admin.campaign_participants_revision.set(revision);
-    load_campaign_participants_at_revision(state, campaign_id, revision).await;
+    if state.admin.selected_id.get_cloned().as_deref() == Some(campaign_id) {
+        state.admin.refresh_selection();
+    }
 }
 
-/// Loads one campaign's participants. The request is owned by both the selected ID
-/// and a monotonic revision, so A → B → A cannot admit an obsolete response from A.
-pub(crate) async fn load_campaign_participants_at_revision(
-    state: AppState,
-    campaign_id: &str,
-    revision: u64,
-) {
-    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id)
-        || state.admin.campaign_participants_revision.get() != revision
-    {
+/// The screen's selection future owns this request. Changing the selected ID or refresh input
+/// drops the previous future, while the ID check protects against late completion.
+pub(crate) async fn fetch_campaign_participants(state: AppState, campaign_id: &str) {
+    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id) {
         return;
     }
     let selected_phase = state
@@ -446,11 +431,7 @@ pub(crate) async fn load_campaign_participants_at_revision(
     }
     let path = format!("/api/admin/campaigns/{campaign_id}/participants");
     let fetched = get_json::<Vec<Participant>>(&path).await;
-    let still_current = || {
-        state.admin.selected_id.get_cloned().as_deref() == Some(campaign_id)
-            && state.admin.campaign_participants_revision.get() == revision
-    };
-    if !still_current() {
+    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id) {
         return;
     }
     let fetched = match fetched {
@@ -489,39 +470,20 @@ pub(crate) async fn load_campaign_participants_at_revision(
 
 pub(crate) async fn refresh_selected(state: AppState) {
     load_campaigns(state.clone()).await;
-    let campaign_id = state.admin.selected_id.get_cloned();
-    if let Some(campaign_id) = campaign_id {
-        load_campaign_participants(state, &campaign_id).await;
-    }
+    state.admin.refresh_selection();
 }
 
 /// Загружает страницу «Ссылки». `notify = false` для фонового обновления: ошибка
 /// сохраняет прежний снимок и не засоряет уведомления.
 pub(crate) async fn load_campaign_links(state: AppState, campaign_id: &str, notify: bool) {
-    let revision = state.admin.campaign_links_revision.get().wrapping_add(1);
-    state.admin.campaign_links_revision.set(revision);
-    load_campaign_links_at_revision(state, campaign_id, notify, revision).await;
-}
-
-/// Campaign links are scoped to both the selected ID and the request generation.
-pub(crate) async fn load_campaign_links_at_revision(
-    state: AppState,
-    campaign_id: &str,
-    notify: bool,
-    revision: u64,
-) {
-    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id)
-        || state.admin.campaign_links_revision.get() != revision
-    {
+    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id) {
         return;
     }
     if state.admin.campaign_links.lock_ref().data().is_none() {
         state.admin.campaign_links.set(Remote::Loading);
     }
     let result = crate::api::admin::campaign_links(campaign_id).await;
-    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id)
-        || state.admin.campaign_links_revision.get() != revision
-    {
+    if state.admin.selected_id.get_cloned().as_deref() != Some(campaign_id) {
         return;
     }
     match result {

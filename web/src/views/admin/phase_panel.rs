@@ -103,11 +103,7 @@ fn step_kind(step: CampaignPhase, current: CampaignPhase) -> &'static str {
 
 fn set_notice(state: &AppState, campaign_id: &str, kind: PhaseNoticeKind, text: String) {
     if let Some(campaign) = state.admin.campaign_by_id(campaign_id) {
-        campaign.phase_notice.set(Some(PhaseNotice {
-            campaign_id: campaign_id.to_owned(),
-            kind,
-            text,
-        }));
+        campaign.phase_notice.set(Some(PhaseNotice { kind, text }));
     }
 }
 
@@ -192,16 +188,14 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
 }
 
 pub(crate) fn phase_panel(state: &AppState, campaign: &CampaignItemState) -> Dom {
-    let campaign_id: Rc<str> = Rc::from(campaign.id.as_str());
     let campaign = campaign.clone();
     html!("section", {
         .class(styles::ph_card())
         .attr("data-testid", "admin-phase-panel")
         .attr_signal("data-phase", campaign.phase.signal().map(|phase| phase.as_str()))
         .child_signal(campaign.phase.signal().map(|phase| Some(stepper(phase))))
-        .child_signal(campaign.phase_notice.signal_cloned().map(clone!(state, campaign_id => move |notice| {
-            notice.filter(|notice| *notice.campaign_id == *campaign_id)
-                .map(|notice| notice_dom(&state, notice))
+        .child_signal(campaign.phase_notice.signal_cloned().map(clone!(campaign => move |notice| {
+            notice.map(|notice| notice_dom(&campaign, notice))
         })))
         .child_signal(campaign.phase.signal().map(clone!(state, campaign => move |phase| {
             Some(match phase {
@@ -237,7 +231,8 @@ fn stepper(current: CampaignPhase) -> Dom {
     })
 }
 
-fn notice_dom(state: &AppState, notice: PhaseNotice) -> Dom {
+fn notice_dom(campaign: &CampaignItemState, notice: PhaseNotice) -> Dom {
+    let campaign = campaign.clone();
     let (tone, role) = match notice.kind {
         PhaseNoticeKind::Success => ("success", "status"),
         PhaseNoticeKind::Warning => ("warning", "alert"),
@@ -254,10 +249,8 @@ fn notice_dom(state: &AppState, notice: PhaseNotice) -> Dom {
             .attr("type", "button")
             .attr("aria-label", "Скрыть сообщение")
             .text("×")
-            .event(clone!(state => move |_: events::Click| {
-                if let Some(campaign) = state.admin.campaign_by_id(&notice.campaign_id) {
-                    campaign.phase_notice.set(None);
-                }
+            .event(clone!(campaign => move |_: events::Click| {
+                campaign.phase_notice.set(None);
             }))
         }))
     })

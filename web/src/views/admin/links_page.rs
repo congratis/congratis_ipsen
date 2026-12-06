@@ -4,7 +4,7 @@
 
 use crate::api::admin as admin_api;
 use crate::browser::{aria_bool, confirm, copy_text, download_text, invite_url};
-use crate::data::{load_campaign_links, load_campaign_links_at_revision, load_campaigns};
+use crate::data::{load_campaign_links, load_campaigns};
 use crate::dialog::open_admin_dialog;
 use crate::models::{CampaignItemState, CampaignLinks, InvitationLink, InvitationLinkItem};
 use crate::prelude::*;
@@ -44,14 +44,15 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom 
         .global_event(clone!(ctx => move |event: events::KeyDown| {
             if event.key() == "Escape" { ctx.menu.set(None); }
         }))
-        .future(state.admin.selected_id.signal_cloned().dedupe_cloned().map_future(clone!(state => move |selected_id| {
+        .future(map_ref! {
+            let selected_id = state.admin.selected_id.signal_cloned(),
+            let refresh = state.admin.selection_refresh.signal() =>
+                ((*selected_id).clone(), *refresh)
+        }.map_future(clone!(state => move |(selected_id, _refresh): (Option<String>, u64)| {
             let state = state.clone();
             async move {
-                let revision = state.admin.campaign_links_revision.get().wrapping_add(1);
-                state.admin.campaign_links_revision.set(revision);
-                state.admin.campaign_links.set(Remote::Loading);
                 if let Some(campaign_id) = selected_id {
-                    load_campaign_links_at_revision(state, &campaign_id, true, revision).await;
+                    load_campaign_links(state, &campaign_id, true).await;
                 }
             }
         })).for_each(|_| async {}))
@@ -407,32 +408,17 @@ fn reissue(ctx: &Ctx, number: i16, label: &str) {
     let campaign_id = ctx.campaign_id.clone();
     run(&ctx.state, move |current| async move {
         let issued = admin_api::reissue(&campaign_id, number, &csrf).await?;
-        load_campaign_links(current.clone(), &campaign_id, true).await;
-        load_campaigns(current.clone()).await;
-        // Без серверного секрета ссылку нельзя вычислить повторно: показываем её сразу.
-        let restorable = current
-            .admin
-            .campaign_links
-            .lock_ref()
-            .data()
-            .and_then(|links| {
-                links
-                    .items
-                    .iter()
-                    .find(|item| item.ornament_number == number)
-            })
-            .is_some_and(|item| item.token.is_some());
-        if !restorable {
-            current.admin.invite_urls.set(vec![InvitationLink {
-                ornament_number: number,
-                url: invite_url(&issued.token),
-            }]);
-            open_admin_dialog(&current, "admin-links-dialog");
-            return Ok(None);
+        if current.admin.selected_id.get_cloned().as_deref() == Some(campaign_id.as_ref()) {
+            current.admin.refresh_selection();
         }
-        Ok(Some(
-            "Ссылка перевыпущена. Новая ссылка доступна по кнопке копирования.".to_owned(),
-        ))
+        load_campaigns(current.clone()).await;
+        // The reissue token is only returned once; always show it immediately.
+        current.admin.invite_urls.set(vec![InvitationLink {
+            ornament_number: number,
+            url: invite_url(&issued.token),
+        }]);
+        open_admin_dialog(&current, "admin-links-dialog");
+        Ok(None)
     });
 }
 

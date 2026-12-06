@@ -28,6 +28,9 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignItemState) ->
                     .class(styles::adm_detail_title())
                     .attr("id", "campaign-detail-title")
                     .attr("tabindex", "-1")
+                    .after_inserted(|element| {
+                        let _ = element.focus();
+                    })
                     .text_signal(campaign.name.signal_cloned())
                 }))
                 .child(html!("p", {
@@ -43,9 +46,7 @@ pub(crate) fn campaign_detail(state: &AppState, campaign: &CampaignItemState) ->
                     .attr("aria-label", "Назад к кампаниям")
                     .text("‹ Кампании")
                     .event(clone!(participants_state => move |_: events::Click| {
-                        participants_state.admin.selected_id.set(None);
-                        participants_state.admin.campaign_participants.lock_mut().clear();
-                        participants_state.admin.campaign_participants_status.set(crate::state::Remote::Loading);
+                        participants_state.admin.select(None);
                         restore_dialog_focus(&participants_state);
                     }))
                 }))
