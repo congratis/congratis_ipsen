@@ -6,9 +6,9 @@ use crate::data::load_campaigns;
 use crate::dialog::{
     admin_dialog_signal, close_admin_dialog, open_admin_dialog, remember_dialog_trigger,
 };
-use crate::models::{campaign_stats_signal, CampaignItemState, InvitationLink};
+use crate::models::{campaign_stats_signal, CampaignItemState, CampaignStats, InvitationLink};
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{AppState, Remote};
 use crate::styles;
 use crate::util::run;
 use crate::views::components::{admin_field, modal, FieldAttrs, ModalCfg};
@@ -212,9 +212,54 @@ fn deletion_confirmed(input: &str, campaign_name: &str) -> bool {
     input == campaign_name
 }
 
+/// Строки сводки в диалоге удаления. Фото и лайки известны только по загруженному списку участников:
+/// в фазе голосования он не грузится, а до `Ready` пуст. Нули в этих случаях были бы ложью
+/// в диалоге необратимого действия, поэтому там показывается нейтральный текст.
+fn delete_summary_lines(
+    stats: CampaignStats,
+    participants_loaded: bool,
+    voting: bool,
+    submitted_count: usize,
+) -> (String, String, String) {
+    let known = participants_loaded && !voting;
+    let greetings = if known { stats.greetings } else { submitted_count };
+    let greetings = format!("{greetings} поздравлений");
+    if known {
+        (
+            greetings,
+            format!("{} фотографий (файлы тоже удаляются)", stats.photos),
+            format!("{} лайков", stats.likes),
+        )
+    } else if participants_loaded {
+        (
+            greetings,
+            "фотографии удаляются вместе с файлами".into(),
+            "все лайки будут удалены".into(),
+        )
+    } else {
+        (
+            greetings,
+            "фотографии: загружаются…".into(),
+            "лайки: загружаются…".into(),
+        )
+    }
+}
+
 pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemState) -> Dom {
     // Одна сводка на все три строки; сам диалог собирается при открытии.
-    let stats = campaign_stats_signal(&state.admin.campaign_participants).broadcast();
+    let summary = map_ref! {
+        let stats = campaign_stats_signal(&state.admin.campaign_participants),
+        let status = state.admin.campaign_participants_status.signal_cloned(),
+        let phase = campaign.phase.signal(),
+        let submitted = campaign.submitted_count.signal() =>
+            delete_summary_lines(
+                *stats,
+                matches!(status, Remote::Ready { .. }),
+                *phase == congratis_api_types::campaigns::CampaignPhase::Voting,
+                *submitted,
+            )
+    }
+    .broadcast();
     let state = state.clone();
     let campaign_id = campaign.id.clone();
     let campaign = campaign.clone();
@@ -229,7 +274,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
             .text("Удалить кампанию…")
             .event(clone!(state, dialog_id => move |event: events::Click| { remember_dialog_trigger(&state, &event); open_admin_dialog(&state, dialog_id.clone()); }))
         }))
-        .child_signal(admin_dialog_signal(&state, dialog_id.clone(), clone!(state, dialog_id, title_id, campaign, confirmation, confirmation_error, campaign_id => move || {
+        .child_signal(admin_dialog_signal(&state, dialog_id.clone(), clone!(state, dialog_id, title_id, campaign, confirmation, confirmation_error, campaign_id, summary => move || {
             crate::views::components::modal(
             crate::views::components::ModalCfg {
                 id: &dialog_id,
@@ -264,23 +309,13 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
                     .style("gap", "6px")
                     .style("text-align", "left")
                     .child(html!("li", {
-                        .text_signal(map_ref! {
-                            let stats = stats.signal(),
-                            let submitted = campaign.submitted_count.signal() => {
-                                let count = if stats.greetings == 0 { *submitted } else { stats.greetings };
-                                format!("{count} поздравлений")
-                            }
-                        })
+                        .text_signal(summary.signal_ref(|lines| lines.0.clone()))
                     }))
                     .child(html!("li", {
-                        .text_signal(stats.signal().map(
-                            |stats| format!("{} фотографий (файлы тоже удаляются)", stats.photos),
-                        ))
+                        .text_signal(summary.signal_ref(|lines| lines.1.clone()))
                     }))
                     .child(html!("li", {
-                        .text_signal(stats.signal().map(
-                            |stats| format!("{} лайков", stats.likes),
-                        ))
+                        .text_signal(summary.signal_ref(|lines| lines.2.clone()))
                     }))
                     .child(html!("li", {
                         .text_signal(campaign.participant_count.signal().map(
@@ -523,5 +558,39 @@ mod delete_confirmation_tests {
         assert!(!deletion_confirmed("отдел", "Отдел"));
         assert!(!deletion_confirmed("Отдел ", "Отдел"));
         assert!(!deletion_confirmed("Старое имя", "Новое имя"));
+    }
+}
+
+#[cfg(test)]
+mod delete_summary_tests {
+    use super::delete_summary_lines;
+    use crate::models::CampaignStats;
+
+    fn stats() -> CampaignStats {
+        CampaignStats { greetings: 3, photos: 2, likes: 7, activated: 4 }
+    }
+
+    #[test]
+    fn loaded_writing_phase_shows_exact_numbers() {
+        let (g, p, l) = delete_summary_lines(stats(), true, false, 9);
+        assert_eq!(g, "3 поздравлений");
+        assert!(p.starts_with("2 фотографий"));
+        assert_eq!(l, "7 лайков");
+    }
+
+    #[test]
+    fn voting_phase_never_shows_zero_photos_or_likes() {
+        let (g, p, l) = delete_summary_lines(CampaignStats::default(), true, true, 5);
+        assert_eq!(g, "5 поздравлений");
+        assert!(!p.starts_with('0'));
+        assert!(!l.starts_with('0'));
+    }
+
+    #[test]
+    fn loading_state_is_not_reported_as_zero() {
+        let (g, p, l) = delete_summary_lines(CampaignStats::default(), false, false, 4);
+        assert_eq!(g, "4 поздравлений");
+        assert!(p.contains("загружаются"));
+        assert!(l.contains("загружаются"));
     }
 }
