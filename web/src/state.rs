@@ -448,10 +448,6 @@ pub(crate) struct AppState {
     pub(crate) admin: AdminState,
     pub(crate) realtime: crate::realtime::RealtimeState,
     pub(crate) note: Mutable<String>,
-    /// Invalidates pending global-notice expiry callbacks.
-    pub(crate) note_revision: Mutable<u32>,
-    /// Keeps submission-notice expiry generations independent from session resets.
-    pub(crate) submission_notice_revision: Mutable<u32>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
     /// Fallback focus target owned by the currently mounted screen's main view.
     pub(crate) dialog_fallback_focus: Mutable<Option<web_sys::HtmlElement>>,
@@ -478,8 +474,6 @@ impl AppState {
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
             note: Mutable::new(String::new()),
-            note_revision: Mutable::new(0),
-            submission_notice_revision: Mutable::new(0),
             dialog_return_focus: Mutable::new(None),
             dialog_fallback_focus: Mutable::new(None),
         }
