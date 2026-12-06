@@ -65,7 +65,7 @@ fn dialog(state: &AppState) -> Dom {
         .future(
             avatar_file
                 .signal_cloned()
-                .map_future(clone!(form_state => move |file| {
+                .map_future(move |file| {
                     async move {
                         match file {
                             Some(file) => Some(gloo_file::futures::read_as_data_url(&file).await),
