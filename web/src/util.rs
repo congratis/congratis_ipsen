@@ -148,25 +148,6 @@ pub(crate) fn report_for_session<T>(
     }
 }
 
-pub(crate) fn report<T>(
-    state: &AppState,
-    context: &str,
-    result: Result<T, crate::api::ApiError>,
-) -> Option<T> {
-    result
-        .map_err(|error| match (&error, state.auth.get_cloned()) {
-            (
-                ApiError::Unauthorized
-                | ApiError::UnauthorizedMessage(_)
-                | ApiError::SessionReplaced,
-                _,
-            ) => {
-                mark_session_end_for_error(state, &error);
-            }
-            _ => set_note(state, format!("{context}: {error}")),
-        })
-        .ok()
-}
 
 /// Запускает async-команду и централизованно отображает её результат.
 pub(crate) fn run<Fut>(state: &AppState, task: impl FnOnce(AppState) -> Fut + 'static)
