@@ -10,6 +10,8 @@ use crate::prelude::Mutable;
 pub(crate) struct RealtimeState {
     pub(crate) sse_connection: std::rc::Rc<std::cell::RefCell<Option<sse::Subscription>>>,
     pub(crate) presence_socket: Mutable<Option<web_sys::WebSocket>>,
+    /// Owns the reconnect loop for the current authenticated session only.
+    pub(crate) presence_tasks: crate::util::TaskScope,
     /// Latest requested SSE reconciliation; newer events supersede older snapshots.
     pub(crate) reconcile_revision: Mutable<u32>,
     pub(crate) online_count: Mutable<usize>,
@@ -18,6 +20,7 @@ pub(crate) struct RealtimeState {
 
 impl RealtimeState {
     pub(crate) fn reset_for_session(&self) {
+        self.presence_tasks.cancel_all();
         if let Some(socket) = self.presence_socket.get_cloned() {
             let _ = socket.close();
         }
@@ -30,6 +33,7 @@ impl RealtimeState {
         Self {
             sse_connection: std::rc::Rc::new(std::cell::RefCell::new(None)),
             presence_socket: Mutable::new(None),
+            presence_tasks: crate::util::TaskScope::default(),
             reconcile_revision: Mutable::new(0),
             online_count: Mutable::new(0),
             presence_activity_at: Mutable::new(0.0),

@@ -107,10 +107,12 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
     let auth = state.auth.clone();
     let session_tasks = state.session_tasks.clone();
     let presence_socket = state.realtime.presence_socket.clone();
+    let presence_tasks = state.realtime.presence_tasks.clone();
     let error_session = session.clone();
     subscription.listen("error", move |_: &web_sys::Event| {
         let auth = auth.clone();
         let presence_socket = presence_socket.clone();
+        let presence_tasks = presence_tasks.clone();
         let session = error_session.clone();
         session_tasks.clone().spawn(async move {
             let result = fetch_me().await;
@@ -128,6 +130,7 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
                 Ok(None) => crate::realtime::presence::mark_session_ended_for_handles(
                     &auth,
                     &presence_socket,
+                    &presence_tasks,
                     &session,
                     EndReason::Expired,
                 ),

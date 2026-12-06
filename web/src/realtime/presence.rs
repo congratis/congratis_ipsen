@@ -57,7 +57,7 @@ pub(crate) fn watch_presence_events(state: AppState) {
             let state = watcher_state.clone();
             async move {
                 // A changed auth identity ends all work owned by the previous Session.
-                state.session_tasks.cancel_all();
+                state.realtime.presence_tasks.cancel_all();
                 let Some(session_id) = session_id else {
                     close_presence_socket(&state);
                     return;
@@ -69,7 +69,8 @@ pub(crate) fn watch_presence_events(state: AppState) {
                     .filter(|session| Rc::as_ptr(session) as usize == session_id);
                 if let Some(session) = session {
                     state
-                        .session_tasks
+                        .realtime
+                        .presence_tasks
                         .clone()
                         .spawn(run_presence_loop(state.clone(), session));
                 }
@@ -204,6 +205,7 @@ fn connect_presence_events(state: &AppState) -> Option<PresenceConnection> {
 pub(crate) fn mark_session_ended_for_handles(
     auth: &Mutable<Auth>,
     presence_socket: &Mutable<Option<WebSocket>>,
+    presence_tasks: &crate::util::TaskScope,
     session: &Rc<Session>,
     reason: crate::state::EndReason,
 ) {
@@ -213,6 +215,7 @@ pub(crate) fn mark_session_ended_for_handles(
             if Rc::ptr_eq(&current, session) && current.ended.get().is_none()
     );
     if is_current {
+        presence_tasks.cancel_all();
         session.ended.set(Some(reason));
         if let Some(socket) = presence_socket.get_cloned() {
             let _ = socket.close();
@@ -229,6 +232,7 @@ fn mark_session_ended_with_reason(
     mark_session_ended_for_handles(
         &state.auth,
         &state.realtime.presence_socket,
+        &state.realtime.presence_tasks,
         session,
         reason,
     );
