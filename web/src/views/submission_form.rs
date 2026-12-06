@@ -72,7 +72,7 @@ fn dialog(state: &AppState) -> Dom {
                             None => None,
                         }
                     }
-                }))
+                })
                 .for_each(clone!(form_state => move |result| {
                     match result {
                         Some(Ok(data)) => {
