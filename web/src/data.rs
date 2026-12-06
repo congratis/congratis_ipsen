@@ -1,17 +1,114 @@
 //! Загрузка данных с сервера и лайки.
 
 use crate::api::{get_json, post_json};
+use crate::api::admin::{self as admin_api, AdvanceError};
 use crate::avatars::preload_avatar_images;
 use crate::models::{
     CampaignAdminItem, CampaignItemState, CampaignSummary, GreetingItemState, LikeResponse,
-    Participant, ParticipantItemState,
+    Participant, ParticipantItemState, PhaseNotice, PhaseNoticeKind,
 };
 use crate::prelude::*;
-use crate::state::{AppState, Remote};
+use crate::state::{AppState, Remote, Session};
 use crate::util::{report_for_session, set_note};
-use congratis_api_types::campaigns::CampaignPhase;
+use congratis_api_types::campaigns::{AdvanceCampaignPhaseResponse, CampaignPhase};
 use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
+use gloo_timers::future::TimeoutFuture;
 use std::collections::HashSet;
+use std::rc::Rc;
+
+const PHASE_REQUEST_TIMEOUT_MS: u32 = 20_000;
+
+/// Runs the non-interruptible phase mutation. The view supplies only its result
+/// presentation; timeout ownership and the post-mutation refresh live in data.
+pub(crate) fn advance_campaign_phase(
+    state: AppState,
+    campaign: CampaignItemState,
+    session: Rc<Session>,
+    ticket: Rc<()>,
+    expected: CampaignPhase,
+    csrf: String,
+    on_result: impl FnOnce(
+            &AppState,
+            &str,
+            &Result<AdvanceCampaignPhaseResponse, AdvanceError>,
+        ) -> bool
+        + 'static,
+) {
+    let id = campaign.id.clone();
+
+    // The timeout is cancellable and session-owned; the POST below is not.
+    let timeout_auth = state.auth.clone();
+    let timeout_operation = state.admin.phase_op.clone();
+    let timeout_notice = campaign.phase_notice.clone();
+    let timeout_session = session.clone();
+    let timeout_ticket = ticket.clone();
+    let timeout_id = id.clone();
+    state.admin.phase_timeout_tasks.spawn(async move {
+        TimeoutFuture::new(PHASE_REQUEST_TIMEOUT_MS).await;
+        let session_is_current = timeout_auth
+            .get_cloned()
+            .session()
+            .is_some_and(|current| Rc::ptr_eq(&current, &timeout_session));
+        if session_is_current
+            && crate::state::mark_phase_timed_out(&timeout_operation, &timeout_id, &timeout_ticket)
+        {
+            timeout_notice.set(Some(PhaseNotice {
+                kind: PhaseNoticeKind::Error,
+                text: "Сервер не отвечает. Обновите данные кампании и повторите попытку."
+                    .to_owned(),
+            }));
+        }
+    });
+
+    state.app_tasks.clone().spawn(async move {
+        let result = admin_api::advance_phase(&id, expected, &csrf).await;
+        if let Err(AdvanceError::Other(error)) = &result {
+            crate::util::mark_session_end_for_session(&state, Some(&session), error);
+        }
+
+        // A server mutation may finish after logout. Its result may update neither
+        // a different session nor a newer phase operation.
+        if !state.is_authenticated_session(&session) {
+            if state
+                .current_session()
+                .is_some_and(|current| Rc::ptr_eq(&current, &session))
+            {
+                state.admin.finish_phase(&id, &ticket);
+            }
+            return;
+        }
+        if !state.admin.phase_is_current(&id, &ticket) {
+            return;
+        }
+
+        state.admin.cancel_phase_timeout();
+        let refresh = on_result(&state, &id, &result);
+        if refresh {
+            let refresh_state = state.clone();
+            let refresh_session = session.clone();
+            let refresh_id = id.clone();
+            let refresh_ticket = ticket.clone();
+            refresh_state.session_tasks.clone().spawn(async move {
+                load_campaigns(refresh_state.clone()).await;
+                if !refresh_state.is_authenticated_session(&refresh_session)
+                    || !refresh_state
+                        .admin
+                        .phase_is_current(&refresh_id, &refresh_ticket)
+                {
+                    return;
+                }
+                load_campaign_participants(refresh_state.clone(), &refresh_id).await;
+                if refresh_state.is_authenticated_session(&refresh_session) {
+                    refresh_state
+                        .admin
+                        .finish_phase(&refresh_id, &refresh_ticket);
+                }
+            });
+        } else {
+            state.admin.finish_phase(&id, &ticket);
+        }
+    });
+}
 
 /// Применяет подтверждённое сервером состояние лайка к реактивной строке.
 fn apply_like(greeting: &GreetingItemState, response: &LikeResponse) {
