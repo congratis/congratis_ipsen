@@ -348,6 +348,7 @@ pub(crate) enum ActiveDialog {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EndReason {
     Replaced,
+    Expired,
 }
 
 #[derive(Clone)]
@@ -457,6 +458,16 @@ impl AppState {
     }
     pub(crate) fn current_session(&self) -> Option<Rc<Session>> {
         self.auth.lock_ref().session()
+    }
+
+    /// Reactively observes the end reason of the currently retained session.
+    pub(crate) fn session_ended_signal(
+        &self,
+    ) -> impl futures_signals::signal::Signal<Item = bool> + 'static {
+        match self.current_session() {
+            Some(session) => session.ended.signal().map(|reason| reason.is_some()),
+            None => futures_signals::signal::always(false),
+        }
     }
 
     pub(crate) fn authenticated_session(&self) -> Option<Rc<Session>> {
