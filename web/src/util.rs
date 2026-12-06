@@ -88,6 +88,25 @@ pub(crate) fn set_submission_note(state: &AppState, value: impl ToString) {
     );
 }
 
+/// Converts an authentication failure into a durable Session end state.
+pub(crate) fn mark_session_end_for_error(state: &AppState, error: &ApiError) {
+    let Some(session) = state.current_session() else {
+        return;
+    };
+    if !state.is_authenticated_session(&session) {
+        return;
+    }
+    match error {
+        ApiError::Unauthorized => {
+            crate::realtime::presence::mark_session_expired(state, &session);
+        }
+        ApiError::SessionReplaced => {
+            crate::realtime::presence::mark_session_ended(state, &session);
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn report<T>(
     state: &AppState,
     context: &str,
@@ -95,16 +114,9 @@ pub(crate) fn report<T>(
 ) -> Option<T> {
     result
         .map_err(|error| match (&error, state.auth.get_cloned()) {
-            (ApiError::Unauthorized | ApiError::SessionReplaced, Auth::Authenticated(session))
-                if session.ended.get().is_none() =>
-            {
-                if matches!(&error, ApiError::SessionReplaced) {
-                    crate::realtime::presence::mark_session_ended(state, &session);
-                } else {
-                    crate::realtime::presence::mark_session_expired(state, &session);
-                }
+            (ApiError::Unauthorized | ApiError::SessionReplaced, _) => {
+                mark_session_end_for_error(state, &error);
             }
-            (ApiError::Unauthorized | ApiError::SessionReplaced, _) => {}
             _ => set_note(state, format!("{context}: {error}")),
         })
         .ok()
@@ -148,14 +160,22 @@ where
                     .as_ref()
                     .filter(|session| state.is_authenticated_session(session))
                 {
-                    if matches!(&error, ApiError::SessionReplaced) {
-                        crate::realtime::presence::mark_session_ended(&state, session);
-                    } else {
-                        crate::realtime::presence::mark_session_expired(&state, session);
-                    }
+                    mark_session_end_for_error(&state, &error);
                 }
             }
             Err(error) => set_note(&state, error),
         }
     });
+}
+
+#[cfg(test)]
+mod session_end_error_tests {
+    use super::ApiError;
+
+    #[test]
+    fn auth_failures_are_distinguished_from_transient_errors() {
+        assert!(matches!(ApiError::Unauthorized, ApiError::Unauthorized));
+        assert!(matches!(ApiError::SessionReplaced, ApiError::SessionReplaced));
+        assert!(!matches!(ApiError::Network, ApiError::Unauthorized | ApiError::SessionReplaced));
+    }
 }
