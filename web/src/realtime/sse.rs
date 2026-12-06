@@ -53,8 +53,7 @@ impl Drop for Subscription {
 }
 
 /// Событие только «поднимает ревизию»; саму сверку выполняет один конвейер (`spawn_reconciler`).
-fn request_reconcile(state: &AppState) {
-    let revision = &state.realtime.reconcile_revision;
+fn request_reconcile(revision: &Mutable<u32>) {
     revision.set(revision.get().wrapping_add(1));
 }
 
@@ -104,22 +103,23 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
         ..state.clone()
     };
 
+    // Event callbacks need only the revision signal, not the application aggregate.
     // The event intentionally carries no greeting text or author details.
-    // Reconcile from the phase-appropriate API projection instead of trusting SSE.
-    let greeting_state = callback_state.clone();
+    let reconcile_revision = state.realtime.reconcile_revision.clone();
+    let greeting_revision = reconcile_revision.clone();
     subscription.listen("greeting_submitted", move |_: web_sys::Event| {
-        request_reconcile(&greeting_state);
+        request_reconcile(&greeting_revision);
     });
 
-    let resync_state = callback_state.clone();
+    let resync_revision = reconcile_revision.clone();
     subscription.listen("resync", move |_: web_sys::Event| {
-        request_reconcile(&resync_state);
+        request_reconcile(&resync_revision);
     });
 
     // A committed phase transition changes the participant projection and available controls.
-    let phase_state = callback_state.clone();
+    let phase_revision = reconcile_revision.clone();
     subscription.listen("phase_changed", move |_: web_sys::Event| {
-        request_reconcile(&phase_state);
+        request_reconcile(&phase_revision);
     });
 
     // A revoked session is not exposed by EventSource as a readable HTTP response.
@@ -150,9 +150,8 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
     // Reconcile against the API so missed notifications cannot leave stale progress.
     subscription.reconciler = Some(spawn_reconciler(callback_state.clone(), is_admin));
 
-    let open_state = callback_state;
     subscription.listen("open", move |_: web_sys::Event| {
-        request_reconcile(&open_state);
+        request_reconcile(&reconcile_revision);
     });
 
     *state.realtime.sse_connection.borrow_mut() = Some(subscription);
