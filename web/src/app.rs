@@ -112,6 +112,8 @@ pub(crate) fn render(state: AppState) -> Dom {
     .dedupe_cloned();
 
     html!("div", {
+        .future(crate::util::timed_notice(state.note.clone()))
+        .future(crate::util::timed_notice(state.submission.notice.clone()))
         .event(clone!(state => move |event: crate::dialog::AppKeyDown| {
             crate::dialog::handle_dialog_keyboard(&state, event);
         }))

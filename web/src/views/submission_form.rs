@@ -112,7 +112,7 @@ fn dialog(state: &AppState) -> Dom {
                 .class(styles::form_file_input())
                 .attr("type", "file").attr("accept", "image/jpeg,image/png,image/webp")
                 .prop_signal("disabled", form_state.session_ended_signal())
-                .event(clone!(form_state => move |event: events::Change| {
+                .event(clone!(form_state, avatar_file => move |event: events::Change| {
                     let Some(input) = event.target().and_then(|target| target.dyn_into::<HtmlInputElement>().ok()) else { return; };
                     // Любое новое событие выбора инвалидирует предыдущий файл и его чтение.
                     let revision = clear_avatar_selection(&form_state);
@@ -147,7 +147,7 @@ fn dialog(state: &AppState) -> Dom {
                         }
                     });
                 }))
-                .event(clone!(form_state => move |_: FilePickerCancel| {
+                .event(clone!(form_state, avatar_file => move |_: FilePickerCancel| {
                     clear_avatar_selection(&form_state);
                 }))
             })) }))
