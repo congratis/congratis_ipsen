@@ -115,12 +115,27 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
     }
     let id = campaign.id.clone();
     let expected = campaign.phase.get();
-    state.admin.phase_busy.set(Some(id.clone()));
-    campaign.phase_notice.set(None);
-
     let Some(session) = state.authenticated_session() else {
+        // Do not leave the action permanently busy when the session was ended
+        // by a concurrent request. logout() performs the local transition to Anonymous.
+        state.admin.phase_busy.set(None);
+        if state
+            .current_session()
+            .is_some_and(|current| current.ended.get().is_some())
+        {
+            crate::session::logout(state.clone());
+        } else {
+            set_notice(
+                state,
+                &id,
+                PhaseNoticeKind::Error,
+                "Сессия недоступна. Войдите снова.".to_owned(),
+            );
+        }
         return;
     };
+    state.admin.phase_busy.set(Some(id.clone()));
+    campaign.phase_notice.set(None);
     let csrf = state.csrf();
     let timeout_session = session.clone();
     let request_session = session.clone();
