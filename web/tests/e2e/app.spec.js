@@ -103,11 +103,16 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function mockParticipantSession(page, { exchangeStatus = 200, participantCount = 20, meUser = null } = {}) {
-  await page.route("**/api/me", route =>
-    meUser
-      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(meUser) })
-      : route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) })
-  );
+  // Before invitation exchange the browser is anonymous; afterwards /api/me
+  // must reflect the participant cookie. SSE reconnect checks use this endpoint
+  // to distinguish a transient EventSource failure from an actually expired session.
+  let participantSessionEstablished = false;
+  await page.route("**/api/me", route => {
+    const user = meUser || (participantSessionEstablished ? participant : null);
+    return user
+      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(user) })
+      : route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) });
+  });
   await page.route("**/api/auth/participant/exchange", route => {
     if (exchangeStatus !== 200) {
       return route.fulfill({
@@ -116,6 +121,7 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
         body: JSON.stringify({ message: "Приглашение отозвано или недействительно" })
       });
     }
+    participantSessionEstablished = true;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
