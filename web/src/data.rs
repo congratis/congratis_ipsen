@@ -360,7 +360,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
                 .admin
                 .campaigns_status
                 .set(previous.with_error(error.to_string()));
-            if !matches!(&error, crate::api::ApiError::Unauthorized | crate::api::ApiError::SessionReplaced) {
+            if !matches!(&error, crate::api::ApiError::Unauthorized | crate::api::ApiError::UnauthorizedMessage(_) | crate::api::ApiError::SessionReplaced) {
                 set_note(
                     &state,
                     format!("Не удалось обновить кампании: {error}. {STALE_DATA_NOTE}."),
