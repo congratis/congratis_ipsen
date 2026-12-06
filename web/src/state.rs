@@ -22,6 +22,12 @@ impl<T: Clone> ResetTo for Mutable<T> {
     }
 }
 
+impl<T: Clone> ResetTo for MutableVec<T> {
+    fn reset_to(&self, fresh: &Self) {
+        self.lock_mut().replace_cloned(fresh.lock_ref().to_vec());
+    }
+}
+
 macro_rules! session_state {
     ($name:ident { $($field:ident : $ty:ty = $init:expr),* $(,)? }) => {
         #[derive(Clone)]
@@ -561,7 +567,7 @@ pub(crate) struct AppState {
     pub(crate) greetings: MutableVec<GreetingItemState>,
     pub(crate) greetings_status: Mutable<Remote<()>>,
     /// Safe author-only activity snapshot, independent of the current greeting phase.
-    pub(crate) activity: Mutable<Vec<GreetingActivity>>,
+    pub(crate) activity: MutableVec<GreetingActivity>,
     /// Authoritative phase-specific API projection; kept typed until a phase view consumes it.
     pub(crate) greetings_projection: Mutable<Option<GreetingsResponse>>,
     pub(crate) pending_likes: Mutable<HashSet<i16>>,
@@ -587,7 +593,7 @@ impl AppState {
             app_tasks: crate::util::TaskScope::default(),
             greetings: MutableVec::new(),
             greetings_status: Mutable::new(Remote::Loading),
-            activity: Mutable::new(Vec::new()),
+            activity: MutableVec::new(),
             greetings_projection: Mutable::new(None),
             pending_likes: Mutable::new(HashSet::new()),
             leaderboard: Mutable::new(Vec::new()),

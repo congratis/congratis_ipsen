@@ -32,7 +32,8 @@ fn own_for(voting: bool, own_greeting: Option<i16>, fallback_own: Option<i16>) -
 fn filled_numbers(state: &AppState) -> Broadcaster<impl Signal<Item = BTreeSet<i16>> + 'static> {
     state
         .activity
-        .signal_ref(|items| {
+        .signal_vec_cloned()
+        .to_signal_map(|items| {
             items
                 .iter()
                 .map(|item| item.participant_number)

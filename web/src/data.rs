@@ -11,7 +11,7 @@ use crate::prelude::*;
 use crate::state::{AppState, Remote, Session};
 use crate::util::{report_for_session, set_note};
 use congratis_api_types::campaigns::{AdvanceCampaignPhaseResponse, CampaignPhase};
-use congratis_api_types::greetings::{ActivityFeed, GreetingsResponse};
+use congratis_api_types::greetings::{ActivityFeed, GreetingActivity, GreetingsResponse};
 use gloo_timers::future::TimeoutFuture;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -315,6 +315,43 @@ pub(crate) async fn refresh_leaderboard(state: AppState) {
     }
 }
 
+/// Объединяет снимок сервера с уже известными событиями: снимок мог устареть относительно SSE.
+/// Порядок — от новых к старым.
+fn merge_activity(
+    previous: &[GreetingActivity],
+    snapshot: Vec<GreetingActivity>,
+) -> Vec<GreetingActivity> {
+    let mut items = snapshot;
+    for item in previous {
+        if !items
+            .iter()
+            .any(|current| current.participant_number == item.participant_number)
+        {
+            items.push(item.clone());
+        }
+    }
+    items.sort_by_key(|item| std::cmp::Reverse(item.submitted_at));
+    items
+}
+
+/// Приводит ленту к `items` по ключу `participant_number`: карточки существующих участников
+/// не пересоздаются, а изменившаяся запись заменяется ровно в своей позиции.
+fn apply_activity(vec: &MutableVec<GreetingActivity>, items: &[GreetingActivity]) {
+    let mut current = vec.lock_mut();
+    sync_keyed(
+        &mut current,
+        items,
+        |row, item| row.participant_number == item.participant_number,
+        |_, _| {},
+        |item| item.clone(),
+    );
+    for (index, item) in items.iter().enumerate() {
+        if current[index] != *item {
+            current.set_cloned(index, item.clone());
+        }
+    }
+}
+
 /// Loads the text-free activity snapshot on entry and after SSE reconnects.
 pub(crate) async fn load_activity(state: AppState) {
     let request_session = state.current_session();
@@ -325,18 +362,8 @@ pub(crate) async fn load_activity(state: AppState) {
         "Не удалось обновить ленту событий",
         result,
     ) {
-        let previous = state.activity.get_cloned();
-        let mut items = snapshot.items;
-        for item in previous {
-            if !items
-                .iter()
-                .any(|current| current.participant_number == item.participant_number)
-            {
-                items.push(item);
-            }
-        }
-        items.sort_by_key(|item| std::cmp::Reverse(item.submitted_at));
-        state.activity.set(items);
+        let merged = merge_activity(&state.activity.lock_ref(), snapshot.items);
+        apply_activity(&state.activity, &merged);
         state
             .submitted_count
             .set_neq(snapshot.submitted_count.max(state.submitted_count.get()));
@@ -699,11 +726,11 @@ pub(crate) async fn load_campaign(state: AppState) {
 #[cfg(test)]
 mod reducer_tests {
     use super::{
-        apply_like, merge_greetings, merge_phase_greetings, should_apply_phase_response,
-        sync_keyed, toggled,
+        apply_activity, apply_like, merge_activity, merge_greetings, merge_phase_greetings,
+        should_apply_phase_response, sync_keyed, toggled,
     };
     use crate::models::{GreetingItemState, LikeResponse};
-    use congratis_api_types::greetings::Greeting;
+    use congratis_api_types::greetings::{Greeting, GreetingActivity};
 
     fn greeting(number: i16, message: &str) -> Greeting {
         Greeting {
@@ -902,5 +929,58 @@ mod reducer_tests {
             !rows[1].online.get(),
             "новая строка начинает с чистыми live-полями"
         );
+    }
+
+    fn activity(number: i16, name: &str, submitted_at: i64) -> GreetingActivity {
+        GreetingActivity {
+            participant_number: number,
+            author: congratis_api_types::greetings::GreetingAuthor {
+                display_name: name.to_owned(),
+                surname: String::new(),
+                first_name: name.to_owned(),
+                avatar_url: None,
+            },
+            submitted_at,
+        }
+    }
+
+    fn numbers(vec: &futures_signals::signal_vec::MutableVec<GreetingActivity>) -> Vec<i16> {
+        vec.lock_ref()
+            .iter()
+            .map(|item| item.participant_number)
+            .collect()
+    }
+
+    #[test]
+    fn merge_activity_keeps_events_the_snapshot_has_not_seen_newest_first() {
+        let previous = [activity(7, "sse", 30), activity(1, "old", 10)];
+        let snapshot = vec![activity(1, "fresh", 10), activity(2, "b", 20)];
+
+        let merged = merge_activity(&previous, snapshot);
+
+        assert_eq!(
+            merged.iter().map(|i| i.participant_number).collect::<Vec<_>>(),
+            vec![7, 2, 1]
+        );
+        // Для общего ключа побеждает снимок сервера.
+        assert_eq!(merged[2].author.display_name, "fresh");
+    }
+
+    #[test]
+    fn apply_activity_replaces_only_changed_rows_in_place() {
+        let vec = futures_signals::signal_vec::MutableVec::new();
+        apply_activity(&vec, &[activity(2, "b", 20), activity(1, "a", 10)]);
+        assert_eq!(numbers(&vec), vec![2, 1]);
+
+        apply_activity(
+            &vec,
+            &[activity(3, "c", 30), activity(2, "b2", 20), activity(1, "a", 10)],
+        );
+
+        assert_eq!(numbers(&vec), vec![3, 2, 1]);
+        assert_eq!(vec.lock_ref()[1].author.display_name, "b2");
+
+        apply_activity(&vec, &[]);
+        assert!(numbers(&vec).is_empty());
     }
 }
