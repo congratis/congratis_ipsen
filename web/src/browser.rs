@@ -35,13 +35,6 @@ pub(crate) fn closest_element(
     element.closest(selector).ok().flatten()
 }
 
-/// Планирует одноразовый callback браузерного таймера.
-pub(crate) fn set_timeout(callback: &JsValue, delay_ms: i32) -> Option<i32> {
-    win()?
-        .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), delay_ms)
-        .ok()
-}
-
 /// Преобразует boolean-сигнал в строковое значение HTML-атрибута.
 pub(crate) fn aria_bool<S>(signal: S) -> impl Signal<Item = &'static str>
 where
