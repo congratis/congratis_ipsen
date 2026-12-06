@@ -88,13 +88,13 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
     });
 
     let resync_revision = reconcile_revision.clone();
-    subscription.listen("resync", move |_: web_sys::Event| {
+    subscription.listen("resync", move |_: &web_sys::Event| {
         request_reconcile(&resync_revision);
     });
 
     // A committed phase transition changes the participant projection and available controls.
     let phase_revision = reconcile_revision.clone();
-    subscription.listen("phase_changed", move |_: web_sys::Event| {
+    subscription.listen("phase_changed", move |_: &web_sys::Event| {
         request_reconcile(&phase_revision);
     });
 
@@ -104,7 +104,7 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
     let session_tasks = state.session_tasks.clone();
     let presence_socket = state.realtime.presence_socket.clone();
     let error_session = session.clone();
-    subscription.listen("error", move |_: web_sys::Event| {
+    subscription.listen("error", move |_: &web_sys::Event| {
         let auth = auth.clone();
         let presence_socket = presence_socket.clone();
         let session = error_session.clone();
@@ -144,7 +144,7 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
     // data state but cannot form a cycle through the EventSource subscription.
     state.session_tasks.clone().spawn(reconciler(state.clone(), is_admin));
 
-    subscription.listen("open", move |_: web_sys::Event| {
+    subscription.listen("open", move |_: &web_sys::Event| {
         request_reconcile(&reconcile_revision);
     });
 
