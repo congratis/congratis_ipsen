@@ -222,7 +222,11 @@ fn delete_summary_lines(
     submitted_count: usize,
 ) -> (String, String, String) {
     let known = participants_loaded && !voting;
-    let greetings = if known { stats.greetings } else { submitted_count };
+    let greetings = if known {
+        stats.greetings
+    } else {
+        submitted_count
+    };
     let greetings = format!("{greetings} поздравлений");
     if known {
         (
@@ -567,7 +571,12 @@ mod delete_summary_tests {
     use crate::models::CampaignStats;
 
     fn stats() -> CampaignStats {
-        CampaignStats { greetings: 3, photos: 2, likes: 7, activated: 4 }
+        CampaignStats {
+            greetings: 3,
+            photos: 2,
+            likes: 7,
+            activated: 4,
+        }
     }
 
     #[test]
