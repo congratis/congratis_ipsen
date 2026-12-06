@@ -172,6 +172,16 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
     spawn_local(async move {
         let result = admin_api::advance_phase(&id, expected, &csrf).await;
         finished.set(true);
+        // Auth errors end only the exact Session that initiated this mutation.
+        match &result {
+            Err(AdvanceError::Other(crate::api::ApiError::Unauthorized)) => {
+                crate::realtime::presence::mark_session_expired(&state, &request_session);
+            }
+            Err(AdvanceError::Other(crate::api::ApiError::SessionReplaced)) => {
+                crate::realtime::presence::mark_session_ended(&state, &request_session);
+            }
+            _ => {}
+        }
         // Сервер мог завершить запрос уже после logout. Не даём старому ответу
         // менять состояние новой сессии; следующая загрузка получит серверный snapshot.
         if !state.is_authenticated_session(&request_session) {
@@ -197,12 +207,6 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
                 true
             }
             Err(error) => {
-                if matches!(
-                    error,
-                    AdvanceError::Other(crate::api::ApiError::SessionReplaced)
-                ) {
-                    crate::realtime::presence::mark_session_ended(&state, &request_session);
-                }
                 let (kind, text) = failure_notice(error);
                 set_notice(&state, &id, kind, text);
                 should_refresh(error)
