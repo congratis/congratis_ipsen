@@ -74,6 +74,7 @@ async function mockEventSource(page) {
         const listeners = this.listeners.get(name) || [];
         listeners.push(callback);
         this.listeners.set(name, listeners);
+        if (name === "error") window.__congratisErrorListenerReady = true;
       }
       removeEventListener(name, callback) {
         this.listeners.set(name, (this.listeners.get(name) || []).filter(item => item !== callback));
@@ -81,6 +82,7 @@ async function mockEventSource(page) {
       close() {}
     }
     window.EventSource = MockEventSource;
+    window.__congratisErrorListenerReady = false;
     window.__emitCongratisEvent = name => {
       for (const source of MockEventSource.instances) {
         for (const callback of source.listeners.get(name) || []) callback(new Event(name));
@@ -572,6 +574,8 @@ test("a device with a rotated participant session shows the recovery instruction
   });
   await page.goto("/#invite=reusable-personal-token");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  // Wait until connect_events has attached its listener; scene rendering precedes SSE setup.
+  await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
   // Trigger the reconnect probe only after invitation exchange has installed the session.
   await page.evaluate(() => window.__emitCongratisEvent("error"));
   await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toBeVisible();
@@ -2750,6 +2754,8 @@ test("expired voting session disables likes and offers re-login", async ({ page 
 
   await page.goto("/#invite=valid-invite-token");
   await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
+  await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
+  await expect(page.getByTestId("voting-like")).toBeEnabled();
   await page.getByTestId("voting-like").click();
 
   await expect(page.getByTestId("session-ended-notice")).toContainText("Срок действия сессии истёк");
