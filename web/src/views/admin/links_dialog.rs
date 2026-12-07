@@ -1,7 +1,7 @@
 //! Диалог «Ссылки готовы»: личные ссылки показываются только при выпуске.
 
 use super::email_export::invitations_zip;
-use crate::browser::{copy_text, download_bytes, download_text, window_origin};
+use crate::browser::{copy_text, download_bytes, download_text};
 use crate::dialog::close_admin_dialog;
 use crate::models::InvitationLink;
 use crate::prelude::*;
@@ -164,8 +164,7 @@ fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom 
             .attr("type", "button")
             .text("Скачать письма Outlook (.zip)")
             .event(clone!(links, notice_state => move |_: events::Click| {
-                let tree_url = format!("{}/", window_origin().trim_end_matches('/'));
-                let archive = invitations_zip(links.as_ref(), &tree_url);
+                let archive = invitations_zip(links.as_ref());
                 if !download_bytes("congratis-invitations.zip", &archive) {
                     notice_state.notice.set(Some("Не удалось скачать архив писем Outlook."));
                 }
