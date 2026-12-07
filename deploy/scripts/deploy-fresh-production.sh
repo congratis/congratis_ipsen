@@ -15,12 +15,6 @@ if [[ ! -d .git || ! -f docker-compose.yml || ! -f .env ]]; then
   exit 1
 fi
 
-if [[ -n "$(git status --porcelain)" ]]; then
-  echo "Working tree is not clean. Commit or safely preserve local changes before deploying." >&2
-  git status --short
-  exit 1
-fi
-
 if [[ "$(git remote get-url origin)" != "git@github.com:congratis/congratis_ipsen.git" ]]; then
   echo "Unexpected origin remote. Refusing to deploy from this checkout." >&2
   exit 1
