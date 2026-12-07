@@ -60,7 +60,7 @@ fn invitation_html(number: i16, personal_url: &str) -> String {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#04100d" style="border-collapse:collapse;background-color:#04100d;">
 <tr><td align="center" bgcolor="#04100d" style="padding:12px 0;background-color:#04100d;">
 <!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;background-image:url("cid:email-background");background-position:center top;background-size:cover;border:1px solid #c69a4c;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;background-image:url('cid:email-background');background-position:center top;background-size:cover;border:1px solid #c69a4c;">
 <tr><td align="center" bgcolor="#0b2a24" style="padding:38px 32px 18px;background-color:#0b2a24;">
 <p style="margin:0 0 14px;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:4px;font-weight:bold;">CONGRATIS</p>
 <h1 style="margin:0;color:#fff5dc;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">Приглашаем на праздничную ёлку!</h1>
