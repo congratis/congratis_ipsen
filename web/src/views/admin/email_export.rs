@@ -275,10 +275,10 @@ mod tests {
         assert!(email.contains("Content-ID: <email-background>"));
         assert!(email.contains("Content-Disposition: inline"));
         assert!(html.contains("cid:email-background"));
-        let attachment_marker = "Content-ID: <email-background>\\r\\nContent-Disposition: inline; filename=\\"email_background.png\\"\\r\\n\\r\\n";
+        let attachment_marker = "Content-ID: <email-background>\r\nContent-Disposition: inline; filename=\"email_background.png\"\r\n\r\n";
         let (_, attachment_body) = email.split_once(attachment_marker).expect("CID attachment headers");
         let (attachment_body, _) = attachment_body
-            .split_once("\\r\\n--congratis-invitation-related--\\r\\n")
+            .split_once("\r\n--congratis-invitation-related--\r\n")
             .expect("related MIME closing boundary");
         assert_eq!(
             attachment_body,
