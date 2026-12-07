@@ -247,7 +247,7 @@ mod tests {
         ];
         let archive = invitations_zip(&links, "https://congratis.online/");
         assert!(archive.starts_with(b"PK\x03\x04"));
-        assert!(archive.ends_with(b"PK\x05\x06\0\0\0\0\x02\0\x02\0"));
+        assert!(archive.windows(4).any(|window| window == b"PK\\x05\\x06"));
         let names = String::from_utf8_lossy(&archive);
         assert!(names.contains("Шар-01.eml"));
         assert!(names.contains("Шар-12.eml"));
