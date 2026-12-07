@@ -1,12 +1,13 @@
 //! Диалог «Ссылки готовы»: личные ссылки показываются только при выпуске.
 
-use crate::browser::{copy_text, download_text};
+use crate::browser::{copy_text, download_bytes, download_text, window_origin};
 use crate::dialog::close_admin_dialog;
 use crate::models::InvitationLink;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::TaskScope;
+use super::email_export::invitations_zip;
 
 /// Сколько ссылок видно сразу; остальные доступны в «Копировать все» и CSV.
 const PREVIEW: usize = 5;
@@ -155,6 +156,18 @@ fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom 
             .event(clone!(links, notice_state => move |_: events::Click| {
                 if !download_text("congratis-invitations.csv", &links_csv(&links)) {
                     notice_state.notice.set(Some("Не удалось скачать CSV: скопируйте ссылки кнопкой «Копировать все»."));
+                }
+            }))
+        }))
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .text("Скачать письма Outlook (.zip)")
+            .event(clone!(links, notice_state => move |_: events::Click| {
+                let tree_url = format!("{}/", window_origin().trim_end_matches('/'));
+                let archive = invitations_zip(links.as_ref(), &tree_url);
+                if !download_bytes("congratis-invitations.zip", &archive) {
+                    notice_state.notice.set(Some("Не удалось скачать архив писем Outlook."));
                 }
             }))
         }))
