@@ -1166,13 +1166,13 @@ pub(crate) fn lk_table() -> String {
 }
 pub(crate) fn lk_head() -> String {
     sxe(
-        "display:grid;grid-template-columns:44px 1fr 96px 130px 140px 96px;align-items:center;gap:16px;padding:0 20px;min-height:40px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;border-radius:16px 16px 0 0;background:#FBFAF6;font-size:12px;font-weight:600;letter-spacing:.06em;color:#5E6A62",
+        "display:grid;grid-template-columns:44px minmax(190px,1fr) 64px 72px 120px 96px;align-items:center;gap:12px;padding:0 16px;min-height:40px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;border-radius:16px 16px 0 0;background:#FBFAF6;font-size:12px;font-weight:600;letter-spacing:.06em;color:#5E6A62",
         &[Ext::Media(LK_MOBILE, "display:none")],
     )
 }
 pub(crate) fn lk_row() -> String {
     sxe(
-        "display:grid;grid-template-columns:44px 1fr 96px 130px 140px 96px;align-items:center;gap:16px;padding:12px 20px;min-height:72px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;position:relative",
+        "display:grid;grid-template-columns:44px minmax(190px,1fr) 64px 72px 120px 96px;align-items:center;gap:12px;padding:12px 16px;min-height:72px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;position:relative",
         &[Ext::Media(
             LK_MOBILE,
             "display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px;min-height:0;background:#fff;border:1px solid #E4E0D4;border-radius:14px",
@@ -1207,9 +1207,9 @@ pub(crate) fn lk_who() -> String {
 }
 pub(crate) fn lk_name(muted: bool) -> String {
     sx(if muted {
-        "font-size:15px;font-weight:500;color:#5E6A62;overflow-wrap:anywhere"
+        "font-size:15px;font-weight:500;color:#5E6A62;overflow-wrap:normal;word-break:normal"
     } else {
-        "font-size:15px;font-weight:600;color:#1F2A24;overflow-wrap:anywhere"
+        "font-size:15px;font-weight:600;color:#1F2A24;overflow-wrap:normal;word-break:normal"
     })
 }
 pub(crate) fn lk_sub() -> String {
