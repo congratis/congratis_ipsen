@@ -4,9 +4,7 @@
 
 use super::email_export::invitations_zip;
 use crate::api::admin as admin_api;
-use crate::browser::{
-    aria_bool, confirm, copy_text, download_bytes, download_text, invite_url,
-};
+use crate::browser::{aria_bool, confirm, copy_text, download_bytes, download_text, invite_url};
 use crate::data::{load_campaign_links, load_campaigns};
 use crate::dialog::open_admin_dialog;
 use crate::models::{CampaignItemState, CampaignLinks, InvitationLink, InvitationLinkItem};
@@ -446,6 +444,13 @@ fn export_buttons(ctx: &Ctx) -> Dom {
         .style("gap", "10px")
         .child(csv_button(ctx))
         .child(outlook_button(ctx))
+        .child(html!("span", {
+            .style("max-width", "290px")
+            .style("font-size", "12px")
+            .style("line-height", "1.4")
+            .style("color", "#66736B")
+            .text("Файлы .eml надёжнее всего открываются как черновики в классическом Outlook для Windows. Новый Outlook и Outlook для Mac могут работать иначе.")
+        }))
     })
 }
 
