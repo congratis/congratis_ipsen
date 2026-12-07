@@ -11,13 +11,12 @@ export default {
     },
     output: {
         dir: "dist/js",
-        format: "iife",
+        // Плагин 3.x инициализирует wasm через top-level await и `import.meta.url`: нужен ES-модуль.
+        format: "es",
         sourcemap: true,
     },
     plugins: [
-        rust({
-            serverPath: "js/",
-        }),
+        rust(),
 
         is_watch && serve({
             contentBase: "dist",
