@@ -5,7 +5,7 @@
 use super::email_export::invitations_zip;
 use crate::api::admin as admin_api;
 use crate::browser::{
-    aria_bool, confirm, copy_text, download_bytes, download_text, invite_url, window_origin,
+    aria_bool, confirm, copy_text, download_bytes, download_text, invite_url,
 };
 use crate::data::{load_campaign_links, load_campaigns};
 use crate::dialog::open_admin_dialog;
@@ -471,8 +471,7 @@ fn outlook_button(ctx: &Ctx) -> Dom {
                 set_note(&ctx.state, "Нет доступных персональных ссылок для экспорта. Перевыпустите приглашения для нужных шаров.");
                 return;
             }
-            let tree_url = format!("{}/", window_origin().trim_end_matches('/'));
-            let archive = invitations_zip(&invitations, &tree_url);
+            let archive = invitations_zip(&invitations);
             if !download_bytes("congratis-invitations.zip", &archive) {
                 set_note(&ctx.state, "Не удалось скачать архив писем Outlook.");
             }
