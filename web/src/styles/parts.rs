@@ -166,13 +166,37 @@ pub(crate) fn overlay() -> String {
     )
 }
 pub(crate) fn dialog_box() -> String {
-    sxe("position:relative;width:min(100%,480px);max-height:min(88vh,760px);overflow-y:auto;padding:38px 32px 30px;border:1px solid #d8b96d66;border-radius:20px;background:linear-gradient(145deg,#174336,#0a251f);box-shadow:0 25px 90px #0009;text-align:center", &[Ext::Media("(max-width:480px)", "padding:38px 18px 22px")])
+    // Колонка: текст поздравления забирает/отдаёт высоту сам (см. `greeting_content`), поэтому
+    // внешний скролл окна появляется только когда не помещается даже минимальная высота текста.
+    sxe("position:relative;display:flex;flex-direction:column;width:min(100%,480px);max-height:min(88vh,760px);overflow-y:auto;padding:38px 32px 30px;border:1px solid #d8b96d66;border-radius:20px;background:linear-gradient(145deg,#174336,#0a251f);box-shadow:0 25px 90px #0009;text-align:center", &[Ext::Media("(max-width:480px)", "padding:38px 18px 22px")])
 }
 pub(crate) fn dialog_title() -> String {
     sx("font:600 28px 'Playfair Display',serif;margin:12px 0")
 }
+/// Обёртка аватара, заголовка и текста: может сжиматься, чтобы скроллился только текст.
+pub(crate) fn greeting_content() -> String {
+    sx("display:flex;flex-direction:column;flex:1 1 auto;min-height:0")
+}
+
+/// Текст поздравления: единственный скролл диалога, узкий и в золотой гамме кнопки «Вернуться к ёлке».
+/// `::-webkit-scrollbar` для Chromium/Safari; Firefox получает стандартные `scrollbar-*`
+/// (в Chromium 121+ они отключили бы кастомный `::-webkit-scrollbar`, поэтому стоят под @supports).
 pub(crate) fn greeting_message() -> String {
-    sx(&format!("{DIALOG_P};max-height:42vh;overflow-y:auto;overflow-wrap:anywhere;text-align:left;padding:0 4px"))
+    sxe(
+        &format!("{DIALOG_P};flex:1 1 auto;min-height:6em;overflow-y:auto;overflow-wrap:anywhere;text-align:left;padding:0 8px 0 4px"),
+        &[
+            Ext::Pseudo("::-webkit-scrollbar", "width:6px"),
+            Ext::Pseudo("::-webkit-scrollbar-track", "border-radius:6px;background:#ffffff1a"),
+            Ext::Pseudo(
+                "::-webkit-scrollbar-thumb",
+                "border-radius:6px;background:linear-gradient(120deg,#f0d58d,var(--gold-2))",
+            ),
+            Ext::Supports(
+                "not selector(::-webkit-scrollbar)",
+                "scrollbar-width:thin;scrollbar-color:#e8c77b #ffffff1a",
+            ),
+        ],
+    )
 }
 
 pub(crate) fn close() -> String {

@@ -18,6 +18,8 @@ pub(crate) enum Ext<'a> {
     Pseudo(&'a str, &'a str),
     /// Медиазапрос: `Ext::Media("(max-width:600px)", "padding:10px")`.
     Media(&'a str, &'a str),
+    /// Условное правило: `Ext::Supports("not selector(::-webkit-scrollbar)", "scrollbar-width:thin")`.
+    Supports(&'a str, &'a str),
 }
 
 fn parse(decls: &str) -> Vec<(&str, &str)> {
@@ -55,6 +57,7 @@ pub(crate) fn sxe(decls: &str, ext: &[Ext]) -> String {
             .map(|e| match e {
                 Ext::Pseudo(s, d) => format!("p{s}{{{d}}}"),
                 Ext::Media(q, d) => format!("m{q}{{{d}}}"),
+                Ext::Supports(c, d) => format!("s{c}{{{d}}}"),
             })
             .collect::<String>()
     );
@@ -73,6 +76,9 @@ pub(crate) fn sxe(decls: &str, ext: &[Ext]) -> String {
     for e in ext {
         if let Ext::Media(query, d) = e {
             stylesheet_raw(format!("@media{query}{{.{name}{{{d}}}}}"));
+        }
+        if let Ext::Supports(condition, d) = e {
+            stylesheet_raw(format!("@supports {condition}{{.{name}{{{d}}}}}"));
         }
     }
     CACHE.with(|c| c.borrow_mut().insert(key, name.clone()));

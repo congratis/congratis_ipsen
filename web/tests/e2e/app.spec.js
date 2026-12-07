@@ -234,6 +234,48 @@ test("writing phase shows the participant's own greeting without the team feed o
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
   await expect(page.locator("[data-testid=writing-progress]")).toContainText("7 из 20");
+
+  // Единственное (своё) поздравление: листать некуда, навигации и счётчика нет.
+  await viewGreeting.click();
+  const ownDialog = page.locator("#greeting-dialog");
+  await expect(ownDialog.getByTestId("greeting-message")).toHaveText("Пусть новый год принесёт радость!");
+  await expect(ownDialog.getByRole("button", { name: "Предыдущее поздравление" })).toHaveCount(0);
+  await expect(ownDialog.getByRole("button", { name: "Следующее поздравление" })).toHaveCount(0);
+  await expect(ownDialog.getByText(/Поздравление \d+ из \d+/)).toHaveCount(0);
+  await expect(ownDialog.getByRole("button", { name: "Вернуться к ёлке" })).toBeVisible();
+});
+
+test("own greeting dialog scrolls only the message, not the whole window", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 7, campaign_name: "Зимняя кампания" })
+  }));
+  const longMessage = Array.from({ length: 60 }, (_, index) => `Строка пожелания ${index + 1}`).join("\n");
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([{
+      id: "own-greeting",
+      ornament_number: 1,
+      is_mine: true,
+      message: longMessage,
+      author: { display_name: "Иван Иванов", surname: "Иванов", first_name: "Иван", avatar_url: null }
+    }]))
+  }));
+
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("writing-view-greeting").click();
+
+  const box = page.locator("#greeting-dialog > section");
+  const message = page.getByTestId("greeting-message");
+  await expect(message).toBeVisible();
+  // Окно целиком не скроллится, а текст скроллится внутри себя.
+  expect(await box.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+  expect(await message.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Вернуться к ёлке" })).toBeInViewport();
 });
 
 test("writing phase lets a participant open the greeting form while their ornament is empty", async ({ page }) => {

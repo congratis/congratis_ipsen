@@ -78,8 +78,10 @@ fn dialog_body(state: &AppState) -> Dom {
     let close = clone!(state => move |_: events::Click| {
         state.active_dialog.set(None);
     });
-    let previous_state = state.clone();
-    let next_state = state.clone();
+    // Единственное поздравление (своё в фазе написания): листать некуда, навигацию не показываем.
+    let has_neighbours = dialog_view_signal(state)
+        .map(|view| view.is_some_and(|view| view.previous.is_some() || view.next.is_some()))
+        .dedupe();
 
     html!("section", {
         .class(styles::dialog_box())
@@ -99,6 +101,7 @@ fn dialog_body(state: &AppState) -> Dom {
         .child(html!("div", {.class(styles::kicker()).text("CHRISTMAS WISH")}))
         .child_signal(dialog_view_signal(state).map(|view| {
             view.map(|view| html!("div", {
+                .class(styles::greeting_content())
                 .child_signal(map_ref! {
                     let surname = view.greeting.surname.signal_cloned(),
                     let first_name = view.greeting.first_name.signal_cloned(),
@@ -114,41 +117,14 @@ fn dialog_body(state: &AppState) -> Dom {
                 }))
                 .child(html!("p", {
                     .class(styles::greeting_message())
+                    .attr("data-testid", "greeting-message")
                     .text_signal(view.greeting.message.signal_cloned())
                 }))
             }))
         }))
-        .child(html!("div", {
-            .class(styles::greeting_navigation())
-            .child(html!("button", {
-                .class(styles::nav_secondary_dialog())
-                .attr("type", "button")
-                .attr("aria-label", "Предыдущее поздравление")
-                .prop_signal("disabled", dialog_view_signal(state).map(|view| {
-                    view.is_none_or(|view| view.previous.is_none())
-                }))
-                .child(icon(Icon::Prev))
-                .child(html!("span", {.text("Назад")}))
-                .event(move |_: events::Click| navigate_greeting(&previous_state, false))
-            }))
-            .child(html!("span", {
-                .class(styles::greeting_counter())
-                .text_signal(dialog_view_signal(state).map(|view| {
-                    view.map(|view| view.counter).unwrap_or_default()
-                }))
-            }))
-            .child(html!("button", {
-                .class(styles::nav_secondary_dialog())
-                .attr("type", "button")
-                .attr("aria-label", "Следующее поздравление")
-                .prop_signal("disabled", dialog_view_signal(state).map(|view| {
-                    view.is_none_or(|view| view.next.is_none())
-                }))
-                .child(icon(Icon::Next))
-                .child(html!("span", {.text("Вперёд")}))
-                .event(move |_: events::Click| navigate_greeting(&next_state, true))
-            }))
-        }))
+        .child_signal(has_neighbours.map(clone!(state => move |has_neighbours| {
+            has_neighbours.then(|| navigation(&state))
+        })))
         .child(html!("button", {
             .class(styles::primary())
             .attr("type", "button")
@@ -161,6 +137,43 @@ fn dialog_body(state: &AppState) -> Dom {
                 let _ = element.focus();
             }
         })))
+    })
+}
+
+/// Кнопки «Назад»/«Вперёд» и счётчик; монтируются только если есть соседние поздравления.
+fn navigation(state: &AppState) -> Dom {
+    let previous_state = state.clone();
+    let next_state = state.clone();
+    html!("div", {
+        .class(styles::greeting_navigation())
+        .child(html!("button", {
+            .class(styles::nav_secondary_dialog())
+            .attr("type", "button")
+            .attr("aria-label", "Предыдущее поздравление")
+            .prop_signal("disabled", dialog_view_signal(state).map(|view| {
+                view.is_none_or(|view| view.previous.is_none())
+            }))
+            .child(icon(Icon::Prev))
+            .child(html!("span", {.text("Назад")}))
+            .event(move |_: events::Click| navigate_greeting(&previous_state, false))
+        }))
+        .child(html!("span", {
+            .class(styles::greeting_counter())
+            .text_signal(dialog_view_signal(state).map(|view| {
+                view.map(|view| view.counter).unwrap_or_default()
+            }))
+        }))
+        .child(html!("button", {
+            .class(styles::nav_secondary_dialog())
+            .attr("type", "button")
+            .attr("aria-label", "Следующее поздравление")
+            .prop_signal("disabled", dialog_view_signal(state).map(|view| {
+                view.is_none_or(|view| view.next.is_none())
+            }))
+            .child(icon(Icon::Next))
+            .child(html!("span", {.text("Вперёд")}))
+            .event(move |_: events::Click| navigate_greeting(&next_state, true))
+        }))
     })
 }
 
