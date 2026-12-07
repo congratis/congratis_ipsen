@@ -244,7 +244,7 @@ fn push_u32(output: &mut Vec<u8>, value: u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64, dos_datetime, encoded_subject, html_escape, invitation_email, invitation_html, invitations_zip};
+    use super::{base64, base64_lines, dos_datetime, encoded_subject, html_escape, invitation_email, invitation_html, invitations_zip};
     use crate::models::InvitationLink;
 
     #[test]
