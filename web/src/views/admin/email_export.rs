@@ -214,7 +214,14 @@ fn dos_timestamp() -> (u16, u16) {
     dos_datetime(1980, 1, 1, 0, 0, 0)
 }
 
-fn dos_datetime(year: u16, month: u16, day: u16, hour: u16, minute: u16, second: u16) -> (u16, u16) {
+fn dos_datetime(
+    year: u16,
+    month: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+) -> (u16, u16) {
     let year = year.clamp(1980, 2107);
     let month = month.clamp(1, 12);
     let day = day.clamp(1, 31);
@@ -244,7 +251,10 @@ fn push_u32(output: &mut Vec<u8>, value: u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64, base64_lines, dos_datetime, encoded_subject, html_escape, invitation_email, invitation_html, invitations_zip};
+    use super::{
+        base64, base64_lines, dos_datetime, encoded_subject, html_escape, invitation_email,
+        invitation_html, invitations_zip,
+    };
     use crate::models::InvitationLink;
 
     #[test]
@@ -276,7 +286,9 @@ mod tests {
         assert!(email.contains("Content-Disposition: inline"));
         assert!(html.contains("cid:email-background"));
         let attachment_marker = "Content-ID: <email-background>\r\nContent-Disposition: inline; filename=\"email_background.png\"\r\n\r\n";
-        let (_, attachment_body) = email.split_once(attachment_marker).expect("CID attachment headers");
+        let (_, attachment_body) = email
+            .split_once(attachment_marker)
+            .expect("CID attachment headers");
         let (attachment_body, _) = attachment_body
             .split_once("\r\n--congratis-invitation-related--\r\n")
             .expect("related MIME closing boundary");
@@ -297,7 +309,9 @@ mod tests {
         let words = subject.split_whitespace().collect::<Vec<_>>();
         assert!(words.len() > 1);
         assert!(words.iter().all(|word| word.len() <= 75));
-        assert!(words.iter().all(|word| word.starts_with("=?UTF-8?B?") && word.ends_with("?=")));
+        assert!(words
+            .iter()
+            .all(|word| word.starts_with("=?UTF-8?B?") && word.ends_with("?=")));
     }
 
     #[test]
