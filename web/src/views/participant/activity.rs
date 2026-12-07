@@ -3,7 +3,7 @@
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use crate::views::components::avatar_dom;
+use crate::views::components::avatar_row_dom;
 use congratis_api_types::greetings::GreetingActivity;
 
 fn activity_card(item: &GreetingActivity) -> Dom {
@@ -11,7 +11,7 @@ fn activity_card(item: &GreetingActivity) -> Dom {
         .class(styles::feed_card())
         .attr("data-testid", "activity-item")
         .attr("data-ornament-number", &item.participant_number.to_string())
-        .child(avatar_dom(
+        .child(avatar_row_dom(
             &item.author.surname,
             &item.author.first_name,
             item.author.avatar_url.clone(),

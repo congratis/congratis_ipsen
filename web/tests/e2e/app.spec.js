@@ -210,6 +210,24 @@ test("writing phase shows the participant's own greeting without the team feed o
   await expect(page.locator("[data-testid=writing-panel]")).toBeVisible();
   await expect(page.locator("[data-testid=writing-greeting]")).not.toContainText("Пусть новый год принесёт радость!");
   await expect(page.locator("[data-testid=writing-greeting] [data-testid=participant-avatar]")).toHaveAttribute("src", "/avatars/ivan.jpg");
+  const ownCard = page.locator("[data-testid=writing-greeting]");
+  await expect(ownCard.getByTestId("writing-greeting-label")).toHaveText("Моё пожелание");
+  const [ownAvatarBox, ownCardBox] = await Promise.all([
+    ownCard.locator("[data-testid=participant-avatar]").boundingBox(),
+    ownCard.boundingBox()
+  ]);
+  // Рамка 1px + padding 10px: `margin: auto` сдвинул бы аватар к центру карточки.
+  expect(ownAvatarBox.x - ownCardBox.x).toBeLessThanOrEqual(24);
+  const onlinePill = page.getByLabel("Участников онлайн");
+  await expect(onlinePill).toBeVisible();
+  const textOffset = await onlinePill.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect();
+    const pill = element.getBoundingClientRect();
+    return Math.abs((text.top + text.bottom) / 2 - (pill.top + pill.bottom) / 2);
+  });
+  expect(textOffset).toBeLessThanOrEqual(1.5);
   const viewGreeting = page.getByTestId("writing-view-greeting");
   await expect(viewGreeting).toHaveAttribute("aria-label", "Посмотреть своё поздравление");
   await expect(viewGreeting.locator("svg[data-icon=eye]")).toBeVisible();
@@ -1057,6 +1075,11 @@ test("live activity shows author avatar, increments count, and fills the matchin
   await expect(activity).toContainText("Мария Иванова");
   await expect(activity).toContainText("отправил(-а) поздравление");
   await expect(activity.locator('[data-testid="participant-avatar"]')).toHaveAttribute("src", "/avatars/maria.png");
+  const [activityAvatarBox, activityBox] = await Promise.all([
+    activity.locator('[data-testid="participant-avatar"]').boundingBox(),
+    activity.boundingBox()
+  ]);
+  expect(activityAvatarBox.x - activityBox.x).toBeLessThanOrEqual(24);
   await expect(page.locator('[data-testid="submitted-count"]')).toHaveText("1 / 20");
   await expect(page.locator('[data-testid="ornament-2"]')).toHaveAttribute("data-filled", "true");
   await expect(activity).not.toContainText("текст чужого поздравления");

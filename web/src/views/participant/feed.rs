@@ -6,7 +6,7 @@ use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
-use crate::views::components::avatar_dom;
+use crate::views::components::avatar_row_dom;
 
 /// Лента опубликованных поздравлений.
 pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
@@ -58,7 +58,7 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                 let surname = greeting.surname.signal_cloned(),
                 let first_name = greeting.first_name.signal_cloned(),
                 let avatar = greeting.avatar_url.signal_cloned() =>
-                    Some(avatar_dom(surname, first_name, avatar.clone()))
+                    Some(avatar_row_dom(surname, first_name, avatar.clone()))
             })
             .child(html!("span", {
                 .class(styles::feed_text())

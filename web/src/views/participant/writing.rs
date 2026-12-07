@@ -5,7 +5,7 @@ use crate::dialog::remember_dialog_trigger;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
-use crate::views::components::avatar_dom;
+use crate::views::components::avatar_row_dom;
 use crate::views::submission_form::show_form;
 
 pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
@@ -51,8 +51,13 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                         let surname = greeting.surname.signal_cloned(),
                         let first_name = greeting.first_name.signal_cloned(),
                         let avatar = greeting.avatar_url.signal_cloned() =>
-                            Some(avatar_dom(surname, first_name, avatar.clone()))
+                            Some(avatar_row_dom(surname, first_name, avatar.clone()))
                     })
+                    .child(html!("span", {
+                        .class(styles::writing_greeting_label())
+                        .attr("data-testid", "writing-greeting-label")
+                        .text("Моё пожелание")
+                    }))
                     .child(html!("button", {
                         .class(styles::writing_view_button())
                         .attr("type", "button")

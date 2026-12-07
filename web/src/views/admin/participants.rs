@@ -26,7 +26,7 @@ struct CampaignCtx {
 use crate::views::admin::campaigns::delete_campaign_dialog;
 use crate::views::admin::detail::campaign_detail;
 use crate::views::components::{
-    admin_avatar_dom, choice_group, choice_group_with_label, choice_option_id, table_shell, th,
+    avatar_row_dom, choice_group, choice_group_with_label, choice_option_id, table_shell, th,
     th_sr_only, ChoiceLook, ChoiceSemantics,
 };
 
@@ -684,7 +684,7 @@ fn participant_row(state: &AppState, participant: ParticipantItemState, campaign
                     if surname.is_empty() && first_name.is_empty() && avatar.is_none() {
                         None
                     } else {
-                        Some(admin_avatar_dom(&surname, &first_name, avatar))
+                        Some(avatar_row_dom(&surname, &first_name, avatar))
                     }
                 }))
                 .child_signal(display_name.map(move |name| {

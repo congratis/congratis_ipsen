@@ -78,7 +78,9 @@ pub(crate) fn toolbar() -> String {
 }
 
 pub(crate) fn online_count() -> String {
-    sx(&format!("{PILL};padding:8px 13px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap"))
+    // flex + align-items:center: в строке тулбара пилюля растягивается по высоте соседей,
+    // и без центрирования текст прижимался бы к верхней кромке.
+    sx(&format!("{PILL};display:flex;align-items:center;justify-content:center;padding:8px 13px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap"))
 }
 
 pub(crate) fn note() -> String {
@@ -435,9 +437,10 @@ pub(crate) fn avatar(initials: bool) -> String {
     avatar_with_margin(initials, "12px auto")
 }
 
-/// Аватар в строке админской таблицы: `auto` по горизонтали во flex-контейнере центрировал бы его
-/// в ячейке, поэтому прижимаем к левому краю, сохраняя прежние вертикальные отступы.
-pub(crate) fn adm_avatar(initials: bool) -> String {
+/// Аватар в строке (flex-карточка, ячейка таблицы): `auto` по горизонтали во flex-контейнере
+/// центрировал бы его и отодвигал текст, поэтому прижимаем к левому краю, сохраняя прежние
+/// вертикальные отступы.
+pub(crate) fn row_avatar(initials: bool) -> String {
     avatar_with_margin(initials, "12px 0")
 }
 
@@ -1037,6 +1040,9 @@ pub(crate) fn cta_primary() -> String {
 }
 pub(crate) fn cta_secondary() -> String {
     sx("flex:1 1 160px;min-height:46px;padding:11px 16px;border:1px solid #f8e9c4aa;border-radius:999px;background:transparent;color:var(--cream);font-weight:700")
+}
+pub(crate) fn writing_greeting_label() -> String {
+    sx("flex:1;min-width:0;font-size:15px;font-weight:600;color:var(--gold)")
 }
 pub(crate) fn writing_view_button() -> String {
     sx("display:grid;place-items:center;flex:0 0 40px;width:40px;height:40px;padding:0;border:1px solid #f8e9c4aa;border-radius:50%;background:#0b2c24;color:var(--gold);font-size:19px;cursor:pointer")

@@ -312,9 +312,9 @@ pub(crate) fn avatar_dom(surname: &str, first_name: &str, avatar_url: Option<Str
     avatar_dom_styled(surname, first_name, avatar_url, styles::avatar)
 }
 
-/// Аватар для строки админской таблицы: прижат к левому краю ячейки.
-pub(crate) fn admin_avatar_dom(surname: &str, first_name: &str, avatar_url: Option<String>) -> Dom {
-    avatar_dom_styled(surname, first_name, avatar_url, styles::adm_avatar)
+/// Аватар внутри строки (карточка ленты, ячейка таблицы): прижат к левому краю, а не центрируется.
+pub(crate) fn avatar_row_dom(surname: &str, first_name: &str, avatar_url: Option<String>) -> Dom {
+    avatar_dom_styled(surname, first_name, avatar_url, styles::row_avatar)
 }
 
 fn avatar_dom_styled(
