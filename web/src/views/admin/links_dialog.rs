@@ -1,5 +1,6 @@
 //! Диалог «Ссылки готовы»: личные ссылки показываются только при выпуске.
 
+use super::email_export::invitations_zip;
 use crate::browser::{copy_text, download_bytes, download_text, window_origin};
 use crate::dialog::close_admin_dialog;
 use crate::models::InvitationLink;
@@ -7,7 +8,6 @@ use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
 use crate::util::TaskScope;
-use super::email_export::invitations_zip;
 
 /// Сколько ссылок видно сразу; остальные доступны в «Копировать все» и CSV.
 const PREVIEW: usize = 5;
