@@ -446,6 +446,13 @@ fn export_buttons(ctx: &Ctx) -> Dom {
         .style("gap", "10px")
         .child(csv_button(ctx))
         .child(outlook_button(ctx))
+        .child(html!("span", {
+            .style("max-width", "290px")
+            .style("font-size", "12px")
+            .style("line-height", "1.4")
+            .style("color", "#66736B")
+            .text("Файлы .eml надёжнее всего открываются как черновики в классическом Outlook для Windows. Новый Outlook и Outlook для Mac могут работать иначе.")
+        }))
     })
 }
 

@@ -34,14 +34,14 @@ pub(crate) fn invitations_zip(links: &[InvitationLink]) -> Vec<u8> {
 
 fn invitation_email(number: i16, personal_url: &str) -> String {
     const BOUNDARY: &str = "congratis-invitation-alternative";
-    let subject = base64("Приглашение на праздничную ёлку Congratis".as_bytes());
+    let subject = encoded_subject("Приглашение на праздничную ёлку Congratis");
     let plain = format!(
-        "Здравствуйте!\n\nПриглашаем вас присоединиться к Congratis — нашей праздничной ёлке поздравлений. Ваш шар №{number} уже ждёт вас!\n\nОткрыть праздничную ёлку:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\nКоманда Congratis\n"
+        "Здравствуйте!\\n\\nПриглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.\\n\\nВаш праздничный шар №{number} уже ждёт вас.\\n\\nОткрыть праздничную ёлку:\\n{personal_url}\\n\\nНажмите кнопку, чтобы открыть своё персональное приглашение.\\n\\nБудем рады вашему участию!\\n\\nС наилучшими пожеланиями,\\nКоманда Congratis\\n\\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\\n"
     );
     let html = invitation_html(number, personal_url);
 
     format!(
-        "Subject: =?UTF-8?B?{subject}?=\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"{BOUNDARY}\"\r\n\r\n--{BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{BOUNDARY}--\r\n",
+        "Subject: {subject}\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"{BOUNDARY}\"\r\n\r\n--{BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{BOUNDARY}--\r\n",
         base64_lines(plain.as_bytes()),
         base64_lines(html.as_bytes()),
     )
@@ -52,21 +52,22 @@ fn invitation_html(number: i16, personal_url: &str) -> String {
     format!(
         r##"<!doctype html>
 <html lang="ru">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Приглашение в Congratis</title></head>
-<body style="margin:0;padding:28px 10px;background-color:#04100d;font-family:Arial,Helvetica,sans-serif;color:#fff5dc;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background-color:#04100d;">
-<tr><td align="center" style="padding:12px 0;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;border:1px solid #c69a4c;">
-<tr><td align="center" style="padding:38px 32px 18px;">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Приглашение в Congratis</title></head>
+<body bgcolor="#04100d" style="margin:0;padding:28px 10px;background-color:#04100d;font-family:Arial,Helvetica,sans-serif;color:#fff5dc;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#04100d" style="border-collapse:collapse;background-color:#04100d;">
+<tr><td align="center" bgcolor="#04100d" style="padding:12px 0;background-color:#04100d;">
+<!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;border:1px solid #c69a4c;">
+<tr><td align="center" bgcolor="#0b2a24" style="padding:38px 32px 18px;background-color:#0b2a24;">
 <p style="margin:0 0 14px;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:4px;font-weight:bold;">CONGRATIS</p>
 <h1 style="margin:0;color:#fff5dc;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">Приглашаем на праздничную ёлку!</h1>
-<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:22px auto 0;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
+<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="border-collapse:collapse;margin:22px auto 0;background-color:#0b2a24;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
 </td></tr>
-<tr><td style="padding:14px 38px 34px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.7;color:#fff5dc;">
+<tr><td bgcolor="#0b2a24" style="padding:14px 38px 34px;background-color:#0b2a24;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:27px;color:#fff5dc;">
 <p style="margin:0 0 16px;">Здравствуйте!</p>
 <p style="margin:0 0 18px;">Приглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.</p>
 <p style="margin:0 0 24px;color:#e8c77b;">Ваш праздничный шар №{number} уже ждёт вас.</p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#0b2a24" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#0b2a24;">
 <tr><td align="center" bgcolor="#e8c77b" style="background-color:#e8c77b;border:1px solid #c69a4c;padding:15px 30px;">
 <a href="{personal_url}" style="display:inline-block;color:#0b2a24;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть праздничную ёлку</a>
 </td></tr></table>
@@ -74,8 +75,9 @@ fn invitation_html(number: i16, personal_url: &str) -> String {
 <p style="margin:26px 0 0;">Будем рады вашему участию!</p>
 <p style="margin:12px 0 0;">С наилучшими пожеланиями,<br><span style="color:#e8c77b;">Команда Congratis</span></p>
 </td></tr>
-<tr><td style="padding:16px 30px;background-color:#061713;border-top:1px solid #c69a4c;text-align:center;color:#b4c8ba;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
+<tr><td bgcolor="#061713" style="padding:16px 30px;background-color:#061713;border-top:1px solid #c69a4c;text-align:center;color:#b4c8ba;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
 </table>
+<!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
 </body></html>"##
     )
@@ -94,6 +96,24 @@ fn html_escape(value: &str) -> String {
         }
     }
     escaped
+}
+
+fn encoded_subject(subject: &str) -> String {
+    let mut words = Vec::new();
+    let mut chunk = Vec::new();
+    for character in subject.chars() {
+        let mut encoded = [0; 4];
+        let bytes = character.encode_utf8(&mut encoded).as_bytes();
+        if !chunk.is_empty() && chunk.len() + bytes.len() > 45 {
+            words.push(format!("=?UTF-8?B?{}?=", base64(&chunk)));
+            chunk.clear();
+        }
+        chunk.extend_from_slice(bytes);
+    }
+    if !chunk.is_empty() {
+        words.push(format!("=?UTF-8?B?{}?=", base64(&chunk)));
+    }
+    words.join("\\r\\n ")
 }
 
 fn base64_lines(bytes: &[u8]) -> String {
@@ -134,14 +154,15 @@ fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8],
     let size = content.len() as u32;
     let checksum = crc32(content);
     let name_len = filename.len() as u16;
+    let (dos_time, dos_date) = dos_timestamp();
     const UTF8: u16 = 0x0800;
 
     push_u32(local, 0x0403_4b50);
     push_u16(local, 20);
     push_u16(local, UTF8);
     push_u16(local, 0);
-    push_u16(local, 0);
-    push_u16(local, 0);
+    push_u16(local, dos_time);
+    push_u16(local, dos_date);
     push_u32(local, checksum);
     push_u32(local, size);
     push_u32(local, size);
@@ -154,9 +175,9 @@ fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8],
     push_u16(central, 20);
     push_u16(central, 20);
     push_u16(central, UTF8);
-    push_u16(central, 0);
-    push_u16(central, 0);
-    push_u16(central, 0);
+    push_u16(central, dos_time);
+    push_u16(central, dos_date);
+    push_u16(0);
     push_u32(central, checksum);
     push_u32(central, size);
     push_u32(central, size);
@@ -167,6 +188,27 @@ fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8],
     push_u32(central, 0);
     push_u32(central, offset);
     central.extend_from_slice(filename);
+}
+
+fn dos_timestamp() -> (u16, u16) {
+    let now = js_sys::Date::new_0();
+    dos_datetime(
+        now.get_full_year() as u16,
+        now.get_month() as u16 + 1,
+        now.get_date() as u16,
+        now.get_hours() as u16,
+        now.get_minutes() as u16,
+        now.get_seconds() as u16,
+    )
+}
+
+fn dos_datetime(year: u16, month: u16, day: u16, hour: u16, minute: u16, second: u16) -> (u16, u16) {
+    let year = year.clamp(1980, 2107);
+    let month = month.clamp(1, 12);
+    let day = day.clamp(1, 31);
+    let time = (hour.min(23) << 11) | (minute.min(59) << 5) | (second.min(59) / 2);
+    let date = ((year - 1980) << 9) | (month << 5) | day;
+    (time, date)
 }
 
 fn crc32(bytes: &[u8]) -> u32 {
@@ -190,7 +232,7 @@ fn push_u32(output: &mut Vec<u8>, value: u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64, html_escape, invitation_email, invitation_html, invitations_zip};
+    use super::{base64, dos_datetime, encoded_subject, html_escape, invitation_email, invitation_html, invitations_zip};
     use crate::models::InvitationLink;
 
     #[test]
@@ -219,6 +261,25 @@ mod tests {
         assert!(email.contains("multipart/alternative"));
         assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
+    }
+
+    #[test]
+    fn encoded_subject_words_respect_rfc2047_length_limit() {
+        let subject = encoded_subject("Приглашение на праздничную ёлку Congratis");
+        let words = subject.split_whitespace().collect::<Vec<_>>();
+        assert!(words.len() > 1);
+        assert!(words.iter().all(|word| word.len() <= 75));
+        assert!(words.iter().all(|word| word.starts_with("=?UTF-8?B?") && word.ends_with("?=")));
+    }
+
+    #[test]
+    fn dos_timestamp_encodes_a_valid_calendar_time() {
+        let (time, date) = dos_datetime(2026, 12, 7, 21, 17, 59);
+        assert_eq!(time, (21 << 11) | (17 << 5) | 29);
+        assert_eq!(date, ((2026 - 1980) << 9) | (12 << 5) | 7);
+        let (time, date) = dos_datetime(1970, 0, 0, 25, 61, 61);
+        assert_eq!(time, (23 << 11) | (59 << 5) | 29);
+        assert_eq!(date, (1 << 5) | 1);
     }
 
     #[test]
