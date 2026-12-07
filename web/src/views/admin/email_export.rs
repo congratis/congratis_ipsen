@@ -228,6 +228,7 @@ mod tests {
         assert!(html.contains(&format!("href=\"{tree_url}\"")));
         assert!(html.contains("Открыть праздничную ёлку"));
         assert!(email.contains("multipart/alternative"));
+        assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
     }
 
