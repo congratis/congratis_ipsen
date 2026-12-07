@@ -760,8 +760,8 @@ fn waiting_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
     let menu_id = format!("invitation-actions-{number}");
     html!("div", {
         .class(styles::adm_row_actions())
-        .event(clone!(more_open, trigger_element => move |event: events::KeyDown| {
-            if event.key() == "Escape" && more_open.get() {
+        .event(clone!(more_open, trigger_element => move |event: crate::dialog::AppKeyDown| {
+            if event.key().as_deref() == Some("Escape") && more_open.get() {
                 event.prevent_default();
                 more_open.set(false);
                 if let Some(trigger) = trigger_element.get_cloned() {

@@ -125,16 +125,19 @@ pub(crate) fn choice_group_with_label<T: Copy + PartialEq + 'static>(
                 })
                 .text(&display_text)
                 .event(clone!(selected => move |_: events::Click| selected.set(value)))
-                .event(clone!(selected, focus_request => move |event: events::KeyDown| {
+                .event(clone!(selected, focus_request => move |event: crate::dialog::AppKeyDown| {
                     if !is_tab || options.is_empty() {
                         return;
                     }
+                    let Some(key) = event.key() else {
+                        return;
+                    };
                     let current = selected.get();
                     let current_index = options
                         .iter()
                         .position(|(candidate, _)| *candidate == current)
                         .unwrap_or(index);
-                    let Some(next_index) = next_tab(event.key().as_str(), current_index, options.len()) else {
+                    let Some(next_index) = next_tab(key.as_str(), current_index, options.len()) else {
                         return;
                     };
                     event.prevent_default();
@@ -384,8 +387,8 @@ pub(crate) fn modal(cfg: ModalCfg<'_>, body: impl FnOnce(Option<Dom>) -> Dom) ->
         .attr("aria-modal", "true")
         .attr("aria-labelledby", cfg.title_id)
         .apply_if(cfg.block_escape, |builder| {
-            builder.event(|event: events::KeyDown| {
-                if event.key() == "Escape" {
+            builder.event(|event: crate::dialog::AppKeyDown| {
+                if event.key().as_deref() == Some("Escape") {
                     event.prevent_default();
                 }
             })

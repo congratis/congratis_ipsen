@@ -69,8 +69,8 @@ fn dialog(state: &AppState) -> Dom {
         }))
         .attr("aria-modal", "true")
         .attr("aria-labelledby", "submission-title")
-        .event(clone!(form_state => move |event: events::KeyDown| {
-            if event.key() == "Escape" {
+        .event(clone!(form_state => move |event: crate::dialog::AppKeyDown| {
+            if event.key().as_deref() == Some("Escape") {
                 event.prevent_default();
                 close_submission(&form_state);
             }

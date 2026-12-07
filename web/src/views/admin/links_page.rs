@@ -44,8 +44,8 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom 
     html!("section", {
         .class(styles::lk_sheet())
         .attr("data-testid", "admin-links-page")
-        .global_event(clone!(ctx => move |event: events::KeyDown| {
-            if event.key() == "Escape" { ctx.menu.set(None); }
+        .global_event(clone!(ctx => move |event: crate::dialog::AppKeyDown| {
+            if event.key().as_deref() == Some("Escape") { ctx.menu.set(None); }
         }))
         .future(map_ref! {
             let selected_id = state.admin.selected_id.signal_cloned(),

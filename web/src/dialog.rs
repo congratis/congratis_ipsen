@@ -109,19 +109,25 @@ impl dominator::traits::StaticEvent for AppKeyDown {
 }
 
 impl AppKeyDown {
-    fn default_prevented(&self) -> bool {
+    pub(crate) fn default_prevented(&self) -> bool {
         self.0.default_prevented()
     }
 
-    fn key(&self) -> String {
-        self.0.key()
+    /// `None`, если пришло не настоящее `KeyboardEvent`: например, Chrome при
+    /// выборе подсказки автозаполнения шлёт `keydown` как обычный `Event` без
+    /// `key`, и прямой `KeyboardEvent::key()` падает в wasm-bindgen glue
+    /// (`Cannot read properties of undefined (reading 'length')`).
+    pub(crate) fn key(&self) -> Option<String> {
+        js_sys::Reflect::get(self.0.as_ref(), &wasm_bindgen::JsValue::from_str("key"))
+            .ok()
+            .and_then(|value| value.as_string())
     }
 
-    fn target(&self) -> Option<web_sys::EventTarget> {
+    pub(crate) fn target(&self) -> Option<web_sys::EventTarget> {
         self.0.target()
     }
 
-    fn prevent_default(&self) {
+    pub(crate) fn prevent_default(&self) {
         self.0.prevent_default();
     }
 }
@@ -237,7 +243,9 @@ pub(crate) fn handle_dialog_keyboard(state: &AppState, event: AppKeyDown) {
     if event.default_prevented() {
         return;
     }
-    let key = event.key();
+    let Some(key) = event.key() else {
+        return;
+    };
     let active_dialog = state.active_dialog.get_cloned();
     let layer = modal_layer(active_dialog.clone());
 
