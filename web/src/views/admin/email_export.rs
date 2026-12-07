@@ -36,7 +36,7 @@ fn invitation_email(number: i16, personal_url: &str) -> String {
     const BOUNDARY: &str = "congratis-invitation-alternative";
     let subject = encoded_subject("Приглашение на праздничную ёлку Congratis");
     let plain = format!(
-        "Здравствуйте!\\n\\nПриглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.\\n\\nВаш праздничный шар №{number} уже ждёт вас.\\n\\nОткрыть праздничную ёлку:\\n{personal_url}\\n\\nНажмите кнопку, чтобы открыть своё персональное приглашение.\\n\\nБудем рады вашему участию!\\n\\nС наилучшими пожеланиями,\\nКоманда Congratis\\n\\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\\n"
+        "Здравствуйте!\n\nПриглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.\n\nВаш праздничный шар №{number} уже ждёт вас.\n\nОткрыть праздничную ёлку:\n{personal_url}\n\nНажмите кнопку, чтобы открыть своё персональное приглашение.\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\nКоманда Congratis\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
     );
     let html = invitation_html(number, personal_url);
 
@@ -113,7 +113,7 @@ fn encoded_subject(subject: &str) -> String {
     if !chunk.is_empty() {
         words.push(format!("=?UTF-8?B?{}?=", base64(&chunk)));
     }
-    words.join("\\r\\n ")
+    words.join("\r\n ")
 }
 
 fn base64_lines(bytes: &[u8]) -> String {
@@ -190,6 +190,7 @@ fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8],
     central.extend_from_slice(filename);
 }
 
+#[cfg(target_arch = "wasm32")]
 fn dos_timestamp() -> (u16, u16) {
     let now = js_sys::Date::new_0();
     dos_datetime(
@@ -200,6 +201,12 @@ fn dos_timestamp() -> (u16, u16) {
         now.get_minutes() as u16,
         now.get_seconds() as u16,
     )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn dos_timestamp() -> (u16, u16) {
+    // Native unit tests have no browser clock; use the earliest valid DOS timestamp.
+    dos_datetime(1980, 1, 1, 0, 0, 0)
 }
 
 fn dos_datetime(year: u16, month: u16, day: u16, hour: u16, minute: u16, second: u16) -> (u16, u16) {
