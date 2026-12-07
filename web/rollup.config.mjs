@@ -16,7 +16,19 @@ export default {
         sourcemap: true,
     },
     plugins: [
-        rust(),
+        rust({
+            // Rust emits saturating float-to-int conversions; allow the corresponding
+            // WebAssembly nontrapping-fptoint feature during Binaryen validation.
+            extraArgs: {
+                wasmOpt: [
+                    "-O",
+                    "--enable-threads",
+                    "--enable-bulk-memory",
+                    "--enable-bulk-memory-opt",
+                    "--enable-nontrapping-float-to-int",
+                ],
+            },
+        }),
 
         is_watch && serve({
             contentBase: "dist",
