@@ -432,11 +432,21 @@ pub(crate) fn leaderboard_likes() -> String {
 }
 
 pub(crate) fn avatar(initials: bool) -> String {
-    let base = "display:block;width:76px;height:76px;flex:none;margin:12px auto;border-radius:50%;object-fit:cover;border:2px solid var(--gold);box-shadow:0 4px 18px #0006";
+    avatar_with_margin(initials, "12px auto")
+}
+
+/// Аватар в строке админской таблицы: `auto` по горизонтали во flex-контейнере центрировал бы его
+/// в ячейке, поэтому прижимаем к левому краю, сохраняя прежние вертикальные отступы.
+pub(crate) fn adm_avatar(initials: bool) -> String {
+    avatar_with_margin(initials, "12px 0")
+}
+
+fn avatar_with_margin(initials: bool, margin: &str) -> String {
+    let base = format!("display:block;width:76px;height:76px;flex:none;margin:{margin};border-radius:50%;object-fit:cover;border:2px solid var(--gold);box-shadow:0 4px 18px #0006");
     if initials {
         sx(&format!("{base};display:grid;place-items:center;background:linear-gradient(145deg,#477c65,#173c31);color:var(--cream);font-weight:600;font-size:22px;letter-spacing:.04em"))
     } else {
-        sx(base)
+        sx(&base)
     }
 }
 pub(crate) fn ipsen_brand() -> String {
@@ -659,9 +669,6 @@ pub(crate) fn presentation_confetti_piece() -> String {
     sxe("position:absolute;top:-16px;width:8px;height:14px;border-radius:2px;opacity:.85;animation:confetti-fall 3.2s linear infinite", &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none;display:none")])
 }
 
-pub(crate) fn guest_online() -> String {
-    sx("display:inline-flex;align-items:center;margin:2px auto 0;padding:7px 13px;border:1px solid var(--line);border-radius:999px;background:#071e19d9;color:#d8e5d9;font-size:12px;font-variant-numeric:tabular-nums")
-}
 pub(crate) fn guest_scene() -> String {
     sxe("position:relative;container-type:size;width:min(100%,1000px);height:clamp(300px,58vh,640px);margin:8px auto 18px;overflow:hidden;border:1px solid var(--line);border-radius:26px;background:#10251e;box-shadow:0 22px 75px #0007", &[Ext::Media("(max-width:600px)", "height:42vh;min-height:240px;margin:8px auto 14px;border-radius:14px")])
 }
@@ -1047,9 +1054,6 @@ pub(crate) fn guest_invitation_description() -> String {
 }
 pub(crate) fn guest_invitation_label() -> String {
     sx("display:block;text-align:left;margin:0 0 12px")
-}
-pub(crate) fn guest_online_dot() -> String {
-    sx("display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:#77d69a;box-shadow:0 0 8px #77d69a")
 }
 
 // Админка: заголовки деталей кампании и подписи KPI.

@@ -309,8 +309,22 @@ pub(crate) fn ipsen_brand() -> Dom {
 }
 
 pub(crate) fn avatar_dom(surname: &str, first_name: &str, avatar_url: Option<String>) -> Dom {
+    avatar_dom_styled(surname, first_name, avatar_url, styles::avatar)
+}
+
+/// Аватар для строки админской таблицы: прижат к левому краю ячейки.
+pub(crate) fn admin_avatar_dom(surname: &str, first_name: &str, avatar_url: Option<String>) -> Dom {
+    avatar_dom_styled(surname, first_name, avatar_url, styles::adm_avatar)
+}
+
+fn avatar_dom_styled(
+    surname: &str,
+    first_name: &str,
+    avatar_url: Option<String>,
+    class: fn(bool) -> String,
+) -> Dom {
     if let Some(url) = avatar_url {
-        html!("img", { .class(styles::avatar(false)).attr("data-testid", "participant-avatar").attr("src", &url).attr("alt", &format!("{surname} {first_name}")).attr("loading", "eager").attr("decoding", "async") })
+        html!("img", { .class(class(false)).attr("data-testid", "participant-avatar").attr("src", &url).attr("alt", &format!("{surname} {first_name}")).attr("loading", "eager").attr("decoding", "async") })
     } else {
         let initials = format!(
             "{}{}",
@@ -318,7 +332,7 @@ pub(crate) fn avatar_dom(surname: &str, first_name: &str, avatar_url: Option<Str
             first_name.chars().next().unwrap_or('?')
         )
         .to_uppercase();
-        html!("div", { .class(styles::avatar(true)).attr("aria-label", &format!("{surname} {first_name}")).text(&initials) })
+        html!("div", { .class(class(true)).attr("aria-label", &format!("{surname} {first_name}")).text(&initials) })
     }
 }
 

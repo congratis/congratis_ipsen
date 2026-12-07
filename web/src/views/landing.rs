@@ -41,15 +41,6 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
             .text("Ёлка добрых ")
             .child(html!("span", {.text("пожеланий")}))
         }))
-        .child(html!("div", {
-            .class(styles::guest_online())
-            .attr("aria-live", "polite")
-            .child(html!("span", {
-                .class(styles::guest_online_dot())
-                .attr("aria-hidden", "true")
-            }))
-            .text_signal(state.realtime.online_count.signal().map(|count| format!("{count} онлайн")))
-        }))
         .child(html!("section", {
             .class(styles::guest_scene())
             .attr("aria-label", "Ёлка с закрытыми поздравлениями")

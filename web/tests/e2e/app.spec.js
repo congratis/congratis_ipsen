@@ -2326,6 +2326,51 @@ test("admin can see participant identities, entry counts and likes on the links 
 });
 
 
+test("admin writing stage keeps participant avatars at the left edge of the participant cell", async ({ page }) => {
+  const campaign = phaseCampaign({ phase: "writing", participant_count: 2 });
+  const participants = [1, 2].map(number => ({
+    ornament_number: number,
+    activated: true,
+    submitted: false,
+    revoked: false,
+    online: false,
+    filling: false,
+    display_name: number === 1 ? "Иван" : "Анна",
+    surname: number === 1 ? "Иванов" : "Петрова",
+    first_name: number === 1 ? "Иван" : "Анна",
+    avatar_filename: null,
+    created_at: 1,
+    used_at: 2,
+    like_count: 0
+  }));
+
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(admin) })
+  );
+  await page.route("**/api/admin/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
+  );
+  await page.route("**/api/admin/campaigns", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([campaign]) })
+  );
+  await page.route("**/api/admin/campaigns/phase-campaign/participants", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participants) })
+  );
+
+  await page.goto("/#/admin");
+  const card = page.locator("[data-testid=admin-item]").filter({ hasText: campaign.name });
+  await card.getByRole("button", { name: "Участники и приглашения" }).click();
+
+  for (const label of ["Иванов Иван", "Петрова Анна"]) {
+    const avatar = page.getByLabel(label, { exact: true });
+    await expect(avatar).toBeVisible();
+    const cell = avatar.locator("xpath=ancestor::td[1]");
+    const [avatarBox, cellBox] = await Promise.all([avatar.boundingBox(), cell.boundingBox()]);
+    // Левый padding ячейки — 14px; `margin: auto` во flex-контейнере сдвинул бы аватар к центру.
+    expect(avatarBox.x - cellBox.x).toBeLessThanOrEqual(16);
+  }
+});
+
 test("admin repeated click keeps selected participants loaded and changing campaign focuses its title", async ({ page }) => {
   const campaigns = [
     {

@@ -21,6 +21,9 @@ test("guest landing shows the locked tree, validates invitation input and keeps 
   expect(response.ok()).toBeTruthy();
   expect(response.headers()["content-type"]).toContain("image/webp");
 
+  // По макету счётчик онлайна на странице неавторизованного пользователя не показывается.
+  await expect(page.getByText(/онлайн/i)).toHaveCount(0);
+
   await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
   await expect(page.getByText(/Ссылка личная, не пересылайте/)).toBeVisible();
   await page.getByRole("button", { name: "Открыть приглашение" }).click();
