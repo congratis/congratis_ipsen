@@ -135,12 +135,7 @@ fn base64(bytes: &[u8]) -> String {
     encoded
 }
 
-fn append_zip_entry(
-    local: &mut Vec<u8>,
-    central: &mut Vec<u8>,
-    filename: &[u8],
-    content: &[u8],
-) {
+fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8], content: &[u8]) {
     let offset = local.len() as u32;
     let size = content.len() as u32;
     let checksum = crc32(content);
@@ -246,7 +241,7 @@ mod tests {
         ];
         let archive = invitations_zip(&links, "https://congratis.online/");
         assert!(archive.starts_with(b"PK\x03\x04"));
-        assert!(archive.windows(4).any(|window| window == &[0x50, 0x4b, 0x05, 0x06]));
+        assert!(archive\n            .windows(4)\n            .any(|window| window == &[0x50, 0x4b, 0x05, 0x06]));
         let names = String::from_utf8_lossy(&archive);
         assert!(names.contains("Шар-01.eml"));
         assert!(names.contains("Шар-12.eml"));
