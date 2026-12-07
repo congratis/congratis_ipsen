@@ -3,7 +3,7 @@
 use crate::prelude::*;
 use dominator::events::Input;
 use futures_signals::signal::{Signal, SignalExt};
-use js_sys::{Array, Function, Promise, Reflect};
+use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
 use wasm_bindgen::JsValue;
 use web_sys::{Blob, Url, Window};
 
@@ -122,6 +122,35 @@ pub(crate) async fn copy_text(text: &str) -> bool {
         return false;
     };
     JsFuture::from(promise).await.is_ok()
+}
+
+/// Скачивает бинарный файл через Blob и временную ссылку.
+pub(crate) fn download_bytes(filename: &str, content: &[u8]) -> bool {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return false;
+    };
+    let bytes = Uint8Array::from(content);
+    let parts = Array::new();
+    parts.push(bytes.as_ref());
+    let Ok(blob) = Blob::new_with_u8_array_sequence(&parts) else {
+        return false;
+    };
+    let Ok(url) = Url::create_object_url_with_blob(&blob) else {
+        return false;
+    };
+    let Some(anchor) = document
+        .create_element("a")
+        .ok()
+        .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+    else {
+        let _ = Url::revoke_object_url(&url);
+        return false;
+    };
+    let _ = anchor.set_attribute("href", &url);
+    let _ = anchor.set_attribute("download", filename);
+    anchor.click();
+    let _ = Url::revoke_object_url(&url);
+    true
 }
 
 /// Предлагает браузеру скачать `content` как файл `filename` (через `Blob` и `<a download>`).

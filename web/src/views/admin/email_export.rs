@@ -1,0 +1,245 @@
+//! Создание готовых Outlook-приглашений без серверной рассылки.
+use crate::models::InvitationLink;
+
+/// Собирает ZIP с отдельным MIME-письмом для каждого персонального приглашения.
+pub(crate) fn invitations_zip(links: &[InvitationLink]) -> Vec<u8> {
+    let mut local = Vec::new();
+    let mut central = Vec::new();
+
+    for link in links {
+        let filename = format!("Шар-{:02}.eml", link.ornament_number);
+        let message = invitation_email(link.ornament_number, &link.url);
+        append_zip_entry(
+            &mut local,
+            &mut central,
+            filename.as_bytes(),
+            message.as_bytes(),
+        );
+    }
+
+    let central_offset = local.len() as u32;
+    let central_size = central.len() as u32;
+    let count = links.len().min(u16::MAX as usize) as u16;
+    local.extend_from_slice(&central);
+    push_u32(&mut local, 0x0605_4b50);
+    push_u16(&mut local, 0);
+    push_u16(&mut local, 0);
+    push_u16(&mut local, count);
+    push_u16(&mut local, count);
+    push_u32(&mut local, central_size);
+    push_u32(&mut local, central_offset);
+    push_u16(&mut local, 0);
+    local
+}
+
+fn invitation_email(number: i16, personal_url: &str) -> String {
+    const BOUNDARY: &str = "congratis-invitation-alternative";
+    let subject = base64("Приглашение на праздничную ёлку Congratis".as_bytes());
+    let plain = format!(
+        "Здравствуйте!\n\nПриглашаем вас присоединиться к Congratis — нашей праздничной ёлке поздравлений. Ваш шар №{number} уже ждёт вас!\n\nОткрыть праздничную ёлку:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\nКоманда Congratis\n"
+    );
+    let html = invitation_html(number, personal_url);
+
+    format!(
+        "Subject: =?UTF-8?B?{subject}?=\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"{BOUNDARY}\"\r\n\r\n--{BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{BOUNDARY}--\r\n",
+        base64_lines(plain.as_bytes()),
+        base64_lines(html.as_bytes()),
+    )
+}
+
+fn invitation_html(number: i16, personal_url: &str) -> String {
+    let personal_url = html_escape(personal_url);
+    format!(
+        r##"<!doctype html>
+<html lang="ru">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Приглашение в Congratis</title></head>
+<body style="margin:0;padding:28px 10px;background-color:#04100d;font-family:Arial,Helvetica,sans-serif;color:#fff5dc;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background-color:#04100d;">
+<tr><td align="center" style="padding:12px 0;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;border:1px solid #c69a4c;">
+<tr><td align="center" style="padding:38px 32px 18px;">
+<p style="margin:0 0 14px;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:4px;font-weight:bold;">CONGRATIS</p>
+<h1 style="margin:0;color:#fff5dc;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">Приглашаем на праздничную ёлку!</h1>
+<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:22px auto 0;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
+</td></tr>
+<tr><td style="padding:14px 38px 34px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.7;color:#fff5dc;">
+<p style="margin:0 0 16px;">Здравствуйте!</p>
+<p style="margin:0 0 18px;">Приглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.</p>
+<p style="margin:0 0 24px;color:#e8c77b;">Ваш праздничный шар №{number} уже ждёт вас.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;">
+<tr><td align="center" bgcolor="#e8c77b" style="background-color:#e8c77b;border:1px solid #c69a4c;padding:15px 30px;">
+<a href="{personal_url}" style="display:inline-block;color:#0b2a24;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть праздничную ёлку</a>
+</td></tr></table>
+<p style="margin:0;text-align:center;color:#b4c8ba;font-size:12px;">Нажмите кнопку, чтобы открыть своё персональное приглашение.</p>
+<p style="margin:26px 0 0;">Будем рады вашему участию!</p>
+<p style="margin:12px 0 0;">С наилучшими пожеланиями,<br><span style="color:#e8c77b;">Команда Congratis</span></p>
+</td></tr>
+<tr><td style="padding:16px 30px;background-color:#061713;border-top:1px solid #c69a4c;text-align:center;color:#b4c8ba;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
+</table>
+</td></tr></table>
+</body></html>"##
+    )
+}
+
+fn html_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            _ => escaped.push(character),
+        }
+    }
+    escaped
+}
+
+fn base64_lines(bytes: &[u8]) -> String {
+    let encoded = base64(bytes);
+    encoded
+        .as_bytes()
+        .chunks(76)
+        .map(|line| std::str::from_utf8(line).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\r\n")
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let first = chunk[0];
+        let second = *chunk.get(1).unwrap_or(&0);
+        let third = *chunk.get(2).unwrap_or(&0);
+        encoded.push(TABLE[(first >> 2) as usize] as char);
+        encoded.push(TABLE[(((first & 0x03) << 4) | (second >> 4)) as usize] as char);
+        encoded.push(if chunk.len() > 1 {
+            TABLE[(((second & 0x0f) << 2) | (third >> 6)) as usize] as char
+        } else {
+            '='
+        });
+        encoded.push(if chunk.len() > 2 {
+            TABLE[(third & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    encoded
+}
+
+fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8], content: &[u8]) {
+    let offset = local.len() as u32;
+    let size = content.len() as u32;
+    let checksum = crc32(content);
+    let name_len = filename.len() as u16;
+    const UTF8: u16 = 0x0800;
+
+    push_u32(local, 0x0403_4b50);
+    push_u16(local, 20);
+    push_u16(local, UTF8);
+    push_u16(local, 0);
+    push_u16(local, 0);
+    push_u16(local, 0);
+    push_u32(local, checksum);
+    push_u32(local, size);
+    push_u32(local, size);
+    push_u16(local, name_len);
+    push_u16(local, 0);
+    local.extend_from_slice(filename);
+    local.extend_from_slice(content);
+
+    push_u32(central, 0x0201_4b50);
+    push_u16(central, 20);
+    push_u16(central, 20);
+    push_u16(central, UTF8);
+    push_u16(central, 0);
+    push_u16(central, 0);
+    push_u16(central, 0);
+    push_u32(central, checksum);
+    push_u32(central, size);
+    push_u32(central, size);
+    push_u16(central, name_len);
+    push_u16(central, 0);
+    push_u16(central, 0);
+    push_u16(central, 0);
+    push_u32(central, 0);
+    push_u32(central, offset);
+    central.extend_from_slice(filename);
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0_u32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & (0_u32.wrapping_sub(crc & 1)));
+        }
+    }
+    !crc
+}
+
+fn push_u16(output: &mut Vec<u8>, value: u16) {
+    output.extend_from_slice(&value.to_le_bytes());
+}
+
+fn push_u32(output: &mut Vec<u8>, value: u32) {
+    output.extend_from_slice(&value.to_le_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{base64, html_escape, invitation_email, invitation_html, invitations_zip};
+    use crate::models::InvitationLink;
+
+    #[test]
+    fn base64_encodes_padding_and_utf8_bytes() {
+        assert_eq!(base64(b"Hello"), "SGVsbG8=");
+        assert_eq!(base64("ёлка".as_bytes()), "0ZHQu9C60LA=");
+    }
+
+    #[test]
+    fn html_escapes_attribute_delimiters() {
+        assert_eq!(
+            html_escape("https://x.test/?a=1&b=\"<x>"),
+            "https://x.test/?a=1&amp;b=&quot;&lt;x&gt;"
+        );
+    }
+
+    #[test]
+    fn email_has_one_personalized_golden_cta() {
+        let personal_url = "https://congratis.online/#invite=secret";
+        let html = invitation_html(7, personal_url);
+        let email = invitation_email(7, personal_url);
+        assert!(html.contains(personal_url));
+        assert!(html.contains("#e8c77b"));
+        assert_eq!(html.matches("Открыть праздничную ёлку").count(), 1);
+        assert!(!html.contains("Перейти к своему шару"));
+        assert!(email.contains("multipart/alternative"));
+        assert!(email.contains("X-Unsent: 1"));
+        assert!(!email.contains("To:"));
+    }
+
+    #[test]
+    fn zip_contains_utf8_slot_filenames_and_valid_signatures() {
+        let links = vec![
+            InvitationLink {
+                ornament_number: 1,
+                url: "https://congratis.online/#invite=one".into(),
+            },
+            InvitationLink {
+                ornament_number: 12,
+                url: "https://congratis.online/#invite=twelve".into(),
+            },
+        ];
+        let archive = invitations_zip(&links);
+        assert!(archive.starts_with(b"PK\x03\x04"));
+        assert!(archive
+            .windows(4)
+            .any(|window| window == &[0x50, 0x4b, 0x05, 0x06]));
+        let names = String::from_utf8_lossy(&archive);
+        assert!(names.contains("Шар-01.eml"));
+        assert!(names.contains("Шар-12.eml"));
+    }
+}

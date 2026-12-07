@@ -1,6 +1,7 @@
 //! Диалог «Ссылки готовы»: личные ссылки показываются только при выпуске.
 
-use crate::browser::{copy_text, download_text};
+use super::email_export::invitations_zip;
+use crate::browser::{copy_text, download_bytes, download_text};
 use crate::dialog::close_admin_dialog;
 use crate::models::InvitationLink;
 use crate::prelude::*;
@@ -155,6 +156,17 @@ fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom 
             .event(clone!(links, notice_state => move |_: events::Click| {
                 if !download_text("congratis-invitations.csv", &links_csv(&links)) {
                     notice_state.notice.set(Some("Не удалось скачать CSV: скопируйте ссылки кнопкой «Копировать все»."));
+                }
+            }))
+        }))
+        .child(html!("button", {
+            .class(styles::adm_item_button())
+            .attr("type", "button")
+            .text("Скачать письма Outlook (.zip)")
+            .event(clone!(links, notice_state => move |_: events::Click| {
+                let archive = invitations_zip(links.as_ref());
+                if !download_bytes("congratis-invitations.zip", &archive) {
+                    notice_state.notice.set(Some("Не удалось скачать архив писем Outlook."));
                 }
             }))
         }))
