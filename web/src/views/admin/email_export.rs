@@ -114,7 +114,7 @@ fn base64_lines(bytes: &[u8]) -> String {
 
 fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut encoded = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let first = chunk[0];
         let second = *chunk.get(1).unwrap_or(&0);
@@ -201,7 +201,7 @@ fn push_u32(output: &mut Vec<u8>, value: u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64, html_escape, invitation_email, invitations_zip};
+    use super::{base64, html_escape, invitation_email, invitation_html, invitations_zip};
     use crate::models::InvitationLink;
 
     #[test]
@@ -220,15 +220,13 @@ mod tests {
 
     #[test]
     fn email_contains_personal_and_public_tree_links() {
-        let email = invitation_email(
-            7,
-            "https://congratis.online/#invite=secret",
-            "https://congratis.online/",
-        );
-        assert!(email.contains(&base64(
-            "https://congratis.online/#invite=secret".as_bytes()
-        )));
-        assert!(email.contains(&base64("https://congratis.online/".as_bytes())));
+        let personal_url = "https://congratis.online/#invite=secret";
+        let tree_url = "https://congratis.online/";
+        let html = invitation_html(7, personal_url, tree_url);
+        let email = invitation_email(7, personal_url, tree_url);
+        assert!(html.contains(&format!("href=\"{personal_url}\"")));
+        assert!(html.contains(&format!("href=\"{tree_url}\"")));
+        assert!(html.contains("Открыть праздничную ёлку"));
         assert!(email.contains("multipart/alternative"));
         assert!(!email.contains("To:"));
     }
