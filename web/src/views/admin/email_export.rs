@@ -182,7 +182,7 @@ fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8],
     push_u16(central, UTF8);
     push_u16(central, dos_time);
     push_u16(central, dos_date);
-    push_u16(0);
+    push_u16(central, 0);
     push_u32(central, checksum);
     push_u32(central, size);
     push_u32(central, size);
@@ -275,6 +275,16 @@ mod tests {
         assert!(email.contains("Content-ID: <email-background>"));
         assert!(email.contains("Content-Disposition: inline"));
         assert!(html.contains("cid:email-background"));
+        let attachment_marker = "Content-ID: <email-background>\\r\\nContent-Disposition: inline; filename=\\"email_background.png\\"\\r\\n\\r\\n";
+        let (_, attachment_body) = email.split_once(attachment_marker).expect("CID attachment headers");
+        let (attachment_body, _) = attachment_body
+            .split_once("\\r\\n--congratis-invitation-related--\\r\\n")
+            .expect("related MIME closing boundary");
+        assert_eq!(
+            attachment_body,
+            base64_lines(include_bytes!("../../../../frontend/email_background.png"))
+        );
+        assert!(attachment_body.lines().all(|line| line.len() <= 76));
         assert!(html.contains("<v:fill type=\"frame\" src=\"cid:email-background\""));
         assert!(html.contains("bgcolor=\"#0b2a24\""));
         assert!(email.contains("X-Unsent: 1"));
