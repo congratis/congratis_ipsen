@@ -2,8 +2,11 @@
 //! и перевыпуск. Доступна на любой фазе: анонимность голосования касается участников,
 //! администратор видит всё.
 
+use super::email_export::invitations_zip;
 use crate::api::admin as admin_api;
-use crate::browser::{aria_bool, confirm, copy_text, download_bytes, download_text, invite_url, window_origin};
+use crate::browser::{
+    aria_bool, confirm, copy_text, download_bytes, download_text, invite_url, window_origin,
+};
 use crate::data::{load_campaign_links, load_campaigns};
 use crate::dialog::open_admin_dialog;
 use crate::models::{CampaignItemState, CampaignLinks, InvitationLink, InvitationLinkItem};
@@ -12,7 +15,6 @@ use crate::state::{AppState, Remote};
 use crate::styles;
 use crate::util::{run, set_note, TaskScope};
 use gloo_timers::future::TimeoutFuture;
-use super::email_export::invitations_zip;
 
 /// Период фонового обновления страницы («онлайн»).
 const REFRESH_MS: u32 = 15_000;
