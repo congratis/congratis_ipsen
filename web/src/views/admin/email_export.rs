@@ -51,7 +51,7 @@ fn invitation_html(number: i16, personal_url: &str, tree_url: &str) -> String {
     let personal_url = html_escape(personal_url);
     let tree_url = html_escape(tree_url);
     format!(
-        r#"<!doctype html>
+        r##"<!doctype html>
 <html lang="ru">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Приглашение в Congratis</title></head>
 <body style="margin:0;padding:24px 8px;background-color:#f3f0e8;font-family:Arial,Helvetica,sans-serif;color:#24342b;">
@@ -83,7 +83,7 @@ fn invitation_html(number: i16, personal_url: &str, tree_url: &str) -> String {
 <tr><td style="padding:16px 32px;background-color:#f3f0e8;text-align:center;color:#68756c;font-size:12px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
 </table>
 </td></tr></table>
-</body></html>"#
+</body></html>"##
     )
 }
 
