@@ -4,9 +4,7 @@
 
 use super::email_export::invitations_zip;
 use crate::api::admin as admin_api;
-use crate::browser::{
-    aria_bool, confirm, copy_text, download_bytes, download_text, invite_url,
-};
+use crate::browser::{aria_bool, confirm, copy_text, download_bytes, download_text, invite_url};
 use crate::data::{load_campaign_links, load_campaigns};
 use crate::dialog::open_admin_dialog;
 use crate::models::{CampaignItemState, CampaignLinks, InvitationLink, InvitationLinkItem};
