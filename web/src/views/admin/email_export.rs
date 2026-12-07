@@ -103,7 +103,8 @@ fn html_escape(value: &str) -> String {
 }
 
 fn base64_lines(bytes: &[u8]) -> String {
-    base64(bytes)
+    let encoded = base64(bytes);
+    encoded
         .as_bytes()
         .chunks(76)
         .map(|line| std::str::from_utf8(line).unwrap_or_default())
@@ -113,7 +114,7 @@ fn base64_lines(bytes: &[u8]) -> String {
 
 fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut encoded = String::with_capacity(((bytes.len() + 2) / 3) * 4);
     for chunk in bytes.chunks(3) {
         let first = chunk[0];
         let second = *chunk.get(1).unwrap_or(&0);
@@ -206,7 +207,7 @@ mod tests {
     #[test]
     fn base64_encodes_padding_and_utf8_bytes() {
         assert_eq!(base64(b"Hello"), "SGVsbG8=");
-        assert_eq!(base64("ёлка".as_bytes()), "0Y7RgtC+0LzQuA==");
+        assert_eq!(base64("ёлка".as_bytes()), "0ZHQu9C60LA=");
     }
 
     #[test]
