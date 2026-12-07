@@ -3,7 +3,7 @@
 //! администратор видит всё.
 
 use crate::api::admin as admin_api;
-use crate::browser::{aria_bool, confirm, copy_text, download_text, invite_url};
+use crate::browser::{aria_bool, confirm, copy_text, download_bytes, download_text, invite_url, window_origin};
 use crate::data::{load_campaign_links, load_campaigns};
 use crate::dialog::open_admin_dialog;
 use crate::models::{CampaignItemState, CampaignLinks, InvitationLink, InvitationLinkItem};
@@ -12,6 +12,7 @@ use crate::state::{AppState, Remote};
 use crate::styles;
 use crate::util::{run, set_note, TaskScope};
 use gloo_timers::future::TimeoutFuture;
+use super::email_export::invitations_zip;
 
 /// Период фонового обновления страницы («онлайн»).
 const REFRESH_MS: u32 = 15_000;
@@ -83,7 +84,7 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom 
                     })
                 }))
             }))
-            .child(csv_button(&ctx))
+            .child(export_buttons(&ctx))
         }))
         .child(html!("div", {
             .class(styles::lk_table())
@@ -434,6 +435,47 @@ fn reissue(ctx: &Ctx, number: i16, label: &str) {
         open_admin_dialog(&current, "admin-links-dialog");
         Ok(None)
     });
+}
+
+fn export_buttons(ctx: &Ctx) -> Dom {
+    html!("div", {
+        .style("display", "flex")
+        .style("flex-wrap", "wrap")
+        .style("gap", "10px")
+        .child(csv_button(ctx))
+        .child(outlook_button(ctx))
+    })
+}
+
+fn outlook_button(ctx: &Ctx) -> Dom {
+    html!("button", {
+        .class(styles::lk_primary())
+        .attr("type", "button")
+        .text("Письма Outlook (.zip)")
+        .event(clone!(ctx => move |_: events::Click| {
+            let links = ctx.state.admin.campaign_links.lock_ref().data().cloned();
+            let Some(links) = links else {
+                set_note(&ctx.state, "Ссылки ещё загружаются.");
+                return;
+            };
+            let invitations = links.items.iter()
+                .filter(|item| !item.revoked)
+                .filter_map(|item| item.token.as_deref().map(|token| InvitationLink {
+                    ornament_number: item.ornament_number,
+                    url: invite_url(token),
+                }))
+                .collect::<Vec<_>>();
+            if invitations.is_empty() {
+                set_note(&ctx.state, "Нет доступных персональных ссылок для экспорта. Перевыпустите приглашения для нужных шаров.");
+                return;
+            }
+            let tree_url = format!("{}/", window_origin().trim_end_matches('/'));
+            let archive = invitations_zip(&invitations, &tree_url);
+            if !download_bytes("congratis-invitations.zip", &archive) {
+                set_note(&ctx.state, "Не удалось скачать архив писем Outlook.");
+            }
+        }))
+    })
 }
 
 fn csv_button(ctx: &Ctx) -> Dom {
