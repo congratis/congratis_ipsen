@@ -523,11 +523,7 @@ mod session_transition_tests {
             reconcile_revision: 1,
         });
 
-        apply_invitation_reconciliation(
-            &state,
-            Some(&session),
-            Err(ApiError::SessionReplaced),
-        );
+        apply_invitation_reconciliation(&state, Some(&session), Err(ApiError::SessionReplaced));
 
         assert!(matches!(state.auth.get_cloned(), Auth::Anonymous));
     }
