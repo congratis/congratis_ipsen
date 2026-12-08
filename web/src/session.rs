@@ -58,6 +58,7 @@ pub(crate) fn start_auth_driver(state: AppState) {
 
 /// The single entry point for installing an authenticated session.
 fn install_session(state: &AppState, user: User) {
+    state.invitation_input.set(String::new());
     if state.current_session().is_some() {
         reset_session_state(state);
     }
@@ -295,6 +296,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         trace("invite: exchange skipped (already exchanging)");
         return;
     }
+    set_note(&state, "");
 
     // Identity token, not a counter: the POST is non-interruptible, so stale
     // responses must be compared without owning or cancelling the request.
