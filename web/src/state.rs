@@ -933,7 +933,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod auth_reconcile_tests {
     use super::{AppState, Auth};
