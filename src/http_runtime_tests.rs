@@ -4,12 +4,12 @@ use axum::{
     http::{header, Request, StatusCode},
 };
 use christmas_greetings::postgres::{store::PgStore, PgPoolConfig};
+use futures::StreamExt;
 use serde_json::{json, Value};
 use std::{
     fs,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use futures::StreamExt;
 use tower::ServiceExt;
 
 fn unique_suffix() -> String {
@@ -1085,7 +1085,6 @@ async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_reques
     let _ = fs::remove_dir_all(avatar_dir);
 }
 
-
 #[tokio::test]
 #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
 async fn session_revocation_sse_is_targeted_revalidated_and_closed() {
@@ -1181,12 +1180,24 @@ async fn session_revocation_sse_is_targeted_revalidated_and_closed() {
             .body(Body::empty())
             .unwrap()
     };
-    let old_sse = router.clone().oneshot(sse_request(&old_cookie)).await.unwrap();
+    let old_sse = router
+        .clone()
+        .oneshot(sse_request(&old_cookie))
+        .await
+        .unwrap();
     assert_eq!(old_sse.status(), StatusCode::OK);
-    let other_sse = router.clone().oneshot(sse_request(&other_cookie)).await.unwrap();
+    let other_sse = router
+        .clone()
+        .oneshot(sse_request(&other_cookie))
+        .await
+        .unwrap();
     assert_eq!(other_sse.status(), StatusCode::OK);
     let admin_cookie = format!("congratis_session={admin_cookie_secret}");
-    let admin_sse = router.clone().oneshot(sse_request(&admin_cookie)).await.unwrap();
+    let admin_sse = router
+        .clone()
+        .oneshot(sse_request(&admin_cookie))
+        .await
+        .unwrap();
     assert_eq!(admin_sse.status(), StatusCode::OK);
 
     // Re-entering slot 1 revokes exactly the session whose stream is already subscribed.
