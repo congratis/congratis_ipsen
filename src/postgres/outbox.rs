@@ -485,4 +485,73 @@ mod tests {
         assert!(event.belongs_to_campaign("campaign-a"));
         assert!(!event.belongs_to_campaign("campaign-b"));
     }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn dispatcher_polling_delivers_committed_events_without_notify() {
+        use super::{PgOutboxDispatcher, PgOutboxEvent};
+        use tokio::sync::broadcast;
+
+        let pool = test_pool().await;
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let campaign_id = format!("pg4-poll-{}-{suffix}", std::process::id());
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(&campaign_id)
+            .bind("PG4 outbox polling test")
+            .execute(&pool)
+            .await
+            .expect("create polling test campaign");
+
+        // Deliberately omit pg_notify: only the dispatcher's periodic poll can find this row.
+        let event_id: i64 = sqlx::query_scalar(
+            "INSERT INTO event_outbox (campaign_id, event_type, payload) \
+             VALUES ($1, 'test.poll', $2) RETURNING id",
+        )
+        .bind(&campaign_id)
+        .bind(json!({"campaign_id": campaign_id, "case": "poll"}))
+        .fetch_one(&pool)
+        .await
+        .expect("insert outbox event without notification");
+
+        let (sender, mut receiver) = broadcast::channel::<PgOutboxEvent>(8);
+        let dispatcher = PgOutboxDispatcher::new(pool.clone())
+            .with_poll_interval(Duration::from_millis(10));
+        let task = tokio::spawn(dispatcher.run(sender));
+        let delivered = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let event = receiver.recv().await.expect("receive polled outbox event");
+                if event.id == event_id {
+                    break event;
+                }
+            }
+        })
+        .await
+        .expect("polling fallback should dispatch an event without NOTIFY");
+        task.abort();
+
+        assert_eq!(delivered.event_type, "test.poll");
+        assert!(delivered.belongs_to_campaign(&campaign_id));
+        let dispatched_at: Option<chrono::DateTime<chrono::Utc>> =
+            sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
+                .bind(event_id)
+                .fetch_one(&pool)
+                .await
+                .expect("read polled event dispatch state");
+        assert!(dispatched_at.is_some());
+
+        sqlx::query("DELETE FROM event_outbox WHERE id = $1")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .expect("remove polling test event");
+        sqlx::query("DELETE FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .execute(&pool)
+            .await
+            .expect("remove polling test campaign");
+    }
+
 }
