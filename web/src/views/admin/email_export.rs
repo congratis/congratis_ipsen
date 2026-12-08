@@ -346,7 +346,7 @@ mod tests {
         let banner = html.find("cid:email-banner").expect("banner image");
         let heading = html.find("<h1").expect("campaign heading");
         assert!(banner < heading, "banner sits above the campaign heading");
-        assert!(html.contains("bgcolor=\"#ffffff\""));
+        assert!(html.contains("bgcolor=\"#123b32\""));
         assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
     }
