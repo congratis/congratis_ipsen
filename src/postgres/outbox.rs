@@ -530,16 +530,26 @@ mod tests {
         })
         .await
         .expect("polling fallback should dispatch an event without NOTIFY");
-        task.abort();
 
         assert_eq!(delivered.event_type, "test.poll");
         assert!(delivered.belongs_to_campaign(&campaign_id));
-        let dispatched_at: Option<chrono::DateTime<chrono::Utc>> =
-            sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
-                .bind(event_id)
-                .fetch_one(&pool)
-                .await
-                .expect("read polled event dispatch state");
+        let dispatched_at = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let dispatched_at: Option<chrono::DateTime<chrono::Utc>> =
+                    sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
+                        .bind(event_id)
+                        .fetch_one(&pool)
+                        .await
+                        .expect("read polled event dispatch state");
+                if dispatched_at.is_some() {
+                    break dispatched_at;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("dispatcher should mark the broadcast event as dispatched");
+        task.abort();
         assert!(dispatched_at.is_some());
 
         sqlx::query("DELETE FROM event_outbox WHERE id = $1")
