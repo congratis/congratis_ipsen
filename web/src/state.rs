@@ -722,7 +722,7 @@ impl AppState {
 
 #[cfg(test)]
 mod reset_tests {
-    use super::{AdminState, ParticipantFilter, PresentationState};
+    use super::{AdminState, AppState, ParticipantFilter, PresentationState};
     use crate::presentation::{Clock, Cursor, Playback};
 
     #[test]
@@ -741,6 +741,21 @@ mod reset_tests {
         assert_eq!(admin.participant_filter.get(), ParticipantFilter::All);
         assert_eq!(admin.selected_id.get_cloned(), None);
         assert!(admin.invite_url.get_cloned().is_empty());
+    }
+
+    #[test]
+    fn session_data_reset_preserves_application_owned_invitation_input() {
+        let state = AppState::new();
+        state
+            .invitation_input
+            .set("https://example.test/#invite=token".into());
+
+        state.reset_session_data();
+
+        assert_eq!(
+            state.invitation_input.get_cloned(),
+            "https://example.test/#invite=token"
+        );
     }
 
     #[test]
