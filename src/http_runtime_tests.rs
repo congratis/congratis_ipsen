@@ -1113,6 +1113,12 @@ async fn session_revocation_sse_is_targeted_revalidated_and_closed() {
 
     let token_one = format!("{:0<64}", hex::encode(format!("{suffix}-one").as_bytes()));
     let token_two = format!("{:0<64}", hex::encode(format!("{suffix}-two").as_bytes()));
+    sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+        .bind(&campaign_id)
+        .bind("Session revocation SSE test")
+        .execute(&pool)
+        .await
+        .expect("create isolated SSE campaign");
     for (slot, token) in [(1_i16, &token_one), (2_i16, &token_two)] {
         sqlx::query("INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, $2, $3)")
             .bind(&campaign_id)
@@ -1122,12 +1128,6 @@ async fn session_revocation_sse_is_targeted_revalidated_and_closed() {
             .await
             .expect("create isolated SSE invitation");
     }
-    sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
-        .bind(&campaign_id)
-        .bind("Session revocation SSE test")
-        .execute(&pool)
-        .await
-        .expect("create isolated SSE campaign");
 
     let admin_cookie_secret = format!("{:064x}", suffix.len() as u128 + 0xabc);
     let admin_csrf_secret = format!("{:064x}", suffix.len() as u128 + 0xdef);
