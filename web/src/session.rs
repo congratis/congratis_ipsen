@@ -359,7 +359,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
 
                 match result {
                     Ok(Some(user)) => {
-                        clear_invitation_route(&token);
+                        clear_invitation_route();
                         let same_session = previous
                             .as_ref()
                             .is_some_and(|session| session.matches_user(&user));
@@ -406,7 +406,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
                 trace("invitation session accepted");
             }
             (ExchangeOutcome::KeepPrevious, Err(error)) => {
-                clear_invitation_route(&token);
+                clear_invitation_route();
                 trace(&format!("exchange error: {error}"));
                 set_note(&state, format!("Не удалось войти по приглашению: {error}"));
                 let Some(session) = previous else {
