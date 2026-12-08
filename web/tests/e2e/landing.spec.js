@@ -308,7 +308,7 @@ test("a targeted session revocation returns the previous device to the login scr
     return route.fulfill({
       status: 200,
       contentType: "text/event-stream",
-      body: 'event: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
+      body: 'retry: 60000\n\nevent: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
     });
   });
 
@@ -360,8 +360,8 @@ test("a targeted revocation keeps a same-browser replacement cookie authenticate
       status: 200,
       contentType: "text/event-stream",
       body: eventConnections === 1
-        ? 'event: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
-        : ": connected\n\n"
+        ? 'retry: 60000\n\nevent: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
+        : "retry: 60000\n\n: connected\n\n"
     });
   });
 
@@ -413,8 +413,8 @@ test("a transient /api/me failure after session_revoked reconnects SSE without l
       status: 200,
       contentType: "text/event-stream",
       body: eventConnections === 1
-        ? 'event: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
-        : ": connected\n\n"
+        ? 'retry: 60000\n\nevent: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
+        : "retry: 60000\n\n: connected\n\n"
     });
   });
 
