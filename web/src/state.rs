@@ -528,6 +528,15 @@ impl Auth {
         matches!(self, Self::Exchanging { .. })
     }
 
+    /// User whose session remains visible while an invitation exchange is pending.
+    pub(crate) fn visible_user(&self) -> Option<&User> {
+        match self {
+            Self::Authenticated(session) => Some(&session.user),
+            Self::Exchanging { previous, .. } => previous.as_ref().map(|session| &session.user),
+            Self::Restoring | Self::Anonymous => None,
+        }
+    }
+
     /// Compare transition identity without cloning the Auth payload.
     pub(crate) fn is_same_transition(&self, other: &Self) -> bool {
         match (self, other) {
