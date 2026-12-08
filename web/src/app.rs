@@ -61,7 +61,11 @@ fn watch_invitation_timeout(state: AppState) {
         let url = routing::url().signal_cloned(),
         let auth = state.auth.signal_cloned() => {
             match Route::from_url(url) {
-                Route::Invitation(token) if !auth.is_exchanging() => Some(token),
+                Route::Invitation(token)
+                    if matches!(auth, Auth::Anonymous | Auth::Authenticated(_)) =>
+                {
+                    Some(token)
+                }
                 Route::Landing | Route::Admin | Route::Invitation(_) => None,
             }
         }
