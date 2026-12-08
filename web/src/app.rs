@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use crate::route::Route;
-use crate::state::{AppState, Auth, Session};
+use crate::state::{AppState, Auth};
 use crate::views::admin::login::admin_login;
 use crate::views::admin::screen::admin_screen;
 use crate::views::landing::{invitation_screen, landing_screen, loading_screen};
@@ -41,36 +41,44 @@ enum Screen {
     Invitation(String),
 }
 
-fn screen_for_session(route: &Route, session: Option<&Session>) -> Screen {
-    if let Route::Invitation(token) = route {
-        return Screen::Invitation(token.clone());
-    }
-    match session {
-        Some(session) if session.user.role.is_admin() => match route {
-            Route::Admin => Screen::Admin,
-            Route::Landing | Route::Invitation(_) => Screen::Landing,
-        },
-        Some(session) => Screen::Participant(session.user.clone()),
-        None => match route {
-            Route::Admin => Screen::AdminLogin,
-            Route::Landing => Screen::Landing,
-            Route::Invitation(token) => Screen::Invitation(token.clone()),
-        },
-    }
-}
-
 fn screen_for(route: &Route, auth: &Auth) -> Screen {
-    match auth {
-        Auth::Restoring => Screen::Loading,
-        Auth::Exchanging { previous, .. } => match previous {
-            Some(session) if session.user.role.is_participant() => {
+    match (route, auth) {
+        (Route::Invitation(_), Auth::Restoring) => Screen::Loading,
+        (Route::Invitation(token), _) => Screen::Invitation(token.clone()),
+        (Route::Landing, Auth::Restoring) | (Route::Admin, Auth::Restoring) => Screen::Loading,
+        (
+            Route::Landing,
+            Auth::Exchanging {
+                previous: Some(session),
+                ..
+            },
+        ) if session.user.role.is_participant() => Screen::Participant(session.user.clone()),
+        (Route::Landing, Auth::Exchanging { .. }) => Screen::Landing,
+        (
+            Route::Admin,
+            Auth::Exchanging {
+                previous: Some(session),
+                ..
+            },
+        ) => {
+            if session.user.role.is_admin() {
+                Screen::Admin
+            } else {
                 Screen::Participant(session.user.clone())
             }
-            Some(session) => screen_for_session(route, Some(session)),
-            None => Screen::Loading,
-        },
-        Auth::Anonymous => screen_for_session(route, None),
-        Auth::Authenticated(session) => screen_for_session(route, Some(session)),
+        }
+        (Route::Admin, Auth::Exchanging { previous: None, .. }) => Screen::AdminLogin,
+        (Route::Landing, Auth::Authenticated(session)) if session.user.role.is_participant() => {
+            Screen::Participant(session.user.clone())
+        }
+        (Route::Landing, Auth::Authenticated(_)) | (Route::Landing, Auth::Anonymous) => {
+            Screen::Landing
+        }
+        (Route::Admin, Auth::Authenticated(session)) if session.user.role.is_participant() => {
+            Screen::Participant(session.user.clone())
+        }
+        (Route::Admin, Auth::Authenticated(_)) => Screen::Admin,
+        (Route::Admin, Auth::Anonymous) => Screen::AdminLogin,
     }
 }
 
@@ -124,12 +132,20 @@ mod tests {
     }
 
     #[test]
-    fn restoring_auth_shows_only_loading() {
+    fn restoring_auth_shows_loading() {
         assert_eq!(screen_for(&Route::Admin, &Auth::Restoring), Screen::Loading);
+        assert_eq!(
+            screen_for(&Route::Landing, &Auth::Restoring),
+            Screen::Loading
+        );
+        assert_eq!(
+            screen_for(&Route::Invitation("token".into()), &Auth::Restoring),
+            Screen::Loading
+        );
     }
 
     #[test]
-    fn anonymous_users_get_login_or_landing_by_route() {
+    fn anonymous_users_get_the_route_entry_screen() {
         assert_eq!(
             screen_for(&Route::Admin, &Auth::Anonymous),
             Screen::AdminLogin
@@ -138,71 +154,94 @@ mod tests {
             screen_for(&Route::Landing, &Auth::Anonymous),
             Screen::Landing
         );
-    }
-
-    #[test]
-    fn admin_sees_workspace_only_on_admin_route() {
-        let auth = Auth::Authenticated(session(Role::Admin));
-        assert_eq!(screen_for(&Route::Admin, &auth), Screen::Admin);
-        assert_eq!(screen_for(&Route::Landing, &auth), Screen::Landing);
-    }
-
-    #[test]
-    fn participants_always_get_their_tree() {
-        let auth = Auth::Authenticated(session(Role::Participant));
-        for route in [Route::Landing, Route::Admin] {
-            assert_eq!(
-                screen_for(&route, &auth),
-                Screen::Participant(user(Role::Participant))
-            );
-        }
-    }
-
-    #[test]
-    fn invitation_route_requires_confirmation_even_with_an_existing_session() {
-        let auth = Auth::Authenticated(session(Role::Participant));
         assert_eq!(
-            screen_for(&Route::Invitation("token".to_owned()), &auth),
-            Screen::Invitation("token".to_owned())
+            screen_for(&Route::Invitation("token".into()), &Auth::Anonymous),
+            Screen::Invitation("token".into())
         );
     }
 
     #[test]
-    fn exchanging_preserves_the_previous_authenticated_screen() {
-        let previous = session(Role::Participant);
-        let auth = Auth::Exchanging {
-            ticket: std::rc::Rc::new(()),
-            previous: Some(previous),
-            reconcile: false,
-        };
+    fn authenticated_sessions_follow_route_and_role() {
+        let admin = Auth::Authenticated(session(Role::Admin));
+        let participant = Auth::Authenticated(session(Role::Participant));
+        assert_eq!(screen_for(&Route::Admin, &admin), Screen::Admin);
+        assert_eq!(screen_for(&Route::Landing, &admin), Screen::Landing);
         assert_eq!(
-            screen_for(&Route::Invitation("token".to_owned()), &auth),
+            screen_for(&Route::Admin, &participant),
+            Screen::Participant(user(Role::Participant))
+        );
+        assert_eq!(
+            screen_for(&Route::Landing, &participant),
             Screen::Participant(user(Role::Participant))
         );
     }
 
     #[test]
-    fn exchanging_without_a_previous_session_shows_loading() {
+    fn invitation_route_takes_precedence_over_any_authenticated_role() {
+        let route = Route::Invitation("token".into());
+        for role in [Role::Admin, Role::Participant] {
+            assert_eq!(
+                screen_for(&route, &Auth::Authenticated(session(role))),
+                Screen::Invitation("token".into())
+            );
+        }
+    }
+
+    #[test]
+    fn invitation_screen_stays_mounted_during_exchange() {
+        let route = Route::Invitation("token".into());
+        for previous in [
+            None,
+            Some(session(Role::Participant)),
+            Some(session(Role::Admin)),
+        ] {
+            let auth = Auth::Exchanging {
+                ticket: Rc::new(()),
+                previous,
+                reconcile: false,
+            };
+            assert_eq!(
+                screen_for(&route, &auth),
+                Screen::Invitation("token".into())
+            );
+        }
+    }
+
+    #[test]
+    fn landing_stays_mounted_during_exchange_without_a_previous_session() {
         let auth = Auth::Exchanging {
-            ticket: std::rc::Rc::new(()),
+            ticket: Rc::new(()),
             previous: None,
             reconcile: false,
         };
+        assert_eq!(screen_for(&Route::Landing, &auth), Screen::Landing);
+    }
+
+    #[test]
+    fn exchanging_preserves_previous_participant_on_non_invitation_routes() {
+        let auth = Auth::Exchanging {
+            ticket: Rc::new(()),
+            previous: Some(session(Role::Participant)),
+            reconcile: false,
+        };
         assert_eq!(
-            screen_for(&Route::Invitation("token".to_owned()), &auth),
-            Screen::Loading
+            screen_for(&Route::Landing, &auth),
+            Screen::Participant(user(Role::Participant))
+        );
+        assert_eq!(
+            screen_for(&Route::Admin, &auth),
+            Screen::Participant(user(Role::Participant))
         );
     }
 
     #[test]
-    fn invitation_route_shows_confirmation_without_authenticating() {
-        assert_eq!(
-            screen_for(&Route::Invitation("another".to_owned()), &Auth::Anonymous),
-            Screen::Invitation("another".to_owned())
-        );
-        assert_eq!(
-            screen_for(&Route::Landing, &Auth::Anonymous),
-            Screen::Landing
-        );
+    fn admin_exchange_preserves_admin_workspace_on_admin_route() {
+        let auth = Auth::Exchanging {
+            ticket: Rc::new(()),
+            previous: Some(session(Role::Admin)),
+            reconcile: false,
+        };
+        assert_eq!(screen_for(&Route::Admin, &auth), Screen::Admin);
+        assert_eq!(screen_for(&Route::Landing, &auth), Screen::Landing);
     }
 }

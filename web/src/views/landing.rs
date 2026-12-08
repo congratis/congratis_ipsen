@@ -77,7 +77,6 @@ pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
                 .prop_signal("disabled", state.auth.signal_cloned().map(|auth| auth.is_exchanging()))
                 .text("Войти на ёлку")
                 .event(clone!(state, token => move |_: events::Click| {
-                    state.note.set(String::new());
                     crate::session::begin_invitation(state.clone(), token.clone());
                 }))
             }))
@@ -90,7 +89,6 @@ pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
 }
 
 pub(crate) fn landing_screen(state: AppState) -> Dom {
-    let invitation_input = Mutable::new(String::new());
     html!("main", {
         .class(styles::shell(false))
         .child(html!("div", {.class(styles::eyebrow()).text("A LITTLE CHRISTMAS MAGIC")}))
@@ -135,18 +133,18 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
                     .attr("autocomplete", "off")
                     .attr("placeholder", "Вставь ссылку или 64-значный код")
                     .attr("aria-label", "Ссылка или код приглашения")
-                    .prop_signal("value", invitation_input.signal_cloned())
-                    .event(bind(&invitation_input))
+                    .prop_signal("value", state.invitation_input.signal_cloned())
+                    .event(bind(&state.invitation_input))
                 }))
             }))
             .child(html!("button", {
                 .class(styles::primary_block(4))
                 .attr("type", "button")
+                .prop_signal("disabled", state.auth.signal_cloned().map(|auth| auth.is_exchanging()))
                 .text("Открыть приглашение")
-                .event(clone!(state, invitation_input => move |_: events::Click| {
-                    match parse_invitation_input(&invitation_input.get_cloned()) {
+                .event(clone!(state => move |_: events::Click| {
+                    match parse_invitation_input(&state.invitation_input.get_cloned()) {
                         Some(token) => {
-                            state.note.set(String::new());
                             crate::session::begin_invitation(state.clone(), token);
                         }
                         None => state.note.set("Вставь корректную ссылку или код приглашения".to_owned()),
