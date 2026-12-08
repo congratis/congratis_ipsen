@@ -932,3 +932,40 @@ mod tests {
         assert_eq!(size.get(), 20);
     }
 }
+
+
+#[cfg(test)]
+mod auth_reconcile_tests {
+    use super::{AppState, Auth};
+
+    #[test]
+    fn each_auth_mutation_advances_the_active_reconciliation_revision() {
+        let state = AppState::new();
+        state.auth.set(Auth::Exchanging {
+            ticket: std::rc::Rc::new(()),
+            previous: None,
+            reconcile: false,
+            reconcile_revision: 0,
+        });
+
+        state.mark_auth_reconcile();
+        assert!(matches!(
+            state.auth.get_cloned(),
+            Auth::Exchanging {
+                reconcile: true,
+                reconcile_revision: 1,
+                ..
+            }
+        ));
+
+        state.mark_auth_reconcile();
+        assert!(matches!(
+            state.auth.get_cloned(),
+            Auth::Exchanging {
+                reconcile: true,
+                reconcile_revision: 2,
+                ..
+            }
+        ));
+    }
+}
