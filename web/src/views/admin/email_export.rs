@@ -296,7 +296,8 @@ mod tests {
             chunk[length] = if byte == b'=' {
                 64
             } else {
-                TABLE.iter()
+                TABLE
+                    .iter()
                     .position(|candidate| *candidate == byte)
                     .expect("valid base64 character") as u8
             };
