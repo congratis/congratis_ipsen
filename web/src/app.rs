@@ -2,38 +2,13 @@
 
 use crate::prelude::*;
 use crate::route::Route;
-use crate::session::begin_invitation;
 use crate::state::{AppState, Auth, Session};
 use crate::views::admin::login::admin_login;
 use crate::views::admin::screen::admin_screen;
-use crate::views::landing::{landing_screen, loading_screen};
+use crate::views::landing::{invitation_screen, landing_screen, loading_screen};
 use crate::views::participant::participant_tree;
 
 pub(crate) fn watch_routes(state: AppState) {
-    // Start an invitation synchronously before the auth driver subscribes to Auth.
-    let initial_url = web_sys::window()
-        .and_then(|window| window.location().href().ok())
-        .unwrap_or_default();
-    if let Route::Invitation(token) = Route::from_url(&initial_url) {
-        begin_invitation(state.clone(), token);
-    }
-
-    // Invitation side effects depend only on URL changes. Auth emissions must not
-    // replay a second invitation after a non-interruptible exchange completes.
-    let invitations = routing::url()
-        .signal_cloned()
-        .map(|url| Route::from_url(&url))
-        .dedupe_cloned();
-    state.app_tasks.clone().spawn(invitations.for_each({
-        let state = state.clone();
-        move |route| {
-            if let Route::Invitation(token) = route {
-                begin_invitation(state.clone(), token);
-            }
-            async {}
-        }
-    }));
-
     // Route authorization is a separate observer; it never starts a POST.
     let guard = map_ref! {
         let url = routing::url().signal_cloned(),
@@ -63,6 +38,7 @@ enum Screen {
     Admin,
     Participant(User),
     Landing,
+    Invitation(String),
 }
 
 fn screen_for_session(route: &Route, session: Option<&Session>) -> Screen {
@@ -74,7 +50,8 @@ fn screen_for_session(route: &Route, session: Option<&Session>) -> Screen {
         Some(session) => Screen::Participant(session.user.clone()),
         None => match route {
             Route::Admin => Screen::AdminLogin,
-            Route::Landing | Route::Invitation(_) => Screen::Landing,
+            Route::Landing => Screen::Landing,
+            Route::Invitation(token) => Screen::Invitation(token.clone()),
         },
     }
 }
@@ -98,6 +75,7 @@ fn render_screen(state: AppState, screen: Screen) -> Dom {
         Screen::Admin => admin_screen(state),
         Screen::Participant(user) => participant_tree(state, user),
         Screen::Landing => landing_screen(state),
+        Screen::Invitation(token) => invitation_screen(state, token),
     }
 }
 
@@ -206,10 +184,14 @@ mod tests {
     }
 
     #[test]
-    fn route_changes_that_keep_the_screen_compare_equal() {
+    fn invitation_route_shows_confirmation_without_authenticating() {
+        assert_eq!(
+            screen_for(&Route::Invitation("another".to_owned()), &Auth::Anonymous),
+            Screen::Invitation("another".to_owned())
+        );
         assert_eq!(
             screen_for(&Route::Landing, &Auth::Anonymous),
-            screen_for(&Route::Invitation("another".to_owned()), &Auth::Anonymous)
+            Screen::Landing
         );
     }
 }
