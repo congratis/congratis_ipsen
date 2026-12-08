@@ -529,13 +529,19 @@ impl Auth {
         matches!(self, Self::Exchanging { .. })
     }
 
-    /// User whose session remains visible while an invitation exchange is pending.
-    pub(crate) fn visible_user(&self) -> Option<&User> {
+    /// Единственный источник сессии: активная либо удержанная на время обмена.
+    /// Остальные аксессоры выводятся из него, чтобы не разойтись при новом варианте `Auth`.
+    fn retained_session(&self) -> Option<&Rc<Session>> {
         match self {
-            Self::Authenticated(session) => Some(&session.user),
-            Self::Exchanging { previous, .. } => previous.as_ref().map(|session| &session.user),
+            Self::Authenticated(session) => Some(session),
+            Self::Exchanging { previous, .. } => previous.as_ref(),
             Self::Restoring | Self::Anonymous => None,
         }
+    }
+
+    /// User whose session remains visible while an invitation exchange is pending.
+    pub(crate) fn visible_user(&self) -> Option<&User> {
+        self.retained_session().map(|session| &session.user)
     }
 
     /// Compare transition identity without cloning the Auth payload.
@@ -555,15 +561,11 @@ impl Auth {
 
     /// The active session, including the previous session retained during exchange.
     pub(crate) fn session(&self) -> Option<Rc<Session>> {
-        match self {
-            Self::Exchanging { previous, .. } => previous.clone(),
-            Self::Authenticated(session) => Some(session.clone()),
-            Self::Restoring | Self::Anonymous => None,
-        }
+        self.retained_session().cloned()
     }
 
     pub(crate) fn user(&self) -> Option<User> {
-        self.session().map(|session| session.user.clone())
+        self.visible_user().cloned()
     }
 }
 
@@ -592,6 +594,9 @@ pub(crate) struct AppState {
     pub(crate) realtime: crate::realtime::RealtimeState,
     /// Input survives auth-screen transitions while an invitation exchange is pending.
     pub(crate) invitation_input: Mutable<String>,
+    /// Счётчик подтверждённых приглашений без смены `SessionId` (cookie совпала с прежней
+    /// сессией). Вместе с `SessionId` образует ключ наблюдателя `watch_session_installed`.
+    pub(crate) invitation_confirmed: Mutable<u64>,
     pub(crate) note: Mutable<String>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
     /// Fallback focus target owned by the currently mounted screen's main view.
@@ -618,6 +623,7 @@ impl AppState {
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
             invitation_input: Mutable::new(String::new()),
+            invitation_confirmed: Mutable::new(0),
             note: Mutable::new(String::new()),
             dialog_return_focus: Mutable::new(None),
             dialog_fallback_focus: Mutable::new(None),
@@ -685,6 +691,7 @@ impl AppState {
             realtime,
             // Invitation input belongs to the application, not an authenticated session.
             invitation_input: _,
+            invitation_confirmed: _,
             note,
             dialog_return_focus,
             dialog_fallback_focus,

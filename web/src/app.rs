@@ -9,9 +9,11 @@ use crate::views::landing::{invitation_screen, landing_screen, loading_screen};
 use crate::views::participant::participant_tree;
 
 pub(crate) fn watch_routes(state: AppState) {
-    watch_authenticated_session(state.clone());
+    watch_session_installed(state.clone());
     watch_invitation_timeout(state.clone());
     // Route authorization is a separate observer; it never starts a POST.
+    // `Route::Admin` для не-админа: что показывать решает `screen_for` (главный),
+    // этот guard лишь нормализует URL под уже выбранный экран.
     let guard = map_ref! {
         let url = routing::url().signal_cloned(),
         let auth = state.auth.signal_cloned() => {
@@ -33,24 +35,39 @@ pub(crate) fn watch_routes(state: AppState) {
         }));
 }
 
-/// Clear app-owned invitation input as a reaction to a newly installed session.
-fn watch_authenticated_session(state: AppState) {
+/// Единственное правило «приглашение принято»: очистить поле и уйти с маршрута
+/// приглашения. Ключ наблюдателя: `SessionId` из `Auth::session()` (он сохраняется на
+/// время `Exchanging`, поэтому неудачный обмен ключ не меняет) и `invitation_confirmed`
+/// (подтверждение той же сессии через cookie, где `SessionId` не меняется).
+/// URL читается из `routing::url()`, источника истины для роутера.
+fn watch_session_installed(state: AppState) {
     let invitation_input = state.invitation_input.clone();
-    let observer = state
-        .auth
-        .signal_cloned()
-        .map(|auth| match auth {
-            Auth::Authenticated(session) => Some(session.id),
-            Auth::Restoring | Auth::Exchanging { .. } | Auth::Anonymous => None,
-        })
-        .dedupe()
-        .for_each(move |session| {
-            if session.is_some() {
-                invitation_input.set(String::new());
+    let accepted = map_ref! {
+        let id = state.auth.signal_cloned().map(|auth| auth.session().map(|session| session.id)),
+        let confirmed = state.invitation_confirmed.signal() => {
+            (*id, *confirmed)
+        }
+    }
+    .dedupe();
+    let observer = accepted.for_each(move |(id, _)| {
+        if id.is_some() {
+            invitation_input.set(String::new());
+            if matches!(
+                Route::from_url(&routing::url().get_cloned()),
+                Route::Invitation(_)
+            ) {
+                routing::replace_url("/");
             }
-            async {}
-        });
+        }
+        async {}
+    });
     state.app_tasks.clone().spawn(observer);
+}
+
+/// Выход с экрана приглашения (кнопка «Отмена» и таймер). `replace`, а не `push`:
+/// иначе Back вернёт на экран приглашения и запустит таймер заново.
+pub(crate) fn leave_invitation() {
+    routing::replace_url("/");
 }
 
 /// Токен приглашения, ожидающего подтверждения. Пока идёт обмен или восстановление
@@ -85,8 +102,7 @@ fn watch_invitation_timeout(state: AppState) {
         })
         .for_each(|expired| {
             if expired == Some(true) {
-                // replace: иначе Back вернёт на экран приглашения и запустит таймер заново.
-                routing::replace_url("/");
+                leave_invitation();
             }
             async {}
         });
@@ -104,6 +120,8 @@ enum Screen {
     Invitation(String),
 }
 
+/// Главное место, где роль решает судьбу `Route::Admin`: участник всегда получает своё
+/// дерево, даже на `/#/admin`. Guard в `watch_routes` только приводит URL в соответствие.
 fn screen_for(route: &Route, auth: &Auth) -> Screen {
     if matches!(auth, Auth::Restoring) {
         return Screen::Loading;
@@ -311,5 +329,42 @@ mod tests {
                 assert_eq!(pending_invitation(&route, &auth), None);
             }
         }
+    }
+
+    #[test]
+    fn auth_accessors_agree_for_every_variant() {
+        let exchanging = |previous| Auth::Exchanging {
+            ticket: Rc::new(()),
+            previous,
+            reconcile: false,
+            reconcile_revision: 0,
+        };
+        let participant = session(Role::Participant);
+        for auth in [
+            Auth::Restoring,
+            Auth::Anonymous,
+            Auth::Authenticated(participant.clone()),
+            exchanging(None),
+            exchanging(Some(participant.clone())),
+        ] {
+            assert_eq!(auth.user().as_ref(), auth.visible_user());
+            assert_eq!(
+                auth.session().map(|session| session.user.clone()),
+                auth.user()
+            );
+        }
+    }
+
+    #[test]
+    fn session_id_survives_exchange_of_the_same_session() {
+        let previous = session(Role::Participant);
+        let exchanging = Auth::Exchanging {
+            ticket: Rc::new(()),
+            previous: Some(previous.clone()),
+            reconcile: false,
+            reconcile_revision: 0,
+        };
+        let id = |auth: &Auth| auth.session().map(|session| session.id);
+        assert_eq!(id(&Auth::Authenticated(previous.clone())), id(&exchanging));
     }
 }

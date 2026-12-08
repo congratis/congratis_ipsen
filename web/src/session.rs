@@ -276,19 +276,6 @@ fn restore_replaced_session(state: &AppState, session: Rc<Session>) {
     crate::realtime::presence::mark_session_ended(state, &session);
 }
 
-/// Remove the invitation from the address bar only after its explicit activation succeeds.
-fn clear_invitation_route() {
-    let current_url = web_sys::window()
-        .and_then(|window| window.location().href().ok())
-        .unwrap_or_default();
-    if matches!(
-        crate::route::Route::from_url(&current_url),
-        crate::route::Route::Invitation(_)
-    ) {
-        routing::replace_url("/");
-    }
-}
-
 /// Apply the result of the latest cookie reconciliation GET for this exchange.
 fn apply_invitation_reconciliation(
     state: &AppState,
@@ -297,11 +284,13 @@ fn apply_invitation_reconciliation(
 ) {
     match result {
         Ok(Some(user)) => {
-            clear_invitation_route();
             let same_session = previous.is_some_and(|session| session.matches_user(&user));
             if same_session {
                 if let Some(session) = previous.cloned() {
                     state.auth.set(Auth::Authenticated(session));
+                    // `SessionId` не меняется, поэтому подтверждение сообщаем наблюдателю
+                    // отдельным сигналом, а не прямым изменением URL.
+                    *state.invitation_confirmed.lock_mut() += 1;
                 }
             } else {
                 install_session(state, user);
@@ -425,7 +414,6 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         match resolution {
             Resolution::Install(user) => {
                 trace("exchange ok");
-                clear_invitation_route();
                 install_session(&state, user);
                 trace("invitation session accepted");
             }

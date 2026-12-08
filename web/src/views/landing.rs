@@ -1,5 +1,6 @@
 //! Лендинг и экран загрузки.
 
+use crate::app::leave_invitation;
 use crate::browser::bind;
 use crate::prelude::*;
 use crate::route::{parse_invitation_input, INVITATION_TIMEOUT_MS};
@@ -91,8 +92,9 @@ pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
                 .class(styles::secondary())
                 .attr("type", "button")
                 .attr("data-testid", "cancel-invitation")
+                .prop_signal("disabled", state.auth.signal_cloned().map(|auth| auth.is_exchanging()))
                 .text("Отмена")
-                .event(|_: events::Click| routing::go_to_url("/"))
+                .event(|_: events::Click| leave_invitation())
             }))
         }))
         .child(html!("div", {
