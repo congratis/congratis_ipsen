@@ -1,7 +1,7 @@
 //! Корневой рендер и маршрутизация экранов.
 
 use crate::prelude::*;
-use crate::route::Route;
+use crate::route::{Route, INVITATION_TIMEOUT_MS};
 use crate::state::{AppState, Auth};
 use crate::views::admin::login::admin_login;
 use crate::views::admin::screen::admin_screen;
@@ -53,42 +53,47 @@ fn watch_authenticated_session(state: AppState) {
     state.app_tasks.clone().spawn(observer);
 }
 
+/// Токен приглашения, ожидающего подтверждения. Пока идёт обмен или восстановление
+/// сессии, а также вне маршрута приглашения, ждать нечего: `None`.
+fn pending_invitation(route: &Route, auth: &Auth) -> Option<String> {
+    match (route, auth) {
+        (Route::Invitation(token), Auth::Anonymous | Auth::Authenticated(_)) => {
+            Some(token.clone())
+        }
+        (Route::Invitation(_), Auth::Restoring | Auth::Exchanging { .. })
+        | (Route::Landing | Route::Admin, _) => None,
+    }
+}
+
 /// Return to the landing page after an invitation confirmation has been idle.
 fn watch_invitation_timeout(state: AppState) {
-    const INVITATION_TIMEOUT_MS: u32 = 15_000;
-
-    let invitation = map_ref! {
+    let pending = map_ref! {
         let url = routing::url().signal_cloned(),
         let auth = state.auth.signal_cloned() => {
-            match Route::from_url(url) {
-                Route::Invitation(token)
-                    if matches!(auth, Auth::Anonymous | Auth::Authenticated(_)) =>
-                {
-                    Some(token)
-                }
-                Route::Landing | Route::Admin | Route::Invitation(_) => None,
-            }
+            pending_invitation(&Route::from_url(url), auth)
         }
     }
     .dedupe_cloned();
 
-    let timeout = invitation
+    // `map_future` отдаёт `Option<Output>`: `None`, пока future не завершён. Поэтому
+    // истечение определяется по `Some(true)`, как в `util::notice_expiry`.
+    let expiry = pending
         .map_future(|token| async move {
-            if let Some(token) = token {
-                gloo_timers::future::TimeoutFuture::new(INVITATION_TIMEOUT_MS).await;
-                Some(token)
-            } else {
-                None
+            if token.is_none() {
+                return false;
             }
+            gloo_timers::future::TimeoutFuture::new(INVITATION_TIMEOUT_MS).await;
+            true
         })
         .for_each(|expired| {
-            if expired.is_some() {
-                routing::go_to_url("/");
+            if expired == Some(true) {
+                // replace: иначе Back вернёт на экран приглашения и запустит таймер заново.
+                routing::replace_url("/");
             }
             async {}
         });
 
-    state.app_tasks.clone().spawn(timeout);
+    state.app_tasks.clone().spawn(expiry);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,7 +151,7 @@ pub(crate) fn render(state: AppState) -> Dom {
 
 #[cfg(test)]
 mod tests {
-    use super::{screen_for, Screen};
+    use super::{pending_invitation, screen_for, Screen};
     use crate::route::Route;
     use crate::state::{Auth, Session};
     use congratis_api_types::auth::{Role, User};
@@ -276,5 +281,29 @@ mod tests {
         };
         assert_eq!(screen_for(&Route::Admin, &auth), Screen::Admin);
         assert_eq!(screen_for(&Route::Landing, &auth), Screen::Landing);
+    }
+
+    #[test]
+    fn invitation_timer_runs_only_on_an_idle_invitation_screen() {
+        let invitation = Route::Invitation("token".into());
+        let exchanging = Auth::Exchanging {
+            ticket: Rc::new(()),
+            previous: None,
+            reconcile: false,
+        };
+        for auth in [Auth::Anonymous, Auth::Authenticated(session(Role::Participant))] {
+            assert_eq!(pending_invitation(&invitation, &auth), Some("token".into()));
+        }
+        assert_eq!(pending_invitation(&invitation, &Auth::Restoring), None);
+        assert_eq!(pending_invitation(&invitation, &exchanging), None);
+    }
+
+    #[test]
+    fn invitation_timer_never_runs_on_other_routes() {
+        for route in [Route::Landing, Route::Admin] {
+            for auth in [Auth::Restoring, Auth::Anonymous] {
+                assert_eq!(pending_invitation(&route, &auth), None);
+            }
+        }
     }
 }

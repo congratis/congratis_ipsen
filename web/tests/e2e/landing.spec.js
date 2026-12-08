@@ -50,6 +50,38 @@ test("invitation confirmation can be cancelled back to the landing page", async 
   await expect(page.getByTestId("activate-invitation")).toHaveCount(0);
 });
 
+test("idle invitation confirmation returns to the landing page after the timeout", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/api/me", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ message: "Требуется авторизация" })
+  }));
+
+  await page.goto("/#invite=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+
+  await page.clock.fastForward(14_000);
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+
+  await page.clock.fastForward(2_000);
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toHaveCount(0);
+});
+
+test("the invitation timeout does not redirect the admin route", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/api/me", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ message: "Требуется авторизация" })
+  }));
+
+  await page.goto("/#/admin");
+  await page.clock.fastForward(1_000);
+  expect(new URL(page.url()).hash).toBe("#/admin");
+});
+
 test("invitation links do not activate until the participant clicks the confirmation button", async ({ page }) => {
   let exchangeCalls = 0;
   await page.route("**/api/me", route =>

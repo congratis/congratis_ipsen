@@ -1,5 +1,8 @@
 //! Маршруты (hash-роутинг).
 
+/// Через сколько миллисекунд бездействия экран приглашения возвращает на главную.
+pub(crate) const INVITATION_TIMEOUT_MS: u32 = 15_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Route {
     Landing,

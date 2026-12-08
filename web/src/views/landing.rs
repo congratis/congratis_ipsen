@@ -2,7 +2,7 @@
 
 use crate::browser::bind;
 use crate::prelude::*;
-use crate::route::parse_invitation_input;
+use crate::route::{parse_invitation_input, INVITATION_TIMEOUT_MS};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::ornaments::ornament_positions_in_image;
@@ -82,7 +82,10 @@ pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
             }))
             .child(html!("p", {
                 .class(styles::guest_invitation_description())
-                .text("Если не продолжить, через 15 секунд вернём тебя на главную страницу.")
+                .text(&format!(
+                    "Если не продолжить, через {} секунд вернём тебя на главную страницу.",
+                    INVITATION_TIMEOUT_MS / 1000
+                ))
             }))
             .child(html!("button", {
                 .class(styles::secondary())
