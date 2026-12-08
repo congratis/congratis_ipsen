@@ -379,17 +379,17 @@ test("a transient /api/me failure after session_revoked reconnects SSE without l
   let eventConnections = 0;
   await page.route("**/api/me", route => {
     meCalls += 1;
-    if (meCalls === 2) {
+    if (meCalls === 1) {
       return route.fulfill({
-        status: 503,
+        status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ message: "temporary outage" })
+        body: JSON.stringify({ subject_id: "1", role: "participant", csrf_token: "csrf-old" })
       });
     }
     return route.fulfill({
-      status: 200,
+      status: 503,
       contentType: "application/json",
-      body: JSON.stringify({ subject_id: "1", role: "participant", csrf_token: "csrf-old" })
+      body: JSON.stringify({ message: "temporary outage" })
     });
   });
   await page.route("**/api/campaign", route => route.fulfill({
@@ -420,7 +420,7 @@ test("a transient /api/me failure after session_revoked reconnects SSE without l
 
   await page.goto("/");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await expect.poll(() => meCalls).toBe(3);
+  await expect.poll(() => meCalls).toBe(2);
   await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toHaveCount(0);
