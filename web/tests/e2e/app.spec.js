@@ -2715,7 +2715,10 @@ test("401 from a previous-session request is ignored during invitation exchange"
   await expect(page.getByText("Сессия истекла")).toHaveCount(0);
 
   releaseExchange();
-  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  // A failed exchange preserves the previous session but intentionally keeps
+  // the invitation confirmation route mounted so the participant can retry.
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+  await expect(page.getByText("Не удалось войти по приглашению")).toBeVisible();
   await expect(page.getByText("Сессия истекла")).toHaveCount(0);
   await expect(page.getByTestId("session-ended-notice")).toHaveCount(0);
 });
