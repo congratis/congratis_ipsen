@@ -2,20 +2,24 @@
 use crate::models::InvitationLink;
 
 /// Собирает ZIP с отдельным MIME-письмом для каждого персонального приглашения.
-pub(crate) fn invitations_zip(links: &[InvitationLink]) -> Vec<u8> {
-    invitations_zip_at(links, dos_timestamp())
+pub(crate) fn invitations_zip(campaign_name: &str, links: &[InvitationLink]) -> Vec<u8> {
+    invitations_zip_at(campaign_name, links, dos_timestamp())
 }
 
 /// То же, что [`invitations_zip`], но с явным DOS-временем `(time, date)`.
 /// Нужно тестам: в них время должно быть ненулевым, иначе ошибки в порядке
 /// полей заголовка (например, `method` ↔ `time`) остаются незаметными.
-fn invitations_zip_at(links: &[InvitationLink], timestamp: (u16, u16)) -> Vec<u8> {
+fn invitations_zip_at(
+    campaign_name: &str,
+    links: &[InvitationLink],
+    timestamp: (u16, u16),
+) -> Vec<u8> {
     let mut local = Vec::new();
     let mut central = Vec::new();
 
     for link in links {
         let filename = format!("Шар-{:02}.eml", link.ornament_number);
-        let message = invitation_email(link.ornament_number, &link.url);
+        let message = invitation_email(campaign_name, link.ornament_number, &link.url);
         append_zip_entry(
             &mut local,
             &mut central,
@@ -40,15 +44,15 @@ fn invitations_zip_at(links: &[InvitationLink], timestamp: (u16, u16)) -> Vec<u8
     local
 }
 
-fn invitation_email(number: i16, personal_url: &str) -> String {
-    const RELATED_BOUNDARY: &str = "congratis-invitation-related";
-    const ALTERNATIVE_BOUNDARY: &str = "congratis-invitation-alternative";
+fn invitation_email(campaign_name: &str, number: i16, personal_url: &str) -> String {
+    const RELATED_BOUNDARY: &str = "campaign-invitation-related";
+    const ALTERNATIVE_BOUNDARY: &str = "campaign-invitation-alternative";
     const BACKGROUND: &[u8] = include_bytes!("../../../../frontend/email_banner.jpg");
-    let subject = encoded_subject("Приглашение на праздничную ёлку Congratis");
+    let subject = encoded_subject(&format!("Приглашение: {campaign_name}"));
     let plain = format!(
-        "Здравствуйте!\n\nПриглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.\n\nВаш праздничный шар №{number} уже ждёт вас.\n\nОткрыть праздничную ёлку:\n{personal_url}\n\nПерейдите по ссылке выше, чтобы открыть своё персональное приглашение.\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\nКоманда Congratis\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
+        "Здравствуйте!\n\nПриглашаем вас принять участие в кампании «{campaign_name}».\n\nВаш персональный шар №{number} уже ждёт вас.\n\nКак принять участие:\n1. Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.\n2. Укажите фамилию и имя, добавьте фотографию по желанию и напишите поздравление.\n3. Нажмите «Опубликовать поздравление» — оно появится на общей ёлке.\n4. Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.\n\nОткрыть кампанию:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\n{campaign_name}\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
     );
-    let html = invitation_html(number, personal_url);
+    let html = invitation_html(campaign_name, number, personal_url);
 
     format!(
         "Subject: {subject}\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"multipart/alternative\"; boundary=\"{RELATED_BOUNDARY}\"\r\n\r\n--{RELATED_BOUNDARY}\r\nContent-Type: multipart/alternative; boundary=\"{ALTERNATIVE_BOUNDARY}\"\r\n\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}--\r\n--{RELATED_BOUNDARY}\r\nContent-Type: image/jpeg; name=\"email_banner.jpg\"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <email-banner>\r\nContent-Disposition: inline; filename=\"email_banner.jpg\"\r\n\r\n{}\r\n--{RELATED_BOUNDARY}--\r\n",
@@ -58,38 +62,45 @@ fn invitation_email(number: i16, personal_url: &str) -> String {
     )
 }
 
-fn invitation_html(number: i16, personal_url: &str) -> String {
+fn invitation_html(campaign_name: &str, number: i16, personal_url: &str) -> String {
+    let campaign_name = html_escape(campaign_name);
     let personal_url = html_escape(personal_url);
     format!(
         r##"<!doctype html>
 <html lang="ru" xmlns:o="urn:schemas-microsoft-com:office:office">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Приглашение в Congratis</title>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>Приглашение: {campaign_name}</title>
 <!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
 </head>
-<body bgcolor="#04100d" style="margin:0;padding:28px 10px;background-color:#04100d;font-family:Arial,Helvetica,sans-serif;color:#fff5dc;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#04100d" style="border-collapse:collapse;background-color:#04100d;">
-<tr><td align="center" bgcolor="#04100d" style="padding:12px 0;background-color:#04100d;">
+<body bgcolor="#ffffff" style="margin:0;padding:28px 10px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1f2a24;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="border-collapse:collapse;background-color:#ffffff;">
+<tr><td align="center" bgcolor="#ffffff" style="padding:12px 0;background-color:#ffffff;">
 <!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;border:1px solid #c69a4c;">
-<tr><td bgcolor="#0b2a24" style="padding:0;font-size:0;line-height:0;background-color:#0b2a24;"><img src="cid:email-banner" width="598" height="399" alt="Congratis — ёлка добрых пожеланий" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
-<tr><td align="center" bgcolor="#0b2a24" style="padding:28px 32px 18px;background-color:#0b2a24;">
-<p style="margin:0 0 14px;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:4px;font-weight:bold;">CONGRATIS</p>
-<h1 style="margin:0;color:#fff5dc;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">Приглашаем на праздничную ёлку!</h1>
-<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="border-collapse:collapse;margin:22px auto 0;background-color:#0b2a24;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#ffffff;border:1px solid #d8d8cf;">
+<tr><td style="padding:0;font-size:0;line-height:0;background-color:#ffffff;"><img src="cid:email-banner" width="598" height="399" alt="Иллюстрация к кампании {campaign_name}" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
+<tr><td align="center" bgcolor="#ffffff" style="padding:28px 32px 18px;background-color:#ffffff;">
+<p style="margin:0 0 14px;color:#66736b;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:3px;font-weight:bold;">ПЕРСОНАЛЬНОЕ ПРИГЛАШЕНИЕ</p>
+<h1 style="margin:0;color:#1f2a24;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">{campaign_name}</h1>
+<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="border-collapse:collapse;margin:22px auto 0;background-color:#ffffff;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
 </td></tr>
-<tr><td bgcolor="#0b2a24" style="padding:14px 38px 34px;background-color:#0b2a24;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:27px;color:#fff5dc;">
+<tr><td bgcolor="#ffffff" style="padding:14px 38px 30px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:26px;color:#1f2a24;">
 <p style="margin:0 0 16px;">Здравствуйте!</p>
-<p style="margin:0 0 18px;">Приглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.</p>
-<p style="margin:0 0 24px;color:#e8c77b;">Ваш праздничный шар №{number} уже ждёт вас.</p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#0b2a24" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#0b2a24;">
-<tr><td align="center" bgcolor="#e8c77b" style="background-color:#e8c77b;border:1px solid #c69a4c;padding:15px 30px;">
-<a href="{personal_url}" style="display:inline-block;color:#0b2a24;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть праздничную ёлку</a>
+<p style="margin:0 0 18px;">Приглашаем вас принять участие в кампании «{campaign_name}». Ваш персональный шар №{number} уже ждёт вас.</p>
+<h2 style="margin:24px 0 12px;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:18px;line-height:1.3;">Как принять участие</h2>
+<ol style="margin:0 0 24px;padding-left:22px;">
+<li style="margin:0 0 10px;">Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.</li>
+<li style="margin:0 0 10px;">Укажите фамилию и имя. Фотографию можно добавить по желанию.</li>
+<li style="margin:0 0 10px;">Напишите поздравление и нажмите «Опубликовать поздравление» — оно появится на общей ёлке.</li>
+<li style="margin:0 0 10px;">Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.</li>
+</ol>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#1f6b4d" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#1f6b4d;">
+<tr><td align="center" bgcolor="#1f6b4d" style="background-color:#1f6b4d;border:1px solid #1f6b4d;padding:15px 30px;">
+<a href="{personal_url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть кампанию</a>
 </td></tr></table>
-<p style="margin:0;text-align:center;color:#b4c8ba;font-size:12px;">Нажмите кнопку, чтобы открыть своё персональное приглашение.</p>
+<p style="margin:0;text-align:center;color:#66736b;font-size:12px;line-height:18px;">Кнопка открывает вашу персональную ссылку. Сохраните это письмо, чтобы вернуться к кампании позже.</p>
 <p style="margin:26px 0 0;">Будем рады вашему участию!</p>
-<p style="margin:12px 0 0;">С наилучшими пожеланиями,<br><span style="color:#e8c77b;">Команда Congratis</span></p>
+<p style="margin:12px 0 0;">С наилучшими пожеланиями,<br><span style="color:#1f6b4d;font-weight:bold;">{campaign_name}</span></p>
 </td></tr>
-<tr><td bgcolor="#061713" style="padding:16px 30px;background-color:#061713;border-top:1px solid #c69a4c;text-align:center;color:#b4c8ba;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
+<tr><td bgcolor="#f5f5f1" style="padding:16px 30px;background-color:#f5f5f1;border-top:1px solid #e3e3dc;text-align:center;color:#66736b;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
@@ -288,12 +299,19 @@ mod tests {
 
     #[test]
     fn email_has_one_personalized_golden_cta() {
+        let campaign_name = "Команда редких заболеваний";
         let personal_url = "https://congratis.online/#invite=secret";
-        let html = invitation_html(7, personal_url);
-        let email = invitation_email(7, personal_url);
+        let html = invitation_html(campaign_name, 7, personal_url);
+        let email = invitation_email(campaign_name, 7, personal_url);
         assert!(html.contains(personal_url));
-        assert!(html.contains("#e8c77b"));
-        assert_eq!(html.matches("Открыть праздничную ёлку").count(), 1);
+        assert!(html.contains("#c69a4c"));
+        assert!(html.contains("Команда редких заболеваний"));
+        assert!(!html.contains("Congratis"));
+        assert!(html.contains("bgcolor=\"#ffffff\""));
+        assert!(!email.contains("Congratis"));
+        assert!(html.contains("Как принять участие"));
+        assert!(html.contains("Открыть кампанию"));
+        assert_eq!(html.matches("Открыть кампанию").count(), 2);
         assert!(!html.contains("Перейти к своему шару"));
         assert!(email.contains("multipart/related"));
         assert!(email.contains("multipart/alternative"));
@@ -305,7 +323,7 @@ mod tests {
             .split_once(attachment_marker)
             .expect("CID attachment headers");
         let (attachment_body, _) = attachment_body
-            .split_once("\r\n--congratis-invitation-related--\r\n")
+            .split_once("\r\n--campaign-invitation-related--\r\n")
             .expect("related MIME closing boundary");
         assert_eq!(
             attachment_body,
@@ -313,26 +331,21 @@ mod tests {
         );
         assert!(attachment_body.lines().all(|line| line.len() <= 76));
         assert!(html.contains("<img src=\"cid:email-banner\""));
-        assert!(html.contains("alt=\"Congratis"));
+        assert!(html.contains("alt=\"Иллюстрация к кампании"));
         assert!(!html.contains("<v:"));
         assert!(!html.contains("background-image"));
         assert!(html.contains("<o:PixelsPerInch>96</o:PixelsPerInch>"));
         let banner = html.find("cid:email-banner").expect("banner image");
-        let heading = html
-            .find("Приглашаем на праздничную ёлку!")
-            .expect("heading");
-        assert!(
-            banner < heading,
-            "banner sits above the text, never behind it"
-        );
-        assert!(html.contains("bgcolor=\"#0b2a24\""));
+        let heading = html.find("<h1").expect("campaign heading");
+        assert!(banner < heading, "banner sits above the campaign heading");
+        assert!(html.contains("bgcolor=\"#ffffff\""));
         assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
     }
 
     #[test]
     fn encoded_subject_words_respect_rfc2047_length_limit() {
-        let subject = encoded_subject("Приглашение на праздничную ёлку Congratis");
+        let subject = encoded_subject("Приглашение: Команда редких заболеваний");
         let words = subject.split_whitespace().collect::<Vec<_>>();
         assert!(words.len() > 1);
         assert!(words.iter().all(|word| word.len() <= 75));
@@ -363,7 +376,7 @@ mod tests {
                 url: "https://congratis.online/#invite=twelve".into(),
             },
         ];
-        let archive = invitations_zip(&links);
+        let archive = invitations_zip("Команда редких заболеваний", &links);
         assert!(archive.starts_with(b"PK\x03\x04"));
         assert!(archive
             .windows(4)
@@ -395,7 +408,7 @@ mod tests {
         // Ненулевое время: при нулевом поля method/time неразличимы.
         let timestamp = dos_datetime(2026, 12, 8, 13, 51, 56);
         assert_ne!(timestamp.0, 0);
-        let archive = invitations_zip_at(&links, timestamp);
+        let archive = invitations_zip_at("Команда редких заболеваний", &links, timestamp);
 
         let eocd = archive.len() - 22;
         assert_eq!(&archive[eocd..eocd + 4], b"PK\x05\x06");
@@ -410,11 +423,20 @@ mod tests {
             // Версия, флаги, метод, время, дата и CRC должны совпадать с локальным заголовком.
             let local_offset_early = u32_at(&archive, cursor + 42);
             assert_eq!(u16_at(&archive, cursor + 10), 0, "method must be stored");
-            assert_eq!(u16_at(&archive, cursor + 8), u16_at(&archive, local_offset_early + 6));
-            assert_eq!(u16_at(&archive, cursor + 10), u16_at(&archive, local_offset_early + 8));
+            assert_eq!(
+                u16_at(&archive, cursor + 8),
+                u16_at(&archive, local_offset_early + 6)
+            );
+            assert_eq!(
+                u16_at(&archive, cursor + 10),
+                u16_at(&archive, local_offset_early + 8)
+            );
             assert_eq!(u16_at(&archive, cursor + 12), usize::from(timestamp.0));
             assert_eq!(u16_at(&archive, cursor + 14), usize::from(timestamp.1));
-            assert_eq!(u32_at(&archive, cursor + 16), u32_at(&archive, local_offset_early + 14));
+            assert_eq!(
+                u32_at(&archive, cursor + 16),
+                u32_at(&archive, local_offset_early + 14)
+            );
             let size = u32_at(&archive, cursor + 20);
             let name_len = u16_at(&archive, cursor + 28);
             let extra_len = u16_at(&archive, cursor + 30);
