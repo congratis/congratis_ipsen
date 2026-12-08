@@ -46,13 +46,21 @@ fn screen_for(route: &Route, auth: &Auth) -> Screen {
         (Route::Invitation(_), Auth::Restoring) => Screen::Loading,
         (Route::Invitation(token), _) => Screen::Invitation(token.clone()),
         (Route::Landing, Auth::Restoring) | (Route::Admin, Auth::Restoring) => Screen::Loading,
-        (Route::Landing, Auth::Exchanging { previous: Some(session), .. })
-            if session.user.role.is_participant() =>
-        {
-            Screen::Participant(session.user.clone())
-        }
+        (
+            Route::Landing,
+            Auth::Exchanging {
+                previous: Some(session),
+                ..
+            },
+        ) if session.user.role.is_participant() => Screen::Participant(session.user.clone()),
         (Route::Landing, Auth::Exchanging { .. }) => Screen::Landing,
-        (Route::Admin, Auth::Exchanging { previous: Some(session), .. }) => {
+        (
+            Route::Admin,
+            Auth::Exchanging {
+                previous: Some(session),
+                ..
+            },
+        ) => {
             if session.user.role.is_admin() {
                 Screen::Admin
             } else {
@@ -60,17 +68,13 @@ fn screen_for(route: &Route, auth: &Auth) -> Screen {
             }
         }
         (Route::Admin, Auth::Exchanging { previous: None, .. }) => Screen::AdminLogin,
-        (Route::Landing, Auth::Authenticated(session))
-            if session.user.role.is_participant() =>
-        {
+        (Route::Landing, Auth::Authenticated(session)) if session.user.role.is_participant() => {
             Screen::Participant(session.user.clone())
         }
         (Route::Landing, Auth::Authenticated(_)) | (Route::Landing, Auth::Anonymous) => {
             Screen::Landing
         }
-        (Route::Admin, Auth::Authenticated(session))
-            if session.user.role.is_participant() =>
-        {
+        (Route::Admin, Auth::Authenticated(session)) if session.user.role.is_participant() => {
             Screen::Participant(session.user.clone())
         }
         (Route::Admin, Auth::Authenticated(_)) => Screen::Admin,
@@ -130,7 +134,10 @@ mod tests {
     #[test]
     fn restoring_auth_shows_loading() {
         assert_eq!(screen_for(&Route::Admin, &Auth::Restoring), Screen::Loading);
-        assert_eq!(screen_for(&Route::Landing, &Auth::Restoring), Screen::Loading);
+        assert_eq!(
+            screen_for(&Route::Landing, &Auth::Restoring),
+            Screen::Loading
+        );
         assert_eq!(
             screen_for(&Route::Invitation("token".into()), &Auth::Restoring),
             Screen::Loading
@@ -139,8 +146,14 @@ mod tests {
 
     #[test]
     fn anonymous_users_get_the_route_entry_screen() {
-        assert_eq!(screen_for(&Route::Admin, &Auth::Anonymous), Screen::AdminLogin);
-        assert_eq!(screen_for(&Route::Landing, &Auth::Anonymous), Screen::Landing);
+        assert_eq!(
+            screen_for(&Route::Admin, &Auth::Anonymous),
+            Screen::AdminLogin
+        );
+        assert_eq!(
+            screen_for(&Route::Landing, &Auth::Anonymous),
+            Screen::Landing
+        );
         assert_eq!(
             screen_for(&Route::Invitation("token".into()), &Auth::Anonymous),
             Screen::Invitation("token".into())
@@ -153,8 +166,14 @@ mod tests {
         let participant = Auth::Authenticated(session(Role::Participant));
         assert_eq!(screen_for(&Route::Admin, &admin), Screen::Admin);
         assert_eq!(screen_for(&Route::Landing, &admin), Screen::Landing);
-        assert_eq!(screen_for(&Route::Admin, &participant), Screen::Participant(user(Role::Participant)));
-        assert_eq!(screen_for(&Route::Landing, &participant), Screen::Participant(user(Role::Participant)));
+        assert_eq!(
+            screen_for(&Route::Admin, &participant),
+            Screen::Participant(user(Role::Participant))
+        );
+        assert_eq!(
+            screen_for(&Route::Landing, &participant),
+            Screen::Participant(user(Role::Participant))
+        );
     }
 
     #[test]
@@ -171,13 +190,20 @@ mod tests {
     #[test]
     fn invitation_screen_stays_mounted_during_exchange() {
         let route = Route::Invitation("token".into());
-        for previous in [None, Some(session(Role::Participant)), Some(session(Role::Admin))] {
+        for previous in [
+            None,
+            Some(session(Role::Participant)),
+            Some(session(Role::Admin)),
+        ] {
             let auth = Auth::Exchanging {
                 ticket: Rc::new(()),
                 previous,
                 reconcile: false,
             };
-            assert_eq!(screen_for(&route, &auth), Screen::Invitation("token".into()));
+            assert_eq!(
+                screen_for(&route, &auth),
+                Screen::Invitation("token".into())
+            );
         }
     }
 
