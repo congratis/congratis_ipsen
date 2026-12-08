@@ -494,6 +494,41 @@ async fn verify_pg2_repository(pool: &sqlx::PgPool) -> Result<()> {
             if !old_session_revoked {
                 bail!("PG2 invitation re-exchange did not revoke the previous participant session");
             }
+
+            let notification =
+                tokio::time::timeout(std::time::Duration::from_secs(2), outbox_listener.recv())
+                    .await
+                    .context("timed out waiting for session revocation outbox notification")??;
+            let notified_id: i64 = notification.payload().parse()?;
+            if !outbox_dispatcher
+                .dispatch_pending_once(&outbox_sender)
+                .await?
+            {
+                bail!("outbox dispatcher found no pending session revocation event");
+            }
+            let event =
+                tokio::time::timeout(std::time::Duration::from_secs(2), outbox_receiver.recv())
+                    .await
+                    .context("timed out waiting for session revocation broadcast")??;
+            let _sse_event = event.to_sse_event()?;
+            if event.id != notified_id
+                || event.event_type != "session_revoked"
+                || !event.targets_session(&session.id)
+                || event.belongs_to_campaign(&campaign_id)
+                || event.payload
+                    != serde_json::json!({
+                        "target_session_id": session.id,
+                        "reason": "replaced",
+                    })
+            {
+                bail!(
+                    "session revocation event was not addressed exclusively to the previous session: id={} notified_id={} type={} payload={}",
+                    event.id,
+                    notified_id,
+                    event.event_type,
+                    event.payload
+                );
+            }
         }
 
         let submitted = store
