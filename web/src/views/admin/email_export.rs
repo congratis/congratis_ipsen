@@ -423,11 +423,20 @@ mod tests {
             // Версия, флаги, метод, время, дата и CRC должны совпадать с локальным заголовком.
             let local_offset_early = u32_at(&archive, cursor + 42);
             assert_eq!(u16_at(&archive, cursor + 10), 0, "method must be stored");
-            assert_eq!(u16_at(&archive, cursor + 8), u16_at(&archive, local_offset_early + 6));
-            assert_eq!(u16_at(&archive, cursor + 10), u16_at(&archive, local_offset_early + 8));
+            assert_eq!(
+                u16_at(&archive, cursor + 8),
+                u16_at(&archive, local_offset_early + 6)
+            );
+            assert_eq!(
+                u16_at(&archive, cursor + 10),
+                u16_at(&archive, local_offset_early + 8)
+            );
             assert_eq!(u16_at(&archive, cursor + 12), usize::from(timestamp.0));
             assert_eq!(u16_at(&archive, cursor + 14), usize::from(timestamp.1));
-            assert_eq!(u32_at(&archive, cursor + 16), u32_at(&archive, local_offset_early + 14));
+            assert_eq!(
+                u32_at(&archive, cursor + 16),
+                u32_at(&archive, local_offset_early + 14)
+            );
             let size = u32_at(&archive, cursor + 20);
             let name_len = u16_at(&archive, cursor + 28);
             let extra_len = u16_at(&archive, cursor + 30);
