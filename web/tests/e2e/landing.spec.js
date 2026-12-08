@@ -85,6 +85,36 @@ test("invitation links do not activate until the participant clicks the confirma
 });
 
 
+test("failed pasted invitation keeps the input available after auth restoration", async ({ page }) => {
+  let meCalls = 0;
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    return route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Требуется авторизация" })
+    });
+  });
+  await page.route("**/api/auth/participant/exchange", route =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "Приглашение недействительно" })
+    })
+  );
+
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "Ссылка или код приглашения" });
+  const invitation = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  await input.fill(invitation);
+  await page.getByRole("button", { name: "Открыть приглашение" }).click();
+
+  await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
+  await expect(input).toHaveValue(invitation);
+  await expect(page.getByRole("button", { name: "Открыть приглашение" })).toBeEnabled();
+  await expect.poll(() => meCalls).toBeGreaterThanOrEqual(2);
+});
+
 test("pasted invitation activates directly without a second confirmation screen", async ({ page }) => {
   let exchangeCalls = 0;
   await page.route("**/api/me", route =>
