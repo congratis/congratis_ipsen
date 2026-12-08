@@ -136,7 +136,11 @@ fn header(total: usize) -> Dom {
     })
 }
 
-fn actions(dialog: Rc<LinksDialogState>, campaign_name: String, links: Rc<Vec<InvitationLink>>) -> Dom {
+fn actions(
+    dialog: Rc<LinksDialogState>,
+    campaign_name: String,
+    links: Rc<Vec<InvitationLink>>,
+) -> Dom {
     let notice_state = dialog.clone();
     html!("div", {
         .class(styles::adm_links_actions())
@@ -258,7 +262,11 @@ fn confirm_footer(state: AppState, dialog: Rc<LinksDialogState>) -> Dom {
     })
 }
 
-pub(crate) fn links_dialog(state: &AppState, campaign_name: &str, links: Vec<InvitationLink>) -> Dom {
+pub(crate) fn links_dialog(
+    state: &AppState,
+    campaign_name: &str,
+    links: Vec<InvitationLink>,
+) -> Dom {
     let total = links.len();
     let dialog = Rc::new(LinksDialogState::new(total));
     let dialog_state = state.clone();
