@@ -83,6 +83,8 @@ async function mockEventSource(page) {
     }
     window.EventSource = MockEventSource;
     window.__congratisErrorListenerReady = false;
+    window.__hasCongratisEventListener = name =>
+      MockEventSource.instances.some(source => (source.listeners.get(name) || []).length > 0);
     window.__emitCongratisEvent = name => {
       for (const source of MockEventSource.instances) {
         for (const callback of source.listeners.get(name) || []) callback(new Event(name));
@@ -405,31 +407,7 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
 
 
 test("phase_changed realtime event switches the participant through all three phases", async ({ page }) => {
-  await page.addInitScript(() => {
-    class MockEventSource {
-      static instances = [];
-      listeners = new Map();
-      constructor(url) {
-        this.url = url;
-        MockEventSource.instances.push(this);
-      }
-      addEventListener(name, callback) {
-        const listeners = this.listeners.get(name) || [];
-        listeners.push(callback);
-        this.listeners.set(name, listeners);
-      }
-      removeEventListener(name, callback) {
-        this.listeners.set(name, (this.listeners.get(name) || []).filter(item => item !== callback));
-      }
-      close() {}
-    }
-    window.EventSource = MockEventSource;
-    window.__emitCongratisEvent = name => {
-      for (const source of MockEventSource.instances) {
-        for (const callback of source.listeners.get(name) || []) callback(new Event(name));
-      }
-    };
-  });
+  await mockEventSource(page);
   await mockParticipantSession(page);
   let phase = "writing";
   await page.route("**/api/campaign", route => route.fulfill({
@@ -457,6 +435,9 @@ test("phase_changed realtime event switches the participant through all three ph
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=writing-panel]")).toBeVisible();
+  // The participant screen mounts before initial data loading has connected SSE.
+  // Wait for the real handler registration so the mock cannot drop this event.
+  await page.waitForFunction(() => window.__hasCongratisEventListener("phase_changed"));
   phase = "voting";
   await page.evaluate(() => window.__emitCongratisEvent("phase_changed"));
 
