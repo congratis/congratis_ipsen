@@ -1890,5 +1890,4 @@ mod tests {
 
         cleanup_phase_fixture(&pool, &campaign_id).await;
     }
-
 }
