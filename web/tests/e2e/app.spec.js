@@ -205,6 +205,7 @@ test("writing phase shows the participant's own greeting without the team feed o
   }));
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.locator("main[data-phase=writing]")).toBeVisible();
   await expect(page.locator("[data-testid=writing-panel]")).toBeVisible();
@@ -267,6 +268,7 @@ test("own greeting dialog scrolls only the message, not the whole window", async
   }));
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await page.getByTestId("writing-view-greeting").click();
 
   const box = page.locator("#greeting-dialog > section");
@@ -292,6 +294,7 @@ test("writing phase lets a participant open the greeting form while their orname
   }));
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.locator("[data-testid=writing-empty]")).toBeVisible();
   await page.getByRole("button", { name: "Написать поздравление" }).click();
@@ -334,6 +337,7 @@ test("writing submission refreshes the private greeting and campaign-wide progre
   });
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await page.getByRole("button", { name: "Написать поздравление" }).click();
   const dialog = page.getByRole("dialog", { name: "Добавь своё пожелание" });
   await dialog.getByRole("textbox", { name: "Фамилия", exact: true }).fill("Иванов");
@@ -383,6 +387,7 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
     if (/\/api\/(roster|results|leaderboard)/.test(request.url())) privateEndpoints.push(request.url());
   });
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.locator("main[data-phase=voting]")).toBeVisible();
   await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
@@ -450,6 +455,7 @@ test("phase_changed realtime event switches the participant through all three ph
   }));
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=writing-panel]")).toBeVisible();
   phase = "voting";
   await page.evaluate(() => window.__emitCongratisEvent("phase_changed"));
@@ -500,6 +506,7 @@ test("voting enforces the personal like budget and still allows unliking", async
     });
   });
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
   const cards = page.locator("[data-testid=voting-card]");
   const ownHeart = cards.nth(0).getByTestId("voting-like");
@@ -527,6 +534,7 @@ test("successful invite exchange opens the tree and clears the token from the ad
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByText("Зимняя кампания", { exact: true })).toBeVisible();
@@ -539,6 +547,7 @@ test("successful invite exchange opens the tree and clears the token from the ad
 test("campaign size from the backend controls the number of ornaments", async ({ page }) => {
   await mockParticipantSession(page, { participantCount: 35 });
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.locator("[data-testid^=ornament-]")).toHaveCount(35);
@@ -551,6 +560,7 @@ for (const participantCount of [1, 2, 20, 35]) {
       await page.setViewportSize(viewport);
       await mockParticipantSession(page, { participantCount });
       await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
       const ornaments = page.locator("[data-testid^=ornament-]");
       await expect(ornaments).toHaveCount(participantCount);
@@ -586,6 +596,7 @@ for (const participantCount of [1, 2, 20, 35]) {
 test("ornaments are keyboard-operable and expose an accessible focus target", async ({ page }) => {
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
   const ownOrnament = page.locator("[data-testid=ornament-1]");
   await expect(ownOrnament).toBeVisible();
@@ -610,10 +621,12 @@ test("a participant can exchange the same personal invitation again", async ({ p
   });
 
   await page.goto("/#invite=reusable-personal-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect.poll(() => exchanges).toBe(1);
 
   await page.goto("/#invite=reusable-personal-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect.poll(() => exchanges).toBe(2);
 });
@@ -640,6 +653,7 @@ test("a device with a rotated participant session shows the recovery instruction
       : { message: "Требуется авторизация" })
   }));
   await page.goto("/#invite=reusable-personal-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   // Wait until connect_events has attached its listener; scene rendering precedes SSE setup.
   await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
@@ -648,14 +662,16 @@ test("a device with a rotated participant session shows the recovery instruction
   await expect(page.getByTestId("session-ended-notice")).toContainText("Вы вошли с другого устройства. Войдите заново, чтобы продолжить.");
 });
 
-test("failed invalid invite exchange clears the token from the address", async ({ page }) => {
+test("failed invalid invite keeps the token available for retry", async ({ page }) => {
   await mockParticipantSession(page, { exchangeStatus: 409 });
   await page.goto("/#invite=one-time-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.getByText("Приглашение отозвано или недействительно")).toBeVisible();
   await expect(page.locator("body")).not.toContainText('{"message":');
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=one-time-token");
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
 });
 
 test("non-JSON API errors are replaced with a safe server message", async ({ page }) => {
@@ -669,6 +685,7 @@ test("non-JSON API errors are replaced with a safe server message", async ({ pag
   );
 
   await page.goto("/#invite=one-time-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.getByText("Сервер временно недоступен. Попробуйте позже.")).toBeVisible();
@@ -680,6 +697,7 @@ test("network failures show a user-friendly API message", async ({ page }) => {
   await page.route("**/api/auth/participant/exchange", route => route.abort());
 
   await page.goto("/#invite=one-time-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.getByText(/Не удалось связаться с сервером/)).toBeVisible();
@@ -688,6 +706,7 @@ test("network failures show a user-friendly API message", async ({ page }) => {
 test("failed invite exchange preserves an existing cookie session", async ({ page }) => {
   await mockParticipantSession(page, { exchangeStatus: 409, meUser: participant });
   await page.goto("/#invite=one-time-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
@@ -704,6 +723,7 @@ test("participant draft is restored from local storage and updated while typing"
   });
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.locator("[data-testid=ornament-1]").click();
 
@@ -729,6 +749,7 @@ test("participant draft is restored from local storage and updated while typing"
 test("submission dialog traps keyboard focus and restores it without discarding the draft", async ({ page }) => {
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
 
   const ornament = page.locator("[data-testid=ornament-1]");
@@ -763,6 +784,7 @@ test("submission dialog traps keyboard focus and restores it without discarding 
 test("dialog focus falls back to the owning screen when its trigger is removed", async ({ page }) => {
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
 
   const ornament = page.locator("[data-testid=ornament-1]");
@@ -796,6 +818,7 @@ test("participant can submit a greeting only once even after a rapid double clic
   });
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.locator("[data-testid=ornament-1]").click();
   await expect(page.getByRole("heading", { name: "Добавь своё пожелание" })).toBeVisible();
@@ -833,6 +856,7 @@ test("participant can attach an optional image avatar to a greeting", async ({ p
   });
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await page.locator("[data-testid=ornament-1]").click();
   await page.getByRole("textbox", { name: "Фамилия", exact: true }).fill("Иванов");
   await page.getByRole("textbox", { name: "Имя", exact: true }).fill("Иван");
@@ -996,6 +1020,7 @@ test("mobile viewport keeps the tree and all ornaments inside the screen", async
   await page.setViewportSize({ width: 375, height: 812 });
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.locator("[data-testid^=ornament-]")).toHaveCount(20);
@@ -1071,6 +1096,7 @@ test("participant receives a published greeting through the SSE stream", async (
   );
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   const ornament = page.locator("[data-testid=ornament-2]");
   await expect(ornament).toHaveAttribute("data-filled", "true");
   await expect(page.getByRole("progressbar", { name: "Опубликованные поздравления" })).toHaveAttribute("aria-valuenow", "1");
@@ -1112,6 +1138,7 @@ test("live activity shows author avatar, increments count, and fills the matchin
   }));
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   const activity = page.locator('[data-testid="activity-item"][data-ornament-number="2"]');
   await expect(activity).toBeVisible();
   await expect(activity).toContainText("Мария Иванова");
@@ -1175,6 +1202,7 @@ test("SSE reconnect reconciles greetings and campaign progress after a dropped c
   });
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
 
@@ -1208,6 +1236,7 @@ test("preloads greeting avatars before opening a greeting", async ({ page }) => 
   );
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect.poll(() => avatarRequests).toBe(1);
 
@@ -1232,6 +1261,7 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
   );
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.locator("[data-testid=ornament-1]").click();
 
@@ -1277,6 +1307,7 @@ test("campaign summary drives the accessible progress indicator", async ({ page 
   );
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   const progress = page.getByRole("progressbar", { name: "Опубликованные поздравления" });
   await expect(progress).toHaveAttribute("aria-valuemin", "0");
   await expect(progress).toHaveAttribute("aria-valuemax", "4");
@@ -1344,6 +1375,7 @@ test("presentation keeps its ornament cursor and live progress after an SSE inse
   );
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "Начать презентацию" }).click();
 
@@ -1400,6 +1432,7 @@ test("presentation pause freezes progress and resume continues the remaining int
   );
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await page.getByRole("button", { name: "Начать презентацию" }).click();
   let dialog = page.getByRole("dialog", { name: "Анна" });
   const fill = dialog.locator("[data-testid=presentation-progress-fill]").first();
@@ -1455,6 +1488,7 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await page.route("https://upload.wikimedia.org/**", route => route.abort());
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "Начать презентацию" }).click();
 
@@ -1537,6 +1571,7 @@ test("presentation phase shows results without exposing voting controls", async 
   );
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=presentation-panel]")).toBeVisible();
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
@@ -1556,6 +1591,7 @@ test("presentation phase shows results without exposing voting controls", async 
 test("presentation mode handles an empty campaign without starting audio", async ({ page }) => {
   await mockParticipantSession(page);
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.getByRole("button", { name: "Начать презентацию" }).click();
 
@@ -2531,6 +2567,7 @@ test("changing invitation fragment during exchange never starts a second POST", 
   });
 
   await page.goto("/#invite=first-invitation-token");
+  await page.getByTestId("activate-invitation").click();
   await expect.poll(() => calls).toBe(1);
   await page.evaluate(() => { location.hash = "#invite=second-invitation-token"; });
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=second-invitation-token");
@@ -2539,7 +2576,7 @@ test("changing invitation fragment during exchange never starts a second POST", 
   release();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   expect(calls).toBe(1);
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=second-invitation-token");
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
 });
 
 test("failed invitation opened from an authenticated screen preserves the existing session", async ({ page }) => {
@@ -2557,6 +2594,7 @@ test("failed invitation opened from an authenticated screen preserves the existi
   await page.goto("/");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await page.evaluate(() => { location.hash = "#invite=bad-invitation-token"; });
+  await page.getByTestId("activate-invitation").click();
 
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
@@ -2579,6 +2617,7 @@ test("navigation during invitation exchange is not overwritten when the POST com
   });
 
   await page.goto("/#invite=one-invitation-token");
+  await page.getByTestId("activate-invitation").click();
   await expect.poll(() => typeof release).toBe("function");
   await page.evaluate(() => { location.hash = "#/home"; });
   release();
@@ -2630,6 +2669,7 @@ test("admin login completing during invitation exchange reconciles the final coo
   await expect.poll(() => typeof releaseLogin).toBe("function");
 
   await page.evaluate(() => { location.hash = "#invite=invitation-token"; });
+  await page.getByTestId("activate-invitation").click();
   await expect.poll(() => exchangeCalls).toBe(1);
   releaseLogin();
   await page.waitForResponse(response => response.url().includes("/api/auth/admin/login"));
@@ -2687,6 +2727,7 @@ test("401 from a previous-session request is ignored during invitation exchange"
   await expect.poll(() => typeof releaseGreetings).toBe("function");
 
   await page.evaluate(() => { location.hash = "#invite=overlapping-invitation-token"; });
+  await page.getByTestId("activate-invitation").click();
   await expect.poll(() => exchangeCalls).toBe(1);
   releaseGreetings();
   await expect.poll(() => greetingCalls).toBeGreaterThanOrEqual(1);
@@ -2733,6 +2774,7 @@ test("SessionReplaced from the previous SSE connection is ignored during invitat
   await expect.poll(() => typeof releaseEvents).toBe("function");
 
   await page.evaluate(() => { location.hash = "#invite=overlapping-invitation-token"; });
+  await page.getByTestId("activate-invitation").click();
   await expect.poll(() => exchangeCalls).toBe(1);
   releaseEvents();
   await expect.poll(() => meCalls).toBe(2);
@@ -2791,6 +2833,7 @@ test("logout completing during invitation exchange reconciles the final browser 
   await expect.poll(() => typeof releaseLogout).toBe("function");
 
   await page.evaluate(() => { location.hash = "#invite=logout-overlap-token"; });
+  await page.getByTestId("activate-invitation").click();
   await expect.poll(() => exchangeCalls).toBe(1);
   releaseLogout();
   await page.waitForResponse(response => response.url().includes("/api/auth/logout"));
@@ -2824,6 +2867,7 @@ test("expired submission session disables the form and offers re-login", async (
   });
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await page.getByRole("button", { name: "Написать поздравление" }).click();
   await page.getByPlaceholder("Твоя фамилия").fill("Иванов");
   await page.getByPlaceholder("Твоё имя").fill("Иван");
@@ -2888,6 +2932,7 @@ test("expired voting session disables likes and offers re-login", async ({ page 
   }));
 
   await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
   await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
   const likeButton = page.getByTestId("voting-like").first();

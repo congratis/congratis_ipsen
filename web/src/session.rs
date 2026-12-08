@@ -276,6 +276,19 @@ fn restore_replaced_session(state: &AppState, session: Rc<Session>) {
     crate::realtime::presence::mark_session_ended(state, &session);
 }
 
+/// Remove the invitation from the address bar only after its explicit activation succeeds.
+fn clear_invitation_route() {
+    let current_url = web_sys::window()
+        .and_then(|window| window.location().href().ok())
+        .unwrap_or_default();
+    if matches!(
+        crate::route::Route::from_url(&current_url),
+        crate::route::Route::Invitation(_)
+    ) {
+        routing::replace_url("/");
+    }
+}
+
 pub(crate) fn begin_invitation(state: AppState, token: String) {
     let current = state.auth.get_cloned();
     if current.is_exchanging() {
@@ -298,13 +311,6 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         trace("invite: exchange started");
         let result = exchange_invitation(token.clone()).await;
 
-        let current_url = web_sys::window()
-            .and_then(|window| window.location().href().ok())
-            .unwrap_or_default();
-        if crate::route::Route::from_url(&current_url) == crate::route::Route::Invitation(token) {
-            routing::replace_url("/");
-        }
-
         let (previous, reconcile) = match state.auth.get_cloned() {
             Auth::Exchanging {
                 ticket: active_ticket,
@@ -323,6 +329,10 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         // have committed and the browser may already have applied Set-Cookie.
         // Reconcile those cases even when an older session was being preserved.
         let outcome = exchange_outcome(previous.as_deref(), reconcile, &result);
+
+        if result.is_ok() {
+            clear_invitation_route();
+        }
 
         if outcome == ExchangeOutcome::Reconcile {
             loop {
@@ -349,6 +359,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
 
                 match result {
                     Ok(Some(user)) => {
+                        clear_invitation_route();
                         let same_session = previous
                             .as_ref()
                             .is_some_and(|session| session.matches_user(&user));
@@ -395,6 +406,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
                 trace("invitation session accepted");
             }
             (ExchangeOutcome::KeepPrevious, Err(error)) => {
+                clear_invitation_route();
                 trace(&format!("exchange error: {error}"));
                 set_note(&state, format!("Не удалось войти по приглашению: {error}"));
                 let Some(session) = previous else {
