@@ -1117,7 +1117,7 @@ test("live activity shows author avatar, increments count, and fills the matchin
     status: 200,
     contentType: "text/event-stream",
     headers: { "cache-control": "no-cache", connection: "keep-alive" },
-    body: "event: greeting_submitted\\ndata: {}\\n\\n"
+    body: "event: greeting_submitted\ndata: {}\n\n"
   }));
 
   await page.goto("/#invite=valid-invite-token");
@@ -1596,7 +1596,7 @@ test("admin campaign size controls enforce the supported participant-count bound
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) })
   );
   await page.route("**/api/events", route =>
-    route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\\n\\n" })
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\n\n" })
   );
   await page.route("**/api/admin/participants", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
@@ -1645,7 +1645,7 @@ test("admin can create and delete a named campaign with exact-name confirmation"
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
   );
   await page.route("**/api/events", route =>
-    route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\\n\\n" })
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\n\n" })
   );
   await page.route("**/api/admin/campaigns", async route => {
     const request = route.request();
@@ -1744,7 +1744,7 @@ test("admin manages invitations within the selected campaign scope", async ({ pa
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
   );
   await page.route("**/api/events", route =>
-    route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\\n\\n" })
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\n\n" })
   );
   await page.route("**/api/admin/campaigns", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([campaign]) })
