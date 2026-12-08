@@ -243,12 +243,22 @@ pub(crate) async fn reconcile_sse_connection(state: AppState, session: Rc<Sessio
 
     match result {
         Ok(Some(_)) => {}
-        Ok(None) | Err(ApiError::SessionReplaced) => {
+        Ok(None) => {
+            session.ended.set(Some(crate::state::EndReason::Expired));
+            reset_session_state(&state);
+            state.auth.set(Auth::Anonymous);
+            set_note(&state, ApiError::Unauthorized);
+        }
+        Err(ApiError::SessionReplaced) => {
+            session.ended.set(Some(crate::state::EndReason::Replaced));
             reset_session_state(&state);
             state.auth.set(Auth::Anonymous);
             set_note(&state, ApiError::SessionReplaced);
         }
-        Err(error) => set_note(&state, error),
+        Err(error) => {
+            set_note(&state, error);
+            crate::realtime::sse::reconnect_events(state, session);
+        }
     }
 }
 
@@ -266,12 +276,22 @@ pub(crate) async fn reconcile_revoked_session(state: AppState, session: Rc<Sessi
 
     match result {
         Ok(Some(user)) => install_session(&state, user),
-        Ok(None) | Err(ApiError::SessionReplaced) => {
+        Ok(None) => {
+            session.ended.set(Some(crate::state::EndReason::Expired));
+            reset_session_state(&state);
+            state.auth.set(Auth::Anonymous);
+            set_note(&state, ApiError::Unauthorized);
+        }
+        Err(ApiError::SessionReplaced) => {
+            session.ended.set(Some(crate::state::EndReason::Replaced));
             reset_session_state(&state);
             state.auth.set(Auth::Anonymous);
             set_note(&state, ApiError::SessionReplaced);
         }
-        Err(error) => set_note(&state, error),
+        Err(error) => {
+            set_note(&state, error);
+            crate::realtime::sse::reconnect_events(state, session);
+        }
     }
 }
 
