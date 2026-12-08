@@ -318,8 +318,13 @@ mod tests {
         assert!(!html.contains("background-image"));
         assert!(html.contains("<o:PixelsPerInch>96</o:PixelsPerInch>"));
         let banner = html.find("cid:email-banner").expect("banner image");
-        let heading = html.find("Приглашаем на праздничную ёлку!").expect("heading");
-        assert!(banner < heading, "banner sits above the text, never behind it");
+        let heading = html
+            .find("Приглашаем на праздничную ёлку!")
+            .expect("heading");
+        assert!(
+            banner < heading,
+            "banner sits above the text, never behind it"
+        );
         assert!(html.contains("bgcolor=\"#0b2a24\""));
         assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
