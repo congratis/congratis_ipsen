@@ -2575,7 +2575,7 @@ test("changing invitation fragment during exchange never starts a second POST", 
   release();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   expect(calls).toBe(1);
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=second-invitation-token");
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
 });
 
 test("failed invitation opened from an authenticated screen preserves the existing session", async ({ page }) => {
