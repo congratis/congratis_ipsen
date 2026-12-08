@@ -136,7 +136,7 @@ fn header(total: usize) -> Dom {
     })
 }
 
-fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom {
+fn actions(dialog: Rc<LinksDialogState>, campaign_name: String, links: Rc<Vec<InvitationLink>>) -> Dom {
     let notice_state = dialog.clone();
     html!("div", {
         .class(styles::adm_links_actions())
@@ -163,8 +163,8 @@ fn actions(dialog: Rc<LinksDialogState>, links: Rc<Vec<InvitationLink>>) -> Dom 
             .class(styles::adm_item_button())
             .attr("type", "button")
             .text("Скачать письма Outlook (.zip)")
-            .event(clone!(links, notice_state => move |_: events::Click| {
-                let archive = invitations_zip(links.as_ref());
+            .event(clone!(links, notice_state, campaign_name => move |_: events::Click| {
+                let archive = invitations_zip(&campaign_name, links.as_ref());
                 if !download_bytes("congratis-invitations.zip", &archive) {
                     notice_state.notice.set(Some("Не удалось скачать архив писем Outlook."));
                 }
@@ -258,7 +258,7 @@ fn confirm_footer(state: AppState, dialog: Rc<LinksDialogState>) -> Dom {
     })
 }
 
-pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom {
+pub(crate) fn links_dialog(state: &AppState, campaign_name: &str, links: Vec<InvitationLink>) -> Dom {
     let total = links.len();
     let dialog = Rc::new(LinksDialogState::new(total));
     let dialog_state = state.clone();
@@ -281,7 +281,7 @@ pub(crate) fn links_dialog(state: &AppState, links: Vec<InvitationLink>) -> Dom 
                 .class(styles::adm_dialog_box())
                 .style("width", "min(100%,640px)")
                 .child(header(total))
-                .child(actions(dialog.clone(), links.clone()))
+                .child(actions(dialog.clone(), campaign_name.to_owned(), links.clone()))
                 .child(notice(&dialog))
                 .child(links_list(dialog.clone(), links.clone()))
                 .child(confirm_footer(dialog_state.clone(), dialog.clone()))
