@@ -298,8 +298,7 @@ fn apply_invitation_reconciliation(
     match result {
         Ok(Some(user)) => {
             clear_invitation_route();
-            let same_session = previous
-                .is_some_and(|session| session.matches_user(&user));
+            let same_session = previous.is_some_and(|session| session.matches_user(&user));
             if same_session {
                 if let Some(session) = previous.cloned() {
                     state.auth.set(Auth::Authenticated(session));
@@ -336,11 +335,7 @@ fn apply_invitation_reconciliation(
 /// Each reconciliation generation owns one cancellable GET. A newer auth mutation
 /// changes the generation and map_future drops the stale request before starting
 /// the replacement; leaving this ticket's Exchanging state cancels it as well.
-fn watch_invitation_reconciliation(
-    state: AppState,
-    ticket: Rc<()>,
-    previous: Option<Rc<Session>>,
-) {
+fn watch_invitation_reconciliation(state: AppState, ticket: Rc<()>, previous: Option<Rc<Session>>) {
     let request_state = state.clone();
     let signal_ticket = ticket.clone();
     let result_ticket = ticket.clone();
