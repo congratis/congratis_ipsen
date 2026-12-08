@@ -277,13 +277,14 @@ fn restore_replaced_session(state: &AppState, session: Rc<Session>) {
 }
 
 /// Remove the invitation from the address bar only after its explicit activation succeeds.
-fn clear_invitation_route(token: &str) {
+fn clear_invitation_route() {
     let current_url = web_sys::window()
         .and_then(|window| window.location().href().ok())
         .unwrap_or_default();
-    if crate::route::Route::from_url(&current_url)
-        == crate::route::Route::Invitation(token.to_owned())
-    {
+    if matches!(
+        crate::route::Route::from_url(&current_url),
+        crate::route::Route::Invitation(_)
+    ) {
         routing::replace_url("/");
     }
 }
@@ -330,7 +331,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         let outcome = exchange_outcome(previous.as_deref(), reconcile, &result);
 
         if result.is_ok() {
-            clear_invitation_route(&token);
+            clear_invitation_route();
         }
 
         if outcome == ExchangeOutcome::Reconcile {
