@@ -33,3 +33,53 @@ test("guest landing shows the locked tree, validates invitation input and keeps 
   await expect(page).toHaveURL(/#\/admin$/);
   await expect(page.getByRole("heading", { name: /Вход в админку/ })).toBeVisible();
 });
+
+
+test("invitation links do not activate until the participant clicks the confirmation button", async ({ page }) => {
+  let exchangeCalls = 0;
+  await page.route("**/api/me", route =>
+    route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) })
+  );
+  await page.route("**/api/auth/participant/exchange", route => {
+    exchangeCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "set-cookie": "congratis_session=participant; Path=/; SameSite=Lax" },
+      body: JSON.stringify({ subject_id: "1", role: "participant", csrf_token: "csrf-test" })
+    });
+  });
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", items: [] })
+  }));
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
+  await page.route("**/api/events", route => route.fulfill({
+    status: 200,
+    contentType: "text/event-stream",
+    body: "retry: 60000\n: connected\n\n"
+  }));
+
+  await page.goto("/#invite=explicit-activation-token");
+
+  await expect(page.getByRole("heading", { name: "Твоё приглашение готово" })).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toHaveText("Войти на ёлку");
+  expect(exchangeCalls).toBe(0);
+
+  await page.getByTestId("activate-invitation").click();
+
+  await expect.poll(() => exchangeCalls).toBe(1);
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+});
