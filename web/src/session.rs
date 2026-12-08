@@ -342,6 +342,8 @@ fn watch_invitation_reconciliation(
     previous: Option<Rc<Session>>,
 ) {
     let request_state = state.clone();
+    let signal_ticket = ticket.clone();
+    let result_ticket = ticket.clone();
     let reconcile = state
         .auth
         .signal_cloned()
@@ -351,7 +353,7 @@ fn watch_invitation_reconciliation(
                 reconcile: true,
                 reconcile_revision,
                 ..
-            } if Rc::ptr_eq(&active_ticket, &ticket) => Some(reconcile_revision),
+            } if Rc::ptr_eq(&active_ticket, &signal_ticket) => Some(reconcile_revision),
             _ => None,
         })
         .dedupe()
@@ -372,7 +374,7 @@ fn watch_invitation_reconciliation(
                         reconcile: true,
                         reconcile_revision: active_revision,
                         ..
-                    } if active_revision == revision && Rc::ptr_eq(&active_ticket, &ticket)
+                    } if active_revision == revision && Rc::ptr_eq(&active_ticket, &result_ticket)
                 );
                 if is_current {
                     apply_invitation_reconciliation(&state, previous.as_ref(), result);
@@ -489,6 +491,7 @@ mod session_transition_tests {
             ticket: Rc::new(()),
             previous: Some(session.clone()),
             reconcile: false,
+            reconcile_revision: 0,
         });
 
         // The guard intentionally refuses to end a session while Auth is Exchanging.
