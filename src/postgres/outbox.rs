@@ -517,8 +517,8 @@ mod tests {
         .expect("insert outbox event without notification");
 
         let (sender, mut receiver) = broadcast::channel::<PgOutboxEvent>(8);
-        let dispatcher = PgOutboxDispatcher::new(pool.clone())
-            .with_poll_interval(Duration::from_millis(10));
+        let dispatcher =
+            PgOutboxDispatcher::new(pool.clone()).with_poll_interval(Duration::from_millis(10));
         let task = tokio::spawn(dispatcher.run(sender));
         let delivered = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
@@ -553,5 +553,4 @@ mod tests {
             .await
             .expect("remove polling test campaign");
     }
-
 }
