@@ -1820,4 +1820,75 @@ mod tests {
 
         cleanup_phase_fixture(&pool, &campaign_id).await;
     }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn concurrent_reusable_invitation_exchanges_revoke_every_superseded_session() {
+        let pool = test_pool().await;
+        let (campaign_id, suffix) = phase_fixture(&pool, 0).await;
+        let store = PgStore::new(pool.clone());
+        let token_hash = format!("{:064x}", suffix + 1);
+        let created_at = Utc::now();
+        let first = NewParticipantSession {
+            id: format!("{:064x}", suffix + 50_001),
+            csrf_hash: format!("{:064x}", suffix + 60_001),
+            created_at,
+            expires_at: created_at + Duration::days(30),
+        };
+        let second = NewParticipantSession {
+            id: format!("{:064x}", suffix + 50_002),
+            csrf_hash: format!("{:064x}", suffix + 60_002),
+            created_at: created_at + Duration::milliseconds(1),
+            expires_at: created_at + Duration::days(30),
+        };
+
+        let (first_result, second_result) = tokio::join!(
+            store.exchange_invitation(&token_hash, &first),
+            store.exchange_invitation(&token_hash, &second),
+        );
+        assert_eq!(first_result.expect("first concurrent exchange"), Some(1));
+        assert_eq!(second_result.expect("second concurrent exchange"), Some(1));
+
+        let active_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions \
+             WHERE campaign_id = $1 AND participant_number = 1 \
+               AND role = 'participant' AND revoked_at IS NULL",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read active sessions after concurrent exchanges");
+        assert_eq!(active_ids.len(), 1);
+        assert!(
+            active_ids[0] == first.id || active_ids[0] == second.id,
+            "exactly one concurrent exchange must own the active session"
+        );
+
+        let revoked_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions \
+             WHERE campaign_id = $1 AND participant_number = 1 \
+               AND role = 'participant' AND revoked_at IS NOT NULL ORDER BY id",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read superseded participant sessions");
+        assert_eq!(revoked_ids.len(), 2);
+
+        let event_targets: Vec<String> = sqlx::query_scalar(
+            "SELECT payload->>'target_session_id' FROM event_outbox \
+             WHERE campaign_id = $1 AND event_type = 'session_revoked' ORDER BY id",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read concurrent revocation events");
+        assert_eq!(event_targets.len(), 2);
+        for revoked_id in revoked_ids {
+            assert!(event_targets.contains(&revoked_id));
+        }
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
 }
