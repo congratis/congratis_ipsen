@@ -2783,7 +2783,7 @@ test("SessionReplaced from the previous SSE connection is ignored during invitat
   releaseExchange();
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.getByTestId("activate-invitation")).toBeVisible();
-  await expect(page.evaluate(() => location.hash)).resolves.toBe("#invite=overlapping-invitation-token");
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=overlapping-invitation-token");
   await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toHaveCount(0);
 });
 
