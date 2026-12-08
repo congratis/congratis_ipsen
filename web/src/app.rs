@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use crate::route::Route;
-use crate::state::{AppState, Auth, Session};
+use crate::state::{AppState, Auth};
 use crate::views::admin::login::admin_login;
 use crate::views::admin::screen::admin_screen;
 use crate::views::landing::{invitation_screen, landing_screen, loading_screen};
@@ -47,16 +47,17 @@ fn screen_for(route: &Route, auth: &Auth) -> Screen {
         (Route::Invitation(token), _) => Screen::Invitation(token.clone()),
         (Route::Landing, Auth::Restoring) | (Route::Admin, Auth::Restoring) => Screen::Loading,
         (Route::Landing, Auth::Exchanging { previous: Some(session), .. })
-        | (Route::Admin, Auth::Exchanging { previous: Some(session), .. })
             if session.user.role.is_participant() =>
         {
             Screen::Participant(session.user.clone())
         }
         (Route::Landing, Auth::Exchanging { .. }) => Screen::Landing,
-        (Route::Admin, Auth::Exchanging { previous: Some(session), .. })
-            if session.user.role.is_admin() =>
-        {
-            Screen::Admin
+        (Route::Admin, Auth::Exchanging { previous: Some(session), .. }) => {
+            if session.user.role.is_admin() {
+                Screen::Admin
+            } else {
+                Screen::Participant(session.user.clone())
+            }
         }
         (Route::Admin, Auth::Exchanging { previous: None, .. }) => Screen::AdminLogin,
         (Route::Landing, Auth::Authenticated(session))
