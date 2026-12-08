@@ -306,7 +306,7 @@ mod tests {
         let html = invitation_html(campaign_name, 7, personal_url);
         let email = invitation_email(campaign_name, 7, personal_url);
         assert!(html.contains(personal_url));
-        assert!(html.contains("#c69a4c"));
+        assert!(html.contains("#d9b96e"));
         assert!(html.contains("Команда редких заболеваний"));
         assert!(!html.contains("Congratis"));
         assert!(html.contains("bgcolor=\"#0b2a24\""));
