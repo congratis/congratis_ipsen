@@ -308,9 +308,10 @@ mod tests {
         assert!(html.contains("Команда редких заболеваний"));
         assert!(!html.contains("Congratis"));
         assert!(html.contains("bgcolor=\"#ffffff\""));
+        assert!(!email.contains("Congratis"));
         assert!(html.contains("Как принять участие"));
         assert!(html.contains("Открыть кампанию"));
-        assert_eq!(html.matches("Открыть праздничную ёлку").count(), 1);
+        assert_eq!(html.matches("Открыть кампанию").count(), 2);
         assert!(!html.contains("Перейти к своему шару"));
         assert!(email.contains("multipart/related"));
         assert!(email.contains("multipart/alternative"));
@@ -322,7 +323,7 @@ mod tests {
             .split_once(attachment_marker)
             .expect("CID attachment headers");
         let (attachment_body, _) = attachment_body
-            .split_once("\r\n--congratis-invitation-related--\r\n")
+            .split_once("\r\n--campaign-invitation-related--\r\n")
             .expect("related MIME closing boundary");
         assert_eq!(
             attachment_body,
@@ -330,13 +331,13 @@ mod tests {
         );
         assert!(attachment_body.lines().all(|line| line.len() <= 76));
         assert!(html.contains("<img src=\"cid:email-banner\""));
-        assert!(html.contains("alt=\"Congratis"));
+        assert!(html.contains("alt=\"Иллюстрация к кампании"));
         assert!(!html.contains("<v:"));
         assert!(!html.contains("background-image"));
         assert!(html.contains("<o:PixelsPerInch>96</o:PixelsPerInch>"));
         let banner = html.find("cid:email-banner").expect("banner image");
-        let heading = html.find("Приглашаем на праздничную ёлку!").expect("heading");
-        assert!(banner < heading, "banner sits above the text, never behind it");
+        let heading = html.find("Команда редких заболеваний").expect("campaign heading");
+        assert!(banner < heading, "banner sits above the campaign heading");
         assert!(html.contains("bgcolor=\"#ffffff\""));
         assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
