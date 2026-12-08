@@ -7,6 +7,8 @@ COOKIE_JAR="$WORK_DIR/cookies.txt"
 BODY="$WORK_DIR/body.json"
 HEADERS="$WORK_DIR/headers.txt"
 SSE_BODY="$WORK_DIR/events.txt"
+HEARTBEAT_BODY="$WORK_DIR/heartbeat.txt"
+REPLACEMENT_COOKIE_JAR="$WORK_DIR/replacement-cookies.txt"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 request() {
@@ -73,10 +75,38 @@ grep -Fq 'event: greeting' "$SSE_BODY"
 grep -Fq '"display_name":"CI Participant"' "$SSE_BODY"
 grep -Fq '"message":"Real HTTP and PostgreSQL transactional outbox integration works"' "$SSE_BODY"
 
-echo "Revoking the participant session..."
-request 204 --request POST "$BASE_URL/api/auth/logout" \
-  --header "X-CSRF-Token: $csrf" --cookie "$COOKIE_JAR"
+echo "Opening the previous session SSE stream before rotating the same invitation..."
+curl --silent --show-error --no-buffer --max-time 8 \
+  --cookie "$COOKIE_JAR" "$BASE_URL/api/events" > "$SSE_BODY" &
+SSE_PID=$!
+sleep 1
+
+echo "Exchanging the same invitation again and verifying targeted revocation..."
+request 200 --request POST "$BASE_URL/api/auth/participant/exchange" \
+  --header 'Content-Type: application/json' --data "$payload" \
+  --cookie-jar "$REPLACEMENT_COOKIE_JAR"
+replacement_csrf="$(jq -er '.csrf_token' "$BODY")"
+set +e
+wait "$SSE_PID"
+set -e
+grep -Fq 'event: session_revoked' "$SSE_BODY"
 request 401 "$BASE_URL/api/me" --cookie "$COOKIE_JAR"
+request 200 "$BASE_URL/api/me" --cookie "$REPLACEMENT_COOKIE_JAR"
+
+echo "Verifying SSE keep-alive through the reverse proxy..."
+curl --silent --show-error --no-buffer --max-time 17 \
+  --cookie "$REPLACEMENT_COOKIE_JAR" "$BASE_URL/api/events" > "$HEARTBEAT_BODY" &
+HEARTBEAT_PID=$!
+sleep 16
+set +e
+wait "$HEARTBEAT_PID"
+set -e
+grep -Fq ': keep-alive' "$HEARTBEAT_BODY"
+
+echo "Revoking the replacement participant session..."
+request 204 --request POST "$BASE_URL/api/auth/logout" \
+  --header "X-CSRF-Token: $replacement_csrf" --cookie "$REPLACEMENT_COOKIE_JAR"
+request 401 "$BASE_URL/api/me" --cookie "$REPLACEMENT_COOKIE_JAR"
 request 401 "$BASE_URL/api/presence" \
   --header 'Connection: Upgrade' --header 'Upgrade: websocket' \
   --header 'Sec-WebSocket-Version: 13' \

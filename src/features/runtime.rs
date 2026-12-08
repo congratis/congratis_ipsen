@@ -228,12 +228,47 @@ pub(crate) async fn sse_events(
 ) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, ApiError> {
     let is_admin = session.principal.is_admin();
     let campaign_id = session.principal.campaign_scope().to_owned();
+    let session_id = session.id.clone();
+
+    // Subscribe first, then verify the database state. A revocation racing with
+    // this check is either observed by the query or already queued in this receiver.
     let receiver = state.events.subscribe();
+    let active = state
+        .store
+        .is_auth_session_active(&session_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "SSE session revalidation failed");
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка проверки сессии")
+        })?;
+    if !active {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "Сессия отозвана или истекла",
+        ));
+    }
+
+    let store = state.store.clone();
     let stream = stream::unfold(
-        (receiver, campaign_id, is_admin),
-        |(mut receiver, campaign_id, is_admin)| async move {
+        (receiver, campaign_id, is_admin, session_id, store, false),
+        |(mut receiver, campaign_id, is_admin, session_id, store, closed)| async move {
+            if closed {
+                return None;
+            }
             loop {
                 let event = match receiver.recv().await {
+                    Ok(outbox_event) if outbox_event.event_type == "session_revoked" => {
+                        if outbox_event.targets_session(&session_id) {
+                            let event = outbox_event.to_sse_event().unwrap_or_else(|_| {
+                                Event::default().event("resync").data("snapshot")
+                            });
+                            return Some((
+                                Ok::<Event, Infallible>(event),
+                                (receiver, campaign_id, is_admin, session_id, store, true),
+                            ));
+                        }
+                        continue;
+                    }
                     Ok(outbox_event)
                         if is_admin || outbox_event.belongs_to_campaign(&campaign_id) =>
                     {
@@ -243,13 +278,20 @@ pub(crate) async fn sse_events(
                     }
                     Ok(_) => continue,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        Event::default().event("resync").data("snapshot")
+                        match store.is_auth_session_active(&session_id).await {
+                            Ok(true) => Event::default().event("resync").data("snapshot"),
+                            Ok(false) => return None,
+                            Err(error) => {
+                                tracing::error!(?error, "SSE session check after lag failed");
+                                return None;
+                            }
+                        }
                     }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 };
                 return Some((
                     Ok::<Event, Infallible>(event),
-                    (receiver, campaign_id, is_admin),
+                    (receiver, campaign_id, is_admin, session_id, store, false),
                 ));
             }
         },

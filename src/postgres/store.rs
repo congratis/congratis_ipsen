@@ -680,6 +680,18 @@ impl PgStore {
         Ok(())
     }
 
+    /// Re-checks session validity after an SSE receiver has subscribed.
+    pub async fn is_auth_session_active(&self, id: &str) -> Result<bool> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM auth_sessions \
+             WHERE id = $1 AND revoked_at IS NULL AND expires_at > now())",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await
+        .context("checking active authentication session")
+    }
+
     pub async fn get_auth_session(&self, id: &str) -> Result<Option<AuthSessionRecord>> {
         sqlx::query_as(
             "SELECT id, role, admin_subject, campaign_id, participant_number, csrf_hash, \
@@ -1266,14 +1278,15 @@ impl PgStore {
         .await
         .context("recording first invitation activation")?;
 
-        sqlx::query(
+        let revoked_session_ids: Vec<String> = sqlx::query_scalar(
             "UPDATE auth_sessions SET revoked_at = $3 \
-             WHERE campaign_id = $1 AND participant_number = $2 AND revoked_at IS NULL",
+             WHERE campaign_id = $1 AND participant_number = $2 AND role = 'participant' \
+               AND revoked_at IS NULL RETURNING id",
         )
         .bind(&campaign_id)
         .bind(slot_number)
         .bind(session.created_at)
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await
         .context("rotating participant sessions during invitation exchange")?;
 
@@ -1291,6 +1304,17 @@ impl PgStore {
         .execute(&mut *tx)
         .await
         .context("inserting participant session during invitation exchange")?;
+
+        for revoked_session_id in revoked_session_ids {
+            super::outbox::enqueue_outbox_event(
+                &mut tx,
+                &campaign_id,
+                "session_revoked",
+                super::outbox::session_revoked_payload(&revoked_session_id),
+            )
+            .await
+            .context("enqueueing participant session revocation")?;
+        }
 
         tx.commit().await?;
         Ok(Some(slot_number))
@@ -1505,6 +1529,58 @@ mod tests {
         .expect("read invitation entry statistics");
         assert_eq!(entry_count, 2);
         assert!(last_entry_at > Utc::now() - Duration::minutes(1));
+
+        let initial_session_id = format!("{:064x}", suffix + 10_001);
+        let first_exchange_session_id = format!("{:064x}", suffix + 30_000);
+        let second_exchange_session_id = format!("{:064x}", suffix + 30_001);
+        let active_session_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions \
+             WHERE campaign_id = $1 AND participant_number = 1 \
+               AND role = 'participant' AND revoked_at IS NULL",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read active participant sessions");
+        assert_eq!(active_session_ids, vec![second_exchange_session_id.clone()]);
+        assert!(!store
+            .is_auth_session_active(&initial_session_id)
+            .await
+            .expect("check original session state"));
+        assert!(store
+            .is_auth_session_active(&second_exchange_session_id)
+            .await
+            .expect("check replacement session state"));
+
+        let revocation_payloads: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT payload FROM event_outbox \
+             WHERE campaign_id = $1 AND event_type = 'session_revoked' ORDER BY id",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read session revocation outbox events");
+        assert_eq!(revocation_payloads.len(), 2);
+        assert_eq!(
+            revocation_payloads[0]
+                .get("target_session_id")
+                .and_then(serde_json::Value::as_str),
+            Some(initial_session_id.as_str())
+        );
+        assert_eq!(
+            revocation_payloads[1]
+                .get("target_session_id")
+                .and_then(serde_json::Value::as_str),
+            Some(first_exchange_session_id.as_str())
+        );
+        for payload in revocation_payloads {
+            assert_eq!(
+                payload.get("reason").and_then(serde_json::Value::as_str),
+                Some("replaced")
+            );
+            assert!(payload.get("campaign_id").is_none());
+            assert!(payload.get("csrf_token").is_none());
+        }
 
         cleanup_phase_fixture(&pool, &campaign_id).await;
     }

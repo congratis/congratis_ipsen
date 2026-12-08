@@ -113,9 +113,8 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
                 current.auth.set(Auth::Anonymous);
             }
             Err(ApiError::SessionReplaced) => {
-                if let Some(session) = previous {
-                    crate::realtime::presence::mark_session_ended(&current, &session);
-                }
+                reset_session_state(&current);
+                current.auth.set(Auth::Anonymous);
                 set_note(&current, ApiError::SessionReplaced);
             }
             Err(error) => set_note(&current, error),
@@ -204,10 +203,12 @@ pub(crate) fn logout(state: AppState) {
                 state.auth.set(Auth::Anonymous);
                 routing::go_to_url("/");
             }
+            Err(ApiError::SessionReplaced) if state.is_authenticated_session(&session) => {
+                reset_session_state(&state);
+                state.auth.set(Auth::Anonymous);
+                set_note(&state, ApiError::SessionReplaced);
+            }
             Err(error) if state.is_authenticated_session(&session) => {
-                if matches!(&error, ApiError::SessionReplaced) {
-                    crate::realtime::presence::mark_session_ended(&state, &session);
-                }
                 set_note(&state, error);
             }
             Err(error) => {
@@ -226,6 +227,52 @@ pub(crate) fn logout(state: AppState) {
             }
         }
     });
+}
+
+/// Reconcile an SSE reconnect failure against the authoritative session API.
+/// A valid cookie leaves the current Session untouched; only a confirmed 401 ends it.
+pub(crate) async fn reconcile_sse_connection(state: AppState, session: Rc<Session>) {
+    let result = fetch_me().await;
+    let is_current = matches!(
+        state.auth.get_cloned(),
+        Auth::Authenticated(current) if Rc::ptr_eq(&current, &session)
+    );
+    if !is_current {
+        return;
+    }
+
+    match result {
+        Ok(Some(_)) => {}
+        Ok(None) | Err(ApiError::SessionReplaced) => {
+            reset_session_state(&state);
+            state.auth.set(Auth::Anonymous);
+            set_note(&state, ApiError::SessionReplaced);
+        }
+        Err(error) => set_note(&state, error),
+    }
+}
+
+/// A targeted SSE revocation is only a hint: the cookie may already belong
+/// to the replacement session in this browser. Confirm it once through /api/me.
+pub(crate) async fn reconcile_revoked_session(state: AppState, session: Rc<Session>) {
+    let result = fetch_me().await;
+    let is_current = matches!(
+        state.auth.get_cloned(),
+        Auth::Authenticated(current) if Rc::ptr_eq(&current, &session)
+    );
+    if !is_current {
+        return;
+    }
+
+    match result {
+        Ok(Some(user)) => install_session(&state, user),
+        Ok(None) | Err(ApiError::SessionReplaced) => {
+            reset_session_state(&state);
+            state.auth.set(Auth::Anonymous);
+            set_note(&state, ApiError::SessionReplaced);
+        }
+        Err(error) => set_note(&state, error),
+    }
 }
 
 /// Clears data and tasks owned by the previous authenticated session.
@@ -269,13 +316,6 @@ async fn exchange_invitation(token: String) -> Result<User, ApiError> {
     post_json::<User>("/api/auth/participant/exchange", &body, None).await
 }
 
-/// Restore the retained session before marking it ended. The presence guard only
-/// accepts the currently authenticated session, never an Exchanging snapshot.
-fn restore_replaced_session(state: &AppState, session: Rc<Session>) {
-    state.auth.set(Auth::Authenticated(session.clone()));
-    crate::realtime::presence::mark_session_ended(state, &session);
-}
-
 /// Сообщает наблюдателю, что обмен приглашения принят. Вызывается после итогового
 /// `Auth`, поэтому маршрут меняется уже при установленной сессии. URL здесь не трогаем.
 fn mark_invitation_accepted(state: &AppState) {
@@ -307,11 +347,10 @@ fn apply_invitation_reconciliation(
             state.auth.set(Auth::Anonymous);
         }
         Err(ApiError::SessionReplaced) => {
-            if let Some(session) = previous.cloned() {
-                restore_replaced_session(state, session);
-            } else {
-                state.auth.set(Auth::Anonymous);
+            if previous.is_some() {
+                reset_session_state(state);
             }
+            state.auth.set(Auth::Anonymous);
             set_note(state, ApiError::SessionReplaced);
         }
         Err(error) => {
@@ -462,14 +501,15 @@ mod logout_tests {
 
 #[cfg(test)]
 mod session_transition_tests {
-    use super::restore_replaced_session;
+    use super::apply_invitation_reconciliation;
+    use crate::api::ApiError;
     use crate::prelude::User;
-    use crate::state::{AppState, Auth, EndReason, Session};
+    use crate::state::{AppState, Auth, Session};
     use congratis_api_types::auth::Role;
     use std::rc::Rc;
 
     #[test]
-    fn replaced_session_is_marked_after_exchange_restores_authenticated_state() {
+    fn confirmed_replacement_during_invitation_reconciliation_returns_to_anonymous() {
         let state = AppState::new();
         let session = Rc::new(Session::new(User {
             subject_id: "participant".into(),
@@ -479,20 +519,16 @@ mod session_transition_tests {
         state.auth.set(Auth::Exchanging {
             ticket: Rc::new(()),
             previous: Some(session.clone()),
-            reconcile: false,
-            reconcile_revision: 0,
+            reconcile: true,
+            reconcile_revision: 1,
         });
 
-        // The guard intentionally refuses to end a session while Auth is Exchanging.
-        crate::realtime::presence::mark_session_ended(&state, &session);
-        assert_eq!(session.ended.get(), None);
+        apply_invitation_reconciliation(
+            &state,
+            Some(&session),
+            Err(ApiError::SessionReplaced),
+        );
 
-        restore_replaced_session(&state, session.clone());
-
-        assert!(matches!(
-            state.auth.get_cloned(),
-            Auth::Authenticated(current) if Rc::ptr_eq(&current, &session)
-        ));
-        assert_eq!(session.ended.get(), Some(EndReason::Replaced));
+        assert!(matches!(state.auth.get_cloned(), Auth::Anonymous));
     }
 }

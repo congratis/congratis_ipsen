@@ -1,11 +1,10 @@
 //! Реалтайм через Server-Sent Events.
 
-use crate::api::{fetch_me, ApiError};
 use crate::data::{
     load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary,
 };
 use crate::prelude::*;
-use crate::state::{AppState, Auth, EndReason, Session};
+use crate::state::{AppState, Session};
 use wasm_bindgen::{JsCast, JsValue};
 
 /// RAII-подписка: при освобождении снимает обработчики и закрывает EventSource.
@@ -102,50 +101,30 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
         request_reconcile(&phase_revision);
     });
 
-    // A revoked session is not exposed by EventSource as a readable HTTP response.
-    // Probe /api/me on connection errors so the previous device gets an explicit notice.
-    let auth = state.auth.clone();
-    let session_tasks = state.session_tasks.clone();
-    let presence_socket = state.realtime.presence_socket.clone();
-    let presence_tasks = state.realtime.presence_tasks.clone();
+    // The server routes this event only to the exact revoked session. It is a
+    // hint: /api/me decides whether this browser now has a replacement cookie.
+    let revoked_state = state.clone();
+    let revoked_session = session.clone();
+    subscription.listen("session_revoked", move |_: &web_sys::Event| {
+        let state = revoked_state.clone();
+        let session = revoked_session.clone();
+        state
+            .app_tasks
+            .clone()
+            .spawn(crate::session::reconcile_revoked_session(state, session));
+    });
+
+    // A reconnect error is not proof of revocation. Probe /api/me once; a
+    // confirmed 401 transitions to Anonymous and reset_session_state closes SSE.
+    let error_state = state.clone();
     let error_session = session.clone();
+    let error_tasks = state.app_tasks.clone();
     subscription.listen("error", move |_: &web_sys::Event| {
-        let auth = auth.clone();
-        let presence_socket = presence_socket.clone();
-        let presence_tasks = presence_tasks.clone();
+        let state = error_state.clone();
         let session = error_session.clone();
-        session_tasks.clone().spawn(async move {
-            let result = fetch_me().await;
-            // A stale connection may report after another session was installed.
-            // Capture only the handles needed to verify and end this exact Session.
-            let is_current = matches!(
-                auth.get_cloned(),
-                Auth::Authenticated(current)
-                    if Rc::ptr_eq(&current, &session) && current.ended.get().is_none()
-            );
-            if !is_current {
-                return;
-            }
-            match result {
-                Ok(None) => crate::realtime::presence::mark_session_ended_for_handles(
-                    &auth,
-                    &presence_socket,
-                    &presence_tasks,
-                    &session,
-                    EndReason::Expired,
-                ),
-                Err(ApiError::SessionReplaced) => {
-                    crate::realtime::presence::mark_session_ended_for_handles(
-                        &auth,
-                        &presence_socket,
-                        &presence_tasks,
-                        &session,
-                        EndReason::Replaced,
-                    );
-                }
-                Ok(Some(_)) | Err(_) => {}
-            }
-        });
+        error_tasks
+            .clone()
+            .spawn(crate::session::reconcile_sse_connection(state, session));
     });
 
     // Reconciliation is session-owned, not connection-owned. It captures the full

@@ -22,6 +22,16 @@ impl PgOutboxEvent {
         self.payload.get("campaign_id").and_then(Value::as_str) == Some(campaign_id)
     }
 
+    /// Addressed session events must never be treated as campaign-wide events.
+    pub fn targets_session(&self, session_id: &str) -> bool {
+        self.event_type == "session_revoked"
+            && self
+                .payload
+                .get("target_session_id")
+                .and_then(Value::as_str)
+                == Some(session_id)
+    }
+
     /// Converts a committed outbox record to the existing SSE event envelope.
     /// The stable outbox ID is exposed as the SSE event ID for deduplication.
     pub fn to_sse_event(&self) -> anyhow::Result<axum::response::sse::Event> {
@@ -39,6 +49,15 @@ impl PgOutboxEvent {
 /// Without it only administrators (who bypass the filter) receive the event.
 pub(super) fn phase_changed_payload(campaign_id: &str, phase: &str) -> Value {
     serde_json::json!({ "campaign_id": campaign_id, "phase": phase })
+}
+
+/// Payload for an addressed participant-session revocation.
+/// The identifier is a stored digest, never the raw cookie secret.
+pub(super) fn session_revoked_payload(target_session_id: &str) -> Value {
+    serde_json::json!({
+        "target_session_id": target_session_id,
+        "reason": "replaced"
+    })
 }
 
 /// Adds a durable event and a transactional wake-up notification.
@@ -425,6 +444,27 @@ mod tests {
 
         assert!(event.belongs_to_campaign("campaign-a"));
         assert!(!event.belongs_to_campaign("campaign-b"));
+    }
+
+    #[test]
+    fn session_revocation_is_addressed_only_to_the_matching_session() {
+        let event = super::PgOutboxEvent {
+            id: 9,
+            event_type: "session_revoked".to_owned(),
+            payload: super::session_revoked_payload("session-digest-a"),
+            created_at: chrono::Utc::now(),
+        };
+
+        assert!(event.targets_session("session-digest-a"));
+        assert!(!event.targets_session("session-digest-b"));
+        assert!(!event.belongs_to_campaign("campaign-a"));
+        assert_eq!(
+            event.payload,
+            json!({
+                "target_session_id": "session-digest-a",
+                "reason": "replaced"
+            })
+        );
     }
 
     #[test]
