@@ -74,16 +74,13 @@ fn reconciler(state: AppState, is_admin: bool) -> impl std::future::Future<Outpu
     pipeline
 }
 
-pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
-    let is_admin = session.user.role.is_admin();
+fn open_event_stream(state: AppState, session: Rc<Session>) {
     // Taking the previous subscription runs Drop before opening its replacement.
     state.realtime.sse_connection.borrow_mut().take();
     let Ok(mut subscription) = Subscription::new("/api/events") else {
         return;
     };
 
-    // Event callbacks need only the revision signal, not the application aggregate.
-    // The event intentionally carries no greeting text or author details.
     let reconcile_revision = state.realtime.reconcile_revision.clone();
     let greeting_revision = reconcile_revision.clone();
     subscription.listen("greeting_submitted", move |_: &web_sys::Event| {
@@ -95,14 +92,11 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
         request_reconcile(&resync_revision);
     });
 
-    // A committed phase transition changes the participant projection and available controls.
     let phase_revision = reconcile_revision.clone();
     subscription.listen("phase_changed", move |_: &web_sys::Event| {
         request_reconcile(&phase_revision);
     });
 
-    // The server routes this event only to the exact revoked session. It is a
-    // hint: /api/me decides whether this browser now has a replacement cookie.
     let revoked_state = state.clone();
     let revoked_session = session.clone();
     subscription.listen("session_revoked", move |_: &web_sys::Event| {
@@ -114,10 +108,8 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
             .spawn(crate::session::reconcile_revoked_session(state, session));
     });
 
-    // A reconnect error is not proof of revocation. Probe /api/me once; a
-    // confirmed 401 transitions to Anonymous and reset_session_state closes SSE.
     let error_state = state.clone();
-    let error_session = session.clone();
+    let error_session = session;
     let error_tasks = state.app_tasks.clone();
     subscription.listen("error", move |_: &web_sys::Event| {
         let state = error_state.clone();
@@ -127,16 +119,25 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
             .spawn(crate::session::reconcile_sse_connection(state, session));
     });
 
-    // Reconciliation is session-owned, not connection-owned. It captures the full
-    // data state but cannot form a cycle through the EventSource subscription.
-    state
-        .session_tasks
-        .clone()
-        .spawn(reconciler(state.clone(), is_admin));
-
     subscription.listen("open", move |_: &web_sys::Event| {
         request_reconcile(&reconcile_revision);
     });
 
     *state.realtime.sse_connection.borrow_mut() = Some(subscription);
+}
+
+/// Initial session setup owns one data reconciler. Reconnects only replace
+/// EventSource so a transient probe failure cannot accumulate duplicate pipelines.
+pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
+    let is_admin = session.user.role.is_admin();
+    state
+        .session_tasks
+        .clone()
+        .spawn(reconciler(state.clone(), is_admin));
+    open_event_stream(state, session);
+}
+
+/// Reopen only the transport after an inconclusive /api/me probe.
+pub(crate) fn reconnect_events(state: AppState, session: Rc<Session>) {
+    open_event_stream(state, session);
 }
