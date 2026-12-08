@@ -95,7 +95,7 @@ fn invitation_html(campaign_name: &str, number: i16, personal_url: &str) -> Stri
 </ol>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#1f6b4d" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#1f6b4d;">
 <tr><td align="center" bgcolor="#1f6b4d" style="background-color:#1f6b4d;border:1px solid #1f6b4d;padding:15px 30px;">
-<a href="{personal_url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть елку <span style="font-size:18px;line-height:1;">🎄</span></a>
+<a href="{personal_url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть елку <!--[if !mso]><!--><svg xmlns="http://www.w3.org/2000/svg" width="18" height="20" viewBox="0 0 18 20" role="img" aria-label="Новогодняя елка" style="vertical-align:-4px;"><path d="M9 1 4 8h3l-4 5h4v4h4v-4h4l-3-5h3L9 1Z" fill="#176b45"/><path d="M9 1 4 8h3l-4 5h4v4h4v-4h4l-3-5h3L9 1Z" fill="none" stroke="#0f5135" stroke-width=".7"/><path d="M9 5v2m-3 3h6m-7 3h8" stroke="#f2c14e" stroke-width="1"/></svg><!--<![endif]--><!--[if mso]><span style="font-size:18px;">🎄</span><![endif]--></a>
 </td></tr></table>
 <p style="margin:0;text-align:center;color:#66736b;font-size:12px;line-height:18px;">Кнопка открывает вашу персональную ссылку. Сохраните это письмо, чтобы вернуться к кампании позже.</p>
 <p style="margin:26px 0 0;">Будем рады вашему участию!</p>
@@ -313,7 +313,9 @@ mod tests {
         assert!(html.contains("Как принять участие"));
         assert!(html.contains("три победителя"));
         assert!(email.contains("Новогодней елке добрых пожеланий"));
-        assert!(html.contains("Открыть кампанию"));
+        assert!(html.contains("Открыть елку"));
+        assert!(html.contains("<svg"));
+        assert!(html.contains("aria-label=\"Новогодняя елка\""));
         assert_eq!(html.matches("Открыть елку").count(), 2);
         assert!(!html.contains("Перейти к своему шару"));
         assert!(email.contains("multipart/related"));
