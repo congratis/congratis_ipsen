@@ -1119,13 +1119,15 @@ async fn session_revocation_sse_is_targeted_revalidated_and_closed() {
         .await
         .expect("create isolated SSE campaign");
     for (slot, token) in [(1_i16, &token_one), (2_i16, &token_two)] {
-        sqlx::query("INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, $2, $3)")
-            .bind(&campaign_id)
-            .bind(slot)
-            .bind(crate::shared::crypto::digest(token))
-            .execute(&pool)
-            .await
-            .expect("create isolated SSE invitation");
+        sqlx::query(
+            "INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, $2, $3)",
+        )
+        .bind(&campaign_id)
+        .bind(slot)
+        .bind(crate::shared::crypto::digest(token))
+        .execute(&pool)
+        .await
+        .expect("create isolated SSE invitation");
     }
 
     let admin_cookie_secret = format!("{:064x}", suffix.len() as u128 + 0xabc);
