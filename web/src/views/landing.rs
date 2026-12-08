@@ -75,6 +75,7 @@ pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
                 .class(styles::primary_block(4))
                 .attr("type", "button")
                 .attr("data-testid", "activate-invitation")
+                .prop_signal("disabled", state.auth.signal_cloned().map(|auth| auth.is_exchanging()))
                 .text("Войти на ёлку")
                 .event(clone!(state, token => move |_: events::Click| {
                     state.note.set(String::new());
