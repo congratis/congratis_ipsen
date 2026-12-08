@@ -84,7 +84,7 @@ pub(crate) fn links_page(state: &AppState, campaign: &CampaignItemState) -> Dom 
                     })
                 }))
             }))
-            .child(export_buttons(&ctx))
+            .child(export_buttons(&ctx, campaign.name.clone()))
         }))
         .child(html!("div", {
             .class(styles::lk_table())
@@ -437,13 +437,13 @@ fn reissue(ctx: &Ctx, number: i16, label: &str) {
     });
 }
 
-fn export_buttons(ctx: &Ctx) -> Dom {
+fn export_buttons(ctx: &Ctx, campaign_name: Mutable<String>) -> Dom {
     html!("div", {
         .style("display", "flex")
         .style("flex-wrap", "wrap")
         .style("gap", "10px")
         .child(csv_button(ctx))
-        .child(outlook_button(ctx))
+        .child(outlook_button(ctx, campaign_name))
         .child(html!("span", {
             .style("max-width", "290px")
             .style("font-size", "12px")
@@ -454,7 +454,7 @@ fn export_buttons(ctx: &Ctx) -> Dom {
     })
 }
 
-fn outlook_button(ctx: &Ctx) -> Dom {
+fn outlook_button(ctx: &Ctx, campaign_name: Mutable<String>) -> Dom {
     html!("button", {
         .class(styles::lk_primary())
         .attr("type", "button")
@@ -476,7 +476,7 @@ fn outlook_button(ctx: &Ctx) -> Dom {
                 set_note(&ctx.state, "Нет доступных персональных ссылок для экспорта. Перевыпустите приглашения для нужных шаров.");
                 return;
             }
-            let archive = invitations_zip(&invitations);
+            let archive = invitations_zip(&campaign_name.get_cloned(), &invitations);
             if !download_bytes("congratis-invitations.zip", &archive) {
                 set_note(&ctx.state, "Не удалось скачать архив писем Outlook.");
             }
