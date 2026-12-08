@@ -42,6 +42,9 @@ enum Screen {
 }
 
 fn screen_for_session(route: &Route, session: Option<&Session>) -> Screen {
+    if let Route::Invitation(token) = route {
+        return Screen::Invitation(token.clone());
+    }
     match session {
         Some(session) if session.user.role.is_admin() => match route {
             Route::Admin => Screen::Admin,
@@ -60,6 +63,9 @@ fn screen_for(route: &Route, auth: &Auth) -> Screen {
     match auth {
         Auth::Restoring => Screen::Loading,
         Auth::Exchanging { previous, .. } => match previous {
+            Some(session) if session.user.role.is_participant() => {
+                Screen::Participant(session.user.clone())
+            }
             Some(session) => screen_for_session(route, Some(session)),
             None => Screen::Loading,
         },
@@ -144,16 +150,21 @@ mod tests {
     #[test]
     fn participants_always_get_their_tree() {
         let auth = Auth::Authenticated(session(Role::Participant));
-        for route in [
-            Route::Landing,
-            Route::Admin,
-            Route::Invitation("token".to_owned()),
-        ] {
+        for route in [Route::Landing, Route::Admin] {
             assert_eq!(
                 screen_for(&route, &auth),
                 Screen::Participant(user(Role::Participant))
             );
         }
+    }
+
+    #[test]
+    fn invitation_route_requires_confirmation_even_with_an_existing_session() {
+        let auth = Auth::Authenticated(session(Role::Participant));
+        assert_eq!(
+            screen_for(&Route::Invitation("token".to_owned()), &auth),
+            Screen::Invitation("token".to_owned())
+        );
     }
 
     #[test]
