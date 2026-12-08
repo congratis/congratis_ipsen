@@ -47,7 +47,7 @@ fn invitations_zip_at(
 fn invitation_email(campaign_name: &str, number: i16, personal_url: &str) -> String {
     const RELATED_BOUNDARY: &str = "campaign-invitation-related";
     const ALTERNATIVE_BOUNDARY: &str = "campaign-invitation-alternative";
-    const BACKGROUND: &[u8] = include_bytes!("../../../../frontend/email_banner.jpg");
+    const BACKGROUND: &[u8] = include_bytes!("../../../../frontend/christmas-tree.webp");
     let subject = encoded_subject(&format!("Приглашение: {campaign_name}"));
     let plain = format!(
         "Здравствуйте!\n\nПриглашаем вас принять участие в кампании «{campaign_name}».\n\nВаш персональный шар №{number} уже ждёт вас.\n\nКак принять участие:\n1. Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.\n2. Укажите фамилию и имя, добавьте фотографию по желанию и напишите поздравление.\n3. Нажмите «Опубликовать поздравление» — оно появится на общей ёлке.\n4. Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.\n\nОткрыть кампанию:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\n{campaign_name}\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
@@ -55,7 +55,7 @@ fn invitation_email(campaign_name: &str, number: i16, personal_url: &str) -> Str
     let html = invitation_html(campaign_name, number, personal_url);
 
     format!(
-        "Subject: {subject}\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"multipart/alternative\"; boundary=\"{RELATED_BOUNDARY}\"\r\n\r\n--{RELATED_BOUNDARY}\r\nContent-Type: multipart/alternative; boundary=\"{ALTERNATIVE_BOUNDARY}\"\r\n\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}--\r\n--{RELATED_BOUNDARY}\r\nContent-Type: image/jpeg; name=\"email_banner.jpg\"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <email-banner>\r\nContent-Disposition: inline; filename=\"email_banner.jpg\"\r\n\r\n{}\r\n--{RELATED_BOUNDARY}--\r\n",
+        "Subject: {subject}\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"multipart/alternative\"; boundary=\"{RELATED_BOUNDARY}\"\r\n\r\n--{RELATED_BOUNDARY}\r\nContent-Type: multipart/alternative; boundary=\"{ALTERNATIVE_BOUNDARY}\"\r\n\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}--\r\n--{RELATED_BOUNDARY}\r\nContent-Type: image/webp; name=\"christmas-tree.webp\"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <email-banner>\r\nContent-Disposition: inline; filename=\"christmas-tree.webp\"\r\n\r\n{}\r\n--{RELATED_BOUNDARY}--\r\n",
         base64_lines(plain.as_bytes()),
         base64_lines(html.as_bytes()),
         base64_lines(BACKGROUND),
@@ -318,7 +318,7 @@ mod tests {
         assert!(email.contains("Content-ID: <email-banner>"));
         assert!(email.contains("Content-Disposition: inline"));
         assert!(html.contains("cid:email-banner"));
-        let attachment_marker = "Content-ID: <email-banner>\r\nContent-Disposition: inline; filename=\"email_banner.jpg\"\r\n\r\n";
+        let attachment_marker = "Content-ID: <email-banner>\r\nContent-Disposition: inline; filename=\"christmas-tree.webp\"\r\n\r\n";
         let (_, attachment_body) = email
             .split_once(attachment_marker)
             .expect("CID attachment headers");
@@ -327,7 +327,7 @@ mod tests {
             .expect("related MIME closing boundary");
         assert_eq!(
             attachment_body,
-            base64_lines(include_bytes!("../../../../frontend/email_banner.jpg"))
+            base64_lines(include_bytes!("../../../../frontend/christmas-tree.webp"))
         );
         assert!(attachment_body.lines().all(|line| line.len() <= 76));
         assert!(html.contains("<img src=\"cid:email-banner\""));
