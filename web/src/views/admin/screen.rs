@@ -54,7 +54,12 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
                 .child_signal(admin_dialog_signal(&state, "admin-links-dialog", clone!(state => move || {
                     // Намеренный снимок: это одноразовая пачка ссылок. Диалог нельзя закрыть иначе,
                     // чем «Готово», которое очищает `invite_urls`, поэтому живой сигнал опустошил бы его при закрытии.
-                    links_dialog(&state, state.admin.invite_urls.get_cloned())
+                    let campaign_name = state.admin.selected_id.get_cloned().and_then(|id| {
+                        state.admin.campaigns.lock_ref().iter()
+                            .find(|campaign| campaign.id == id)
+                            .map(|campaign| campaign.name.get_cloned())
+                    }).unwrap_or_default();
+                    links_dialog(&state, &campaign_name, state.admin.invite_urls.get_cloned())
                 })))
                 .child_signal(state.admin.invite_url.signal_cloned().map(|url| {
                     if url.is_empty() {
