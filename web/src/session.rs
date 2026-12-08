@@ -276,6 +276,12 @@ fn restore_replaced_session(state: &AppState, session: Rc<Session>) {
     crate::realtime::presence::mark_session_ended(state, &session);
 }
 
+/// Сообщает наблюдателю, что обмен приглашения принят. Вызывается после итогового
+/// `Auth`, поэтому маршрут меняется уже при установленной сессии. URL здесь не трогаем.
+fn mark_invitation_accepted(state: &AppState) {
+    *state.invitation_accepted.lock_mut() += 1;
+}
+
 /// Apply the result of the latest cookie reconciliation GET for this exchange.
 fn apply_invitation_reconciliation(
     state: &AppState,
@@ -288,13 +294,11 @@ fn apply_invitation_reconciliation(
             if same_session {
                 if let Some(session) = previous.cloned() {
                     state.auth.set(Auth::Authenticated(session));
-                    // `SessionId` не меняется, поэтому подтверждение сообщаем наблюдателю
-                    // отдельным сигналом, а не прямым изменением URL.
-                    *state.invitation_confirmed.lock_mut() += 1;
                 }
             } else {
                 install_session(state, user);
             }
+            mark_invitation_accepted(state);
         }
         Ok(None) => {
             if previous.is_some() {
@@ -415,6 +419,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
             Resolution::Install(user) => {
                 trace("exchange ok");
                 install_session(&state, user);
+                mark_invitation_accepted(&state);
                 trace("invitation session accepted");
             }
             Resolution::KeepPrevious(session, error) => {

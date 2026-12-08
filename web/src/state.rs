@@ -594,9 +594,9 @@ pub(crate) struct AppState {
     pub(crate) realtime: crate::realtime::RealtimeState,
     /// Input survives auth-screen transitions while an invitation exchange is pending.
     pub(crate) invitation_input: Mutable<String>,
-    /// Счётчик подтверждённых приглашений без смены `SessionId` (cookie совпала с прежней
-    /// сессией). Вместе с `SessionId` образует ключ наблюдателя `watch_session_installed`.
-    pub(crate) invitation_confirmed: Mutable<u64>,
+    /// Событие «обмен приглашения принят» (счётчик). Растёт только при успешном обмене,
+    /// не при восстановлении сессии. Единственный вход для `watch_invitation_accepted`.
+    pub(crate) invitation_accepted: Mutable<u64>,
     pub(crate) note: Mutable<String>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
     /// Fallback focus target owned by the currently mounted screen's main view.
@@ -623,7 +623,7 @@ impl AppState {
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
             invitation_input: Mutable::new(String::new()),
-            invitation_confirmed: Mutable::new(0),
+            invitation_accepted: Mutable::new(0),
             note: Mutable::new(String::new()),
             dialog_return_focus: Mutable::new(None),
             dialog_fallback_focus: Mutable::new(None),
@@ -691,7 +691,7 @@ impl AppState {
             realtime,
             // Invitation input belongs to the application, not an authenticated session.
             invitation_input: _,
-            invitation_confirmed: _,
+            invitation_accepted: _,
             note,
             dialog_return_focus,
             dialog_fallback_focus,

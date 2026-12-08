@@ -9,7 +9,7 @@ use crate::views::landing::{invitation_screen, landing_screen, loading_screen};
 use crate::views::participant::participant_tree;
 
 pub(crate) fn watch_routes(state: AppState) {
-    watch_session_installed(state.clone());
+    watch_invitation_accepted(state.clone());
     watch_invitation_timeout(state.clone());
     // Route authorization is a separate observer; it never starts a POST.
     // `Route::Admin` для не-админа: что показывать решает `screen_for` (главный),
@@ -36,31 +36,29 @@ pub(crate) fn watch_routes(state: AppState) {
 }
 
 /// Единственное правило «приглашение принято»: очистить поле и уйти с маршрута
-/// приглашения. Ключ наблюдателя: `SessionId` из `Auth::session()` (он сохраняется на
-/// время `Exchanging`, поэтому неудачный обмен ключ не меняет) и `invitation_confirmed`
-/// (подтверждение той же сессии через cookie, где `SessionId` не меняется).
+/// приглашения. Вход наблюдателя это событие `invitation_accepted`, а не наличие сессии:
+/// восстановление cookie-сессии на ссылке приглашения не должно уводить с экрана
+/// подтверждения, а неудачный обмен событие не порождает.
 /// URL читается из `routing::url()`, источника истины для роутера.
-fn watch_session_installed(state: AppState) {
+fn watch_invitation_accepted(state: AppState) {
     let invitation_input = state.invitation_input.clone();
-    let accepted = map_ref! {
-        let id = state.auth.signal_cloned().map(|auth| auth.session().map(|session| session.id)),
-        let confirmed = state.invitation_confirmed.signal() => {
-            (*id, *confirmed)
-        }
-    }
-    .dedupe();
-    let observer = accepted.for_each(move |(id, _)| {
-        if id.is_some() {
-            invitation_input.set(String::new());
-            if matches!(
-                Route::from_url(&routing::url().get_cloned()),
-                Route::Invitation(_)
-            ) {
-                routing::replace_url("/");
+    let observer = state
+        .invitation_accepted
+        .signal()
+        .dedupe()
+        .for_each(move |accepted| {
+            // 0 это начальное значение сигнала, а не принятое приглашение.
+            if accepted > 0 {
+                invitation_input.set(String::new());
+                if matches!(
+                    Route::from_url(&routing::url().get_cloned()),
+                    Route::Invitation(_)
+                ) {
+                    routing::replace_url("/");
+                }
             }
-        }
-        async {}
-    });
+            async {}
+        });
     state.app_tasks.clone().spawn(observer);
 }
 
