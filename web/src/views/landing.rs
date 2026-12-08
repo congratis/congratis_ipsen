@@ -145,7 +145,10 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
                 .text("Открыть приглашение")
                 .event(clone!(state, invitation_input => move |_: events::Click| {
                     match parse_invitation_input(&invitation_input.get_cloned()) {
-                        Some(token) => routing::go_to_url(&format!("/#/invite={token}")),
+                        Some(token) => {
+                            state.note.set(String::new());
+                            crate::session::begin_invitation(state.clone(), token);
+                        }
                         None => state.note.set("Вставь корректную ссылку или код приглашения".to_owned()),
                     }
                 }))
