@@ -2579,7 +2579,7 @@ test("changing invitation fragment during exchange never starts a second POST", 
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
 });
 
-test("failed invitation opened from an authenticated screen preserves the existing session", async ({ page }) => {
+test("failed invitation with an existing session remains available for retry", async ({ page }) => {
   await page.route("**/api/me", route =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(participant) })
   );
@@ -2598,7 +2598,7 @@ test("failed invitation opened from an authenticated screen preserves the existi
 
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=bad-invitation-token");
 });
 
 test("navigation during invitation exchange is not overwritten when the POST completes", async ({ page }) => {
