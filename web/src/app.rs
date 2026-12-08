@@ -43,7 +43,7 @@ enum Screen {
 
 fn screen_for(route: &Route, auth: &Auth) -> Screen {
     match (route, auth) {
-        (Route::Invitation(_), Auth::Restoring) => Screen::Loading
+        (Route::Invitation(_), Auth::Restoring) => Screen::Loading,
         (Route::Invitation(token), _) => Screen::Invitation(token.clone()),
         (Route::Landing, Auth::Restoring) | (Route::Admin, Auth::Restoring) => Screen::Loading,
         (Route::Landing, Auth::Exchanging { previous: Some(session), .. })
