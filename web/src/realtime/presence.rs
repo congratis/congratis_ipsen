@@ -208,6 +208,51 @@ fn connect_presence_events(state: &AppState) -> Option<PresenceConnection> {
         closed,
     })
 }
+/// Marks only the exact active Session as ended and stops its presence socket.
+pub(crate) fn mark_session_ended_for_handles(
+    auth: &Mutable<Auth>,
+    presence_socket: &Mutable<Option<WebSocket>>,
+    presence_tasks: &crate::util::TaskScope,
+    session: &Rc<Session>,
+    reason: crate::state::EndReason,
+) {
+    let is_current = matches!(
+        auth.get_cloned(),
+        Auth::Authenticated(current)
+            if Rc::ptr_eq(&current, session) && current.ended.get().is_none()
+    );
+    if is_current {
+        presence_tasks.cancel_all();
+        session.ended.set(Some(reason));
+        if let Some(socket) = presence_socket.get_cloned() {
+            let _ = socket.close();
+        }
+        presence_socket.set(None);
+    }
+}
+
+fn mark_session_ended_with_reason(
+    state: &AppState,
+    session: &Rc<Session>,
+    reason: crate::state::EndReason,
+) {
+    mark_session_ended_for_handles(
+        &state.auth,
+        &state.realtime.presence_socket,
+        &state.realtime.presence_tasks,
+        session,
+        reason,
+    );
+}
+
+pub(crate) fn mark_session_ended(state: &AppState, session: &Rc<Session>) {
+    mark_session_ended_with_reason(state, session, crate::state::EndReason::Replaced);
+}
+
+pub(crate) fn mark_session_expired(state: &AppState, session: &Rc<Session>) {
+    mark_session_ended_with_reason(state, session, crate::state::EndReason::Expired);
+}
+
 pub(crate) fn send_presence_activity(state: &AppState) {
     let now = crate::presentation::now();
     if now - state.realtime.presence_activity_at.get() < 2000.0 {
