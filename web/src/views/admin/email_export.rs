@@ -187,10 +187,11 @@ fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8],
     push_u32(central, size);
     push_u32(central, size);
     push_u16(central, name_len);
-    push_u16(central, 0);
-    push_u16(central, 0);
-    push_u16(central, 0);
-    push_u32(central, 0);
+    push_u16(central, 0); // extra field length
+    push_u16(central, 0); // file comment length
+    push_u16(central, 0); // disk number start
+    push_u16(central, 0); // internal file attributes
+    push_u32(central, 0); // external file attributes
     push_u32(central, offset);
     central.extend_from_slice(filename);
 }
@@ -344,5 +345,64 @@ mod tests {
         let names = String::from_utf8_lossy(&archive);
         assert!(names.contains("Шар-01.eml"));
         assert!(names.contains("Шар-12.eml"));
+    }
+
+    fn u16_at(bytes: &[u8], at: usize) -> usize {
+        usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
+    }
+
+    fn u32_at(bytes: &[u8], at: usize) -> usize {
+        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize
+    }
+
+    /// Проходит архив так же, как распаковщик: конец каталога → записи
+    /// центрального каталога → локальные заголовки по указанным смещениям.
+    #[test]
+    fn zip_central_directory_is_structurally_valid() {
+        let links: Vec<InvitationLink> = [1_i16, 12, 35]
+            .iter()
+            .map(|number| InvitationLink {
+                ornament_number: *number,
+                url: format!("https://congratis.online/#invite={number}"),
+            })
+            .collect();
+        let archive = invitations_zip(&links);
+
+        let eocd = archive.len() - 22;
+        assert_eq!(&archive[eocd..eocd + 4], b"PK\x05\x06");
+        assert_eq!(u16_at(&archive, eocd + 10), links.len());
+        let central_size = u32_at(&archive, eocd + 12);
+        let central_offset = u32_at(&archive, eocd + 16);
+        assert_eq!(central_offset + central_size, eocd);
+
+        let mut cursor = central_offset;
+        for link in &links {
+            assert_eq!(&archive[cursor..cursor + 4], b"PK\x01\x02");
+            let size = u32_at(&archive, cursor + 20);
+            let name_len = u16_at(&archive, cursor + 28);
+            let extra_len = u16_at(&archive, cursor + 30);
+            let comment_len = u16_at(&archive, cursor + 32);
+            let local_offset = u32_at(&archive, cursor + 42);
+            let name = &archive[cursor + 46..cursor + 46 + name_len];
+            assert_eq!(
+                String::from_utf8_lossy(name),
+                format!("Шар-{:02}.eml", link.ornament_number)
+            );
+
+            assert_eq!(&archive[local_offset..local_offset + 4], b"PK\x03\x04");
+            assert_eq!(u32_at(&archive, local_offset + 22), size);
+            let local_name_len = u16_at(&archive, local_offset + 26);
+            let local_extra_len = u16_at(&archive, local_offset + 28);
+            assert_eq!(local_name_len, name_len);
+            assert_eq!(
+                &archive[local_offset + 30..local_offset + 30 + local_name_len],
+                name
+            );
+            let content_start = local_offset + 30 + local_name_len + local_extra_len;
+            assert!(content_start + size <= central_offset);
+
+            cursor += 46 + name_len + extra_len + comment_len;
+        }
+        assert_eq!(cursor, eocd);
     }
 }
