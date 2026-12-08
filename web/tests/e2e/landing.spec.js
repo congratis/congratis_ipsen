@@ -121,7 +121,7 @@ test("pasted invitation activates directly without a second confirmation screen"
   }));
 
   await page.goto("/");
-  await page.getByRole("textbox", { name: "Ссылка или код приглашения" }).fill("https://congratis.online/#invite=landing-token");
+  await page.getByRole("textbox", { name: "Ссылка или код приглашения" }).fill("https://congratis.online/#invite=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
   await page.getByRole("button", { name: "Открыть приглашение" }).click();
 
   await expect.poll(() => exchangeCalls).toBe(1);
