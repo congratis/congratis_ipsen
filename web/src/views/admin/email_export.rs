@@ -2,20 +2,24 @@
 use crate::models::InvitationLink;
 
 /// Собирает ZIP с отдельным MIME-письмом для каждого персонального приглашения.
-pub(crate) fn invitations_zip(links: &[InvitationLink]) -> Vec<u8> {
-    invitations_zip_at(links, dos_timestamp())
+pub(crate) fn invitations_zip(campaign_name: &str, links: &[InvitationLink]) -> Vec<u8> {
+    invitations_zip_at(campaign_name, links, dos_timestamp())
 }
 
 /// То же, что [`invitations_zip`], но с явным DOS-временем `(time, date)`.
 /// Нужно тестам: в них время должно быть ненулевым, иначе ошибки в порядке
 /// полей заголовка (например, `method` ↔ `time`) остаются незаметными.
-fn invitations_zip_at(links: &[InvitationLink], timestamp: (u16, u16)) -> Vec<u8> {
+fn invitations_zip_at(
+    campaign_name: &str,
+    links: &[InvitationLink],
+    timestamp: (u16, u16),
+) -> Vec<u8> {
     let mut local = Vec::new();
     let mut central = Vec::new();
 
     for link in links {
         let filename = format!("Шар-{:02}.eml", link.ornament_number);
-        let message = invitation_email(link.ornament_number, &link.url);
+        let message = invitation_email(campaign_name, link.ornament_number, &link.url);
         append_zip_entry(
             &mut local,
             &mut central,
@@ -295,11 +299,17 @@ mod tests {
 
     #[test]
     fn email_has_one_personalized_golden_cta() {
+        let campaign_name = "Команда редких заболеваний";
         let personal_url = "https://congratis.online/#invite=secret";
-        let html = invitation_html(7, personal_url);
-        let email = invitation_email(7, personal_url);
+        let html = invitation_html(campaign_name, 7, personal_url);
+        let email = invitation_email(campaign_name, 7, personal_url);
         assert!(html.contains(personal_url));
-        assert!(html.contains("#e8c77b"));
+        assert!(html.contains("#c69a4c"));
+        assert!(html.contains("Команда редких заболеваний"));
+        assert!(!html.contains("Congratis"));
+        assert!(html.contains("bgcolor=\"#ffffff\""));
+        assert!(html.contains("Как принять участие"));
+        assert!(html.contains("Открыть кампанию"));
         assert_eq!(html.matches("Открыть праздничную ёлку").count(), 1);
         assert!(!html.contains("Перейти к своему шару"));
         assert!(email.contains("multipart/related"));
@@ -327,14 +337,14 @@ mod tests {
         let banner = html.find("cid:email-banner").expect("banner image");
         let heading = html.find("Приглашаем на праздничную ёлку!").expect("heading");
         assert!(banner < heading, "banner sits above the text, never behind it");
-        assert!(html.contains("bgcolor=\"#0b2a24\""));
+        assert!(html.contains("bgcolor=\"#ffffff\""));
         assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
     }
 
     #[test]
     fn encoded_subject_words_respect_rfc2047_length_limit() {
-        let subject = encoded_subject("Приглашение на праздничную ёлку Congratis");
+        let subject = encoded_subject("Приглашение: Команда редких заболеваний");
         let words = subject.split_whitespace().collect::<Vec<_>>();
         assert!(words.len() > 1);
         assert!(words.iter().all(|word| word.len() <= 75));
@@ -365,7 +375,7 @@ mod tests {
                 url: "https://congratis.online/#invite=twelve".into(),
             },
         ];
-        let archive = invitations_zip(&links);
+        let archive = invitations_zip("Команда редких заболеваний", &links);
         assert!(archive.starts_with(b"PK\x03\x04"));
         assert!(archive
             .windows(4)
@@ -397,7 +407,7 @@ mod tests {
         // Ненулевое время: при нулевом поля method/time неразличимы.
         let timestamp = dos_datetime(2026, 12, 8, 13, 51, 56);
         assert_ne!(timestamp.0, 0);
-        let archive = invitations_zip_at(&links, timestamp);
+        let archive = invitations_zip_at("Команда редких заболеваний", &links, timestamp);
 
         let eocd = archive.len() - 22;
         assert_eq!(&archive[eocd..eocd + 4], b"PK\x05\x06");
