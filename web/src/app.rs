@@ -237,6 +237,7 @@ mod tests {
                 ticket: Rc::new(()),
                 previous,
                 reconcile: false,
+                reconcile_revision: 0,
             };
             assert_eq!(
                 screen_for(&route, &auth),
@@ -251,6 +252,7 @@ mod tests {
             ticket: Rc::new(()),
             previous: None,
             reconcile: false,
+                reconcile_revision: 0,
         };
         assert_eq!(screen_for(&Route::Landing, &auth), Screen::Landing);
     }
@@ -261,6 +263,7 @@ mod tests {
             ticket: Rc::new(()),
             previous: Some(session(Role::Participant)),
             reconcile: false,
+                reconcile_revision: 0,
         };
         assert_eq!(
             screen_for(&Route::Landing, &auth),
@@ -278,6 +281,7 @@ mod tests {
             ticket: Rc::new(()),
             previous: Some(session(Role::Admin)),
             reconcile: false,
+                reconcile_revision: 0,
         };
         assert_eq!(screen_for(&Route::Admin, &auth), Screen::Admin);
         assert_eq!(screen_for(&Route::Landing, &auth), Screen::Landing);
@@ -290,6 +294,7 @@ mod tests {
             ticket: Rc::new(()),
             previous: None,
             reconcile: false,
+                reconcile_revision: 0,
         };
         for auth in [Auth::Anonymous, Auth::Authenticated(session(Role::Participant))] {
             assert_eq!(pending_invitation(&invitation, &auth), Some("token".into()));
