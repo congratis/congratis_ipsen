@@ -88,7 +88,7 @@ Cookies: `congratis_session` (HttpOnly) и `congratis_csrf`; оба SameSite=Str
 - `CANNOT_LIKE_OWN` — попытка лайкнуть своё поздравление;
 - `INVITATION_DEACTIVATED` — приглашение деактивировано при переходе в voting.
 
-Для `PHASE_MISMATCH`, `ALREADY_FINAL` и `NOT_ENOUGH_GREETINGS` используется HTTP 409. `NOT_ENOUGH_GREETINGS` имеет форму `{"code":"NOT_ENOUGH_GREETINGS","message":"...","details":{"required":3,"actual":2}}`. `PHASE_MISMATCH` не изменяет данные и не создаёт outbox event. Успешный `phase_changed` имеет campaign scope и payload `{"phase":"voting"}` либо `{"phase":"presentation"}`; событие доступно клиентам только после commit.
+Для `PHASE_MISMATCH`, `ALREADY_FINAL` и `NOT_ENOUGH_GREETINGS` используется HTTP 409. `NOT_ENOUGH_GREETINGS` имеет форму `{"code":"NOT_ENOUGH_GREETINGS","message":"...","details":{"required":3,"actual":2}}`. `PHASE_MISMATCH` не изменяет данные и не создаёт outbox event. Успешный `phase_changed` имеет campaign scope и payload `{"campaign_id":"<campaign-id>","phase":"voting"}` либо `{"campaign_id":"<campaign-id>","phase":"presentation"}`; событие доступно клиентам только после commit.
 
 ## Invitations and participants
 

@@ -32,6 +32,15 @@ impl PgOutboxEvent {
     }
 }
 
+/// Payload of the `phase_changed` event.
+///
+/// `campaign_id` is required: participant SSE delivery is scoped by
+/// `PgOutboxEvent::belongs_to_campaign`, which reads `payload.campaign_id`.
+/// Without it only administrators (who bypass the filter) receive the event.
+pub(super) fn phase_changed_payload(campaign_id: &str, phase: &str) -> Value {
+    serde_json::json!({ "campaign_id": campaign_id, "phase": phase })
+}
+
 /// Adds a durable event and a transactional wake-up notification.
 /// PostgreSQL delivers NOTIFY only after the surrounding transaction commits.
 pub(super) async fn enqueue_outbox_event(
@@ -411,6 +420,25 @@ mod tests {
             id: 7,
             event_type: "greeting".to_owned(),
             payload: json!({"campaign_id": "campaign-a"}),
+            created_at: chrono::Utc::now(),
+        };
+
+        assert!(event.belongs_to_campaign("campaign-a"));
+        assert!(!event.belongs_to_campaign("campaign-b"));
+    }
+
+    #[test]
+    fn phase_changed_payload_is_visible_only_to_its_own_campaign() {
+        let payload = super::phase_changed_payload("campaign-a", "voting");
+        assert_eq!(
+            payload,
+            json!({"campaign_id": "campaign-a", "phase": "voting"})
+        );
+
+        let event = super::PgOutboxEvent {
+            id: 8,
+            event_type: "phase_changed".to_owned(),
+            payload,
             created_at: chrono::Utc::now(),
         };
 
