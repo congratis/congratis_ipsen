@@ -9,6 +9,8 @@ use crate::views::landing::{invitation_screen, landing_screen, loading_screen};
 use crate::views::participant::participant_tree;
 
 pub(crate) fn watch_routes(state: AppState) {
+    watch_authenticated_session(state.clone());
+    watch_invitation_timeout(state.clone());
     // Route authorization is a separate observer; it never starts a POST.
     let guard = map_ref! {
         let url = routing::url().signal_cloned(),
@@ -29,6 +31,60 @@ pub(crate) fn watch_routes(state: AppState) {
             }
             async {}
         }));
+}
+
+/// Clear app-owned invitation input as a reaction to a newly installed session.
+fn watch_authenticated_session(state: AppState) {
+    let invitation_input = state.invitation_input.clone();
+    let observer = state
+        .auth
+        .signal_cloned()
+        .map(|auth| match auth {
+            Auth::Authenticated(session) => Some(session.id),
+            Auth::Restoring | Auth::Exchanging { .. } | Auth::Anonymous => None,
+        })
+        .dedupe()
+        .for_each(move |session| {
+            if session.is_some() {
+                invitation_input.set(String::new());
+            }
+            async {}
+        });
+    state.app_tasks.clone().spawn(observer);
+}
+
+/// Return to the landing page after an invitation confirmation has been idle.
+fn watch_invitation_timeout(state: AppState) {
+    const INVITATION_TIMEOUT_MS: u32 = 15_000;
+
+    let invitation = map_ref! {
+        let url = routing::url().signal_cloned(),
+        let auth = state.auth.signal_cloned() => {
+            match Route::from_url(url) {
+                Route::Invitation(token) if !auth.is_exchanging() => Some(token),
+                Route::Landing | Route::Admin | Route::Invitation(_) => None,
+            }
+        }
+    }
+    .dedupe_cloned();
+
+    let timeout = invitation
+        .map_future(|token| async move {
+            if let Some(token) = token {
+                gloo_timers::future::TimeoutFuture::new(INVITATION_TIMEOUT_MS).await;
+                Some(token)
+            } else {
+                None
+            }
+        })
+        .for_each(|expired| {
+            if expired.is_some() {
+                routing::go_to_url("/");
+            }
+            async {}
+        });
+
+    state.app_tasks.clone().spawn(timeout);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
