@@ -50,7 +50,7 @@ fn invitation_email(campaign_name: &str, number: i16, personal_url: &str) -> Str
     const BACKGROUND: &[u8] = include_bytes!("../../../../frontend/email_banner.jpg");
     let subject = encoded_subject(&format!("Приглашение: {campaign_name}"));
     let plain = format!(
-        "Здравствуйте!\n\nПриглашаем вас принять участие в кампании «{campaign_name}».\n\nВаш персональный шар №{number} уже ждёт вас.\n\nКак принять участие:\n1. Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.\n2. Укажите фамилию и имя, добавьте фотографию по желанию и напишите поздравление.\n3. Нажмите «Опубликовать поздравление» — оно появится на общей ёлке.\n4. Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.\n\nОткрыть кампанию:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\n{campaign_name}\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
+        "Здравствуйте!\n\nПриглашаем вас принять участие в Новогодней елке добрых пожеланий.\n\nВаш персональный шар №{number} уже ждёт вас.\n\nКак принять участие:\n1. Нажмите кнопку «Открыть елку» и перейдите по персональной ссылке.\n2. Укажите фамилию и имя. Фотографию можно добавить по желанию.\n3. Напишите поздравление и нажмите «Опубликовать поздравление» — оно появится на общей ёлке.\n4. Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.\n5. После завершения голосования откроется праздничная презентация и будут объявлены три победителя.\n\nОткрыть елку:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\n{campaign_name}\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
     );
     let html = invitation_html(campaign_name, number, personal_url);
 
@@ -71,36 +71,38 @@ fn invitation_html(campaign_name: &str, number: i16, personal_url: &str) -> Stri
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>Приглашение: {campaign_name}</title>
 <!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
 </head>
-<body bgcolor="#ffffff" style="margin:0;padding:28px 10px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1f2a24;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="border-collapse:collapse;background-color:#ffffff;">
-<tr><td align="center" bgcolor="#ffffff" style="padding:12px 0;background-color:#ffffff;">
+<body bgcolor="#0b2a24" style="margin:0;padding:28px 10px;background-color:#0b2a24;font-family:Arial,Helvetica,sans-serif;color:#edf5f0;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="border-collapse:collapse;background-color:#0b2a24;">
+<tr><td align="center" bgcolor="#0b2a24" style="padding:12px 0;background-color:#0b2a24;">
 <!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#ffffff;border:1px solid #d8d8cf;">
-<tr><td style="padding:0;font-size:0;line-height:0;background-color:#ffffff;"><img src="cid:email-banner" width="598" height="399" alt="Иллюстрация к кампании {campaign_name}" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
-<tr><td align="center" bgcolor="#ffffff" style="padding:28px 32px 18px;background-color:#ffffff;">
-<p style="margin:0 0 14px;color:#66736b;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:3px;font-weight:bold;">ПЕРСОНАЛЬНОЕ ПРИГЛАШЕНИЕ</p>
-<h1 style="margin:0;color:#1f2a24;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">{campaign_name}</h1>
-<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="border-collapse:collapse;margin:22px auto 0;background-color:#ffffff;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#123b32" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#123b32;border:1px solid #31584e;">
+<tr><td align="center" bgcolor="#123b32" style="padding:10px 12px 8px;background-color:#123b32;color:#789f91;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;letter-spacing:7px;">❄　✧　❅　✧　❄　✧　❅　✧　❄</td></tr>
+<tr><td style="padding:0;font-size:0;line-height:0;background-color:#123b32;"><img src="cid:email-banner" width="598" height="399" alt="Иллюстрация к кампании {campaign_name}" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#edf5f0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
+<tr><td align="center" bgcolor="#123b32" style="padding:28px 32px 18px;background-color:#123b32;">
+<p style="margin:0 0 14px;color:#b3c9bf;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:3px;font-weight:bold;">ПЕРСОНАЛЬНОЕ ПРИГЛАШЕНИЕ</p>
+<h1 style="margin:0;color:#edf5f0;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">{campaign_name}</h1>
+<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" bgcolor="#123b32" style="border-collapse:collapse;margin:22px auto 0;background-color:#123b32;"><tr><td height="2" bgcolor="#d9b96e" style="height:2px;background-color:#d9b96e;font-size:0;line-height:0;">&nbsp;</td></tr></table>
 </td></tr>
-<tr><td bgcolor="#ffffff" style="padding:14px 38px 30px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:26px;color:#1f2a24;">
+<tr><td bgcolor="#123b32" style="padding:14px 38px 30px;background-color:#123b32;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:26px;color:#edf5f0;">
 <p style="margin:0 0 16px;">Здравствуйте!</p>
-<p style="margin:0 0 18px;">Приглашаем вас принять участие в кампании «{campaign_name}». Ваш персональный шар №{number} уже ждёт вас.</p>
-<h2 style="margin:24px 0 12px;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:18px;line-height:1.3;">Как принять участие</h2>
+<p style="margin:0 0 18px;">Приглашаем вас принять участие в Новогодней елке добрых пожеланий. Ваш персональный шар №{number} уже ждёт вас.</p>
+<h2 style="margin:24px 0 12px;color:#edf5f0;font-family:Arial,Helvetica,sans-serif;font-size:18px;line-height:1.3;">Как принять участие</h2>
 <ol style="margin:0 0 24px;padding-left:22px;">
-<li style="margin:0 0 10px;">Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.</li>
+<li style="margin:0 0 10px;">Нажмите кнопку «Открыть елку» и перейдите по персональной ссылке.</li>
 <li style="margin:0 0 10px;">Укажите фамилию и имя. Фотографию можно добавить по желанию.</li>
 <li style="margin:0 0 10px;">Напишите поздравление и нажмите «Опубликовать поздравление» — оно появится на общей ёлке.</li>
 <li style="margin:0 0 10px;">Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.</li>
+<li style="margin:0 0 10px;">После завершения голосования откроется праздничная презентация и будут объявлены три победителя.</li>
 </ol>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#1f6b4d" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#1f6b4d;">
-<tr><td align="center" bgcolor="#1f6b4d" style="background-color:#1f6b4d;border:1px solid #1f6b4d;padding:15px 30px;">
-<a href="{personal_url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть кампанию</a>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#d9b96e" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#d9b96e;">
+<tr><td align="center" bgcolor="#d9b96e" style="background-color:#d9b96e;border:1px solid #d9b96e;padding:15px 30px;">
+<a href="{personal_url}" style="display:inline-block;color:#0b2a24;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть елку <!--[if !mso]><!--><svg xmlns="http://www.w3.org/2000/svg" width="18" height="20" viewBox="0 0 18 20" role="img" aria-label="Новогодняя елка" style="vertical-align:-4px;"><path d="M9 1 4 8h3l-4 5h4v4h4v-4h4l-3-5h3L9 1Z" fill="#0b2a24"/><path d="M9 1 4 8h3l-4 5h4v4h4v-4h4l-3-5h3L9 1Z" fill="none" stroke="#0b2a24" stroke-width=".7"/><path d="M9 5v2m-3 3h6m-7 3h8" stroke="#f5df9b" stroke-width="1"/></svg><!--<![endif]--><!--[if mso]><span style="font-size:18px;">🎄</span><![endif]--></a>
 </td></tr></table>
-<p style="margin:0;text-align:center;color:#66736b;font-size:12px;line-height:18px;">Кнопка открывает вашу персональную ссылку. Сохраните это письмо, чтобы вернуться к кампании позже.</p>
+<p style="margin:0;text-align:center;color:#b3c9bf;font-size:12px;line-height:18px;">Кнопка открывает вашу персональную ссылку. Сохраните это письмо, чтобы вернуться к кампании позже.</p>
 <p style="margin:26px 0 0;">Будем рады вашему участию!</p>
-<p style="margin:12px 0 0;">С наилучшими пожеланиями,<br><span style="color:#1f6b4d;font-weight:bold;">{campaign_name}</span></p>
+<p style="margin:12px 0 0;">С наилучшими пожеланиями,<br><span style="color:#d9b96e;font-weight:bold;">{campaign_name}</span></p>
 </td></tr>
-<tr><td bgcolor="#f5f5f1" style="padding:16px 30px;background-color:#f5f5f1;border-top:1px solid #e3e3dc;text-align:center;color:#66736b;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
+<tr><td bgcolor="#102f28" style="padding:16px 30px;background-color:#102f28;border-top:1px solid #31584e;text-align:center;color:#b3c9bf;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
@@ -283,6 +285,40 @@ mod tests {
     };
     use crate::models::InvitationLink;
 
+    fn decode_base64(input: &str) -> Vec<u8> {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut output = Vec::with_capacity(input.len() * 3 / 4);
+        let mut chunk = [0_u8; 4];
+        let mut length = 0;
+
+        for byte in input.bytes().filter(|byte| !byte.is_ascii_whitespace()) {
+            chunk[length] = if byte == b'=' {
+                64
+            } else {
+                TABLE
+                    .iter()
+                    .position(|candidate| *candidate == byte)
+                    .expect("valid base64 character") as u8
+            };
+            length += 1;
+
+            if length == 4 {
+                output.push((chunk[0] << 2) | (chunk[1] >> 4));
+                if chunk[2] != 64 {
+                    output.push((chunk[1] << 4) | (chunk[2] >> 2));
+                }
+                if chunk[3] != 64 {
+                    output.push((chunk[2] << 6) | chunk[3]);
+                }
+                length = 0;
+            }
+        }
+
+        assert_eq!(length, 0, "base64 input must contain complete quartets");
+        output
+    }
+
     #[test]
     fn base64_encodes_padding_and_utf8_bytes() {
         assert_eq!(base64(b"Hello"), "SGVsbG8=");
@@ -304,14 +340,30 @@ mod tests {
         let html = invitation_html(campaign_name, 7, personal_url);
         let email = invitation_email(campaign_name, 7, personal_url);
         assert!(html.contains(personal_url));
-        assert!(html.contains("#c69a4c"));
+        assert!(html.contains("#d9b96e"));
         assert!(html.contains("Команда редких заболеваний"));
         assert!(!html.contains("Congratis"));
-        assert!(html.contains("bgcolor=\"#ffffff\""));
+        assert!(html.contains("bgcolor=\"#0b2a24\""));
+        assert!(html.contains("background-color:#123b32"));
+        assert!(html.contains("❄　✧　❅"));
         assert!(!email.contains("Congratis"));
         assert!(html.contains("Как принять участие"));
-        assert!(html.contains("Открыть кампанию"));
-        assert_eq!(html.matches("Открыть кампанию").count(), 2);
+        assert!(html.contains("три победителя"));
+        let plain_part = email
+            .split_once(
+                "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+            )
+            .expect("plain-text MIME part")
+            .1
+            .split_once("\r\n--campaign-invitation-alternative")
+            .expect("plain-text MIME boundary")
+            .0;
+        let plain = String::from_utf8(decode_base64(plain_part)).expect("UTF-8 plain-text body");
+        assert!(plain.contains("Новогодней елке добрых пожеланий"));
+        assert!(html.contains("Открыть елку"));
+        assert!(html.contains("<svg"));
+        assert!(html.contains("aria-label=\"Новогодняя елка\""));
+        assert_eq!(html.matches("Открыть елку").count(), 2);
         assert!(!html.contains("Перейти к своему шару"));
         assert!(email.contains("multipart/related"));
         assert!(email.contains("multipart/alternative"));
@@ -338,7 +390,7 @@ mod tests {
         let banner = html.find("cid:email-banner").expect("banner image");
         let heading = html.find("<h1").expect("campaign heading");
         assert!(banner < heading, "banner sits above the campaign heading");
-        assert!(html.contains("bgcolor=\"#ffffff\""));
+        assert!(html.contains("bgcolor=\"#123b32\""));
         assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
     }
