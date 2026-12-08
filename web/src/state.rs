@@ -518,6 +518,7 @@ pub(crate) enum Auth {
         ticket: Rc<()>,
         previous: Option<Rc<Session>>,
         reconcile: bool,
+        reconcile_revision: u64,
     },
     Anonymous,
     Authenticated(Rc<Session>),
@@ -526,6 +527,21 @@ pub(crate) enum Auth {
 impl Auth {
     pub(crate) fn is_exchanging(&self) -> bool {
         matches!(self, Self::Exchanging { .. })
+    }
+
+    /// Единственный источник сессии: активная либо удержанная на время обмена.
+    /// Остальные аксессоры выводятся из него, чтобы не разойтись при новом варианте `Auth`.
+    fn retained_session(&self) -> Option<&Rc<Session>> {
+        match self {
+            Self::Authenticated(session) => Some(session),
+            Self::Exchanging { previous, .. } => previous.as_ref(),
+            Self::Restoring | Self::Anonymous => None,
+        }
+    }
+
+    /// User whose session remains visible while an invitation exchange is pending.
+    pub(crate) fn visible_user(&self) -> Option<&User> {
+        self.retained_session().map(|session| &session.user)
     }
 
     /// Compare transition identity without cloning the Auth payload.
@@ -545,15 +561,11 @@ impl Auth {
 
     /// The active session, including the previous session retained during exchange.
     pub(crate) fn session(&self) -> Option<Rc<Session>> {
-        match self {
-            Self::Exchanging { previous, .. } => previous.clone(),
-            Self::Authenticated(session) => Some(session.clone()),
-            Self::Restoring | Self::Anonymous => None,
-        }
+        self.retained_session().cloned()
     }
 
     pub(crate) fn user(&self) -> Option<User> {
-        self.session().map(|session| session.user.clone())
+        self.visible_user().cloned()
     }
 }
 
@@ -582,6 +594,9 @@ pub(crate) struct AppState {
     pub(crate) realtime: crate::realtime::RealtimeState,
     /// Input survives auth-screen transitions while an invitation exchange is pending.
     pub(crate) invitation_input: Mutable<String>,
+    /// Событие «обмен приглашения принят» (счётчик). Растёт только при успешном обмене,
+    /// не при восстановлении сессии. Единственный вход для `watch_invitation_accepted`.
+    pub(crate) invitation_accepted: Mutable<u64>,
     pub(crate) note: Mutable<String>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
     /// Fallback focus target owned by the currently mounted screen's main view.
@@ -608,6 +623,7 @@ impl AppState {
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
             invitation_input: Mutable::new(String::new()),
+            invitation_accepted: Mutable::new(0),
             note: Mutable::new(String::new()),
             dialog_return_focus: Mutable::new(None),
             dialog_fallback_focus: Mutable::new(None),
@@ -675,6 +691,7 @@ impl AppState {
             realtime,
             // Invitation input belongs to the application, not an authenticated session.
             invitation_input: _,
+            invitation_accepted: _,
             note,
             dialog_return_focus,
             dialog_fallback_focus,
@@ -702,13 +719,17 @@ impl AppState {
     pub(crate) fn mark_auth_reconcile(&self) {
         let auth = self.auth.get_cloned();
         if let Auth::Exchanging {
-            ticket, previous, ..
+            ticket,
+            previous,
+            reconcile_revision,
+            ..
         } = auth
         {
             self.auth.set(Auth::Exchanging {
                 ticket,
                 previous,
                 reconcile: true,
+                reconcile_revision: reconcile_revision.saturating_add(1),
             });
         }
     }
@@ -916,5 +937,41 @@ mod tests {
         size.set(42);
         campaign.reset_for_session();
         assert_eq!(size.get(), 20);
+    }
+}
+
+#[cfg(test)]
+mod auth_reconcile_tests {
+    use super::{AppState, Auth};
+
+    #[test]
+    fn each_auth_mutation_advances_the_active_reconciliation_revision() {
+        let state = AppState::new();
+        state.auth.set(Auth::Exchanging {
+            ticket: std::rc::Rc::new(()),
+            previous: None,
+            reconcile: false,
+            reconcile_revision: 0,
+        });
+
+        state.mark_auth_reconcile();
+        assert!(matches!(
+            state.auth.get_cloned(),
+            Auth::Exchanging {
+                reconcile: true,
+                reconcile_revision: 1,
+                ..
+            }
+        ));
+
+        state.mark_auth_reconcile();
+        assert!(matches!(
+            state.auth.get_cloned(),
+            Auth::Exchanging {
+                reconcile: true,
+                reconcile_revision: 2,
+                ..
+            }
+        ));
     }
 }

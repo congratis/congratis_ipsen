@@ -1,7 +1,7 @@
 //! Authentication state machine and session lifecycle.
 
 use crate::api::{fetch_me, post_empty, post_json, ApiError};
-use crate::auth_flow::{exchange_outcome, ExchangeOutcome};
+use crate::auth_flow::{resolve, Resolution};
 use crate::avatars::clear_avatar_preloads;
 use crate::data::{
     load_activity, load_campaign, load_campaigns, load_greetings, should_load_campaign_summary,
@@ -58,7 +58,6 @@ pub(crate) fn start_auth_driver(state: AppState) {
 
 /// The single entry point for installing an authenticated session.
 fn install_session(state: &AppState, user: User) {
-    state.invitation_input.set(String::new());
     if state.current_session().is_some() {
         reset_session_state(state);
     }
@@ -277,17 +276,103 @@ fn restore_replaced_session(state: &AppState, session: Rc<Session>) {
     crate::realtime::presence::mark_session_ended(state, &session);
 }
 
-/// Remove the invitation from the address bar only after its explicit activation succeeds.
-fn clear_invitation_route() {
-    let current_url = web_sys::window()
-        .and_then(|window| window.location().href().ok())
-        .unwrap_or_default();
-    if matches!(
-        crate::route::Route::from_url(&current_url),
-        crate::route::Route::Invitation(_)
-    ) {
-        routing::replace_url("/");
+/// Сообщает наблюдателю, что обмен приглашения принят. Вызывается после итогового
+/// `Auth`, поэтому маршрут меняется уже при установленной сессии. URL здесь не трогаем.
+fn mark_invitation_accepted(state: &AppState) {
+    *state.invitation_accepted.lock_mut() += 1;
+}
+
+/// Apply the result of the latest cookie reconciliation GET for this exchange.
+fn apply_invitation_reconciliation(
+    state: &AppState,
+    previous: Option<&Rc<Session>>,
+    result: Result<Option<User>, ApiError>,
+) {
+    match result {
+        Ok(Some(user)) => {
+            let same_session = previous.is_some_and(|session| session.matches_user(&user));
+            if same_session {
+                if let Some(session) = previous.cloned() {
+                    state.auth.set(Auth::Authenticated(session));
+                }
+            } else {
+                install_session(state, user);
+            }
+            mark_invitation_accepted(state);
+        }
+        Ok(None) => {
+            if previous.is_some() {
+                reset_session_state(state);
+            }
+            state.auth.set(Auth::Anonymous);
+        }
+        Err(ApiError::SessionReplaced) => {
+            if let Some(session) = previous.cloned() {
+                restore_replaced_session(state, session);
+            } else {
+                state.auth.set(Auth::Anonymous);
+            }
+            set_note(state, ApiError::SessionReplaced);
+        }
+        Err(error) => {
+            set_note(state, error);
+            if let Some(session) = previous.cloned() {
+                state.auth.set(Auth::Authenticated(session));
+            } else {
+                state.auth.set(Auth::Restoring);
+            }
+        }
     }
+}
+
+/// Each reconciliation generation owns one cancellable GET. A newer auth mutation
+/// changes the generation and map_future drops the stale request before starting
+/// the replacement; leaving this ticket's Exchanging state cancels it as well.
+fn watch_invitation_reconciliation(state: AppState, ticket: Rc<()>, previous: Option<Rc<Session>>) {
+    let request_state = state.clone();
+    let signal_ticket = ticket.clone();
+    let result_ticket = ticket.clone();
+    let reconcile = state
+        .auth
+        .signal_cloned()
+        .map(move |auth| match auth {
+            Auth::Exchanging {
+                ticket: active_ticket,
+                reconcile: true,
+                reconcile_revision,
+                ..
+            } if Rc::ptr_eq(&active_ticket, &signal_ticket) => Some(reconcile_revision),
+            _ => None,
+        })
+        .dedupe()
+        .map_future(move |revision| {
+            let state = request_state.clone();
+            let previous = previous.clone();
+            let ticket = result_ticket.clone();
+            async move {
+                let Some(revision) = revision else {
+                    return;
+                };
+
+                trace("invite: reconciling cookie");
+                let result = fetch_me().await;
+                let is_current = matches!(
+                    state.auth.get_cloned(),
+                    Auth::Exchanging {
+                        ticket: active_ticket,
+                        reconcile: true,
+                        reconcile_revision: active_revision,
+                        ..
+                    } if active_revision == revision && Rc::ptr_eq(&active_ticket, &ticket)
+                );
+                if is_current {
+                    apply_invitation_reconciliation(&state, previous.as_ref(), result);
+                }
+            }
+        })
+        .for_each(|_| async {});
+
+    state.app_tasks.clone().spawn(reconcile);
 }
 
 pub(crate) fn begin_invitation(state: AppState, token: String) {
@@ -304,20 +389,22 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
     let previous = current.session();
     state.auth.set(Auth::Exchanging {
         ticket: ticket.clone(),
-        previous,
+        previous: previous.clone(),
         reconcile: false,
+        reconcile_revision: 0,
     });
 
     // The transaction and its Set-Cookie response must outlive auth transitions.
     state.app_tasks.clone().spawn(async move {
         trace("invite: exchange started");
-        let result = exchange_invitation(token.clone()).await;
+        let result = exchange_invitation(token).await;
 
         let (previous, reconcile) = match state.auth.get_cloned() {
             Auth::Exchanging {
                 ticket: active_ticket,
                 previous,
                 reconcile,
+                ..
             } if Rc::ptr_eq(&active_ticket, &ticket) => (previous, reconcile),
             // The POST has already reached the server. If its local state was
             // superseded, trust the cookie through a fresh idempotent /api/me.
@@ -327,101 +414,26 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
             }
         };
 
-        // Network/decoding/server failures are ambiguous: the transaction may
-        // have committed and the browser may already have applied Set-Cookie.
-        // Reconcile those cases even when an older session was being preserved.
-        let outcome = exchange_outcome(previous.as_deref(), reconcile, &result);
-
-        if result.is_ok() {
-            clear_invitation_route();
-        }
-
-        if outcome == ExchangeOutcome::Reconcile {
-            loop {
-                // Clear the flag before each GET. Any further auth POST result that
-                // arrives while /api/me is pending sets it again and forces another
-                // read, so this GET cannot race past a later Set-Cookie.
-                state.auth.set(Auth::Exchanging {
-                    ticket: ticket.clone(),
-                    previous: previous.clone(),
-                    reconcile: false,
-                });
-                let result = fetch_me().await;
-                let changed_again = matches!(
-                    state.auth.get_cloned(),
-                    Auth::Exchanging {
-                        ticket: active_ticket,
-                        reconcile: true,
-                        ..
-                    } if Rc::ptr_eq(&active_ticket, &ticket)
-                );
-                if changed_again {
-                    continue;
-                }
-
-                match result {
-                    Ok(Some(user)) => {
-                        clear_invitation_route();
-                        let same_session = previous
-                            .as_ref()
-                            .is_some_and(|session| session.matches_user(&user));
-                        if same_session {
-                            if let Some(session) = previous.clone() {
-                                state.auth.set(Auth::Authenticated(session));
-                            }
-                        } else {
-                            install_session(&state, user);
-                        }
-                    }
-                    Ok(None) => {
-                        if previous.is_some() {
-                            reset_session_state(&state);
-                        }
-                        state.auth.set(Auth::Anonymous);
-                    }
-                    Err(ApiError::SessionReplaced) => {
-                        if let Some(session) = previous.clone() {
-                            restore_replaced_session(&state, session);
-                        } else {
-                            state.auth.set(Auth::Anonymous);
-                        }
-                        set_note(&state, ApiError::SessionReplaced);
-                    }
-                    Err(error) => {
-                        set_note(&state, error);
-                        if let Some(session) = previous.clone() {
-                            state.auth.set(Auth::Authenticated(session));
-                        } else {
-                            state.auth.set(Auth::Restoring);
-                        }
-                    }
-                }
-                break;
-            }
-            return;
-        }
-
-        match (outcome, result) {
-            (ExchangeOutcome::Install, Ok(user)) => {
+        let resolution = resolve(previous.as_deref(), reconcile, result);
+        match resolution {
+            Resolution::Install(user) => {
                 trace("exchange ok");
                 install_session(&state, user);
+                mark_invitation_accepted(&state);
                 trace("invitation session accepted");
             }
-            (ExchangeOutcome::KeepPrevious, Err(error)) => {
+            Resolution::KeepPrevious(session, error) => {
                 trace(&format!("exchange error: {error}"));
                 set_note(&state, format!("Не удалось войти по приглашению: {error}"));
-                let Some(session) = previous else {
-                    unreachable!("KeepPrevious requires a previous session");
-                };
                 state.auth.set(Auth::Authenticated(session));
             }
-            (ExchangeOutcome::Restore, Err(error)) => {
+            Resolution::Restore(error) => {
                 trace(&format!("exchange error: {error}"));
                 set_note(&state, format!("Не удалось войти по приглашению: {error}"));
                 state.auth.set(Auth::Restoring);
             }
-            (outcome, result) => {
-                unreachable!("exchange outcome {outcome:?} does not match result: {result:?}");
+            Resolution::Reconcile => {
+                watch_invitation_reconciliation(state.clone(), ticket, previous);
             }
         }
         trace("done");
@@ -468,6 +480,7 @@ mod session_transition_tests {
             ticket: Rc::new(()),
             previous: Some(session.clone()),
             reconcile: false,
+            reconcile_revision: 0,
         });
 
         // The guard intentionally refuses to end a session while Auth is Exchanging.

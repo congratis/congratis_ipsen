@@ -35,6 +35,53 @@ test("guest landing shows the locked tree, validates invitation input and keeps 
 });
 
 
+test("invitation confirmation can be cancelled back to the landing page", async ({ page }) => {
+  await page.route("**/api/me", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ message: "Требуется авторизация" })
+  }));
+
+  await page.goto("/#invite=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+  await page.getByTestId("cancel-invitation").click();
+
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toHaveCount(0);
+});
+
+test("idle invitation confirmation returns to the landing page after the timeout", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/api/me", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ message: "Требуется авторизация" })
+  }));
+
+  await page.goto("/#invite=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+
+  await page.clock.fastForward(14_000);
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+
+  await page.clock.fastForward(2_000);
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toHaveCount(0);
+});
+
+test("the invitation timeout does not redirect the admin route", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/api/me", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ message: "Требуется авторизация" })
+  }));
+
+  await page.goto("/#/admin");
+  await page.clock.fastForward(1_000);
+  expect(new URL(page.url()).hash).toBe("#/admin");
+});
+
 test("invitation links do not activate until the participant clicks the confirmation button", async ({ page }) => {
   let exchangeCalls = 0;
   await page.route("**/api/me", route =>
@@ -84,6 +131,68 @@ test("invitation links do not activate until the participant clicks the confirma
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
 });
 
+
+test("an existing participant session does not skip invitation confirmation", async ({ page }) => {
+  let meCalls = 0;
+  let exchangeCalls = 0;
+
+  // Simulate the browser arriving with a valid participant cookie.
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ subject_id: "1", role: "participant", csrf_token: "csrf-existing" })
+    });
+  });
+  await page.route("**/api/auth/participant/exchange", route => {
+    exchangeCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "set-cookie": "congratis_session=participant; Path=/; SameSite=Lax" },
+      body: JSON.stringify({ subject_id: "1", role: "participant", csrf_token: "csrf-test" })
+    });
+  });
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", items: [] })
+  }));
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
+  await page.route("**/api/events", route => route.fulfill({
+    status: 200,
+    contentType: "text/event-stream",
+    body: "retry: 60000\\n: connected\\n\\n"
+  }));
+
+  await page.goto("/#invite=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+
+  const confirm = page.getByTestId("activate-invitation");
+  await expect(confirm).toBeVisible();
+  await expect.poll(() => meCalls).toBeGreaterThan(0);
+
+  // Restoring an existing session must not count as accepting this invitation.
+  await expect(confirm).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toHaveCount(0);
+  expect(exchangeCalls).toBe(0);
+
+  await confirm.click();
+
+  await expect.poll(() => exchangeCalls).toBe(1);
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+});
 
 test("failed pasted invitation keeps the input available after auth restoration", async ({ page }) => {
   let meCalls = 0;

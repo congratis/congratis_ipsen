@@ -1,40 +1,47 @@
 //! Pure decisions for authentication transitions.
 
 use crate::api::ApiError;
+use crate::prelude::User;
 use crate::state::Session;
+use std::rc::Rc;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ExchangeOutcome {
-    Install,
-    KeepPrevious,
+/// A typed decision for the completed invitation POST.
+/// The payload makes invalid outcome/result combinations unrepresentable.
+pub(crate) enum Resolution {
+    Install(User),
+    KeepPrevious(Rc<Session>, ApiError),
+    Restore(ApiError),
     Reconcile,
-    Restore,
 }
 
-/// Decide how to finish an invitation exchange without performing I/O or mutating state.
-pub(crate) fn exchange_outcome<T>(
+/// Resolve an invitation POST without I/O or state mutation.
+pub(crate) fn resolve(
     previous: Option<&Session>,
     reconcile: bool,
-    result: &Result<T, ApiError>,
-) -> ExchangeOutcome {
-    if reconcile || (previous.is_some() && matches!(result, Err(error) if error.is_ambiguous())) {
-        return ExchangeOutcome::Reconcile;
+    result: Result<User, ApiError>,
+) -> Resolution {
+    if reconcile || matches!(&result, Err(error) if previous.is_some() && error.is_ambiguous()) {
+        return Resolution::Reconcile;
     }
 
-    match (result.is_ok(), previous.is_some()) {
-        (true, _) => ExchangeOutcome::Install,
-        (false, true) => ExchangeOutcome::KeepPrevious,
-        (false, false) => ExchangeOutcome::Restore,
+    match result {
+        Ok(user) => Resolution::Install(user),
+        Err(error) => match previous {
+            Some(session) => Resolution::KeepPrevious(Rc::new(session.clone()), error),
+            None => Resolution::Restore(error),
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{exchange_outcome, ExchangeOutcome};
+    use super::{resolve, Resolution};
     use crate::api::ApiError;
     use crate::prelude::User;
-    use crate::state::{Auth, Session};
+    use crate::state::Session;
     use congratis_api_types::auth::Role;
+    use std::rc::Rc;
+
     fn user(subject_id: &str) -> User {
         User {
             subject_id: subject_id.into(),
@@ -44,8 +51,59 @@ mod tests {
     }
 
     #[test]
+    fn successful_exchange_installs_the_returned_user() {
+        let user = user("new");
+        assert!(matches!(
+            resolve(None, false, Ok(user.clone())),
+            Resolution::Install(installed) if installed == user
+        ));
+    }
+
+    #[test]
+    fn definitive_failure_preserves_previous_session_with_error() {
+        let previous = Session::new(user("previous"));
+        assert!(matches!(
+            resolve(Some(&previous), false, Err(ApiError::Forbidden)),
+            Resolution::KeepPrevious(session, ApiError::Forbidden)
+                if session.id == previous.id
+        ));
+    }
+
+    #[test]
+    fn failure_without_previous_session_restores_auth_driver() {
+        assert!(matches!(
+            resolve(None, false, Err(ApiError::Conflict)),
+            Resolution::Restore(ApiError::Conflict)
+        ));
+    }
+
+    #[test]
+    fn ambiguous_failure_with_previous_session_requires_cookie_reconciliation() {
+        let previous = Session::new(user("previous"));
+        for error in [ApiError::Network, ApiError::BadResponse, ApiError::Server] {
+            assert!(matches!(
+                resolve(Some(&previous), false, Err(error)),
+                Resolution::Reconcile
+            ));
+        }
+    }
+
+    #[test]
+    fn explicit_reconcile_takes_precedence_over_post_result() {
+        let previous = Session::new(user("previous"));
+        assert!(matches!(
+            resolve(Some(&previous), true, Err(ApiError::Forbidden)),
+            Resolution::Reconcile
+        ));
+        assert!(matches!(
+            resolve(None, true, Ok(user("new"))),
+            Resolution::Reconcile
+        ));
+    }
+
+    #[test]
     fn auth_transition_identity_is_explicit_and_exhaustive() {
-        use std::rc::Rc;
+        use crate::state::Auth;
 
         let ticket = Rc::new(());
         let same_ticket = ticket.clone();
@@ -54,33 +112,36 @@ mod tests {
             ticket: ticket.clone(),
             previous: None,
             reconcile: false,
+            reconcile_revision: 0,
         }
         .is_same_transition(&Auth::Exchanging {
             ticket: same_ticket,
             previous: None,
             reconcile: true,
+            reconcile_revision: 1,
         }));
         assert!(!Auth::Exchanging {
             ticket: ticket.clone(),
             previous: None,
             reconcile: false,
+            reconcile_revision: 0,
         }
         .is_same_transition(&Auth::Exchanging {
             ticket: other_ticket,
             previous: None,
             reconcile: false,
+            reconcile_revision: 0,
         }));
         assert!(!Auth::Restoring.is_same_transition(&Auth::Anonymous));
     }
 
     #[test]
     fn session_identity_is_a_comparable_id_not_a_pointer() {
-        use std::rc::Rc;
+        use crate::state::Auth;
 
         let first = Session::new(user("participant"));
         let second = Session::new(user("participant"));
         assert_ne!(first.id, second.id);
-        // Клон разделяет идентичность и состояние завершения.
         assert_eq!(first.clone().id, first.id);
         let a = Auth::Authenticated(Rc::new(first.clone()));
         let b = Auth::Authenticated(Rc::new(first));
@@ -108,61 +169,5 @@ mod tests {
         assert!(!ApiError::SessionReplaced.is_ambiguous());
         assert!(!ApiError::Conflict.is_ambiguous());
         assert!(!ApiError::Message("validation".into()).is_ambiguous());
-    }
-
-    #[test]
-    fn exchange_outcome_table_covers_success_errors_and_reconciliation() {
-        let previous = Session::new(user("previous"));
-        let cases = [
-            (None, false, Ok(()), ExchangeOutcome::Install),
-            (Some(&previous), false, Ok(()), ExchangeOutcome::Install),
-            (
-                None,
-                false,
-                Err(ApiError::Network),
-                ExchangeOutcome::Restore,
-            ),
-            (
-                None,
-                false,
-                Err(ApiError::BadResponse),
-                ExchangeOutcome::Restore,
-            ),
-            (
-                Some(&previous),
-                false,
-                Err(ApiError::Network),
-                ExchangeOutcome::Reconcile,
-            ),
-            (
-                Some(&previous),
-                false,
-                Err(ApiError::BadResponse),
-                ExchangeOutcome::Reconcile,
-            ),
-            (
-                Some(&previous),
-                false,
-                Err(ApiError::Server),
-                ExchangeOutcome::Reconcile,
-            ),
-            (
-                Some(&previous),
-                false,
-                Err(ApiError::Forbidden),
-                ExchangeOutcome::KeepPrevious,
-            ),
-            (None, true, Ok(()), ExchangeOutcome::Reconcile),
-            (
-                Some(&previous),
-                true,
-                Err(ApiError::Forbidden),
-                ExchangeOutcome::Reconcile,
-            ),
-        ];
-
-        for (previous, reconcile, result, expected) in cases {
-            assert_eq!(exchange_outcome(previous, reconcile, &result), expected);
-        }
     }
 }

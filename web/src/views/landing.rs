@@ -1,8 +1,9 @@
 //! Лендинг и экран загрузки.
 
+use crate::app::leave_invitation;
 use crate::browser::bind;
 use crate::prelude::*;
-use crate::route::parse_invitation_input;
+use crate::route::{parse_invitation_input, INVITATION_TIMEOUT_MS};
 use crate::state::AppState;
 use crate::styles;
 use crate::views::ornaments::ornament_positions_in_image;
@@ -79,6 +80,21 @@ pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
                 .event(clone!(state, token => move |_: events::Click| {
                     crate::session::begin_invitation(state.clone(), token.clone());
                 }))
+            }))
+            .child(html!("p", {
+                .class(styles::guest_invitation_description())
+                .text(&format!(
+                    "Если не продолжить, через {} секунд вернём тебя на главную страницу.",
+                    INVITATION_TIMEOUT_MS / 1000
+                ))
+            }))
+            .child(html!("button", {
+                .class(styles::secondary())
+                .attr("type", "button")
+                .attr("data-testid", "cancel-invitation")
+                .prop_signal("disabled", state.auth.signal_cloned().map(|auth| auth.is_exchanging()))
+                .text("Отмена")
+                .event(|_: events::Click| leave_invitation())
             }))
         }))
         .child(html!("div", {
