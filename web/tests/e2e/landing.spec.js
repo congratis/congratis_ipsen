@@ -35,6 +35,21 @@ test("guest landing shows the locked tree, validates invitation input and keeps 
 });
 
 
+test("invitation confirmation can be cancelled back to the landing page", async ({ page }) => {
+  await page.route("**/api/me", route => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ message: "Требуется авторизация" })
+  }));
+
+  await page.goto("/#invite=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+  await page.getByTestId("cancel-invitation").click();
+
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toHaveCount(0);
+});
+
 test("invitation links do not activate until the participant clicks the confirmation button", async ({ page }) => {
   let exchangeCalls = 0;
   await page.route("**/api/me", route =>
