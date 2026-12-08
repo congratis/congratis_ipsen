@@ -7,8 +7,9 @@ use christmas_greetings::postgres::{store::PgStore, PgPoolConfig};
 use serde_json::{json, Value};
 use std::{
     fs,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use futures::StreamExt;
 use tower::ServiceExt;
 
 fn unique_suffix() -> String {
@@ -1081,5 +1082,235 @@ async fn admin_phase_advance_http_enforces_csrf_and_serializes_concurrent_reques
         .execute(&pool)
         .await
         .expect("remove phase HTTP campaigns");
+    let _ = fs::remove_dir_all(avatar_dir);
+}
+
+
+#[tokio::test]
+#[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+async fn session_revocation_sse_is_targeted_revalidated_and_closed() {
+    use christmas_greetings::postgres::store::NewAdminSession;
+    use chrono::{Duration as ChronoDuration, Utc};
+
+    let pool = PgPoolConfig::from_env()
+        .expect("DATABASE_URL must be configured")
+        .connect_and_verify()
+        .await
+        .expect("PostgreSQL 18 schema must be migrated");
+    let store = PgStore::new(pool.clone());
+    let suffix = unique_suffix();
+    let campaign_id = format!("session-sse-{suffix}");
+    let avatar_dir = std::env::temp_dir().join(format!("session-sse-avatars-{suffix}"));
+    let config = Config {
+        host: "127.0.0.1".to_owned(),
+        port: 0,
+        avatar_dir: avatar_dir.to_string_lossy().into_owned(),
+        cookie_secure: false,
+        admin_username: "admin".to_owned(),
+        admin_password_hash: "unused-test-hash".to_owned(),
+        trust_proxy: false,
+    };
+
+    let token_one = format!("{:0<64}", hex::encode(format!("{suffix}-one").as_bytes()));
+    let token_two = format!("{:0<64}", hex::encode(format!("{suffix}-two").as_bytes()));
+    for (slot, token) in [(1_i16, &token_one), (2_i16, &token_two)] {
+        sqlx::query("INSERT INTO invitations (campaign_id, slot_number, token_hash) VALUES ($1, $2, $3)")
+            .bind(&campaign_id)
+            .bind(slot)
+            .bind(crate::shared::crypto::digest(token))
+            .execute(&pool)
+            .await
+            .expect("create isolated SSE invitation");
+    }
+    sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+        .bind(&campaign_id)
+        .bind("Session revocation SSE test")
+        .execute(&pool)
+        .await
+        .expect("create isolated SSE campaign");
+
+    let admin_cookie_secret = format!("{:064x}", suffix.len() as u128 + 0xabc);
+    let admin_csrf_secret = format!("{:064x}", suffix.len() as u128 + 0xdef);
+    let admin_session = NewAdminSession {
+        id: crate::shared::crypto::digest(&admin_cookie_secret),
+        admin_subject: format!("sse-admin-{suffix}"),
+        csrf_hash: crate::shared::crypto::digest(&admin_csrf_secret),
+        created_at: Utc::now(),
+        expires_at: Utc::now() + ChronoDuration::hours(1),
+    };
+    store
+        .create_admin_session(&admin_session)
+        .await
+        .expect("create isolated SSE admin session");
+
+    let router = app::build_router(store, &config)
+        .await
+        .expect("build production Axum router");
+
+    let exchange = |token: &str| {
+        router.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/participant/exchange")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token}).to_string()))
+                .unwrap(),
+        )
+    };
+    let first = exchange(&token_one).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let old_cookie = cookie_header(&first);
+    let old_session_id = crate::shared::crypto::digest(
+        old_cookie
+            .split('=')
+            .nth(1)
+            .expect("participant cookie value")
+            .split(';')
+            .next()
+            .expect("participant cookie secret"),
+    );
+
+    let second = exchange(&token_two).await.unwrap();
+    assert_eq!(second.status(), StatusCode::OK);
+    let other_cookie = cookie_header(&second);
+
+    let sse_request = |cookie: &str| {
+        Request::builder()
+            .uri("/api/events")
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let old_sse = router.clone().oneshot(sse_request(&old_cookie)).await.unwrap();
+    assert_eq!(old_sse.status(), StatusCode::OK);
+    let other_sse = router.clone().oneshot(sse_request(&other_cookie)).await.unwrap();
+    assert_eq!(other_sse.status(), StatusCode::OK);
+    let admin_cookie = format!("congratis_session={admin_cookie_secret}");
+    let admin_sse = router.clone().oneshot(sse_request(&admin_cookie)).await.unwrap();
+    assert_eq!(admin_sse.status(), StatusCode::OK);
+
+    // Re-entering slot 1 revokes exactly the session whose stream is already subscribed.
+    let replacement = exchange(&token_one).await.unwrap();
+    assert_eq!(replacement.status(), StatusCode::OK);
+    let replacement_cookie = cookie_header(&replacement);
+
+    let mut old_stream = old_sse.into_body().into_data_stream();
+    let old_frame = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let chunk = old_stream
+                .next()
+                .await
+                .expect("revoked SSE stream should emit an event")
+                .expect("valid SSE body chunk");
+            let frame = String::from_utf8_lossy(&chunk).into_owned();
+            if frame.contains("event: session_revoked") {
+                break frame;
+            }
+        }
+    })
+    .await
+    .expect("targeted revocation should reach the previous session");
+    assert!(old_frame.contains(&old_session_id));
+    assert!(old_frame.contains("reason"));
+    let stream_end = tokio::time::timeout(Duration::from_secs(1), old_stream.next())
+        .await
+        .expect("revocation stream should terminate promptly");
+    assert!(stream_end.is_none(), "revocation must close the SSE stream");
+
+    for (label, response) in [("other participant", other_sse), ("admin", admin_sse)] {
+        let mut stream = response.into_body().into_data_stream();
+        let targeted_event = tokio::time::timeout(Duration::from_millis(300), async {
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.expect("valid SSE body chunk");
+                if String::from_utf8_lossy(&chunk).contains("event: session_revoked") {
+                    return true;
+                }
+            }
+            false
+        })
+        .await;
+        assert!(
+            !matches!(targeted_event, Ok(true)),
+            "{label} must not receive another participant's targeted revocation"
+        );
+    }
+
+    let revoked_reconnect = router
+        .clone()
+        .oneshot(sse_request(&old_cookie))
+        .await
+        .unwrap();
+    assert_eq!(
+        revoked_reconnect.status(),
+        StatusCode::UNAUTHORIZED,
+        "a reconnect after revocation must fail the database session check"
+    );
+
+    // Overflow the bounded broadcast receiver while this replacement stream is idle.
+    let replacement_sse = router
+        .clone()
+        .oneshot(sse_request(&replacement_cookie))
+        .await
+        .unwrap();
+    assert_eq!(replacement_sse.status(), StatusCode::OK);
+    let queued_ids: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO event_outbox (campaign_id, event_type, payload) \
+         SELECT $1, 'greeting_submitted', jsonb_build_object('campaign_id', $1, 'ornament_number', n) \
+         FROM generate_series(1, 300) AS n RETURNING id",
+    )
+    .bind(&campaign_id)
+    .fetch_all(&pool)
+    .await
+    .expect("enqueue events to exercise SSE lag recovery");
+    let mut replacement_stream = replacement_sse.into_body().into_data_stream();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let dispatched: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM event_outbox WHERE id = ANY($1) AND dispatched_at IS NOT NULL",
+            )
+            .bind(&queued_ids)
+            .fetch_one(&pool)
+            .await
+            .expect("check outbox dispatch progress");
+            if dispatched == queued_ids.len() as i64 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("dispatcher should drain queued events");
+    let lag_frame = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let chunk = replacement_stream
+                .next()
+                .await
+                .expect("active SSE stream should recover after lag")
+                .expect("valid SSE body chunk");
+            let frame = String::from_utf8_lossy(&chunk).into_owned();
+            if frame.contains("event: resync") {
+                break frame;
+            }
+        }
+    })
+    .await
+    .expect("lagged SSE receiver should emit a resync event");
+    assert!(lag_frame.contains("event: resync"));
+
+    sqlx::query("DELETE FROM event_outbox WHERE campaign_id = $1")
+        .bind(&campaign_id)
+        .execute(&pool)
+        .await
+        .expect("remove isolated SSE outbox events");
+    sqlx::query("DELETE FROM auth_sessions WHERE id = $1")
+        .bind(&admin_session.id)
+        .execute(&pool)
+        .await
+        .expect("remove isolated SSE admin session");
+    sqlx::query("DELETE FROM campaigns WHERE id = $1")
+        .bind(&campaign_id)
+        .execute(&pool)
+        .await
+        .expect("remove isolated SSE campaign");
     let _ = fs::remove_dir_all(avatar_dir);
 }
