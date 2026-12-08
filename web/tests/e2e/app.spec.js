@@ -2774,6 +2774,7 @@ test("SessionReplaced from the previous SSE connection is ignored during invitat
   await expect.poll(() => typeof releaseEvents).toBe("function");
 
   await page.evaluate(() => { location.hash = "#invite=overlapping-invitation-token"; });
+  await page.getByTestId("activate-invitation").click();
   await expect.poll(() => exchangeCalls).toBe(1);
   releaseEvents();
   await expect.poll(() => meCalls).toBe(2);
