@@ -350,11 +350,11 @@ mod tests {
         assert!(html.contains("три победителя"));
         let plain_part = email
             .split_once(
-                "Content-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n",
+                "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n",
             )
             .expect("plain-text MIME part")
             .1
-            .split_once("\\r\\n--campaign-invitation-alternative")
+            .split_once("\r\n--campaign-invitation-alternative")
             .expect("plain-text MIME boundary")
             .0;
         let plain = String::from_utf8(decode_base64(plain_part)).expect("UTF-8 plain-text body");
