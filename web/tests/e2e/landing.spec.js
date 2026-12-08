@@ -172,7 +172,7 @@ test("an existing participant session does not skip invitation confirmation", as
   await page.route("**/api/events", route => route.fulfill({
     status: 200,
     contentType: "text/event-stream",
-    body: "retry: 60000\\n: connected\\n\\n"
+    body: "retry: 60000\n: connected\n\n"
   }));
 
   await page.goto("/#invite=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
@@ -256,7 +256,7 @@ test("pasted invitation activates directly without a second confirmation screen"
   await page.route("**/api/events", route => route.fulfill({
     status: 200,
     contentType: "text/event-stream",
-    body: "retry: 60000\\n: connected\\n\\n"
+    body: "retry: 60000\n: connected\n\n"
   }));
 
   await page.goto("/");
@@ -308,7 +308,7 @@ test("a targeted session revocation returns the previous device to the login scr
     return route.fulfill({
       status: 200,
       contentType: "text/event-stream",
-      body: 'event: session_revoked\\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\\n\\n'
+      body: 'event: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
     });
   });
 
@@ -360,8 +360,8 @@ test("a targeted revocation keeps a same-browser replacement cookie authenticate
       status: 200,
       contentType: "text/event-stream",
       body: eventConnections === 1
-        ? 'event: session_revoked\\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\\n\\n'
-        : ": connected\\n\\n"
+        ? 'event: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
+        : ": connected\n\n"
     });
   });
 
