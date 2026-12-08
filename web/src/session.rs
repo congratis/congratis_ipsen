@@ -405,6 +405,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
                 trace("invitation session accepted");
             }
             (ExchangeOutcome::KeepPrevious, Err(error)) => {
+                clear_invitation_route(&token);
                 trace(&format!("exchange error: {error}"));
                 set_note(&state, format!("Не удалось войти по приглашению: {error}"));
                 let Some(session) = previous else {
