@@ -580,6 +580,8 @@ pub(crate) struct AppState {
     pub(crate) submission: SubmissionState,
     pub(crate) admin: AdminState,
     pub(crate) realtime: crate::realtime::RealtimeState,
+    /// Input survives auth-screen transitions while an invitation exchange is pending.
+    pub(crate) invitation_input: Mutable<String>,
     pub(crate) note: Mutable<String>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
     /// Fallback focus target owned by the currently mounted screen's main view.
@@ -605,6 +607,7 @@ impl AppState {
             submission: SubmissionState::new(),
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
+            invitation_input: Mutable::new(String::new()),
             note: Mutable::new(String::new()),
             dialog_return_focus: Mutable::new(None),
             dialog_fallback_focus: Mutable::new(None),
@@ -670,6 +673,8 @@ impl AppState {
             submission,
             admin,
             realtime,
+            // Invitation input belongs to the application, not an authenticated session.
+            invitation_input: _,
             note,
             dialog_return_focus,
             dialog_fallback_focus,
