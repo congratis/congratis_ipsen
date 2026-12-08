@@ -35,15 +35,15 @@ pub(crate) fn invitations_zip(links: &[InvitationLink]) -> Vec<u8> {
 fn invitation_email(number: i16, personal_url: &str) -> String {
     const RELATED_BOUNDARY: &str = "congratis-invitation-related";
     const ALTERNATIVE_BOUNDARY: &str = "congratis-invitation-alternative";
-    const BACKGROUND: &[u8] = include_bytes!("../../../../frontend/email_background.jpg");
+    const BACKGROUND: &[u8] = include_bytes!("../../../../frontend/email_banner.jpg");
     let subject = encoded_subject("Приглашение на праздничную ёлку Congratis");
     let plain = format!(
-        "Здравствуйте!\n\nПриглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.\n\nВаш праздничный шар №{number} уже ждёт вас.\n\nОткрыть праздничную ёлку:\n{personal_url}\n\nНажмите кнопку, чтобы открыть своё персональное приглашение.\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\nКоманда Congratis\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
+        "Здравствуйте!\n\nПриглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.\n\nВаш праздничный шар №{number} уже ждёт вас.\n\nОткрыть праздничную ёлку:\n{personal_url}\n\nПерейдите по ссылке выше, чтобы открыть своё персональное приглашение.\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\nКоманда Congratis\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
     );
     let html = invitation_html(number, personal_url);
 
     format!(
-        "Subject: {subject}\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"multipart/alternative\"; boundary=\"{RELATED_BOUNDARY}\"\r\n\r\n--{RELATED_BOUNDARY}\r\nContent-Type: multipart/alternative; boundary=\"{ALTERNATIVE_BOUNDARY}\"\r\n\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}--\r\n--{RELATED_BOUNDARY}\r\nContent-Type: image/jpeg; name=\"email_background.jpg\"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <email-background>\r\nContent-Disposition: inline; filename=\"email_background.jpg\"\r\n\r\n{}\r\n--{RELATED_BOUNDARY}--\r\n",
+        "Subject: {subject}\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"multipart/alternative\"; boundary=\"{RELATED_BOUNDARY}\"\r\n\r\n--{RELATED_BOUNDARY}\r\nContent-Type: multipart/alternative; boundary=\"{ALTERNATIVE_BOUNDARY}\"\r\n\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}--\r\n--{RELATED_BOUNDARY}\r\nContent-Type: image/jpeg; name=\"email_banner.jpg\"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <email-banner>\r\nContent-Disposition: inline; filename=\"email_banner.jpg\"\r\n\r\n{}\r\n--{RELATED_BOUNDARY}--\r\n",
         base64_lines(plain.as_bytes()),
         base64_lines(html.as_bytes()),
         base64_lines(BACKGROUND),
@@ -54,15 +54,17 @@ fn invitation_html(number: i16, personal_url: &str) -> String {
     let personal_url = html_escape(personal_url);
     format!(
         r##"<!doctype html>
-<html lang="ru">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Приглашение в Congratis</title></head>
+<html lang="ru" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Приглашение в Congratis</title>
+<!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+</head>
 <body bgcolor="#04100d" style="margin:0;padding:28px 10px;background-color:#04100d;font-family:Arial,Helvetica,sans-serif;color:#fff5dc;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#04100d" style="border-collapse:collapse;background-color:#04100d;">
 <tr><td align="center" bgcolor="#04100d" style="padding:12px 0;background-color:#04100d;">
 <!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<!--[if gte mso 9]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:600px;height:760px;"><v:fill type="frame" src="cid:email-background" color="#0b2a24"/><v:textbox inset="0,0,0,0"><![endif]-->
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;background-image:url('cid:email-background');background-position:left top;background-size:cover;border:1px solid #c69a4c;">
-<tr><td align="center" bgcolor="#0b2a24" style="padding:38px 32px 18px;background-color:#0b2a24;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;border:1px solid #c69a4c;">
+<tr><td bgcolor="#0b2a24" style="padding:0;font-size:0;line-height:0;background-color:#0b2a24;"><img src="cid:email-banner" width="598" height="399" alt="Congratis — ёлка добрых пожеланий" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
+<tr><td align="center" bgcolor="#0b2a24" style="padding:28px 32px 18px;background-color:#0b2a24;">
 <p style="margin:0 0 14px;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:4px;font-weight:bold;">CONGRATIS</p>
 <h1 style="margin:0;color:#fff5dc;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">Приглашаем на праздничную ёлку!</h1>
 <table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="border-collapse:collapse;margin:22px auto 0;background-color:#0b2a24;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
@@ -81,7 +83,6 @@ fn invitation_html(number: i16, personal_url: &str) -> String {
 </td></tr>
 <tr><td bgcolor="#061713" style="padding:16px 30px;background-color:#061713;border-top:1px solid #c69a4c;text-align:center;color:#b4c8ba;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
 </table>
-<!--[if gte mso 9]></v:textbox></v:rect><![endif]-->
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
 </body></html>"##
@@ -283,10 +284,10 @@ mod tests {
         assert!(!html.contains("Перейти к своему шару"));
         assert!(email.contains("multipart/related"));
         assert!(email.contains("multipart/alternative"));
-        assert!(email.contains("Content-ID: <email-background>"));
+        assert!(email.contains("Content-ID: <email-banner>"));
         assert!(email.contains("Content-Disposition: inline"));
-        assert!(html.contains("cid:email-background"));
-        let attachment_marker = "Content-ID: <email-background>\r\nContent-Disposition: inline; filename=\"email_background.jpg\"\r\n\r\n";
+        assert!(html.contains("cid:email-banner"));
+        let attachment_marker = "Content-ID: <email-banner>\r\nContent-Disposition: inline; filename=\"email_banner.jpg\"\r\n\r\n";
         let (_, attachment_body) = email
             .split_once(attachment_marker)
             .expect("CID attachment headers");
@@ -295,10 +296,17 @@ mod tests {
             .expect("related MIME closing boundary");
         assert_eq!(
             attachment_body,
-            base64_lines(include_bytes!("../../../../frontend/email_background.jpg"))
+            base64_lines(include_bytes!("../../../../frontend/email_banner.jpg"))
         );
         assert!(attachment_body.lines().all(|line| line.len() <= 76));
-        assert!(html.contains("<v:fill type=\"frame\" src=\"cid:email-background\""));
+        assert!(html.contains("<img src=\"cid:email-banner\""));
+        assert!(html.contains("alt=\"Congratis"));
+        assert!(!html.contains("<v:"));
+        assert!(!html.contains("background-image"));
+        assert!(html.contains("<o:PixelsPerInch>96</o:PixelsPerInch>"));
+        let banner = html.find("cid:email-banner").expect("banner image");
+        let heading = html.find("Приглашаем на праздничную ёлку!").expect("heading");
+        assert!(banner < heading, "banner sits above the text, never behind it");
         assert!(html.contains("bgcolor=\"#0b2a24\""));
         assert!(email.contains("X-Unsent: 1"));
         assert!(!email.contains("To:"));
