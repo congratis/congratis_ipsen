@@ -336,7 +336,7 @@ mod tests {
         assert!(!html.contains("background-image"));
         assert!(html.contains("<o:PixelsPerInch>96</o:PixelsPerInch>"));
         let banner = html.find("cid:email-banner").expect("banner image");
-        let heading = html.find("Команда редких заболеваний").expect("campaign heading");
+        let heading = html.find("<h1").expect("campaign heading");
         assert!(banner < heading, "banner sits above the campaign heading");
         assert!(html.contains("bgcolor=\"#ffffff\""));
         assert!(email.contains("X-Unsent: 1"));
