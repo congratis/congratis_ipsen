@@ -374,6 +374,58 @@ test("a targeted revocation keeps a same-browser replacement cookie authenticate
 });
 
 
+test("a transient /api/me failure after session_revoked reconnects SSE without logging out", async ({ page }) => {
+  let meCalls = 0;
+  let eventConnections = 0;
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    if (meCalls === 1) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ subject_id: "1", role: "participant", csrf_token: "csrf-old" })
+      });
+    }
+    return route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "temporary outage" })
+    });
+  });
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", items: [] })
+  }));
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
+  await page.route("**/api/events", route => {
+    eventConnections += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: eventConnections === 1
+        ? 'event: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
+        : ": connected\n\n"
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => meCalls).toBe(2);
+  await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toHaveCount(0);
+});
+
 test("a reconnect that discovers a revoked session closes the SSE retry loop", async ({ page }) => {
   let meCalls = 0;
   let eventConnections = 0;
