@@ -40,15 +40,15 @@ fn invitations_zip_at(links: &[InvitationLink], timestamp: (u16, u16)) -> Vec<u8
     local
 }
 
-fn invitation_email(number: i16, personal_url: &str) -> String {
-    const RELATED_BOUNDARY: &str = "congratis-invitation-related";
-    const ALTERNATIVE_BOUNDARY: &str = "congratis-invitation-alternative";
+fn invitation_email(campaign_name: &str, number: i16, personal_url: &str) -> String {
+    const RELATED_BOUNDARY: &str = "campaign-invitation-related";
+    const ALTERNATIVE_BOUNDARY: &str = "campaign-invitation-alternative";
     const BACKGROUND: &[u8] = include_bytes!("../../../../frontend/email_banner.jpg");
-    let subject = encoded_subject("Приглашение на праздничную ёлку Congratis");
+    let subject = encoded_subject(&format!("Приглашение: {campaign_name}"));
     let plain = format!(
-        "Здравствуйте!\n\nПриглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.\n\nВаш праздничный шар №{number} уже ждёт вас.\n\nОткрыть праздничную ёлку:\n{personal_url}\n\nПерейдите по ссылке выше, чтобы открыть своё персональное приглашение.\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\nКоманда Congratis\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
+        "Здравствуйте!\n\nПриглашаем вас принять участие в кампании «{campaign_name}».\n\nВаш персональный шар №{number} уже ждёт вас.\n\nКак принять участие:\n1. Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.\n2. Укажите фамилию и имя, добавьте фотографию по желанию и напишите поздравление.\n3. Нажмите «Опубликовать поздравление» — оно появится на общей ёлке.\n4. Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.\n\nОткрыть кампанию:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\n{campaign_name}\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
     );
-    let html = invitation_html(number, personal_url);
+    let html = invitation_html(campaign_name, number, personal_url);
 
     format!(
         "Subject: {subject}\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"multipart/alternative\"; boundary=\"{RELATED_BOUNDARY}\"\r\n\r\n--{RELATED_BOUNDARY}\r\nContent-Type: multipart/alternative; boundary=\"{ALTERNATIVE_BOUNDARY}\"\r\n\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{ALTERNATIVE_BOUNDARY}--\r\n--{RELATED_BOUNDARY}\r\nContent-Type: image/jpeg; name=\"email_banner.jpg\"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <email-banner>\r\nContent-Disposition: inline; filename=\"email_banner.jpg\"\r\n\r\n{}\r\n--{RELATED_BOUNDARY}--\r\n",
@@ -58,38 +58,45 @@ fn invitation_email(number: i16, personal_url: &str) -> String {
     )
 }
 
-fn invitation_html(number: i16, personal_url: &str) -> String {
+fn invitation_html(campaign_name: &str, number: i16, personal_url: &str) -> String {
+    let campaign_name = html_escape(campaign_name);
     let personal_url = html_escape(personal_url);
     format!(
         r##"<!doctype html>
 <html lang="ru" xmlns:o="urn:schemas-microsoft-com:office:office">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Приглашение в Congratis</title>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>Приглашение: {campaign_name}</title>
 <!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
 </head>
-<body bgcolor="#04100d" style="margin:0;padding:28px 10px;background-color:#04100d;font-family:Arial,Helvetica,sans-serif;color:#fff5dc;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#04100d" style="border-collapse:collapse;background-color:#04100d;">
-<tr><td align="center" bgcolor="#04100d" style="padding:12px 0;background-color:#04100d;">
+<body bgcolor="#ffffff" style="margin:0;padding:28px 10px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1f2a24;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="border-collapse:collapse;background-color:#ffffff;">
+<tr><td align="center" bgcolor="#ffffff" style="padding:12px 0;background-color:#ffffff;">
 <!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#0b2a24;border:1px solid #c69a4c;">
-<tr><td bgcolor="#0b2a24" style="padding:0;font-size:0;line-height:0;background-color:#0b2a24;"><img src="cid:email-banner" width="598" height="399" alt="Congratis — ёлка добрых пожеланий" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
-<tr><td align="center" bgcolor="#0b2a24" style="padding:28px 32px 18px;background-color:#0b2a24;">
-<p style="margin:0 0 14px;color:#e8c77b;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:4px;font-weight:bold;">CONGRATIS</p>
-<h1 style="margin:0;color:#fff5dc;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">Приглашаем на праздничную ёлку!</h1>
-<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b2a24" style="border-collapse:collapse;margin:22px auto 0;background-color:#0b2a24;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#ffffff;border:1px solid #d8d8cf;">
+<tr><td style="padding:0;font-size:0;line-height:0;background-color:#ffffff;"><img src="cid:email-banner" width="598" height="399" alt="Иллюстрация к кампании {campaign_name}" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
+<tr><td align="center" bgcolor="#ffffff" style="padding:28px 32px 18px;background-color:#ffffff;">
+<p style="margin:0 0 14px;color:#66736b;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:3px;font-weight:bold;">ПЕРСОНАЛЬНОЕ ПРИГЛАШЕНИЕ</p>
+<h1 style="margin:0;color:#1f2a24;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">{campaign_name}</h1>
+<table role="presentation" width="72" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="border-collapse:collapse;margin:22px auto 0;background-color:#ffffff;"><tr><td height="2" bgcolor="#c69a4c" style="height:2px;background-color:#c69a4c;font-size:0;line-height:0;">&nbsp;</td></tr></table>
 </td></tr>
-<tr><td bgcolor="#0b2a24" style="padding:14px 38px 34px;background-color:#0b2a24;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:27px;color:#fff5dc;">
+<tr><td bgcolor="#ffffff" style="padding:14px 38px 30px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:26px;color:#1f2a24;">
 <p style="margin:0 0 16px;">Здравствуйте!</p>
-<p style="margin:0 0 18px;">Приглашаем вас присоединиться к Congratis — нашей ёлке добрых пожеланий. Оставьте своё поздравление и станьте частью общего праздника.</p>
-<p style="margin:0 0 24px;color:#e8c77b;">Ваш праздничный шар №{number} уже ждёт вас.</p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#0b2a24" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#0b2a24;">
-<tr><td align="center" bgcolor="#e8c77b" style="background-color:#e8c77b;border:1px solid #c69a4c;padding:15px 30px;">
-<a href="{personal_url}" style="display:inline-block;color:#0b2a24;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть праздничную ёлку</a>
+<p style="margin:0 0 18px;">Приглашаем вас принять участие в кампании «{campaign_name}». Ваш персональный шар №{number} уже ждёт вас.</p>
+<h2 style="margin:24px 0 12px;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:18px;line-height:1.3;">Как принять участие</h2>
+<ol style="margin:0 0 24px;padding-left:22px;">
+<li style="margin:0 0 10px;">Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.</li>
+<li style="margin:0 0 10px;">Укажите фамилию и имя. Фотографию можно добавить по желанию.</li>
+<li style="margin:0 0 10px;">Напишите поздравление и нажмите «Опубликовать поздравление» — оно появится на общей ёлке.</li>
+<li style="margin:0 0 10px;">Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.</li>
+</ol>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#1f6b4d" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#1f6b4d;">
+<tr><td align="center" bgcolor="#1f6b4d" style="background-color:#1f6b4d;border:1px solid #1f6b4d;padding:15px 30px;">
+<a href="{personal_url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть кампанию</a>
 </td></tr></table>
-<p style="margin:0;text-align:center;color:#b4c8ba;font-size:12px;">Нажмите кнопку, чтобы открыть своё персональное приглашение.</p>
+<p style="margin:0;text-align:center;color:#66736b;font-size:12px;line-height:18px;">Кнопка открывает вашу персональную ссылку. Сохраните это письмо, чтобы вернуться к кампании позже.</p>
 <p style="margin:26px 0 0;">Будем рады вашему участию!</p>
-<p style="margin:12px 0 0;">С наилучшими пожеланиями,<br><span style="color:#e8c77b;">Команда Congratis</span></p>
+<p style="margin:12px 0 0;">С наилучшими пожеланиями,<br><span style="color:#1f6b4d;font-weight:bold;">{campaign_name}</span></p>
 </td></tr>
-<tr><td bgcolor="#061713" style="padding:16px 30px;background-color:#061713;border-top:1px solid #c69a4c;text-align:center;color:#b4c8ba;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
+<tr><td bgcolor="#f5f5f1" style="padding:16px 30px;background-color:#f5f5f1;border-top:1px solid #e3e3dc;text-align:center;color:#66736b;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;">Это персональное приглашение. Не пересылайте свою ссылку другим участникам.</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
