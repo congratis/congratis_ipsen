@@ -518,6 +518,7 @@ pub(crate) enum Auth {
         ticket: Rc<()>,
         previous: Option<Rc<Session>>,
         reconcile: bool,
+        reconcile_revision: u64,
     },
     Anonymous,
     Authenticated(Rc<Session>),
@@ -711,13 +712,17 @@ impl AppState {
     pub(crate) fn mark_auth_reconcile(&self) {
         let auth = self.auth.get_cloned();
         if let Auth::Exchanging {
-            ticket, previous, ..
+            ticket,
+            previous,
+            reconcile_revision,
+            ..
         } = auth
         {
             self.auth.set(Auth::Exchanging {
                 ticket,
                 previous,
                 reconcile: true,
+                reconcile_revision: reconcile_revision.saturating_add(1),
             });
         }
     }
