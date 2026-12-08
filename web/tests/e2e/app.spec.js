@@ -662,7 +662,7 @@ test("a device with a rotated participant session shows the recovery instruction
   await expect(page.getByTestId("session-ended-notice")).toContainText("Вы вошли с другого устройства. Войдите заново, чтобы продолжить.");
 });
 
-test("failed invalid invite exchange clears the token from the address", async ({ page }) => {
+test("failed invalid invite keeps the token available for retry", async ({ page }) => {
   await mockParticipantSession(page, { exchangeStatus: 409 });
   await page.goto("/#invite=one-time-token");
   await page.getByTestId("activate-invitation").click();
@@ -670,7 +670,8 @@ test("failed invalid invite exchange clears the token from the address", async (
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
   await expect(page.getByText("Приглашение отозвано или недействительно")).toBeVisible();
   await expect(page.locator("body")).not.toContainText('{"message":');
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=one-time-token");
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
 });
 
 test("non-JSON API errors are replaced with a safe server message", async ({ page }) => {
