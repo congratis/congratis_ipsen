@@ -50,7 +50,7 @@ fn invitation_email(campaign_name: &str, number: i16, personal_url: &str) -> Str
     const BACKGROUND: &[u8] = include_bytes!("../../../../frontend/email_banner.jpg");
     let subject = encoded_subject(&format!("Приглашение: {campaign_name}"));
     let plain = format!(
-        "Здравствуйте!\n\nПриглашаем вас принять участие в кампании «{campaign_name}».\n\nВаш персональный шар №{number} уже ждёт вас.\n\nКак принять участие:\n1. Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.\n2. Укажите фамилию и имя, добавьте фотографию по желанию и напишите поздравление.\n3. Нажмите «Опубликовать поздравление» — оно появится на общей ёлке.\n4. Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.\n\nОткрыть кампанию:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\n{campaign_name}\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
+        "Здравствуйте!\n\nПриглашаем вас принять участие в Новогодней елке добрых пожеланий.\n\nВаш персональный шар №{number} уже ждёт вас.\n\nКак принять участие:\n1. Нажмите кнопку «Открыть елку» и перейдите по персональной ссылке.\n2. Укажите фамилию и имя. Фотографию можно добавить по желанию.\n3. Напишите поздравление и нажмите «Опубликовать поздравление» — оно появится на общей ёлке.\n4. Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.\n5. После завершения голосования откроется праздничная презентация и будут объявлены три победителя.\n\nОткрыть елку:\n{personal_url}\n\nБудем рады вашему участию!\n\nС наилучшими пожеланиями,\n{campaign_name}\n\nЭто персональное приглашение. Не пересылайте свою ссылку другим участникам.\n"
     );
     let html = invitation_html(campaign_name, number, personal_url);
 
@@ -84,17 +84,18 @@ fn invitation_html(campaign_name: &str, number: i16, personal_url: &str) -> Stri
 </td></tr>
 <tr><td bgcolor="#ffffff" style="padding:14px 38px 30px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:26px;color:#1f2a24;">
 <p style="margin:0 0 16px;">Здравствуйте!</p>
-<p style="margin:0 0 18px;">Приглашаем вас принять участие в кампании «{campaign_name}». Ваш персональный шар №{number} уже ждёт вас.</p>
+<p style="margin:0 0 18px;">Приглашаем вас принять участие в Новогодней елке добрых пожеланий. Ваш персональный шар №{number} уже ждёт вас.</p>
 <h2 style="margin:24px 0 12px;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:18px;line-height:1.3;">Как принять участие</h2>
 <ol style="margin:0 0 24px;padding-left:22px;">
-<li style="margin:0 0 10px;">Нажмите кнопку «Открыть кампанию» и перейдите по персональной ссылке.</li>
+<li style="margin:0 0 10px;">Нажмите кнопку «Открыть елку» и перейдите по персональной ссылке.</li>
 <li style="margin:0 0 10px;">Укажите фамилию и имя. Фотографию можно добавить по желанию.</li>
 <li style="margin:0 0 10px;">Напишите поздравление и нажмите «Опубликовать поздравление» — оно появится на общей ёлке.</li>
 <li style="margin:0 0 10px;">Когда откроется этап голосования, прочитайте поздравления команды и поставьте лайки тем, которые вам понравились. Количество лайков ограничено.</li>
+<li style="margin:0 0 10px;">После завершения голосования откроется праздничная презентация и будут объявлены три победителя.</li>
 </ol>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#1f6b4d" style="border-collapse:separate;border-spacing:0;margin:0 auto 8px;background-color:#1f6b4d;">
 <tr><td align="center" bgcolor="#1f6b4d" style="background-color:#1f6b4d;border:1px solid #1f6b4d;padding:15px 30px;">
-<a href="{personal_url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть кампанию</a>
+<a href="{personal_url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.3;font-weight:bold;">Открыть елку <span style="font-size:18px;line-height:1;">🎄</span></a>
 </td></tr></table>
 <p style="margin:0;text-align:center;color:#66736b;font-size:12px;line-height:18px;">Кнопка открывает вашу персональную ссылку. Сохраните это письмо, чтобы вернуться к кампании позже.</p>
 <p style="margin:26px 0 0;">Будем рады вашему участию!</p>
@@ -310,8 +311,10 @@ mod tests {
         assert!(html.contains("bgcolor=\"#ffffff\""));
         assert!(!email.contains("Congratis"));
         assert!(html.contains("Как принять участие"));
+        assert!(html.contains("три победителя"));
+        assert!(email.contains("Новогодней елке добрых пожеланий"));
         assert!(html.contains("Открыть кампанию"));
-        assert_eq!(html.matches("Открыть кампанию").count(), 2);
+        assert_eq!(html.matches("Открыть елку").count(), 2);
         assert!(!html.contains("Перейти к своему шару"));
         assert!(email.contains("multipart/related"));
         assert!(email.contains("multipart/alternative"));
