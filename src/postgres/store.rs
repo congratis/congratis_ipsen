@@ -371,7 +371,7 @@ impl PgStore {
             &mut tx,
             campaign_id,
             "phase_changed",
-            serde_json::json!({ "phase": next_phase }),
+            super::outbox::phase_changed_payload(campaign_id, next_phase),
         )
         .await
         .context("enqueueing campaign phase change")?;
@@ -1644,7 +1644,10 @@ mod tests {
         .await
         .expect("read phase changed outbox event");
         assert_eq!(event.0, "phase_changed");
-        assert_eq!(event.1, serde_json::json!({"phase": "voting"}));
+        assert_eq!(
+            event.1,
+            serde_json::json!({"campaign_id": campaign_id, "phase": "voting"})
+        );
         assert!(event.2.is_none(), "dispatcher owns post-commit delivery");
 
         cleanup_phase_fixture(&pool, &campaign_id).await;
