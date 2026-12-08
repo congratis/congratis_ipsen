@@ -285,6 +285,39 @@ mod tests {
     };
     use crate::models::InvitationLink;
 
+    fn decode_base64(input: &str) -> Vec<u8> {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut output = Vec::with_capacity(input.len() * 3 / 4);
+        let mut chunk = [0_u8; 4];
+        let mut length = 0;
+
+        for byte in input.bytes().filter(|byte| !byte.is_ascii_whitespace()) {
+            chunk[length] = if byte == b'=' {
+                64
+            } else {
+                TABLE.iter()
+                    .position(|candidate| *candidate == byte)
+                    .expect("valid base64 character") as u8
+            };
+            length += 1;
+
+            if length == 4 {
+                output.push((chunk[0] << 2) | (chunk[1] >> 4));
+                if chunk[2] != 64 {
+                    output.push((chunk[1] << 4) | (chunk[2] >> 2));
+                }
+                if chunk[3] != 64 {
+                    output.push((chunk[2] << 6) | chunk[3]);
+                }
+                length = 0;
+            }
+        }
+
+        assert_eq!(length, 0, "base64 input must contain complete quartets");
+        output
+    }
+
     #[test]
     fn base64_encodes_padding_and_utf8_bytes() {
         assert_eq!(base64(b"Hello"), "SGVsbG8=");
@@ -315,7 +348,17 @@ mod tests {
         assert!(!email.contains("Congratis"));
         assert!(html.contains("Как принять участие"));
         assert!(html.contains("три победителя"));
-        assert!(email.contains("Новогодней елке добрых пожеланий"));
+        let plain_part = email
+            .split_once(
+                "Content-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n",
+            )
+            .expect("plain-text MIME part")
+            .1
+            .split_once("\\r\\n--campaign-invitation-alternative")
+            .expect("plain-text MIME boundary")
+            .0;
+        let plain = String::from_utf8(decode_base64(plain_part)).expect("UTF-8 plain-text body");
+        assert!(plain.contains("Новогодней елке добрых пожеланий"));
         assert!(html.contains("Открыть елку"));
         assert!(html.contains("<svg"));
         assert!(html.contains("aria-label=\"Новогодняя елка\""));
