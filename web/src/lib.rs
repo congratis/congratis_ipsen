@@ -35,8 +35,7 @@ pub fn main() {
 
     let state = AppState::new();
 
-    // watch_routes starts an initial invitation synchronously, if present.
-    // The single auth driver then restores only when Auth remains Restoring.
+    // Route observation only enforces authorization; the auth driver restores the cookie session.
     watch_routes(state.clone());
     start_auth_driver(state.clone());
     watch_presence_events(state.clone());
