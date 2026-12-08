@@ -3,6 +3,13 @@ use crate::models::InvitationLink;
 
 /// Собирает ZIP с отдельным MIME-письмом для каждого персонального приглашения.
 pub(crate) fn invitations_zip(links: &[InvitationLink]) -> Vec<u8> {
+    invitations_zip_at(links, dos_timestamp())
+}
+
+/// То же, что [`invitations_zip`], но с явным DOS-временем `(time, date)`.
+/// Нужно тестам: в них время должно быть ненулевым, иначе ошибки в порядке
+/// полей заголовка (например, `method` ↔ `time`) остаются незаметными.
+fn invitations_zip_at(links: &[InvitationLink], timestamp: (u16, u16)) -> Vec<u8> {
     let mut local = Vec::new();
     let mut central = Vec::new();
 
@@ -14,6 +21,7 @@ pub(crate) fn invitations_zip(links: &[InvitationLink]) -> Vec<u8> {
             &mut central,
             filename.as_bytes(),
             message.as_bytes(),
+            timestamp,
         );
     }
 
@@ -155,12 +163,17 @@ fn base64(bytes: &[u8]) -> String {
     encoded
 }
 
-fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8], content: &[u8]) {
+fn append_zip_entry(
+    local: &mut Vec<u8>,
+    central: &mut Vec<u8>,
+    filename: &[u8],
+    content: &[u8],
+    (dos_time, dos_date): (u16, u16),
+) {
     let offset = local.len() as u32;
     let size = content.len() as u32;
     let checksum = crc32(content);
     let name_len = filename.len() as u16;
-    let (dos_time, dos_date) = dos_timestamp();
     const UTF8: u16 = 0x0800;
 
     push_u32(local, 0x0403_4b50);
@@ -181,9 +194,9 @@ fn append_zip_entry(local: &mut Vec<u8>, central: &mut Vec<u8>, filename: &[u8],
     push_u16(central, 20);
     push_u16(central, 20);
     push_u16(central, UTF8);
+    push_u16(central, 0); // compression method: stored
     push_u16(central, dos_time);
     push_u16(central, dos_date);
-    push_u16(central, 0);
     push_u32(central, checksum);
     push_u32(central, size);
     push_u32(central, size);
@@ -255,7 +268,7 @@ fn push_u32(output: &mut Vec<u8>, value: u32) {
 mod tests {
     use super::{
         base64, base64_lines, dos_datetime, encoded_subject, html_escape, invitation_email,
-        invitation_html, invitations_zip,
+        invitation_html, invitations_zip, invitations_zip_at,
     };
     use crate::models::InvitationLink;
 
@@ -374,7 +387,10 @@ mod tests {
                 url: format!("https://congratis.online/#invite={number}"),
             })
             .collect();
-        let archive = invitations_zip(&links);
+        // Ненулевое время: при нулевом поля method/time неразличимы.
+        let timestamp = dos_datetime(2026, 12, 8, 13, 51, 56);
+        assert_ne!(timestamp.0, 0);
+        let archive = invitations_zip_at(&links, timestamp);
 
         let eocd = archive.len() - 22;
         assert_eq!(&archive[eocd..eocd + 4], b"PK\x05\x06");
@@ -386,6 +402,14 @@ mod tests {
         let mut cursor = central_offset;
         for link in &links {
             assert_eq!(&archive[cursor..cursor + 4], b"PK\x01\x02");
+            // Версия, флаги, метод, время, дата и CRC должны совпадать с локальным заголовком.
+            let local_offset_early = u32_at(&archive, cursor + 42);
+            assert_eq!(u16_at(&archive, cursor + 10), 0, "method must be stored");
+            assert_eq!(u16_at(&archive, cursor + 8), u16_at(&archive, local_offset_early + 6));
+            assert_eq!(u16_at(&archive, cursor + 10), u16_at(&archive, local_offset_early + 8));
+            assert_eq!(u16_at(&archive, cursor + 12), usize::from(timestamp.0));
+            assert_eq!(u16_at(&archive, cursor + 14), usize::from(timestamp.1));
+            assert_eq!(u32_at(&archive, cursor + 16), u32_at(&archive, local_offset_early + 14));
             let size = u32_at(&archive, cursor + 20);
             let name_len = u16_at(&archive, cursor + 28);
             let extra_len = u16_at(&archive, cursor + 30);
