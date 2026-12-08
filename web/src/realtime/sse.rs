@@ -100,6 +100,10 @@ fn open_event_stream(state: AppState, session: Rc<Session>) {
     let revoked_state = state.clone();
     let revoked_session = session.clone();
     subscription.listen("session_revoked", move |_: &web_sys::Event| {
+        // Stop this stream synchronously before its server-side close can emit
+        // a second generic "error" probe. The session check below decides the
+        // transition; a transient failure explicitly opens a fresh subscription.
+        revoked_state.realtime.sse_connection.borrow_mut().take();
         let state = revoked_state.clone();
         let session = revoked_session.clone();
         state
