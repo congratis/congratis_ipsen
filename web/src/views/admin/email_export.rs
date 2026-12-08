@@ -76,7 +76,7 @@ fn invitation_html(campaign_name: &str, number: i16, personal_url: &str) -> Stri
 <tr><td align="center" bgcolor="#ffffff" style="padding:12px 0;background-color:#ffffff;">
 <!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#ffffff;border:1px solid #d8d8cf;">
-<tr><td style="padding:0;font-size:0;line-height:0;background-color:#ffffff;"><img src="cid:email-banner" width="598" height="399" alt="Иллюстрация к кампании {campaign_name}" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
+<tr><td style="padding:0;font-size:0;line-height:0;background-color:#ffffff;"><img src="cid:email-banner" width="598" height="334" alt="Иллюстрация к кампании {campaign_name}" style="display:block;width:100%;max-width:598px;height:auto;border:0;outline:none;text-decoration:none;color:#1f2a24;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;"></td></tr>
 <tr><td align="center" bgcolor="#ffffff" style="padding:28px 32px 18px;background-color:#ffffff;">
 <p style="margin:0 0 14px;color:#66736b;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:3px;font-weight:bold;">ПЕРСОНАЛЬНОЕ ПРИГЛАШЕНИЕ</p>
 <h1 style="margin:0;color:#1f2a24;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.2;font-weight:normal;">{campaign_name}</h1>
