@@ -58,7 +58,6 @@ pub(crate) fn start_auth_driver(state: AppState) {
 
 /// The single entry point for installing an authenticated session.
 fn install_session(state: &AppState, user: User) {
-    state.invitation_input.set(String::new());
     if state.current_session().is_some() {
         reset_session_state(state);
     }
