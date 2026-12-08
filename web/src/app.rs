@@ -57,9 +57,7 @@ fn watch_authenticated_session(state: AppState) {
 /// сессии, а также вне маршрута приглашения, ждать нечего: `None`.
 fn pending_invitation(route: &Route, auth: &Auth) -> Option<String> {
     match (route, auth) {
-        (Route::Invitation(token), Auth::Anonymous | Auth::Authenticated(_)) => {
-            Some(token.clone())
-        }
+        (Route::Invitation(token), Auth::Anonymous | Auth::Authenticated(_)) => Some(token.clone()),
         (Route::Invitation(_), Auth::Restoring | Auth::Exchanging { .. })
         | (Route::Landing | Route::Admin, _) => None,
     }
@@ -296,7 +294,10 @@ mod tests {
             reconcile: false,
             reconcile_revision: 0,
         };
-        for auth in [Auth::Anonymous, Auth::Authenticated(session(Role::Participant))] {
+        for auth in [
+            Auth::Anonymous,
+            Auth::Authenticated(session(Role::Participant)),
+        ] {
             assert_eq!(pending_invitation(&invitation, &auth), Some("token".into()));
         }
         assert_eq!(pending_invitation(&invitation, &Auth::Restoring), None);
