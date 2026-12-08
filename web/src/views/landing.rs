@@ -140,6 +140,7 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
             .child(html!("button", {
                 .class(styles::primary_block(4))
                 .attr("type", "button")
+                .prop_signal("disabled", state.auth.signal_cloned().map(|auth| auth.is_exchanging()))
                 .text("Открыть приглашение")
                 .event(clone!(state => move |_: events::Click| {
                     match parse_invitation_input(&state.invitation_input.get_cloned()) {
