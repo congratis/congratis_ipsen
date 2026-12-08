@@ -80,6 +80,17 @@ pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
                     crate::session::begin_invitation(state.clone(), token.clone());
                 }))
             }))
+            .child(html!("p", {
+                .class(styles::guest_invitation_description())
+                .text("Если не продолжить, через 15 секунд вернём тебя на главную страницу.")
+            }))
+            .child(html!("button", {
+                .class(styles::secondary())
+                .attr("type", "button")
+                .attr("data-testid", "cancel-invitation")
+                .text("Отмена")
+                .event(|_: events::Click| routing::go_to_url("/"))
+            }))
         }))
         .child(html!("div", {
             .class(styles::note())
