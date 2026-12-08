@@ -612,7 +612,7 @@ test("a participant can exchange the same personal invitation again", async ({ p
   await expect.poll(() => exchanges).toBe(2);
 });
 
-test("a device with a rotated participant session shows the recovery instruction", async ({ page }) => {
+test("a device with a rotated participant session returns to anonymous after the SSE probe", async ({ page }) => {
   await mockEventSource(page);
   await mockParticipantSession(page);
   let invitationExchanged = false;
@@ -640,7 +640,9 @@ test("a device with a rotated participant session shows the recovery instruction
   await page.waitForFunction(() => window.__congratisErrorListenerReady === true);
   // Trigger the reconnect probe only after invitation exchange has installed the session.
   await page.evaluate(() => window.__emitCongratisEvent("error"));
-  await expect(page.getByTestId("session-ended-notice")).toContainText("Вы вошли с другого устройства. Войдите заново, чтобы продолжить.");
+  await expect(page.locator("[data-testid=scene]")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect(page.getByTestId("session-ended-notice")).toHaveCount(0);
 });
 
 test("failed invalid invite keeps the token available for retry", async ({ page }) => {
