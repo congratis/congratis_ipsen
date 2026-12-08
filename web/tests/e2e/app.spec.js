@@ -703,14 +703,14 @@ test("network failures show a user-friendly API message", async ({ page }) => {
   await expect(page.getByText(/Не удалось связаться с сервером/)).toBeVisible();
 });
 
-test("failed invite exchange preserves an existing cookie session", async ({ page }) => {
+test("failed invite exchange preserves an existing cookie session and invitation for retry", async ({ page }) => {
   await mockParticipantSession(page, { exchangeStatus: 409, meUser: participant });
   await page.goto("/#invite=one-time-token");
   await page.getByTestId("activate-invitation").click();
 
-  await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=one-time-token");
 });
 
 test("participant draft is restored from local storage and updated while typing", async ({ page }) => {
@@ -2597,7 +2597,7 @@ test("failed invitation with an existing session remains available for retry", a
   await page.getByTestId("activate-invitation").click();
 
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
-  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("#invite=bad-invitation-token");
 });
 
@@ -2782,7 +2782,8 @@ test("SessionReplaced from the previous SSE connection is ignored during invitat
 
   releaseExchange();
   await expect(page.getByText(/Не удалось войти по приглашению/)).toBeVisible();
-  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByTestId("activate-invitation")).toBeVisible();
+  await expect(page.evaluate(() => location.hash)).resolves.toBe("#invite=overlapping-invitation-token");
   await expect(page.getByText("Вы вошли с другого устройства. Откройте свою ссылку ещё раз.")).toHaveCount(0);
 });
 
