@@ -42,43 +42,16 @@ enum Screen {
 }
 
 fn screen_for(route: &Route, auth: &Auth) -> Screen {
-    match (route, auth) {
-        (Route::Invitation(_), Auth::Restoring) => Screen::Loading,
+    if matches!(auth, Auth::Restoring) {
+        return Screen::Loading;
+    }
+
+    match (route, auth.visible_user()) {
         (Route::Invitation(token), _) => Screen::Invitation(token.clone()),
-        (Route::Landing, Auth::Restoring) | (Route::Admin, Auth::Restoring) => Screen::Loading,
-        (
-            Route::Landing,
-            Auth::Exchanging {
-                previous: Some(session),
-                ..
-            },
-        ) if session.user.role.is_participant() => Screen::Participant(session.user.clone()),
-        (Route::Landing, Auth::Exchanging { .. }) => Screen::Landing,
-        (
-            Route::Admin,
-            Auth::Exchanging {
-                previous: Some(session),
-                ..
-            },
-        ) => {
-            if session.user.role.is_admin() {
-                Screen::Admin
-            } else {
-                Screen::Participant(session.user.clone())
-            }
-        }
-        (Route::Admin, Auth::Exchanging { previous: None, .. }) => Screen::AdminLogin,
-        (Route::Landing, Auth::Authenticated(session)) if session.user.role.is_participant() => {
-            Screen::Participant(session.user.clone())
-        }
-        (Route::Landing, Auth::Authenticated(_)) | (Route::Landing, Auth::Anonymous) => {
-            Screen::Landing
-        }
-        (Route::Admin, Auth::Authenticated(session)) if session.user.role.is_participant() => {
-            Screen::Participant(session.user.clone())
-        }
-        (Route::Admin, Auth::Authenticated(_)) => Screen::Admin,
-        (Route::Admin, Auth::Anonymous) => Screen::AdminLogin,
+        (_, Some(user)) if user.role.is_participant() => Screen::Participant(user.clone()),
+        (Route::Admin, Some(_)) => Screen::Admin,
+        (Route::Admin, None) => Screen::AdminLogin,
+        (Route::Landing, _) => Screen::Landing,
     }
 }
 
