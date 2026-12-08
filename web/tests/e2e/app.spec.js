@@ -1074,7 +1074,7 @@ test("participant receives a published greeting through the SSE stream", async (
       status: 200,
       contentType: "text/event-stream",
       headers: { "cache-control": "no-cache", connection: "keep-alive" },
-      body: "event: greeting_submitted\ndata: {}\n\n"
+      body: "retry: 60000\n\nevent: greeting_submitted\ndata: {}\n\n"
     })
   );
 
