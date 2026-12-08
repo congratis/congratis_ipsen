@@ -360,6 +360,7 @@ fn watch_invitation_reconciliation(
         .map_future(move |revision| {
             let state = request_state.clone();
             let previous = previous.clone();
+            let ticket = result_ticket.clone();
             async move {
                 let Some(revision) = revision else {
                     return;
@@ -374,7 +375,7 @@ fn watch_invitation_reconciliation(
                         reconcile: true,
                         reconcile_revision: active_revision,
                         ..
-                    } if active_revision == revision && Rc::ptr_eq(&active_ticket, &result_ticket)
+                    } if active_revision == revision && Rc::ptr_eq(&active_ticket, &ticket)
                 );
                 if is_current {
                     apply_invitation_reconciliation(&state, previous.as_ref(), result);
