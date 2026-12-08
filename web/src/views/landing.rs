@@ -32,7 +32,6 @@ pub(crate) fn loading_screen() -> Dom {
     })
 }
 
-
 /// Экран подтверждения приглашения: просмотр ссылки не активирует одноразовый токен.
 pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
     html!("main", {
