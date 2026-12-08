@@ -1114,7 +1114,17 @@ pub(crate) fn icon_slot() -> String {
 
 // Админка: страница «Ссылки кампании» (шаблон «обновлённый UI»). Светлая палитра шаблона
 // ограничена самой страницей; мобильная раскладка включается при ширине до 640px.
-const LK_MOBILE: &str = "(max-width:640px)";
+// Карточная раскладка: на телефонах и на средних экранах (900–1120px), где рядом с боковой панелью
+// 320px+24px остаётся меньше ~600px под десктопную таблицу и кнопки действий вылезали бы за край.
+const LK_MOBILE: &str = "(max-width:640px), (min-width:901px) and (max-width:1120px)";
+// Колонки десктопной таблицы (общие для шапки и строк, чтобы они не расходились).
+// Имя участника сжимается (minmax(0,1fr)) вместо того, чтобы выталкивать кнопки за край;
+// статус и действия имеют фиксированную ширину: чип не переносится, две кнопки 44px + зазор 4px.
+macro_rules! lk_cols {
+    () => {
+        "44px minmax(0,1fr) 48px 72px 138px 92px"
+    };
+}
 
 pub(crate) fn lk_sheet() -> String {
     sxe(
@@ -1157,7 +1167,7 @@ pub(crate) fn lk_primary() -> String {
 }
 pub(crate) fn lk_table() -> String {
     sxe(
-        "background:#fff;border:1px solid #E4E0D4;border-radius:16px",
+        "background:#fff;border:1px solid #E4E0D4;border-radius:16px;min-width:0;max-width:100%;box-sizing:border-box",
         &[Ext::Media(
             LK_MOBILE,
             "background:transparent;border:0;display:flex;flex-direction:column;gap:10px",
@@ -1166,13 +1176,21 @@ pub(crate) fn lk_table() -> String {
 }
 pub(crate) fn lk_head() -> String {
     sxe(
-        "display:grid;grid-template-columns:44px minmax(190px,1fr) 64px 72px 120px 96px;align-items:center;gap:12px;padding:0 16px;min-height:40px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;border-radius:16px 16px 0 0;background:#FBFAF6;font-size:12px;font-weight:600;letter-spacing:.06em;color:#5E6A62",
+        concat!(
+            "display:grid;grid-template-columns:",
+            lk_cols!(),
+            ";align-items:center;gap:12px;padding:0 16px;min-height:40px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;border-radius:16px 16px 0 0;background:#FBFAF6;font-size:12px;font-weight:600;letter-spacing:.06em;color:#5E6A62"
+        ),
         &[Ext::Media(LK_MOBILE, "display:none")],
     )
 }
 pub(crate) fn lk_row() -> String {
     sxe(
-        "display:grid;grid-template-columns:44px minmax(190px,1fr) 64px 72px 120px 96px;align-items:center;gap:12px;padding:12px 16px;min-height:72px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;position:relative",
+        concat!(
+            "display:grid;grid-template-columns:",
+            lk_cols!(),
+            ";align-items:center;gap:12px;padding:12px 16px;min-height:72px;box-sizing:border-box;border-bottom:1px solid #EEEBE0;position:relative"
+        ),
         &[Ext::Media(
             LK_MOBILE,
             "display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px;min-height:0;background:#fff;border:1px solid #E4E0D4;border-radius:14px",
@@ -1222,15 +1240,15 @@ pub(crate) fn lk_chip(tone: &'static str) -> String {
         _ => "background:#ECEAE2;color:#4B5750",
     };
     sx(&format!(
-        "display:inline-block;padding:5px 10px;border-radius:999px;font-size:12.5px;font-weight:600;{colors}"
+        "display:inline-block;padding:5px 10px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap;{colors}"
     ))
 }
 pub(crate) fn lk_actions() -> String {
-    sx("display:flex;gap:4px;justify-content:flex-end;position:relative;margin-left:auto")
+    sx("display:flex;flex:none;gap:4px;justify-content:flex-end;position:relative;margin-left:auto")
 }
 pub(crate) fn lk_icon_button() -> String {
     sxe(
-        "width:44px;height:44px;border:1px solid #D9D5C8;background:#fff;border-radius:10px;display:grid;place-items:center;color:#2B3A31;cursor:pointer;position:relative;padding:0",
+        "width:44px;height:44px;flex:none;border:1px solid #D9D5C8;background:#fff;border-radius:10px;display:grid;place-items:center;color:#2B3A31;cursor:pointer;position:relative;padding:0",
         &[
             Ext::Pseudo(":hover", "background:#F1EFE6"),
             Ext::Pseudo(":disabled", "opacity:.45;cursor:not-allowed;background:#fff"),
