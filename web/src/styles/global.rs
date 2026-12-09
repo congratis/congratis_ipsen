@@ -4,12 +4,11 @@ use super::engine::{at_rule, global};
 
 pub(crate) fn install() {
     super::tokens::install();
-    global(
-        "*",
-        "box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#e8c77b #ffffff1a",
-    );
-    // One narrow gold scrollbar style for every scroll container (including dialogs and admin panels).
-    at_rule("@supports not (scrollbar-color: red blue){*::-webkit-scrollbar{width:6px;height:6px}*::-webkit-scrollbar-track{background:#ffffff1a;border-radius:6px}*::-webkit-scrollbar-thumb{background:linear-gradient(120deg,#f0d58d,#b88a3d);border-radius:6px}*::-webkit-scrollbar-thumb:hover{background:#f0d58d}}");
+    global("*", "box-sizing:border-box;scrollbar-width:thin");
+    // Firefox uses the standard scrollbar properties; WebKit/Blink gets a custom
+    // track with vertical insets so the thumb never runs into rounded container corners.
+    at_rule("@supports not selector(::-webkit-scrollbar){*{scrollbar-color:#e8c77b #ffffff1a}}");
+    at_rule("@supports selector(::-webkit-scrollbar){*::-webkit-scrollbar{width:6px;height:6px}*::-webkit-scrollbar-button{display:none;width:0;height:0}*::-webkit-scrollbar-track{background:#ffffff1a;border-radius:6px;margin-block:12px}*::-webkit-scrollbar-thumb{background:linear-gradient(120deg,#f0d58d,#b88a3d);border-radius:6px}*::-webkit-scrollbar-thumb:hover{background:#f0d58d}}");
     global(
         "body",
         "margin:0;min-height:100vh;color:var(--cream);font-family:'DM Sans',sans-serif;\
