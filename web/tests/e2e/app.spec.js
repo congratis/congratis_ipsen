@@ -751,6 +751,17 @@ test("participant draft is restored from local storage and updated while typing"
     }));
   });
   await mockParticipantSession(page);
+  // Opening an empty ornament for drafting is a Writing-phase interaction.
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([]))
+  }));
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
