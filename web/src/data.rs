@@ -108,8 +108,9 @@ pub(crate) fn advance_campaign_phase(
 }
 
 /// Применяет подтверждённое сервером состояние лайка к реактивной строке.
-fn apply_like(greeting: &GreetingItemState, response: &LikeResponse) {
+fn apply_like(greeting: &GreetingItemState, response: &LikeResponse, was_liked: bool) {
     greeting.like_count.set(response.like_count);
+    greeting.like_celebration.set(response.liked && !was_liked);
     greeting.liked_by_me.set(response.liked);
 }
 
@@ -286,7 +287,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
 
     match result {
         Ok(response) => {
-            apply_like(&row, &response);
+            apply_like(&row, &response, previous.liked_by_me);
         }
         Err(error) => {
             // Roll back the optimistic projection first. A network/timeout/5xx error
@@ -829,7 +830,7 @@ mod reducer_tests {
             like_count: 4,
         };
 
-        apply_like(&row, &response);
+        apply_like(&row, &response, false);
 
         assert_eq!(row.like_count.get(), 4);
         assert!(row.liked_by_me.get());
