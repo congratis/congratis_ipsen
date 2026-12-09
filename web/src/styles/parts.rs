@@ -254,7 +254,8 @@ pub(crate) fn presentation_card() -> String {
     )
 }
 pub(crate) fn presentation_content(finale: bool) -> String {
-    let base = "display:flex;flex-direction:column;justify-content:center;min-height:calc(92vh - 190px)";
+    let base =
+        "display:flex;flex-direction:column;justify-content:center;min-height:calc(92vh - 190px)";
     if !finale {
         return sxe(base, &[Ext::Media("(max-width:760px)", "min-height:100%")]);
     }
