@@ -83,6 +83,13 @@ pub(crate) fn online_count() -> String {
     sx(&format!("{PILL};display:flex;align-items:center;justify-content:center;padding:8px 13px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap"))
 }
 
+pub(crate) fn button_spinner_wrap() -> String {
+    sx("position:absolute;inset:0;display:grid;place-items:center;pointer-events:none")
+}
+pub(crate) fn button_spinner() -> String {
+    sx("display:block;width:18px;height:18px;animation:button-spinner-rotate .8s linear infinite")
+}
+
 pub(crate) fn note() -> String {
     sx("font-size:13px;color:#ffd0a0;min-height:18px;margin-top:12px;white-space:pre-wrap")
 }
