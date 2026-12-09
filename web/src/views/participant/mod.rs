@@ -70,6 +70,7 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
                 })))
                 .child(html!("div", {
                     .class(styles::participant_sidebar_scroll())
+                    .style("width", "100%")
                     .child(sheet_handle(&sheet_open))
                     .child_signal(sidebar)
                 }))
