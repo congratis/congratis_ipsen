@@ -1088,7 +1088,10 @@ pub(crate) fn like_trail_heart(index: usize) -> String {
 pub(crate) fn ornament_filled_glow() -> String {
     sxe(
         "animation:ornament-gold-glow 2.8s ease-in-out infinite",
-        &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none")],
+        &[Ext::Media(
+            "(prefers-reduced-motion:reduce)",
+            "animation:none",
+        )],
     )
 }
 pub(crate) fn like_glow() -> String {
