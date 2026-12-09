@@ -433,15 +433,23 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
 
 #[cfg(test)]
 mod tests {
-    use super::{filled_number_set, is_presentation, voting_tree_greeting_id, voting_tree_position};
+    use super::{
+        filled_number_set, is_presentation, voting_tree_greeting_id, voting_tree_position,
+    };
     use congratis_api_types::greetings::GreetingsResponse;
     use std::collections::BTreeSet;
 
     #[test]
     fn presentation_phase_is_not_interactive() {
-        assert!(is_presentation(&Some(GreetingsResponse::Presentation { items: Vec::new() })));
-        assert!(!is_presentation(&Some(GreetingsResponse::Writing { items: Vec::new() })));
-        assert!(!is_presentation(&Some(GreetingsResponse::Voting { items: Vec::new() })));
+        assert!(is_presentation(&Some(GreetingsResponse::Presentation {
+            items: Vec::new()
+        })));
+        assert!(!is_presentation(&Some(GreetingsResponse::Writing {
+            items: Vec::new()
+        })));
+        assert!(!is_presentation(&Some(GreetingsResponse::Voting {
+            items: Vec::new()
+        })));
         assert!(!is_presentation(&None));
     }
 
