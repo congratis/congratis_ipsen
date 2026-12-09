@@ -1566,6 +1566,14 @@ test("presentation mode navigates greetings and supports audio controls and sile
       { ornament_number: 1, display_name: "Анна", surname: "Иванова", first_name: "Анна" }
     ], 2))
   }));
+  await page.route("**/api/leaderboard", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([
+      { display_name: "Иванова Анна", avatar_url: null, like_count: 2 },
+      { display_name: "Петров Борис", avatar_url: null, like_count: 1 }
+    ])
+  }));
   await page.route("https://upload.wikimedia.org/**", route => route.abort());
 
   await page.goto("/#invite=valid-invite-token");
