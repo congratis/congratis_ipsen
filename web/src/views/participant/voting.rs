@@ -1,11 +1,9 @@
 //! Участник в фазе voting: анонимная лента и личный бюджет лайков.
 
-use crate::data::spawn_toggle_like;
 use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
-use futures_signals::signal::Signal;
 
 pub(super) fn voting_panel(state: &AppState) -> Dom {
     let state = state.clone();
@@ -56,40 +54,7 @@ pub(super) fn voting_panel(state: &AppState) -> Dom {
     })
 }
 
-fn like_enabled(
-    state: &AppState,
-    greeting: &GreetingItemState,
-) -> impl Signal<Item = bool> + 'static {
-    let own = greeting.is_mine.clone();
-    let liked = greeting.liked_by_me.clone();
-    let can_like = greeting.can_like.clone();
-    let pending = state.pending_likes.clone();
-    let greetings = state.greetings.clone();
-    let number = greeting.ornament_number;
-    let ended = state.session_ended_signal();
-
-    map_ref! {
-        let own = own.signal(),
-        let liked = liked.signal(),
-        let can_like = can_like.signal(),
-        let in_flight = pending.signal_cloned().map(move |items| items.contains(&number)),
-        let used = greetings.signal_vec_cloned()
-            .filter_signal_cloned(|item| item.liked_by_me.signal())
-            .len(),
-        let total = greetings.signal_vec_cloned().len(),
-        let ended = ended => {
-            let limit = congratis_domain::voting_like_limit(*total);
-            !*ended && !*own && *can_like && (*liked || *used < limit) && !*in_flight
-        }
-    }
-}
-
 fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
-    let number = greeting.ornament_number;
-    let show_like = map_ref! {
-        let own = greeting.is_mine.signal(),
-        let can_like = greeting.can_like.signal() => !*own && *can_like
-    };
     html!("article", {
         .class(styles::feed_card())
         .attr("data-testid", "voting-card")
@@ -102,26 +67,6 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                 .text_signal(greeting.message.signal_cloned())
             }))
         }))
-        .child_signal(show_like.map(clone!(state, greeting => move |show_like| {
-            show_like.then(|| {
-                let enabled = like_enabled(&state, &greeting);
-                html!("button", {
-                    .attr("type", "button")
-                    .attr("data-testid", "voting-like")
-                    .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| if liked { "Убрать лайк" } else { "Поставить лайк" }))
-                    .attr_signal("aria-pressed", greeting.liked_by_me.signal().map(|liked| if liked { "true" } else { "false" }))
-                    .attr("title", "Нравится")
-                    .prop_signal("disabled", enabled.map(|enabled| !enabled))
-                    .class(styles::feed_like_button())
-                    .child(html!("span", {
-                        .class(styles::feed_like_icon())
-                        .text_signal(greeting.liked_by_me.signal().map(|liked| if liked { "♥" } else { "♡" }))
-                    }))
-                    .event(clone!(state => move |_: events::Click| {
-                        spawn_toggle_like(&state, number);
-                    }))
-                })
-            })
-        })))
+        .child_signal(crate::like::like_slot(state, &greeting))
     })
 }
