@@ -162,7 +162,15 @@ fn dialog(state: &AppState) -> Dom {
             }))
             .child(html!("button", {
                 .class(styles::submission_submit())
-                .text("Опубликовать поздравление")
+                .style("position", "relative")
+                .attr("type", "button")
+                .attr("aria-label", "Опубликовать")
+                .attr_signal("aria-busy", crate::browser::aria_bool(state.submission.submitting.signal()))
+                .child(html!("span", {
+                    .style_signal("opacity", state.submission.submitting.signal().map(|pending| if pending { "0" } else { "1" }))
+                    .text("Опубликовать")
+                }))
+                .child(crate::views::components::button_spinner(state.submission.submitting.signal()))
                 .after_inserted(clone!(submit_element => move |element| submit_element.set(Some(element))))
                 .prop_signal("disabled", map_ref! {
                     let submitting = state.submission.submitting.signal(),
