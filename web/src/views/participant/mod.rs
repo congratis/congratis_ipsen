@@ -54,7 +54,6 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
         .attr("tabindex", "-1")
         .attr_signal("data-phase", phase)
         .class(styles::participant_shell())
-        .apply_if(is_mine, |b| b.child(ipsen_brand()))
         .child(html!("div", {
             .class(styles::participant_layout())
             .style_signal("--stage-h", sheet_open.signal().map(|open| open.then_some("20dvh")))
@@ -65,8 +64,15 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
             .child(html!("aside", {
                 .attr("id", "participant-sidebar")
                 .class(styles::participant_sidebar())
-                .child(sheet_handle(&sheet_open))
-                .child_signal(sidebar)
+                .apply_if(is_mine, |builder| builder.child(html!("div", {
+                    .class(styles::participant_brand_slot())
+                    .child(ipsen_brand())
+                })))
+                .child(html!("div", {
+                    .class(styles::participant_sidebar_scroll())
+                    .child(sheet_handle(&sheet_open))
+                    .child_signal(sidebar)
+                }))
             }))
         }))
         .child_signal(greeting_dialog::greeting_dialog(&state))
