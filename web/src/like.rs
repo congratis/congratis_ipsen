@@ -96,20 +96,16 @@ pub(crate) fn watch_likes_used(state: &AppState) {
 
 /// Large inline SVG heart shared by the interactive and count-only projections.
 pub(crate) fn heart_svg(filled: bool) -> Dom {
-    html!("svg", {
+    svg!("svg", {
         .attr("viewBox", "0 0 24 24")
         .attr("width", "84")
         .attr("height", "84")
-        // Give the SVG a concrete CSS box so flex/grid or UA SVG sizing cannot collapse it.
-        .style("display", "block")
-        .style("width", "84px")
-        .style("height", "84px")
-        .style("min-width", "84px")
-        .style("min-height", "84px")
-        .style("flex", "none")
+        // SVG sizing is expressed as a style attribute because Dominator's
+        // SvgElement builder does not expose the HtmlElement .style() helper.
+        .attr("style", "display:block;width:84px;height:84px;min-width:84px;min-height:84px;flex:none")
         .attr("aria-hidden", "true")
         .attr("focusable", "false")
-        .child(html!("path", {
+        .child(svg!("path", {
             .attr("d", "M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z")
             .attr("fill", if filled { "#ff4058" } else { "none" })
             .attr("stroke", if filled { "#ff4058" } else { "currentColor" })

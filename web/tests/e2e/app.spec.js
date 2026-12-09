@@ -532,6 +532,7 @@ test("voting enforces the personal like budget and still allows unliking", async
   await expect(firstLikedHeart).toBeEnabled();
   const heartSvg = firstLikedHeart.locator("svg");
   await expect(heartSvg).toBeVisible();
+  await expect(heartSvg).toHaveJSProperty("namespaceURI", "http://www.w3.org/2000/svg");
   await expect.poll(() => heartSvg.evaluate(svg => {
     const { width, height } = svg.getBoundingClientRect();
     return width > 0 && height > 0;
