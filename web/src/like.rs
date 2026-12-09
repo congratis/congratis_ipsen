@@ -17,11 +17,12 @@ pub(crate) enum LikeView {
     CountOnly,
 }
 
-/// Phase owns visibility. can_like only narrows the Voting projection.
-pub(crate) fn like_view(phase: Option<CampaignPhase>, own: bool, can_like: bool) -> LikeView {
+/// Phase owns visibility. Voting hearts remain visible for every other participant;
+/// the local budget signal controls whether the button is enabled.
+pub(crate) fn like_view(phase: Option<CampaignPhase>, own: bool) -> LikeView {
     match phase {
         Some(CampaignPhase::Writing) | None => LikeView::Hidden,
-        Some(CampaignPhase::Voting) if !own && can_like => LikeView::Interactive,
+        Some(CampaignPhase::Voting) if !own => LikeView::Interactive,
         Some(CampaignPhase::Voting) => LikeView::Hidden,
         Some(CampaignPhase::Presentation) => LikeView::CountOnly,
     }
@@ -122,11 +123,9 @@ pub(crate) fn like_slot(
         .signal_cloned()
         .map(|value| value.map(|value| value.phase()));
     let own = greeting.is_mine.clone();
-    let can_like = greeting.can_like.clone();
     map_ref! {
         let phase = phase,
-        let own = own.signal(),
-        let can_like = can_like.signal() => like_view(*phase, *own, *can_like)
+        let own = own.signal() => like_view(*phase, *own)
     }
     .dedupe()
     .map(clone!(state, greeting => move |view| match view {
@@ -191,20 +190,12 @@ mod tests {
 
     #[test]
     fn like_view_is_owned_by_phase_and_can_like_only_narrows_voting() {
-        assert_eq!(like_view(Some(Writing), false, true), LikeView::Hidden);
-        assert_eq!(like_view(Some(Writing), false, false), LikeView::Hidden);
-        assert_eq!(like_view(Some(Voting), false, true), LikeView::Interactive);
-        assert_eq!(like_view(Some(Voting), false, false), LikeView::Hidden);
-        assert_eq!(like_view(Some(Voting), true, true), LikeView::Hidden);
-        assert_eq!(
-            like_view(Some(Presentation), false, false),
-            LikeView::CountOnly
-        );
-        assert_eq!(
-            like_view(Some(Presentation), true, false),
-            LikeView::CountOnly
-        );
-        assert_eq!(like_view(None, false, true), LikeView::Hidden);
+        assert_eq!(like_view(Some(Writing), false), LikeView::Hidden);
+        assert_eq!(like_view(Some(Voting), false), LikeView::Interactive);
+        assert_eq!(like_view(Some(Voting), true), LikeView::Hidden);
+        assert_eq!(like_view(Some(Presentation), false), LikeView::CountOnly);
+        assert_eq!(like_view(Some(Presentation), true), LikeView::CountOnly);
+        assert_eq!(like_view(None, false), LikeView::Hidden);
     }
 
     #[test]
