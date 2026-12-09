@@ -228,7 +228,6 @@ where
     .dedupe()
     .broadcast();
     html!("button", {
-        .prop_signal("disabled", state.greetings_projection.signal_ref(is_presentation))
         .class(styles::ornament(dense))
         .class_signal(styles::ornament_presenting(), presenting.signal())
         .style_signal("background", is_filled.signal().map(styles::ornament_bg))
@@ -273,11 +272,6 @@ where
             if mine { "вы" } else if is_filled || voting { "" } else { "+" }.to_owned()
         }))
         .event(clone!(state => move |event: events::Click| {
-            // В Presentation шары — только визуальная проекция: никакие диалоги
-            // и действия участника по клику недоступны.
-            if is_presentation(&state.greetings_projection.lock_ref()) {
-                return;
-            }
             // Граница с императивным миром: актуальный снимок на момент клика,
             // а не значение, замороженное при сборке кнопки.
             let voting = is_voting(&state.greetings_projection.lock_ref());
@@ -305,7 +299,9 @@ where
             if let Some(greeting_number) = greeting_number {
                 remember_dialog_trigger(&state, &event);
                 state.active_dialog.set(Some(ActiveDialog::Greeting(greeting_number)));
-            } else if mine {
+            } else if mine && !is_presentation(&state.greetings_projection.lock_ref()) {
+                // The participant may submit only during Writing. In Presentation,
+                // an empty own ornament is inert; existing greetings remain viewable.
                 remember_dialog_trigger(&state, &event);
                 show_form(state.clone());
             } else if state.activity.lock_ref().iter().any(|item| item.participant_number == number) {
