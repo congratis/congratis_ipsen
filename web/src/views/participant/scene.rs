@@ -385,3 +385,22 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
         }))
     })
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::filled_number_set;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn voting_tree_uses_anonymous_greeting_positions_not_roster_numbers() {
+        let filled = filled_number_set(true, &[2, 5, 8], &[1, 5, 9]);
+        assert_eq!(filled, BTreeSet::from([2, 5, 8]));
+    }
+
+    #[test]
+    fn non_voting_tree_keeps_roster_activity_positions() {
+        let filled = filled_number_set(false, &[2, 5, 8], &[1, 5, 9]);
+        assert_eq!(filled, BTreeSet::from([1, 5, 9]));
+    }
+}
