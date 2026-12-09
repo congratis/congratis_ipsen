@@ -93,6 +93,25 @@ pub(crate) fn watch_likes_used(state: &AppState) {
     }));
 }
 
+/// Large inline SVG heart shared by the interactive and count-only projections.
+pub(crate) fn heart_svg(filled: bool) -> Dom {
+    html!("svg", {
+        .attr("viewBox", "0 0 24 24")
+        .attr("width", "84")
+        .attr("height", "84")
+        .attr("aria-hidden", "true")
+        .attr("focusable", "false")
+        .child(html!("path", {
+            .attr("d", "M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z")
+            .attr("fill", if filled { "#ff4058" } else { "none" })
+            .attr("stroke", if filled { "#ff4058" } else { "currentColor" })
+            .attr("stroke-width", "1.7")
+            .attr("stroke-linecap", "round")
+            .attr("stroke-linejoin", "round")
+        }))
+    })
+}
+
 /// A single phase projection shared by voting cards and the published feed.
 pub(crate) fn like_slot(
     state: &AppState,
@@ -112,10 +131,14 @@ pub(crate) fn like_slot(
     .dedupe()
     .map(clone!(state, greeting => move |view| match view {
         LikeView::Hidden => None,
-        LikeView::CountOnly => Some(html!("span", {
-            .class(styles::feed_like_count())
+        LikeView::CountOnly => Some(html!("div", {
+            .class(styles::presentation_like_control())
             .attr_signal("aria-label", greeting.like_count.signal().map(|count| format!("Лайков: {count}")))
-            .text_signal(greeting.like_count.signal().map(|count| format!("♥ {count}")))
+            .child(heart_svg(true))
+            .child(html!("span", {
+                .class(styles::presentation_like_count())
+                .text_signal(greeting.like_count.signal().map(|count| count.to_string()))
+            }))
         })),
         LikeView::Interactive => {
             let number = greeting.ornament_number;
@@ -137,21 +160,22 @@ pub(crate) fn like_slot(
                 .attr("title", "Нравится")
                 .prop_signal("disabled", allowed.map(|allowed| !allowed))
                 .class(styles::feed_like_button())
-                .child(html!("span", {
+                .class_signal(styles::like_button_liked(), greeting.liked_by_me.signal())
+                .child_signal(greeting.liked_by_me.signal().map(|liked| Some(html!("span", {
                     .class(styles::like_heart_stack())
-                    .child(html!("span", {
-                        .class(styles::like_outline())
-                        .text("♡")
-                    }))
-                    .child(html!("span", {
-                        .class(styles::like_filled())
-                        .style_signal("opacity", greeting.liked_by_me.signal().map(|liked| if liked { "1" } else { "0" }))
-                        .text("♥")
-                    }))
-                }))
+                    .child(heart_svg(liked))
+                }))))
                 .child_signal(greeting.like_pending.signal().map(|pending| pending.then(|| html!("span", {
                     .class(styles::like_glow())
                     .attr("aria-hidden", "true")
+                }))))
+                .child_signal(greeting.liked_by_me.signal().map(|liked| liked.then(|| html!("span", {
+                    .class(styles::like_celebration())
+                    .attr("aria-hidden", "true")
+                    .child(html!("span", { .class(styles::like_trail_heart(0)).text("♥") }))
+                    .child(html!("span", { .class(styles::like_trail_heart(1)).text("♥") }))
+                    .child(html!("span", { .class(styles::like_trail_heart(2)).text("♥") }))
+                    .child(html!("span", { .class(styles::like_trail_heart(3)).text("♥") }))
                 }))))
                 .event(clone!(state => move |_: events::Click| spawn_toggle_like(&state, number)))
             }))
