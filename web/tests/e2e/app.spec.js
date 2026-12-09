@@ -182,6 +182,14 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
 }
 
 
+test("holiday bootstrap fades into the app without replacing the snowy page background", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("body")).toHaveClass(/app-ready/);
+  await expect(page.locator("#boot-screen")).toHaveClass(/is-ready/);
+  await expect.poll(() => page.locator("#app").evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+  await expect(page.locator("#boot-screen")).toHaveCSS("visibility", "hidden");
+});
+
 test("writing phase shows the participant's own greeting without the team feed or presentation controls", async ({ page }) => {
   await mockParticipantSession(page);
   await page.route("**/api/campaign", route => route.fulfill({
