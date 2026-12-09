@@ -254,12 +254,14 @@ pub(crate) fn presentation_card() -> String {
     )
 }
 pub(crate) fn presentation_content(finale: bool) -> String {
+    let base = "display:flex;flex-direction:column;justify-content:center;min-height:calc(92vh - 190px)";
     if !finale {
-        return sx("display:block");
+        return sxe(base, &[Ext::Media("(max-width:760px)", "min-height:100%")]);
     }
-    sxe("position:relative;isolation:isolate;padding:14px 0 20px;animation:finale-arrive .65s cubic-bezier(.2,.8,.2,1) both", &[
+    sxe(&format!("{base};position:relative;isolation:isolate;padding:14px 0 20px;animation:finale-arrive .65s cubic-bezier(.2,.8,.2,1) both"), &[
         Ext::Pseudo("::before", "content:\"✦\";position:absolute;z-index:-1;color:#f6d88e;opacity:.65;pointer-events:none;text-shadow:0 0 18px #f6d88e;top:8px;left:clamp(20px,8%,64px);font-size:25px"),
         Ext::Pseudo("::after", "content:\"✦\";position:absolute;z-index:-1;color:#f6d88e;opacity:.65;pointer-events:none;text-shadow:0 0 18px #f6d88e;right:clamp(20px,8%,64px);bottom:12px;font-size:34px"),
+        Ext::Media("(max-width:760px)", "min-height:100%"),
         Ext::Media("(prefers-reduced-motion:reduce)", "animation:none"),
     ])
 }
