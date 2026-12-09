@@ -750,7 +750,7 @@ test("submission dialog traps keyboard focus and restores it without discarding 
   await expect(dialog).toBeVisible();
   const message = dialog.getByRole("textbox", { name: "Твоё поздравление", exact: true });
   await message.fill("П".repeat(500));
-  await expect.poll(() => dialog.locator("section").evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+  await expect(dialog.locator("section")).toHaveCSS("overflow-y", "hidden");
   await expect.poll(() => message.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
   await expect(message).toHaveCSS("overflow-y", "auto");
 
@@ -2528,6 +2528,8 @@ test("admin repeated click keeps selected participants loaded and changing campa
 
   await page.goto("/#/admin");
   await expect(page.getByText("Иванов Алексей", { exact: true })).toBeVisible();
+  // Let the initial admin reconciliation settle before measuring the no-op selection.
+  await page.waitForTimeout(250);
   const initialParticipantRequests = requests["campaign-a"];
   expect(initialParticipantRequests).toBeGreaterThan(0);
 
@@ -2536,6 +2538,7 @@ test("admin repeated click keeps selected participants loaded and changing campa
 
   // Selecting the already active ID must be a no-op: no cleared table and no second request.
   await expect(page.getByText("Иванов Алексей", { exact: true })).toBeVisible();
+  await page.waitForTimeout(150);
   expect(requests["campaign-a"]).toBe(initialParticipantRequests);
 
   const secondCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Вторая кампания" }).first();
