@@ -147,6 +147,7 @@ pub(crate) fn like_slot(
 #[cfg(test)]
 mod tests {
     use super::{is_voting, like_allowed, like_view, LikeView};
+    use crate::prelude::Mutable;
     use congratis_api_types::campaigns::CampaignPhase::{Presentation, Voting, Writing};
 
     #[test]
