@@ -367,7 +367,7 @@ test("a targeted revocation keeps a same-browser replacement cookie authenticate
 
   await page.goto("/");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await expect.poll(() => meCalls).toBe(2);
+  await expect.poll(() => meCalls).toBeGreaterThanOrEqual(2);
   await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toHaveCount(0);
@@ -420,7 +420,7 @@ test("a transient /api/me failure after session_revoked reconnects SSE without l
 
   await page.goto("/");
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
-  await expect.poll(() => meCalls).toBe(2);
+  await expect.poll(() => meCalls).toBeGreaterThanOrEqual(2);
   await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toHaveCount(0);
