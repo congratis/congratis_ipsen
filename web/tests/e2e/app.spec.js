@@ -530,6 +530,12 @@ test("voting enforces the personal like budget and still allows unliking", async
 
   const firstLikedHeart = cards.nth(1).getByTestId("voting-like");
   await expect(firstLikedHeart).toBeEnabled();
+  const heartSvg = firstLikedHeart.locator("svg");
+  await expect(heartSvg).toBeVisible();
+  await expect.poll(() => heartSvg.evaluate(svg => {
+    const { width, height } = svg.getBoundingClientRect();
+    return width > 0 && height > 0;
+  })).toBe(true);
   await firstLikedHeart.click();
   await expect(page.locator("[data-testid=voting-budget]")).toContainText("Использовано лайков: 4 из 5. Осталось: 1");
   expect(likeRequests).toHaveLength(2);
