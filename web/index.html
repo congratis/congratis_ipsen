@@ -27,9 +27,11 @@
 <style>
   #app{opacity:0;transition:opacity .55s ease}
   body.app-ready #app{opacity:1}
-  #boot-screen{position:fixed;z-index:9999;inset:0;display:grid;place-items:center;padding:24px;background:transparent;opacity:1;transition:opacity .55s ease,visibility 0s linear .55s}
+  #boot-screen{position:fixed;z-index:9999;inset:0;display:grid;place-items:center;padding:24px;overflow:hidden;background:radial-gradient(ellipse at 50% 35%,#174b3b 0,#071b18 48%,#061713 100%);opacity:1;transition:opacity .55s ease,visibility 0s linear .55s}
+  #boot-screen::before{content:"";position:absolute;inset:-12% 0;z-index:0;pointer-events:none;opacity:.78;background-image:radial-gradient(3px 3px at 8% 17%,#fff 48%,#d9f4e8 62%,transparent 100%),radial-gradient(2px 2px at 19% 73%,#fff 45%,#c9e8dc 65%,transparent 100%),radial-gradient(4px 4px at 34% 39%,#fff 40%,#d8f3e8 58%,transparent 100%),radial-gradient(2px 2px at 48% 12%,#fff 45%,transparent 100%),radial-gradient(3px 3px at 63% 82%,#fff 45%,#d9f4e8 65%,transparent 100%),radial-gradient(2px 2px at 77% 31%,#fff 45%,transparent 100%),radial-gradient(4px 4px at 91% 61%,#fff 40%,#d8f3e8 60%,transparent 100%),conic-gradient(from 0deg at 13% 48%,transparent 0 35deg,#e9fff7 40deg 43deg,transparent 48deg 85deg,#e9fff7 90deg 93deg,transparent 98deg 155deg,#e9fff7 160deg 163deg,transparent 168deg 205deg,#e9fff7 210deg 213deg,transparent 218deg 265deg,#e9fff7 270deg 273deg,transparent 278deg 325deg,#e9fff7 330deg 333deg,transparent 338deg),conic-gradient(from 0deg at 56% 55%,transparent 0 35deg,#e9fff7 40deg 42deg,transparent 47deg 85deg,#e9fff7 90deg 92deg,transparent 97deg 155deg,#e9fff7 160deg 162deg,transparent 167deg 205deg,#e9fff7 210deg 212deg,transparent 217deg 265deg,#e9fff7 270deg 272deg,transparent 277deg 325deg,#e9fff7 330deg 332deg,transparent 337deg),conic-gradient(from 0deg at 88% 20%,transparent 0 35deg,#e9fff7 40deg 42deg,transparent 47deg 85deg,#e9fff7 90deg 92deg,transparent 97deg 155deg,#e9fff7 160deg 162deg,transparent 167deg 205deg,#e9fff7 210deg 212deg,transparent 217deg 265deg,#e9fff7 270deg 272deg,transparent 277deg 325deg,#e9fff7 330deg 332deg,transparent 337deg);background-size:100% 100%;filter:drop-shadow(0 0 5px #d8fff0aa);animation:boot-snow-drift 14s linear infinite;transition:opacity .7s ease}
   #boot-screen.is-ready{opacity:0;visibility:hidden;pointer-events:none}
-  .boot-content{width:min(360px,82vw);text-align:center}
+  #boot-screen.is-ready::before{opacity:0}
+  .boot-content{position:relative;z-index:1;width:min(360px,82vw);text-align:center}
   .boot-title{margin-bottom:22px;color:#f8e9c4;font:600 clamp(17px,3vw,21px)/1.4 'Playfair Display',serif;text-shadow:0 2px 18px #000b}
   .candy-track{position:relative;height:22px;padding:3px;overflow:hidden;border:1px solid #f5dfb0;border-radius:999px;background:#fff9ed;box-shadow:0 5px 24px #0008,inset 0 1px 3px #0003}
   .candy-fill{width:0;height:100%;border-radius:999px;background:repeating-linear-gradient(45deg,#c62835 0 9px,#fff8e9 9px 18px);box-shadow:0 0 12px #f4d18c99;animation:boot-fill 6s cubic-bezier(.16,.72,.24,1) forwards}
@@ -37,7 +39,8 @@
   #boot-error{margin-top:20px;color:#fff0d0;font:14px 'DM Sans',sans-serif}
   #boot-error button{padding:9px 16px;border:1px solid #e8c77b;border-radius:999px;background:#0b2c24;color:#f8e9c4}
   @keyframes boot-fill{0%{width:0}70%{width:78%}100%{width:88%}}
-  @media(prefers-reduced-motion:reduce){#app,#boot-screen{transition:none}.candy-fill{animation:none;width:72%}}
+  @keyframes boot-snow-drift{from{transform:translateY(-2%)}to{transform:translateY(2%)}}
+  @media(prefers-reduced-motion:reduce){#app,#boot-screen,#boot-screen::before{transition:none}.candy-fill{animation:none;width:72%}.boot-snow-drift{animation:none}}
 </style>
 <script type="module">
   const boot = document.getElementById("boot-screen");
