@@ -744,13 +744,25 @@ pub(crate) fn guest_lock() -> String {
 
 /// Токенизированная оболочка формы участника.
 pub(crate) fn submission_dialog_box() -> String {
-    sxe("position:relative;width:min(100%,520px);max-height:min(90vh,800px);overflow-y:auto;padding:38px 32px 30px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(145deg,var(--bg),var(--bg-deep));box-shadow:0 25px 90px #0009;text-align:left", &[Ext::Media("(max-width:480px)", "padding:38px 18px 22px")])
+    sxe("position:relative;display:flex;flex-direction:column;width:min(100%,520px);max-height:min(90dvh,800px);overflow:hidden;padding:30px 32px 24px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(145deg,var(--bg),var(--bg-deep));box-shadow:0 25px 90px #0009;text-align:left", &[Ext::Media("(max-width:480px)", "padding:30px 18px 18px")])
 }
 pub(crate) fn form_field_label() -> String {
     sx("display:block;margin:16px 0 6px;font-size:13px;color:var(--muted)")
 }
 pub(crate) fn form_field_input() -> String {
     sx("display:block;width:100%;margin-top:8px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream);resize:vertical")
+}
+/// Message field owns the only vertical scrollbar in the submission dialog.
+pub(crate) fn form_message_input() -> String {
+    sxe(
+        "display:block;width:100%;min-height:88px;max-height:min(22dvh,160px);margin-top:8px;padding:12px 13px;overflow-y:auto;overflow-wrap:anywhere;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream)",
+        &[
+            Ext::Pseudo("::-webkit-scrollbar", "width:6px"),
+            Ext::Pseudo("::-webkit-scrollbar-track", "border-radius:6px;background:#ffffff1a"),
+            Ext::Pseudo("::-webkit-scrollbar-thumb", "border-radius:6px;background:linear-gradient(120deg,#f0d58d,var(--gold-2))"),
+            Ext::Supports("not selector(::-webkit-scrollbar)", "scrollbar-width:thin;scrollbar-color:#e8c77b #ffffff1a"),
+        ],
+    )
 }
 pub(crate) fn form_file_input() -> String {
     sx("display:block;width:100%;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted)")

@@ -182,6 +182,14 @@ async function mockParticipantSession(page, { exchangeStatus = 200, participantC
 }
 
 
+test("holiday bootstrap fades into the app without replacing the snowy page background", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("body")).toHaveClass(/app-ready/);
+  await expect(page.locator("#boot-screen")).toHaveClass(/is-ready/);
+  await expect.poll(() => page.locator("#app").evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+  await expect(page.locator("#boot-screen")).toHaveCSS("visibility", "hidden");
+});
+
 test("writing phase shows the participant's own greeting without the team feed or presentation controls", async ({ page }) => {
   await mockParticipantSession(page);
   await page.route("**/api/campaign", route => route.fulfill({
@@ -740,6 +748,11 @@ test("submission dialog traps keyboard focus and restores it without discarding 
   await ornament.click();
   let dialog = page.getByRole("dialog", { name: "Добавь своё пожелание" });
   await expect(dialog).toBeVisible();
+  const message = dialog.getByRole("textbox", { name: "Твоё поздравление", exact: true });
+  await message.fill("П".repeat(500));
+  await expect(dialog.locator("section")).toHaveCSS("overflow-y", "hidden");
+  await expect.poll(() => message.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  await expect(message).toHaveCSS("overflow-y", "auto");
 
   const close = dialog.getByRole("button", { name: "Закрыть форму поздравления" });
   const submit = dialog.getByRole("button", { name: "Опубликовать" });
@@ -2515,6 +2528,8 @@ test("admin repeated click keeps selected participants loaded and changing campa
 
   await page.goto("/#/admin");
   await expect(page.getByText("Иванов Алексей", { exact: true })).toBeVisible();
+  // Let the initial admin reconciliation settle before measuring the no-op selection.
+  await page.waitForTimeout(250);
   const initialParticipantRequests = requests["campaign-a"];
   expect(initialParticipantRequests).toBeGreaterThan(0);
 
@@ -2523,6 +2538,7 @@ test("admin repeated click keeps selected participants loaded and changing campa
 
   // Selecting the already active ID must be a no-op: no cleared table and no second request.
   await expect(page.getByText("Иванов Алексей", { exact: true })).toBeVisible();
+  await page.waitForTimeout(150);
   expect(requests["campaign-a"]).toBe(initialParticipantRequests);
 
   const secondCard = page.locator("[data-testid=admin-item]").filter({ hasText: "Вторая кампания" }).first();
