@@ -1064,6 +1064,9 @@ pub(crate) fn feed_name() -> String {
 pub(crate) fn feed_message() -> String {
     sx("font-size:13px;line-height:1.45;color:#d9e3da;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden")
 }
+pub(crate) fn voting_message() -> String {
+    sx("font-size:13px;line-height:1.55;color:#d9e3da;display:block;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere")
+}
 pub(crate) fn feed_like_button() -> String {
     sxe("position:relative;display:flex;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:96px;height:96px;min-width:96px;padding:4px;border:0;border-radius:16px;background:transparent", &[Ext::Media("(max-width:760px)", "width:84px;height:84px;min-width:84px")])
 }
