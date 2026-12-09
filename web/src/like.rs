@@ -193,14 +193,8 @@ mod tests {
         assert_eq!(like_view(Some(Writing), false), LikeView::Hidden);
         assert_eq!(like_view(Some(Voting), false), LikeView::Interactive);
         assert_eq!(like_view(Some(Voting), true), LikeView::Hidden);
-        assert_eq!(
-            like_view(Some(Presentation), false),
-            LikeView::CountOnly
-        );
-        assert_eq!(
-            like_view(Some(Presentation), true),
-            LikeView::CountOnly
-        );
+        assert_eq!(like_view(Some(Presentation), false), LikeView::CountOnly);
+        assert_eq!(like_view(Some(Presentation), true), LikeView::CountOnly);
         assert_eq!(like_view(None, false), LikeView::Hidden);
     }
 
