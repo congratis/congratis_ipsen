@@ -424,7 +424,7 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
 
 #[cfg(test)]
 mod tests {
-    use super::filled_number_set;
+    use super::{filled_number_set, voting_tree_greeting_id, voting_tree_position};
     use std::collections::BTreeSet;
 
     #[test]
