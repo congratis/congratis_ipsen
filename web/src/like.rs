@@ -81,6 +81,22 @@ impl<K: Eq + Hash> Drop for Pending<K> {
     }
 }
 
+/// One collection-level FRP observer maintains the shared budget aggregate.
+/// Every row contributes one liked signal; individual controls never rescan the collection.
+pub(crate) fn watch_likes_used(state: &AppState) {
+    let observer_state = state.clone();
+    let used = state
+        .greetings
+        .signal_vec_cloned()
+        .map_signal(|greeting| greeting.liked_by_me.signal())
+        .to_signal_cloned()
+        .map(|likes| likes.into_iter().filter(|liked| *liked).count());
+    state.app_tasks.clone().spawn(used.for_each(move |used| {
+        observer_state.likes_used.set_neq(used);
+        async {}
+    }));
+}
+
 /// A single phase projection shared by voting cards and the published feed.
 pub(crate) fn like_slot(
     state: &AppState,
