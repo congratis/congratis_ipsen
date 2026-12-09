@@ -1056,7 +1056,13 @@ pub(crate) fn like_outline() -> String {
     sx("grid-area:1/1;color:var(--muted)")
 }
 pub(crate) fn like_filled() -> String {
-    sxe("grid-area:1/1;color:#ff7885;transition:opacity .18s ease", &[Ext::Media("(prefers-reduced-motion:reduce)", "transition:none")])
+    sxe(
+        "grid-area:1/1;color:#ff7885;transition:opacity .18s ease",
+        &[Ext::Media(
+            "(prefers-reduced-motion:reduce)",
+            "transition:none",
+        )],
+    )
 }
 pub(crate) fn like_glow() -> String {
     sx("position:absolute;z-index:0;inset:5px;border-radius:50%;background:#ff788566;filter:blur(9px);box-shadow:0 0 14px 5px #ff788566;pointer-events:none")
