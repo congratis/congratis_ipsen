@@ -51,6 +51,7 @@ pub(crate) fn install() {
     );
 
     at_rule("@keyframes snow{to{background-position:0 220px}}");
+    at_rule("@keyframes button-spinner-rotate{to{transform:rotate(360deg)}}");
     at_rule("@keyframes like-heart-trail{0%{opacity:0;transform:translate(-50%,-50%) scale(.25)}12%{opacity:.82}100%{opacity:0;transform:translate(calc(-50% + var(--trail-x)),calc(-50% + var(--trail-y))) scale(var(--trail-scale))}}");
     at_rule("@keyframes ornament-gold-glow{0%,100%{box-shadow:0 0 12px #f5d98f66,inset -6px -7px 9px #0005,inset 4px 4px 7px #ffffff66}50%{box-shadow:0 0 27px #f5d98fcc,inset -6px -7px 9px #0005,inset 4px 4px 7px #ffffff66}}");
     at_rule("@keyframes like-pending-pulse{from{opacity:.42;transform:scale(.88)}to{opacity:1;transform:scale(1.12)}}");
