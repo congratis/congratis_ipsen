@@ -1621,6 +1621,8 @@ test("presentation mode navigates greetings and supports audio controls and sile
   await expect(finale).toBeVisible();
   await expect(finale.locator("h2")).toHaveText("С Новым годом!");
   await expect(finale.getByText("Все 2 поздравлений просмотрены")).toBeVisible();
+  await expect(finale.locator("[data-testid=presentation-leaderboard-likes]")).toHaveCount(2);
+  await expect(finale.locator("[data-testid=presentation-leaderboard-likes]").first()).toContainText("♥");
 
   // Replay starts from the first greeting and restores its ornament highlight.
   // Footer controls are siblings of the finale content inside the presentation card.
