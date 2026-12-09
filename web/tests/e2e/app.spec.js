@@ -396,7 +396,6 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
   await expect(page.locator("[data-testid=voting-card]")).toHaveCount(4);
   await expect(page.locator("[data-testid=voting-card][data-own=true]")).toContainText("Пусть сбудутся мечты!");
   await expect(page.locator("[data-testid=ornament-1]")).toHaveAttribute("aria-label", "Ваш шар номер 1");
-  await expect(page.locator("[data-testid=ornament-1]")).toHaveAttribute("aria-label", "Шар номер 1 с опубликованным поздравлением");
   // Tree positions come from the anonymous Voting projection, never from roster activity numbers.
   for (const [number, message] of [
     [1, "Пусть сбудутся мечты!"],
