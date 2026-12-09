@@ -29,6 +29,7 @@ pub(super) fn leaderboard(state: &AppState) -> impl Signal<Item = Option<Dom>> {
                         }))
                         .child(html!("span", {
                             .class(styles::leaderboard_likes())
+                            .attr("data-testid", "presentation-leaderboard-likes")
                             .text(&format!("♥ {}", entry.like_count))
                         }))
                         .child(html!("div", {
