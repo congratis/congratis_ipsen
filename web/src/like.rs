@@ -18,11 +18,7 @@ pub(crate) enum LikeView {
 }
 
 /// Phase owns visibility. can_like only narrows the Voting projection.
-pub(crate) fn like_view(
-    phase: Option<CampaignPhase>,
-    own: bool,
-    can_like: bool,
-) -> LikeView {
+pub(crate) fn like_view(phase: Option<CampaignPhase>, own: bool, can_like: bool) -> LikeView {
     match phase {
         Some(CampaignPhase::Writing) | None => LikeView::Hidden,
         Some(CampaignPhase::Voting) if !own && can_like => LikeView::Interactive,
@@ -176,8 +172,14 @@ mod tests {
         assert_eq!(like_view(Some(Voting), false, true), LikeView::Interactive);
         assert_eq!(like_view(Some(Voting), false, false), LikeView::Hidden);
         assert_eq!(like_view(Some(Voting), true, true), LikeView::Hidden);
-        assert_eq!(like_view(Some(Presentation), false, false), LikeView::CountOnly);
-        assert_eq!(like_view(Some(Presentation), true, false), LikeView::CountOnly);
+        assert_eq!(
+            like_view(Some(Presentation), false, false),
+            LikeView::CountOnly
+        );
+        assert_eq!(
+            like_view(Some(Presentation), true, false),
+            LikeView::CountOnly
+        );
         assert_eq!(like_view(None, false, true), LikeView::Hidden);
     }
 
