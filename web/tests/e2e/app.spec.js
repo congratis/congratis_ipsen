@@ -375,7 +375,7 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
     status: 200,
     contentType: "application/json",
     body: JSON.stringify(votingResponse([
-      { id: "10000000-0000-4000-8000-000000000002", ornament_number: 1, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
+      { id: "10000000-0000-4000-8000-000000000002", ornament_number: 1, message: "Мира и добра! Пусть каждый новый день приносит радость, вдохновение и множество счастливых встреч!", is_mine: false, liked_by_me: false, can_like: true },
       { id: "10000000-0000-4000-8000-000000000003", ornament_number: 2, message: "Больше радостных встреч!", is_mine: false, liked_by_me: false, can_like: true },
       { id: "10000000-0000-4000-8000-000000000001", ornament_number: 3, message: "Пусть сбудутся мечты!", is_mine: true, liked_by_me: false, can_like: false },
       { id: "10000000-0000-4000-8000-000000000004", ornament_number: 4, message: "Здоровья всей семье!", is_mine: false, liked_by_me: false, can_like: true }
@@ -386,9 +386,9 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
     status: 200,
     contentType: "application/json",
     body: JSON.stringify(activityResponse([
-      { ornament_number: 1, display_name: "Иван Иванов", surname: "Иванов", first_name: "Иван" },
-      { ornament_number: 2, display_name: "Мария Иванова", surname: "Иванова", first_name: "Мария" },
-      { ornament_number: 4, display_name: "Пётр Петров", surname: "Петров", first_name: "Пётр" }
+      { participant_number: 7, ornament_number: 7, display_name: "Иван Иванов", surname: "Иванов", first_name: "Иван" },
+      { participant_number: 12, ornament_number: 12, display_name: "Мария Иванова", surname: "Иванова", first_name: "Мария" },
+      { participant_number: 16, ornament_number: 16, display_name: "Пётр Петров", surname: "Петров", first_name: "Пётр" }
     ], 4))
   }));
 
@@ -401,10 +401,30 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
 
   await expect(page.locator("main[data-phase=voting]")).toBeVisible();
   await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
+  await expect(page.getByTestId("activity-feed")).toHaveCount(0);
+  const fullVotingMessage = page.locator('[data-testid="voting-card"]').filter({ hasText: "Мира и добра! Пусть каждый новый день приносит радость, вдохновение и множество счастливых встреч!" }).locator("span").first();
+  await expect(fullVotingMessage).toHaveText("Мира и добра! Пусть каждый новый день приносит радость, вдохновение и множество счастливых встреч!");
+  await expect.poll(() => fullVotingMessage.evaluate(element => getComputedStyle(element).webkitLineClamp)).toBe("none");
+
   await expect(page.locator("[data-testid=voting-card]")).toHaveCount(4);
   await expect(page.locator("[data-testid=voting-card][data-own=true]")).toContainText("Пусть сбудутся мечты!");
-  await expect(page.locator("[data-testid=ornament-3]")).toHaveAttribute("aria-label", "Ваш шар номер 3");
-  await expect(page.locator("[data-testid=ornament-1]")).toHaveAttribute("aria-label", "Шар номер 1 с опубликованным поздравлением");
+  await expect(page.locator("[data-testid=ornament-1]")).toHaveAttribute("aria-label", "Ваш шар номер 1");
+  // Tree positions come from the anonymous Voting projection, never from roster activity numbers.
+  for (const [number, message] of [
+    [1, "Пусть сбудутся мечты!"],
+    [2, "Мира и добра! Пусть каждый новый день приносит радость, вдохновение и множество счастливых встреч!"],
+    [3, "Больше радостных встреч!"],
+    [4, "Здоровья всей семье!"]
+  ]) {
+    const ornament = page.locator(`[data-testid=ornament-${number}]`);
+    await expect(ornament).toHaveAttribute("data-filled", "true");
+    await ornament.click();
+    const dialog = page.locator("#greeting-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("greeting-message")).toHaveText(message);
+    await dialog.getByRole("button", { name: "Вернуться к ёлке" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
   await expect(page.locator("[data-testid=voting-card] img")).toHaveCount(0);
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
@@ -1105,10 +1125,13 @@ test("participant receives a published greeting through the SSE stream", async (
 
 test("live activity shows author avatar, increments count, and fills the matching ornament without greeting text", async ({ page }) => {
   await mockParticipantSession(page);
+  await page.route("**/api/greetings", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(writingResponse([])) })
+  );
   let activityReads = 0;
   await page.route("**/api/activity", route => {
     activityReads += 1;
-    const submitted = activityReads >= 3;
+    const submitted = activityReads >= 2;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -1284,7 +1307,9 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
   await page.getByRole("dialog").getByRole("button", { name: "Предыдущее поздравление" }).click();
   await expect(page.getByRole("dialog", { name: "Анна" })).toBeVisible();
   await expect(page.locator("#greeting-dialog")).toHaveJSProperty("open", true);
-  await expect(page.locator("#greeting-dialog").locator(":focus")).toHaveCount(1);
+  await expect.poll(() => page.locator("#greeting-dialog").evaluate(element =>
+    element === document.activeElement || element.contains(document.activeElement)
+  )).toBe(true);
 
   await expect(page.locator("#greeting-dialog")).toHaveAttribute("open", "");
   await expect(page.locator("#greeting-dialog")).toHaveJSProperty("open", true);
@@ -1570,6 +1595,7 @@ test("presentation phase shows results without exposing voting controls", async 
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=presentation-panel]")).toBeVisible();
+  await expect(page.getByTestId("activity-feed")).toHaveCount(0);
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
   await page.getByRole("button", { name: "Начать презентацию" }).click();

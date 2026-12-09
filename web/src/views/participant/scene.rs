@@ -27,20 +27,58 @@ fn own_for(voting: bool, own_greeting: Option<i16>, fallback_own: Option<i16>) -
     }
 }
 
-/// Номера шаров с опубликованным поздравлением: одна сводка на всё дерево,
-/// а не O(n)-проход по `activity` на каждую привязку каждого шара.
+/// Стабильная позиция анонимного пожелания на дереве. ID не зависит от
+/// сессионной перестановки карточек; сортировка одинаковая у всех участников.
+fn voting_tree_position(greeting_ids: &[String], greeting_id: &str) -> Option<i16> {
+    let mut sorted = greeting_ids.iter().map(String::as_str).collect::<Vec<_>>();
+    sorted.sort_unstable();
+    sorted
+        .iter()
+        .position(|id| *id == greeting_id)
+        .and_then(|index| i16::try_from(index + 1).ok())
+}
+
+/// Обратное соответствие: позиция на дереве -> анонимный ID пожелания.
+fn voting_tree_greeting_id(greeting_ids: &[String], number: i16) -> Option<&str> {
+    let index = usize::try_from(number.checked_sub(1)?).ok()?;
+    let mut sorted = greeting_ids.iter().map(String::as_str).collect::<Vec<_>>();
+    sorted.sort_unstable();
+    sorted.get(index).copied()
+}
+
+/// В Voting заполненные позиции — стабильные анонимные места 1..N.
+/// В остальных фазах остаются исходные номера участников из activity.
+fn filled_number_set(
+    voting: bool,
+    greeting_count: usize,
+    activity_numbers: &[i16],
+) -> BTreeSet<i16> {
+    if voting {
+        (1..=greeting_count)
+            .filter_map(|number| i16::try_from(number).ok())
+            .collect()
+    } else {
+        activity_numbers.iter().copied().collect()
+    }
+}
+
+/// Одна реактивная сводка на всё дерево, а не O(n)-проход на каждую кнопку.
 fn filled_numbers(state: &AppState) -> Broadcaster<impl Signal<Item = BTreeSet<i16>> + 'static> {
-    state
+    let voting = state.greetings_projection.signal_ref(is_voting);
+    let greeting_count = state.greetings.signal_vec_cloned().len();
+    let activity_numbers = state
         .activity
         .signal_vec_cloned()
-        .to_signal_map(|items| {
-            items
-                .iter()
-                .map(|item| item.participant_number)
-                .collect::<BTreeSet<_>>()
-        })
-        .dedupe_cloned()
-        .broadcast()
+        .map(|item| item.participant_number)
+        .to_signal_cloned();
+    map_ref! {
+        let voting = voting,
+        let greeting_count = greeting_count,
+        let activity_numbers = activity_numbers =>
+            filled_number_set(*voting, *greeting_count, activity_numbers)
+    }
+    .dedupe_cloned()
+    .broadcast()
 }
 
 /// Общие сигналы сцены, которые раздаются всем шарам.
@@ -60,12 +98,20 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
         .signal_ref(is_voting)
         .dedupe()
         .broadcast();
-    let own_greeting = state
+    let greetings_for_own = state.greetings.signal_vec_cloned().to_signal_cloned();
+    let own_id = state
         .greetings
         .signal_vec_cloned()
         .filter_signal_cloned(|greeting| greeting.is_mine.signal())
         .to_signal_cloned()
-        .map(|items| items.first().map(|greeting| greeting.ornament_number));
+        .map(|items| items.first().map(|greeting| greeting.id.clone()));
+    let own_greeting = map_ref! {
+        let greetings = greetings_for_own,
+        let own_id = own_id => {
+            let ids = greetings.iter().map(|greeting| greeting.id.clone()).collect::<Vec<_>>();
+            own_id.as_ref().and_then(|id| voting_tree_position(&ids, id))
+        }
+    };
     let own = map_ref! {
         let own_greeting = own_greeting,
         let voting = voting.signal() => own_for(*voting, *own_greeting, fallback_own)
@@ -232,10 +278,23 @@ where
                 .find(|g| g.is_mine.get())
                 .map(|g| g.ornament_number);
             let mine = own_for(voting, own_greeting, fallback_own) == Some(number);
-            let has_greeting = state.greetings.lock_ref().iter().any(|g| g.ornament_number == number);
-            if has_greeting {
+            let greeting_number = {
+                let greetings = state.greetings.lock_ref();
+                if voting {
+                    let ids = greetings.iter().map(|greeting| greeting.id.clone()).collect::<Vec<_>>();
+                    voting_tree_greeting_id(&ids, number)
+                        .and_then(|id| greetings.iter().find(|greeting| greeting.id == id))
+                        .map(|greeting| greeting.ornament_number)
+                } else {
+                    greetings
+                        .iter()
+                        .find(|greeting| greeting.ornament_number == number)
+                        .map(|greeting| greeting.ornament_number)
+                }
+            };
+            if let Some(greeting_number) = greeting_number {
                 remember_dialog_trigger(&state, &event);
-                state.active_dialog.set(Some(ActiveDialog::Greeting(number)));
+                state.active_dialog.set(Some(ActiveDialog::Greeting(greeting_number)));
             } else if mine {
                 remember_dialog_trigger(&state, &event);
                 show_form(state.clone());
@@ -360,4 +419,42 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
             })
         }))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{filled_number_set, voting_tree_greeting_id, voting_tree_position};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn voting_tree_positions_are_stable_and_independent_of_sidebar_order() {
+        let first_order = vec![
+            "greeting-c".into(),
+            "greeting-a".into(),
+            "greeting-b".into(),
+        ];
+        let another_session_order = vec![
+            "greeting-b".into(),
+            "greeting-c".into(),
+            "greeting-a".into(),
+        ];
+        assert_eq!(voting_tree_position(&first_order, "greeting-a"), Some(1));
+        assert_eq!(
+            voting_tree_position(&another_session_order, "greeting-a"),
+            Some(1)
+        );
+        assert_eq!(voting_tree_greeting_id(&first_order, 2), Some("greeting-b"));
+    }
+
+    #[test]
+    fn voting_tree_uses_anonymous_positions_not_roster_numbers() {
+        let filled = filled_number_set(true, 3, &[1, 5, 9]);
+        assert_eq!(filled, BTreeSet::from([1, 2, 3]));
+    }
+
+    #[test]
+    fn non_voting_tree_keeps_roster_activity_positions() {
+        let filled = filled_number_set(false, 3, &[1, 5, 9]);
+        assert_eq!(filled, BTreeSet::from([1, 5, 9]));
+    }
 }

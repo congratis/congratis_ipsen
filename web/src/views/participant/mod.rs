@@ -110,6 +110,10 @@ fn sidebar_view(
     }
 }
 
+fn includes_activity_feed(view: SidebarView) -> bool {
+    !matches!(view, SidebarView::Voting | SidebarView::Presentation)
+}
+
 fn sidebar_content(state: &AppState, user: &User, view: SidebarView) -> Dom {
     html!("div", {
         .children(hero::hero(state))
@@ -127,7 +131,9 @@ fn sidebar_content(state: &AppState, user: &User, view: SidebarView) -> Dom {
                 .child(cta::cta_panel(state, user))
             }),
         })
-        .child(activity::activity_feed(state))
+        .apply_if(includes_activity_feed(view), |builder| {
+            builder.child(activity::activity_feed(state))
+        })
         .child(html!("div", {
             .class(styles::note())
             .text_signal(state.note.signal_cloned())
@@ -140,9 +146,18 @@ fn sidebar_content(state: &AppState, user: &User, view: SidebarView) -> Dom {
 
 #[cfg(test)]
 mod sidebar_view_tests {
-    use super::{sidebar_view, SidebarView};
+    use super::{includes_activity_feed, sidebar_view, SidebarView};
     use congratis_api_types::auth::Role;
     use congratis_api_types::greetings::GreetingsResponse;
+
+    #[test]
+    fn activity_feed_is_hidden_during_voting_and_presentation_only() {
+        assert!(includes_activity_feed(SidebarView::Loading));
+        assert!(includes_activity_feed(SidebarView::Writing));
+        assert!(!includes_activity_feed(SidebarView::Voting));
+        assert!(!includes_activity_feed(SidebarView::Presentation));
+        assert!(includes_activity_feed(SidebarView::Feed));
+    }
 
     #[test]
     fn participant_sidebar_has_one_view_for_each_projection_state() {
