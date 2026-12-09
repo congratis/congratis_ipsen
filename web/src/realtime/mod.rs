@@ -6,10 +6,10 @@ pub(crate) mod sse;
 use crate::prelude::Mutable;
 use crate::state::ResetTo;
 
-/// Realtime signals and the currently active presence socket.
+/// Realtime signals and the currently active presence socket. The SSE subscription is
+/// not stored here: `sse::run` owns it for as long as its session task lives.
 #[derive(Clone)]
 pub(crate) struct RealtimeState {
-    pub(crate) sse_connection: std::rc::Rc<std::cell::RefCell<Option<sse::Subscription>>>,
     pub(crate) presence_socket: Mutable<Option<web_sys::WebSocket>>,
     /// Owns the reconnect loop for the current authenticated session only.
     pub(crate) presence_tasks: crate::util::TaskScope,
@@ -23,8 +23,6 @@ impl RealtimeState {
     pub(crate) fn reset_for_session(&self) {
         // Исчерпывающая деструктуризация: новое поле без решения о сбросе не скомпилируется.
         let Self {
-            // Подписка закрывается в `session::reset_session_state`.
-            sse_connection: _,
             presence_socket,
             presence_tasks,
             // Монотонный токен: сброс позволил бы устаревшему событию выглядеть новым.
@@ -44,7 +42,6 @@ impl RealtimeState {
 
     pub(crate) fn new() -> Self {
         Self {
-            sse_connection: std::rc::Rc::new(std::cell::RefCell::new(None)),
             presence_socket: Mutable::new(None),
             presence_tasks: crate::util::TaskScope::default(),
             reconcile_revision: Mutable::new(0),

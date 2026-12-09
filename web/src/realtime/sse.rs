@@ -1,12 +1,21 @@
 //! Реалтайм через Server-Sent Events.
 
 use crate::api::{fetch_me, ApiError};
+use crate::auth_flow::{decide_probe, ProbeCause, ProbeTransition, Reopen};
 use crate::data::{
     load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary,
 };
 use crate::prelude::*;
-use crate::state::{AppState, Auth, EndReason, Session};
+use crate::session::apply_probe;
+use crate::state::{AppState, Session};
+use crate::util::drive_both;
+use futures_signals::signal::Signal;
+use gloo_timers::future::TimeoutFuture;
 use wasm_bindgen::{JsCast, JsValue};
+
+/// EventSource's own default reconnection delay. It paces our reopen of a stream
+/// that the browser has given up on, so a persistent failure cannot spin.
+const REOPEN_DELAY_MS: u32 = 3_000;
 
 /// RAII-подписка: при освобождении снимает обработчики и закрывает EventSource.
 pub(crate) struct Subscription {
@@ -41,123 +50,403 @@ impl Drop for Subscription {
     }
 }
 
+/// A stream needs a replacement only when the browser will not retry it by itself:
+/// a `CLOSED` source (fatal HTTP status, or closed on purpose) or no source at all.
+/// A `CONNECTING` source is already retrying on the browser's schedule, and
+/// replacing it would discard that pacing.
+fn needs_new_stream(ready_state: Option<u16>) -> bool {
+    ready_state.is_none_or(|state| state == EventSource::CLOSED)
+}
+
+/// Подписка одной сессии. Её владелец — будущее `run`: оно держит единственную сильную
+/// ссылку (и зонд, который его же часть), а слушатели ссылаются на неё слабо, поэтому
+/// дроп `run` освобождает `Subscription` и закрывает `EventSource`.
+type Connection = Rc<RefCell<Option<Subscription>>>;
+
+fn stream_needs_reopen(connection: &Connection) -> bool {
+    needs_new_stream(
+        connection
+            .borrow()
+            .as_ref()
+            .map(|subscription| subscription.source.ready_state()),
+    )
+}
+
 /// Событие только «поднимает ревизию»; саму сверку выполняет один конвейер (`reconciler`).
 fn request_reconcile(revision: &Mutable<u32>) {
     revision.set(revision.get().wrapping_add(1));
 }
 
+/// Запросы на сверку как сигнал. Ревизия — монотонный токен, переживающий сессии
+/// (см. `RealtimeState::reset_for_session`), поэтому значение на момент создания
+/// конвейера — снимок, а не событие, и даёт `None`. Любая более поздняя ревизия
+/// даёт `Some`. Состояние несёт сам сигнал, а не флаг внутри замыкания.
+fn reconcile_requests(revision: &Mutable<u32>) -> impl Signal<Item = Option<u32>> + 'static {
+    let baseline = revision.get();
+    revision
+        .signal()
+        .filter_map(move |current| (current != baseline).then_some(current))
+}
+
+async fn reconcile_snapshot(state: AppState, is_admin: bool) {
+    load_greetings(state.clone()).await;
+    load_activity(state.clone()).await;
+    if should_load_campaign_summary(is_admin) {
+        load_campaign(state).await;
+    } else {
+        refresh_selected(state).await;
+    }
+}
+
 /// Один долгоживущий конвейер на соединение: `map_future` отбрасывает незавершённую
 /// сверку, когда приходит новая ревизия, поэтому устаревший ответ ничего не перезапишет.
-/// Первая эмиссия (текущее значение) пропускается: начальную сверку делает событие `open`.
+/// Начальную сверку делает событие `open`, а не снимок ревизии при создании конвейера.
 fn reconciler(state: AppState, is_admin: bool) -> impl std::future::Future<Output = ()> + 'static {
-    let mut first = true;
-    let pipeline = state
-        .realtime
-        .reconcile_revision
-        .signal()
-        .map_future(move |_| {
-            let skip = std::mem::replace(&mut first, false);
+    reconcile_requests(&state.realtime.reconcile_revision)
+        .map_future(move |request| {
             let state = state.clone();
             async move {
-                if skip {
-                    return;
-                }
-                load_greetings(state.clone()).await;
-                load_activity(state.clone()).await;
-                if should_load_campaign_summary(is_admin) {
-                    load_campaign(state).await;
-                } else {
-                    refresh_selected(state).await;
+                if request.is_some() {
+                    reconcile_snapshot(state, is_admin).await;
                 }
             }
         })
-        .for_each(|_| async {});
-    pipeline
+        .for_each(|_| async {})
 }
 
-pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
-    let is_admin = session.user.role.is_admin();
+/// События, которые только просят сверить данные. Их обработчик всегда один и тот же,
+/// поэтому это таблица имён, а не по слушателю на каждое.
+const RECONCILE_EVENTS: [&str; 4] = ["open", "greeting_submitted", "resync", "phase_changed"];
+
+/// Слушатели ничего не решают и ничего не запускают: они лишь записывают причину
+/// проверки сессии (`error`, `session_revoked`) или поднимают ревизию сверки данных.
+/// Решает `auth_flow::decide_probe`, исполняет единственный конвейер `session_probe`.
+fn open_event_stream(
+    state: &AppState,
+    connection: &Connection,
+    causes: &Mutable<Option<ProbeCause>>,
+) {
     // Taking the previous subscription runs Drop before opening its replacement.
-    state.realtime.sse_connection.borrow_mut().take();
+    connection.borrow_mut().take();
     let Ok(mut subscription) = Subscription::new("/api/events") else {
         return;
     };
 
-    // Event callbacks need only the revision signal, not the application aggregate.
-    // The event intentionally carries no greeting text or author details.
-    let reconcile_revision = state.realtime.reconcile_revision.clone();
-    let greeting_revision = reconcile_revision.clone();
-    subscription.listen("greeting_submitted", move |_: &web_sys::Event| {
-        request_reconcile(&greeting_revision);
+    for event_name in RECONCILE_EVENTS {
+        let revision = state.realtime.reconcile_revision.clone();
+        subscription.listen(event_name, move |_: &web_sys::Event| {
+            request_reconcile(&revision);
+        });
+    }
+
+    // Weak: the subscription owns this listener, so a strong reference would be a cycle.
+    let owner = Rc::downgrade(connection);
+    let revoked_causes = causes.clone();
+    subscription.listen("session_revoked", move |_: &web_sys::Event| {
+        // Stop this stream synchronously before its server-side close can emit
+        // a second generic "error" probe; the cause is recorded only after that.
+        if let Some(connection) = owner.upgrade() {
+            connection.borrow_mut().take();
+        }
+        revoked_causes.set(Some(ProbeCause::Revoked));
     });
 
-    let resync_revision = reconcile_revision.clone();
-    subscription.listen("resync", move |_: &web_sys::Event| {
-        request_reconcile(&resync_revision);
-    });
-
-    // A committed phase transition changes the participant projection and available controls.
-    let phase_revision = reconcile_revision.clone();
-    subscription.listen("phase_changed", move |_: &web_sys::Event| {
-        request_reconcile(&phase_revision);
-    });
-
-    // A revoked session is not exposed by EventSource as a readable HTTP response.
-    // Probe /api/me on connection errors so the previous device gets an explicit notice.
-    let auth = state.auth.clone();
-    let session_tasks = state.session_tasks.clone();
-    let presence_socket = state.realtime.presence_socket.clone();
-    let presence_tasks = state.realtime.presence_tasks.clone();
-    let error_session = session.clone();
+    let error_causes = causes.clone();
     subscription.listen("error", move |_: &web_sys::Event| {
-        let auth = auth.clone();
-        let presence_socket = presence_socket.clone();
-        let presence_tasks = presence_tasks.clone();
-        let session = error_session.clone();
-        session_tasks.clone().spawn(async move {
-            let result = fetch_me().await;
-            // A stale connection may report after another session was installed.
-            // Capture only the handles needed to verify and end this exact Session.
-            let is_current = matches!(
-                auth.get_cloned(),
-                Auth::Authenticated(current)
-                    if Rc::ptr_eq(&current, &session) && current.ended.get().is_none()
-            );
-            if !is_current {
+        error_causes.set(Some(ProbeCause::TransportError));
+    });
+
+    *connection.borrow_mut() = Some(subscription);
+}
+
+/// Причины проверки как сигнал решений. `map_future` вытесняет зонд, который ещё в
+/// полёте, когда приходит новая причина: устаревший ответ `/api/me` не дойдёт до
+/// решения, и «побеждает тот, кто закончил последним» невозможно. Состояние несёт
+/// сам сигнал; зонд передаётся параметром, поэтому вытеснение проверяется без сети.
+fn probe_transitions<F, Fut>(
+    causes: &Mutable<Option<ProbeCause>>,
+    fetch: F,
+) -> impl Signal<Item = Option<ProbeTransition>> + 'static
+where
+    F: Fn() -> Fut + 'static,
+    Fut: Future<Output = Result<Option<User>, ApiError>> + 'static,
+{
+    causes
+        .signal()
+        .map_future(move |cause| {
+            let probe = cause.map(|cause| {
+                let response = fetch();
+                async move { decide_probe(cause, response.await) }
+            });
+            async move {
+                match probe {
+                    Some(probe) => Some(probe.await),
+                    None => None,
+                }
+            }
+        })
+        .map(Option::flatten)
+}
+
+/// Возвращает транспорт к жизни после зонда, который ничего не решил.
+async fn recover_stream(
+    state: &AppState,
+    session: &Session,
+    connection: &Connection,
+    causes: &Mutable<Option<ProbeCause>>,
+    reopen: Reopen,
+) {
+    match reopen {
+        Reopen::Now => open_event_stream(state, connection, causes),
+        Reopen::WhenClosed => {
+            if !stream_needs_reopen(connection) {
                 return;
             }
-            match result {
-                Ok(None) => crate::realtime::presence::mark_session_ended_for_handles(
-                    &auth,
-                    &presence_socket,
-                    &presence_tasks,
-                    &session,
-                    EndReason::Expired,
-                ),
-                Err(ApiError::SessionReplaced) => {
-                    crate::realtime::presence::mark_session_ended_for_handles(
-                        &auth,
-                        &presence_socket,
-                        &presence_tasks,
-                        &session,
-                        EndReason::Replaced,
-                    );
-                }
-                Ok(Some(_)) | Err(_) => {}
+            TimeoutFuture::new(REOPEN_DELAY_MS).await;
+            if state.holds_session(session) && stream_needs_reopen(connection) {
+                open_event_stream(state, connection, causes);
             }
-        });
-    });
+        }
+    }
+}
 
-    // Reconciliation is session-owned, not connection-owned. It captures the full
-    // data state but cannot form a cycle through the EventSource subscription.
-    state
-        .session_tasks
-        .clone()
-        .spawn(reconciler(state.clone(), is_admin));
+/// Конвейер зонда: причины → решения (`probe_transitions`) → эффекты (`apply_probe`).
+/// Результат применяется, только пока `Auth` всё ещё держит эту сессию (например, не
+/// идёт обмен приглашения).
+fn session_probe(
+    state: AppState,
+    session: Rc<Session>,
+    connection: Connection,
+    causes: Mutable<Option<ProbeCause>>,
+) -> impl Future<Output = ()> + 'static {
+    probe_transitions(&causes, fetch_me).for_each(move |transition| {
+        let state = state.clone();
+        let session = session.clone();
+        let connection = connection.clone();
+        let causes = causes.clone();
+        async move {
+            let Some(transition) = transition else {
+                return;
+            };
+            if !state.holds_session(&session) {
+                return;
+            }
+            if let Some(reopen) = apply_probe(&state, transition) {
+                recover_stream(&state, &session, &connection, &causes, reopen).await;
+            }
+        }
+    })
+}
 
-    subscription.listen("open", move |_: &web_sys::Event| {
-        request_reconcile(&reconcile_revision);
-    });
+/// Всё реалтайм-хозяйство одной сессии как одно будущее: поток, сверка данных и зонд.
+/// Будущее никогда не завершается само, его жизнь — это жизнь сессии. Отмена задачи
+/// (`reset_session_state`) синхронно запрещает любой дальнейший код внутри и при
+/// ближайшем пробуждении дропает будущее, а с ним и `EventSource`.
+pub(crate) async fn run(state: AppState, session: Rc<Session>) {
+    let is_admin = session.user.role.is_admin();
+    let causes = Mutable::new(None);
+    let connection = Connection::default();
+    open_event_stream(&state, &connection, &causes);
+    drive_both(
+        reconciler(state.clone(), is_admin),
+        session_probe(state, session, connection, causes),
+    )
+    .await;
+}
 
-    *state.realtime.sse_connection.borrow_mut() = Some(subscription);
+#[cfg(test)]
+mod tests {
+    use super::{
+        needs_new_stream, probe_transitions, reconcile_requests, request_reconcile, EventSource,
+    };
+    use crate::api::ApiError;
+    use crate::auth_flow::{ProbeCause, ProbeTransition};
+    use crate::prelude::User;
+    use congratis_api_types::auth::Role;
+    use futures_signals::signal::{Mutable, Signal};
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::future::{poll_fn, Future};
+    use std::pin::{pin, Pin};
+    use std::rc::Rc;
+    use std::task::{Context, Poll, Waker};
+
+    fn poll<S: Signal>(signal: Pin<&mut S>) -> Poll<Option<S::Item>> {
+        signal.poll_change(&mut Context::from_waker(Waker::noop()))
+    }
+
+    #[test]
+    fn a_connecting_or_open_stream_is_left_to_the_browser() {
+        assert!(!needs_new_stream(Some(EventSource::CONNECTING)));
+        assert!(!needs_new_stream(Some(EventSource::OPEN)));
+    }
+
+    #[test]
+    fn a_closed_or_missing_stream_needs_a_replacement() {
+        assert!(needs_new_stream(Some(EventSource::CLOSED)));
+        assert!(needs_new_stream(None));
+    }
+
+    #[test]
+    fn the_revision_present_at_subscription_is_a_snapshot_not_an_event() {
+        // The token outlives sessions, so a later session subscribes at a non-zero value.
+        let revision = Mutable::new(41);
+        let mut requests = pin!(reconcile_requests(&revision));
+
+        assert_eq!(poll(requests.as_mut()), Poll::Ready(Some(None)));
+        assert_eq!(poll(requests.as_mut()), Poll::Pending);
+    }
+
+    #[test]
+    fn every_later_revision_is_a_request() {
+        let revision = Mutable::new(41);
+        let mut requests = pin!(reconcile_requests(&revision));
+        assert_eq!(poll(requests.as_mut()), Poll::Ready(Some(None)));
+
+        request_reconcile(&revision);
+        assert_eq!(poll(requests.as_mut()), Poll::Ready(Some(Some(42))));
+        request_reconcile(&revision);
+        assert_eq!(poll(requests.as_mut()), Poll::Ready(Some(Some(43))));
+    }
+
+    #[test]
+    fn a_request_raised_before_the_first_poll_is_not_swallowed() {
+        let revision = Mutable::new(0);
+        let mut requests = pin!(reconcile_requests(&revision));
+
+        request_reconcile(&revision);
+        assert_eq!(poll(requests.as_mut()), Poll::Ready(Some(Some(1))));
+    }
+
+    type Response = Result<Option<User>, ApiError>;
+    type Slot = Rc<Cell<Option<Response>>>;
+
+    fn user(subject_id: &str) -> User {
+        User {
+            subject_id: subject_id.into(),
+            role: Role::Participant,
+            csrf_token: format!("csrf-{subject_id}"),
+        }
+    }
+
+    /// A probe whose response is delivered by hand, so a test decides who finishes when.
+    fn slot() -> Slot {
+        Rc::new(Cell::new(None))
+    }
+
+    fn pending_until(slot: Slot) -> impl Future<Output = Response> {
+        poll_fn(move |_| match slot.take() {
+            Some(response) => Poll::Ready(response),
+            None => Poll::Pending,
+        })
+    }
+
+    /// Each call of the injected probe takes the next prepared slot and counts itself.
+    fn probes(
+        slots: Vec<Slot>,
+    ) -> (
+        Rc<Cell<usize>>,
+        impl Fn() -> Pin<Box<dyn Future<Output = Response>>>,
+    ) {
+        let calls = Rc::new(Cell::new(0));
+        let counted = calls.clone();
+        let queue = RefCell::new(VecDeque::from(slots));
+        let probe = move || -> Pin<Box<dyn Future<Output = Response>>> {
+            counted.set(counted.get() + 1);
+            Box::pin(pending_until(
+                queue.borrow_mut().pop_front().expect("unexpected probe"),
+            ))
+        };
+        (calls, probe)
+    }
+
+    /// Polls until the signal has nothing more to say right now; returns the decisions.
+    fn decisions<S: Signal<Item = Option<ProbeTransition>>>(
+        mut signal: Pin<&mut S>,
+    ) -> Vec<ProbeTransition> {
+        let mut out = Vec::new();
+        while let Poll::Ready(Some(item)) = poll(signal.as_mut()) {
+            out.extend(item);
+        }
+        out
+    }
+
+    #[test]
+    fn without_a_cause_no_probe_is_made() {
+        let causes = Mutable::new(None);
+        let (calls, probe) = probes(vec![]);
+        let mut transitions = pin!(probe_transitions(&causes, probe));
+
+        assert!(decisions(transitions.as_mut()).is_empty());
+        assert_eq!(calls.get(), 0);
+    }
+
+    #[test]
+    fn a_newer_cause_supersedes_the_probe_in_flight() {
+        let causes = Mutable::new(None);
+        let (first, second) = (slot(), slot());
+        let (calls, probe) = probes(vec![first.clone(), second.clone()]);
+        let mut transitions = pin!(probe_transitions(&causes, probe));
+
+        causes.set(Some(ProbeCause::TransportError));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        causes.set(Some(ProbeCause::Revoked));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        assert_eq!(calls.get(), 2);
+
+        // The abandoned probe answers last and would end the session; it must be ignored.
+        second.set(Some(Ok(Some(user("replacement")))));
+        first.set(Some(Ok(None)));
+        let decided = decisions(transitions.as_mut());
+        assert!(matches!(
+            decided.as_slice(),
+            [ProbeTransition::Reinstall(installed)] if *installed == user("replacement")
+        ));
+    }
+
+    #[test]
+    fn causes_raised_before_the_pipeline_runs_collapse_into_one_probe() {
+        let causes = Mutable::new(None);
+        let slot = slot();
+        let (calls, probe) = probes(vec![slot.clone()]);
+        let mut transitions = pin!(probe_transitions(&causes, probe));
+        assert!(decisions(transitions.as_mut()).is_empty());
+
+        causes.set(Some(ProbeCause::TransportError));
+        causes.set(Some(ProbeCause::TransportError));
+        causes.set(Some(ProbeCause::Revoked));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        assert_eq!(calls.get(), 1);
+
+        slot.set(Some(Ok(Some(user("same")))));
+        assert!(matches!(
+            decisions(transitions.as_mut()).as_slice(),
+            [ProbeTransition::Reinstall(_)]
+        ));
+    }
+
+    #[test]
+    fn every_error_of_a_settled_probe_starts_a_fresh_one() {
+        let causes = Mutable::new(None);
+        let (first, second) = (slot(), slot());
+        let (calls, probe) = probes(vec![first.clone(), second.clone()]);
+        let mut transitions = pin!(probe_transitions(&causes, probe));
+
+        causes.set(Some(ProbeCause::TransportError));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        first.set(Some(Ok(Some(user("same")))));
+        assert!(matches!(
+            decisions(transitions.as_mut()).as_slice(),
+            [ProbeTransition::Keep]
+        ));
+
+        causes.set(Some(ProbeCause::TransportError));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        second.set(Some(Ok(None)));
+        assert!(matches!(
+            decisions(transitions.as_mut()).as_slice(),
+            [ProbeTransition::End(_)]
+        ));
+        assert_eq!(calls.get(), 2);
+    }
 }

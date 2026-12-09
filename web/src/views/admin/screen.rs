@@ -34,7 +34,6 @@ pub(crate) fn admin_screen(state: AppState) -> Dom {
         .attr("tabindex", "-1")
         .class(styles::shell(false))
         .child(admin_header(&state))
-        .child_signal(crate::views::components::session_ended_notice(&state))
         .child(html!("div", {
             .class(styles::adm_workspace())
             .child(html!("div", {

@@ -680,6 +680,18 @@ impl PgStore {
         Ok(())
     }
 
+    /// Re-checks session validity after an SSE receiver has subscribed.
+    pub async fn is_auth_session_active(&self, id: &str) -> Result<bool> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM auth_sessions \
+             WHERE id = $1 AND revoked_at IS NULL AND expires_at > now())",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await
+        .context("checking active authentication session")
+    }
+
     pub async fn get_auth_session(&self, id: &str) -> Result<Option<AuthSessionRecord>> {
         sqlx::query_as(
             "SELECT id, role, admin_subject, campaign_id, participant_number, csrf_hash, \
@@ -1256,7 +1268,8 @@ impl PgStore {
 
         sqlx::query(
             "UPDATE invitations SET activated_at = COALESCE(activated_at, $3), \
-             entry_count = entry_count + 1, last_entry_at = $3 \
+             entry_count = entry_count + 1, \
+             last_entry_at = GREATEST(last_entry_at, $3) \
              WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(&campaign_id)
@@ -1266,14 +1279,18 @@ impl PgStore {
         .await
         .context("recording first invitation activation")?;
 
-        sqlx::query(
-            "UPDATE auth_sessions SET revoked_at = $3 \
-             WHERE campaign_id = $1 AND participant_number = $2 AND revoked_at IS NULL",
+        // `session.created_at` is taken before this transaction waits for the invitation
+        // lock, so a concurrent exchange can revoke a session stamped later than its own.
+        // GREATEST keeps `revoked_at >= created_at` (auth_sessions_time_order_check).
+        let revoked_session_ids: Vec<String> = sqlx::query_scalar(
+            "UPDATE auth_sessions SET revoked_at = GREATEST($3, created_at) \
+             WHERE campaign_id = $1 AND participant_number = $2 AND role = 'participant' \
+               AND revoked_at IS NULL RETURNING id",
         )
         .bind(&campaign_id)
         .bind(slot_number)
         .bind(session.created_at)
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await
         .context("rotating participant sessions during invitation exchange")?;
 
@@ -1291,6 +1308,17 @@ impl PgStore {
         .execute(&mut *tx)
         .await
         .context("inserting participant session during invitation exchange")?;
+
+        for revoked_session_id in revoked_session_ids {
+            super::outbox::enqueue_outbox_event(
+                &mut tx,
+                &campaign_id,
+                "session_revoked",
+                super::outbox::session_revoked_payload(&revoked_session_id),
+            )
+            .await
+            .context("enqueueing participant session revocation")?;
+        }
 
         tx.commit().await?;
         Ok(Some(slot_number))
@@ -1505,6 +1533,58 @@ mod tests {
         .expect("read invitation entry statistics");
         assert_eq!(entry_count, 2);
         assert!(last_entry_at > Utc::now() - Duration::minutes(1));
+
+        let initial_session_id = format!("{:064x}", suffix + 10_001);
+        let first_exchange_session_id = format!("{:064x}", suffix + 30_000);
+        let second_exchange_session_id = format!("{:064x}", suffix + 30_001);
+        let active_session_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions \
+             WHERE campaign_id = $1 AND participant_number = 1 \
+               AND role = 'participant' AND revoked_at IS NULL",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read active participant sessions");
+        assert_eq!(active_session_ids, vec![second_exchange_session_id.clone()]);
+        assert!(!store
+            .is_auth_session_active(&initial_session_id)
+            .await
+            .expect("check original session state"));
+        assert!(store
+            .is_auth_session_active(&second_exchange_session_id)
+            .await
+            .expect("check replacement session state"));
+
+        let revocation_payloads: Vec<serde_json::Value> = sqlx::query_scalar(
+            "SELECT payload FROM event_outbox \
+             WHERE campaign_id = $1 AND event_type = 'session_revoked' ORDER BY id",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read session revocation outbox events");
+        assert_eq!(revocation_payloads.len(), 2);
+        assert_eq!(
+            revocation_payloads[0]
+                .get("target_session_id")
+                .and_then(serde_json::Value::as_str),
+            Some(initial_session_id.as_str())
+        );
+        assert_eq!(
+            revocation_payloads[1]
+                .get("target_session_id")
+                .and_then(serde_json::Value::as_str),
+            Some(first_exchange_session_id.as_str())
+        );
+        for payload in revocation_payloads {
+            assert_eq!(
+                payload.get("reason").and_then(serde_json::Value::as_str),
+                Some("replaced")
+            );
+            assert!(payload.get("campaign_id").is_none());
+            assert!(payload.get("csrf_token").is_none());
+        }
 
         cleanup_phase_fixture(&pool, &campaign_id).await;
     }
@@ -1741,6 +1821,120 @@ mod tests {
         .await
         .expect("count concurrent phase events");
         assert_eq!(events, 1);
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn invitation_last_entry_at_never_moves_backwards() {
+        let pool = test_pool().await;
+        let (campaign_id, suffix) = phase_fixture(&pool, 0).await;
+        let store = PgStore::new(pool.clone());
+        let token_hash = format!("{:064x}", suffix + 1);
+        let earlier = Utc::now();
+        let later = earlier + Duration::seconds(10);
+
+        // Exchanges can commit in a different order than the timestamps the
+        // app stamped on them before waiting for the invitation lock.
+        for (index, created_at) in [later, earlier].into_iter().enumerate() {
+            let session = NewParticipantSession {
+                id: format!("{:064x}", suffix + 70_000 + index as u128),
+                csrf_hash: format!("{:064x}", suffix + 80_000 + index as u128),
+                created_at,
+                expires_at: created_at + Duration::days(30),
+            };
+            assert_eq!(
+                store
+                    .exchange_invitation(&token_hash, &session)
+                    .await
+                    .expect("exchange invitation"),
+                Some(1)
+            );
+        }
+
+        let (entry_count, last_entry_at): (i32, chrono::DateTime<Utc>) = sqlx::query_as(
+            "SELECT entry_count, last_entry_at FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read invitation entry statistics");
+        assert_eq!(entry_count, 2);
+        assert!(
+            last_entry_at > earlier + Duration::seconds(5),
+            "an exchange stamped earlier must not move last_entry_at backwards"
+        );
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn concurrent_reusable_invitation_exchanges_revoke_every_superseded_session() {
+        let pool = test_pool().await;
+        let (campaign_id, suffix) = phase_fixture(&pool, 0).await;
+        let store = PgStore::new(pool.clone());
+        let token_hash = format!("{:064x}", suffix + 1);
+        let created_at = Utc::now();
+        let first = NewParticipantSession {
+            id: format!("{:064x}", suffix + 50_001),
+            csrf_hash: format!("{:064x}", suffix + 60_001),
+            created_at,
+            expires_at: created_at + Duration::days(30),
+        };
+        let second = NewParticipantSession {
+            id: format!("{:064x}", suffix + 50_002),
+            csrf_hash: format!("{:064x}", suffix + 60_002),
+            created_at: created_at + Duration::milliseconds(1),
+            expires_at: created_at + Duration::days(30),
+        };
+
+        let (first_result, second_result) = tokio::join!(
+            store.exchange_invitation(&token_hash, &first),
+            store.exchange_invitation(&token_hash, &second),
+        );
+        assert_eq!(first_result.expect("first concurrent exchange"), Some(1));
+        assert_eq!(second_result.expect("second concurrent exchange"), Some(1));
+
+        let active_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions \
+             WHERE campaign_id = $1 AND participant_number = 1 \
+               AND role = 'participant' AND revoked_at IS NULL",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read active sessions after concurrent exchanges");
+        assert_eq!(active_ids.len(), 1);
+        assert!(
+            active_ids[0] == first.id || active_ids[0] == second.id,
+            "exactly one concurrent exchange must own the active session"
+        );
+
+        let revoked_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions \
+             WHERE campaign_id = $1 AND participant_number = 1 \
+               AND role = 'participant' AND revoked_at IS NOT NULL ORDER BY id",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read superseded participant sessions");
+        assert_eq!(revoked_ids.len(), 2);
+
+        let event_targets: Vec<String> = sqlx::query_scalar(
+            "SELECT payload->>'target_session_id' FROM event_outbox \
+             WHERE campaign_id = $1 AND event_type = 'session_revoked' ORDER BY id",
+        )
+        .bind(&campaign_id)
+        .fetch_all(&pool)
+        .await
+        .expect("read concurrent revocation events");
+        assert_eq!(event_targets.len(), 2);
+        for revoked_id in revoked_ids {
+            assert!(event_targets.contains(&revoked_id));
+        }
 
         cleanup_phase_fixture(&pool, &campaign_id).await;
     }

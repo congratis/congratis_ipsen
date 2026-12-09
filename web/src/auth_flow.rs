@@ -33,9 +33,61 @@ pub(crate) fn resolve(
     }
 }
 
+/// Why the live session is being checked against `/api/me`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProbeCause {
+    /// The `EventSource` raised `error`: the transport may be down, the session is unknown.
+    TransportError,
+    /// The server targeted this session with `session_revoked`. The stream was closed
+    /// on purpose, and the cookie may already belong to a replacement session.
+    Revoked,
+}
+
+/// How the transport is recovered after a probe that could not decide anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reopen {
+    /// The stream was closed deliberately, so nobody else will bring it back.
+    Now,
+    /// The browser is retrying by itself; step in only if the source ends up `CLOSED`.
+    WhenClosed,
+}
+
+/// A typed decision for a completed session probe.
+pub(crate) enum ProbeTransition {
+    /// The cookie still belongs to this session: leave everything as it is.
+    Keep,
+    /// A targeted revocation found a valid cookie: adopt the session it belongs to.
+    Reinstall(User),
+    /// `/api/me` confirmed the session is dead: return to sign-in and say why.
+    End(ApiError),
+    /// The probe itself failed. Say so and recover the transport; never end the session.
+    Degraded { error: ApiError, reopen: Reopen },
+}
+
+/// Decide what a probe result means, without I/O or state mutation.
+pub(crate) fn decide_probe(
+    cause: ProbeCause,
+    result: Result<Option<User>, ApiError>,
+) -> ProbeTransition {
+    match (cause, result) {
+        (_, Ok(None)) => ProbeTransition::End(ApiError::Unauthorized),
+        (_, Err(ApiError::SessionReplaced)) => ProbeTransition::End(ApiError::SessionReplaced),
+        (ProbeCause::Revoked, Ok(Some(user))) => ProbeTransition::Reinstall(user),
+        (ProbeCause::TransportError, Ok(Some(_))) => ProbeTransition::Keep,
+        (ProbeCause::Revoked, Err(error)) => ProbeTransition::Degraded {
+            error,
+            reopen: Reopen::Now,
+        },
+        (ProbeCause::TransportError, Err(error)) => ProbeTransition::Degraded {
+            error,
+            reopen: Reopen::WhenClosed,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{resolve, Resolution};
+    use super::{decide_probe, resolve, ProbeCause, ProbeTransition, Reopen, Resolution};
     use crate::api::ApiError;
     use crate::prelude::User;
     use crate::state::Session;
@@ -169,5 +221,72 @@ mod tests {
         assert!(!ApiError::SessionReplaced.is_ambiguous());
         assert!(!ApiError::Conflict.is_ambiguous());
         assert!(!ApiError::Message("validation".into()).is_ambiguous());
+    }
+
+    #[test]
+    fn a_confirmed_dead_session_ends_whatever_the_cause() {
+        for cause in [ProbeCause::TransportError, ProbeCause::Revoked] {
+            assert!(matches!(
+                decide_probe(cause, Ok(None)),
+                ProbeTransition::End(ApiError::Unauthorized)
+            ));
+            assert!(matches!(
+                decide_probe(cause, Err(ApiError::SessionReplaced)),
+                ProbeTransition::End(ApiError::SessionReplaced)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_valid_cookie_after_a_transport_error_keeps_the_session() {
+        assert!(matches!(
+            decide_probe(ProbeCause::TransportError, Ok(Some(user("same")))),
+            ProbeTransition::Keep
+        ));
+    }
+
+    #[test]
+    fn a_valid_cookie_after_a_targeted_revocation_reinstalls_the_session() {
+        let replacement = user("replacement");
+        assert!(matches!(
+            decide_probe(ProbeCause::Revoked, Ok(Some(replacement.clone()))),
+            ProbeTransition::Reinstall(installed) if installed == replacement
+        ));
+    }
+
+    #[test]
+    fn an_inconclusive_probe_never_ends_the_session() {
+        for error in [
+            ApiError::Network,
+            ApiError::Server,
+            ApiError::BadResponse,
+            ApiError::Forbidden,
+            ApiError::RateLimited,
+        ] {
+            for cause in [ProbeCause::TransportError, ProbeCause::Revoked] {
+                assert!(matches!(
+                    decide_probe(cause, Err(error.clone())),
+                    ProbeTransition::Degraded { .. }
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn a_deliberately_closed_stream_reopens_at_once_and_a_retrying_one_waits() {
+        assert!(matches!(
+            decide_probe(ProbeCause::Revoked, Err(ApiError::Network)),
+            ProbeTransition::Degraded {
+                error: ApiError::Network,
+                reopen: Reopen::Now
+            }
+        ));
+        assert!(matches!(
+            decide_probe(ProbeCause::TransportError, Err(ApiError::Network)),
+            ProbeTransition::Degraded {
+                error: ApiError::Network,
+                reopen: Reopen::WhenClosed
+            }
+        ));
     }
 }

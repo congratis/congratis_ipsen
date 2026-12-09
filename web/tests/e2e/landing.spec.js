@@ -172,7 +172,7 @@ test("an existing participant session does not skip invitation confirmation", as
   await page.route("**/api/events", route => route.fulfill({
     status: 200,
     contentType: "text/event-stream",
-    body: "retry: 60000\\n: connected\\n\\n"
+    body: "retry: 60000\n: connected\n\n"
   }));
 
   await page.goto("/#invite=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
@@ -256,7 +256,7 @@ test("pasted invitation activates directly without a second confirmation screen"
   await page.route("**/api/events", route => route.fulfill({
     status: 200,
     contentType: "text/event-stream",
-    body: "retry: 60000\\n: connected\\n\\n"
+    body: "retry: 60000\n: connected\n\n"
   }));
 
   await page.goto("/");
@@ -267,4 +267,210 @@ test("pasted invitation activates directly without a second confirmation screen"
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByTestId("activate-invitation")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Твоё приглашение готово" })).toHaveCount(0);
+});
+
+
+test("a targeted session revocation returns the previous device to the login screen", async ({ page }) => {
+  let meCalls = 0;
+  let eventConnections = 0;
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    if (meCalls === 1) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ subject_id: "1", role: "participant", csrf_token: "csrf-old" })
+      });
+    }
+    return route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "SESSION_REVOKED", message: "Сессия отозвана" })
+    });
+  });
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", items: [] })
+  }));
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
+  await page.route("**/api/events", route => {
+    eventConnections += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: 'retry: 60000\n\nevent: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ёлка добрых пожеланий" })).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect.poll(() => meCalls).toBe(2);
+
+  // Closing EventSource on the targeted event must prevent its automatic 401 reconnect loop.
+  await page.waitForTimeout(3_500);
+  expect(eventConnections).toBe(1);
+  await expect(page.locator("[data-testid=scene]")).toHaveCount(0);
+});
+
+test("a targeted revocation keeps a same-browser replacement cookie authenticated", async ({ page }) => {
+  let meCalls = 0;
+  let eventConnections = 0;
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        subject_id: "1",
+        role: "participant",
+        csrf_token: meCalls === 1 ? "csrf-old" : "csrf-new"
+      })
+    });
+  });
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", items: [] })
+  }));
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
+  await page.route("**/api/events", route => {
+    eventConnections += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: eventConnections === 1
+        ? 'retry: 60000\n\nevent: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
+        : "retry: 60000\n\n: connected\n\n"
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => meCalls).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toHaveCount(0);
+});
+
+
+test("a transient /api/me failure after session_revoked reconnects SSE without logging out", async ({ page }) => {
+  let meCalls = 0;
+  let eventConnections = 0;
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    if (meCalls === 1) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ subject_id: "1", role: "participant", csrf_token: "csrf-old" })
+      });
+    }
+    return route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "temporary outage" })
+    });
+  });
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", items: [] })
+  }));
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
+  await page.route("**/api/events", route => {
+    eventConnections += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: eventConnections === 1
+        ? 'retry: 60000\n\nevent: session_revoked\ndata: {"target_session_id":"old-session-digest","reason":"replaced"}\n\n'
+        : "retry: 60000\n\n: connected\n\n"
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect.poll(() => meCalls).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => eventConnections).toBeGreaterThanOrEqual(2);
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toHaveCount(0);
+});
+
+test("a reconnect that discovers a revoked session closes the SSE retry loop", async ({ page }) => {
+  let meCalls = 0;
+  let eventConnections = 0;
+  await page.route("**/api/me", route => {
+    meCalls += 1;
+    return route.fulfill({
+      status: meCalls === 1 ? 200 : 401,
+      contentType: "application/json",
+      body: JSON.stringify(
+        meCalls === 1
+          ? { subject_id: "1", role: "participant", csrf_token: "csrf-old" }
+          : { code: "SESSION_REVOKED", message: "Сессия отозвана" }
+      )
+    });
+  });
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", items: [] })
+  }));
+  await page.route("**/api/activity", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ submitted_count: 0, items: [] })
+  }));
+  await page.route("**/api/events", route => {
+    eventConnections += 1;
+    return route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "SESSION_REVOKED", message: "Сессия отозвана" })
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect.poll(() => meCalls).toBe(2);
+
+  await page.waitForTimeout(3_500);
+  expect(eventConnections).toBe(1);
+  await expect(page.locator("[data-testid=scene]")).toHaveCount(0);
 });

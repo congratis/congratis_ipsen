@@ -22,6 +22,16 @@ impl PgOutboxEvent {
         self.payload.get("campaign_id").and_then(Value::as_str) == Some(campaign_id)
     }
 
+    /// Addressed session events must never be treated as campaign-wide events.
+    pub fn targets_session(&self, session_id: &str) -> bool {
+        self.event_type == "session_revoked"
+            && self
+                .payload
+                .get("target_session_id")
+                .and_then(Value::as_str)
+                == Some(session_id)
+    }
+
     /// Converts a committed outbox record to the existing SSE event envelope.
     /// The stable outbox ID is exposed as the SSE event ID for deduplication.
     pub fn to_sse_event(&self) -> anyhow::Result<axum::response::sse::Event> {
@@ -39,6 +49,15 @@ impl PgOutboxEvent {
 /// Without it only administrators (who bypass the filter) receive the event.
 pub(super) fn phase_changed_payload(campaign_id: &str, phase: &str) -> Value {
     serde_json::json!({ "campaign_id": campaign_id, "phase": phase })
+}
+
+/// Payload for an addressed participant-session revocation.
+/// The identifier is a stored digest, never the raw cookie secret.
+pub(super) fn session_revoked_payload(target_session_id: &str) -> Value {
+    serde_json::json!({
+        "target_session_id": target_session_id,
+        "reason": "replaced"
+    })
 }
 
 /// Adds a durable event and a transactional wake-up notification.
@@ -428,6 +447,27 @@ mod tests {
     }
 
     #[test]
+    fn session_revocation_is_addressed_only_to_the_matching_session() {
+        let event = super::PgOutboxEvent {
+            id: 9,
+            event_type: "session_revoked".to_owned(),
+            payload: super::session_revoked_payload("session-digest-a"),
+            created_at: chrono::Utc::now(),
+        };
+
+        assert!(event.targets_session("session-digest-a"));
+        assert!(!event.targets_session("session-digest-b"));
+        assert!(!event.belongs_to_campaign("campaign-a"));
+        assert_eq!(
+            event.payload,
+            json!({
+                "target_session_id": "session-digest-a",
+                "reason": "replaced"
+            })
+        );
+    }
+
+    #[test]
     fn phase_changed_payload_is_visible_only_to_its_own_campaign() {
         let payload = super::phase_changed_payload("campaign-a", "voting");
         assert_eq!(
@@ -444,5 +484,83 @@ mod tests {
 
         assert!(event.belongs_to_campaign("campaign-a"));
         assert!(!event.belongs_to_campaign("campaign-b"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn dispatcher_polling_delivers_committed_events_without_notify() {
+        use super::{PgOutboxDispatcher, PgOutboxEvent};
+        use tokio::sync::broadcast;
+
+        let pool = test_pool().await;
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let campaign_id = format!("pg4-poll-{}-{suffix}", std::process::id());
+        sqlx::query("INSERT INTO campaigns (id, name) VALUES ($1, $2)")
+            .bind(&campaign_id)
+            .bind("PG4 outbox polling test")
+            .execute(&pool)
+            .await
+            .expect("create polling test campaign");
+
+        // Deliberately omit pg_notify: only the dispatcher's periodic poll can find this row.
+        let event_id: i64 = sqlx::query_scalar(
+            "INSERT INTO event_outbox (campaign_id, event_type, payload) \
+             VALUES ($1, 'test.poll', $2) RETURNING id",
+        )
+        .bind(&campaign_id)
+        .bind(json!({"campaign_id": campaign_id, "case": "poll"}))
+        .fetch_one(&pool)
+        .await
+        .expect("insert outbox event without notification");
+
+        let (sender, mut receiver) = broadcast::channel::<PgOutboxEvent>(8);
+        let dispatcher =
+            PgOutboxDispatcher::new(pool.clone()).with_poll_interval(Duration::from_millis(10));
+        let task = tokio::spawn(dispatcher.run(sender));
+        let delivered = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let event = receiver.recv().await.expect("receive polled outbox event");
+                if event.id == event_id {
+                    break event;
+                }
+            }
+        })
+        .await
+        .expect("polling fallback should dispatch an event without NOTIFY");
+
+        assert_eq!(delivered.event_type, "test.poll");
+        assert!(delivered.belongs_to_campaign(&campaign_id));
+        let dispatched_at = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let dispatched_at: Option<chrono::DateTime<chrono::Utc>> =
+                    sqlx::query_scalar("SELECT dispatched_at FROM event_outbox WHERE id = $1")
+                        .bind(event_id)
+                        .fetch_one(&pool)
+                        .await
+                        .expect("read polled event dispatch state");
+                if dispatched_at.is_some() {
+                    break dispatched_at;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("dispatcher should mark the broadcast event as dispatched");
+        task.abort();
+        assert!(dispatched_at.is_some());
+
+        sqlx::query("DELETE FROM event_outbox WHERE id = $1")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .expect("remove polling test event");
+        sqlx::query("DELETE FROM campaigns WHERE id = $1")
+            .bind(&campaign_id)
+            .execute(&pool)
+            .await
+            .expect("remove polling test campaign");
     }
 }

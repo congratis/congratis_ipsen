@@ -175,7 +175,7 @@ pub(crate) fn create_named_campaign_panel(state: AppState) -> Dom {
                             };
                             run(&state, move |current| async move {
                                 let result = admin_api::create_campaign(&name, count, &csrf).await;
-                                if !current.is_authenticated_session(&session) {
+                                if !current.holds_session(&session) {
                                     if current
                                         .current_session()
                                         .is_some_and(|active| Rc::ptr_eq(&active, &session))
@@ -370,7 +370,7 @@ pub(crate) fn delete_campaign_dialog(state: &AppState, campaign: &CampaignItemSt
                             let dialog_id = dialog_id.clone();
                             run(&state, move |current| async move {
                                 let result = admin_api::delete_campaign(&deleted_id, &deleted_name, &csrf).await;
-                                if !current.is_authenticated_session(&session) {
+                                if !current.holds_session(&session) {
                                     return Ok(None);
                                 }
                                 result?;

@@ -35,6 +35,15 @@ impl ApiError {
             | Self::Message(_) => false,
         }
     }
+
+    /// Whether the server has said this session no longer exists (expired, revoked or
+    /// replaced). The one definition shared by every path that ends a session.
+    pub(crate) fn ends_session(&self) -> bool {
+        matches!(
+            self,
+            Self::Unauthorized | Self::UnauthorizedMessage(_) | Self::SessionReplaced
+        )
+    }
 }
 
 impl fmt::Display for ApiError {

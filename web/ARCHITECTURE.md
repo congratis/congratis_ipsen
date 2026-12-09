@@ -14,13 +14,14 @@ src/
 ├── models.rs               API DTO re-exports и реактивные модели строк
 ├── prelude.rs              общие импорты Dominator, futures-signals и web APIs
 ├── api.rs                  HTTP-клиент, API errors и JSON helpers
-├── auth_flow.rs            чистые решения о переходах аутентификации (`exchange_outcome`)
+├── auth_flow.rs            чистые решения о переходах аутентификации (`resolve`, `decide_probe`)
 ├── session.rs              start_auth_driver, install_session, begin_invitation, logout,
-│                           reset_session_state, start_session_data и load_session_data_inner
+│                           start_session_driver, apply_probe, reset_session_state,
+│                           run_session и load_session_data
 ├── data.rs                 загрузка/reconciliation данных, likes и sync_keyed
 ├── realtime/
 │   ├── mod.rs              realtime state и общие exports
-│   ├── sse.rs              SSE connection и event reconciliation
+│   ├── sse.rs              `run`: SSE-поток, сверка данных и зонд одной сессии
 │   └── presence.rs         WebSocket presence
 ├── presentation.rs         слайды, таймеры, аудио и lifecycle презентации
 ├── dialog.rs               управление <dialog>, focus trap и keyboard handling
@@ -77,21 +78,27 @@ src/
 ## Поток запуска и сессии
 
 1. `lib.rs::main` создаёт `AppState` и запускает `watch_routes`, `start_auth_driver`,
-   `watch_presence_events` и `util::watch_timed_notices`, затем монтирует `app::render`.
+   `start_session_driver`, `watch_presence_events` и `util::watch_timed_notices`, затем монтирует `app::render`.
    Обработчик клавиатуры диалогов подключается на корневом элементе в `render`.
    `watch_routes` синхронно начинает обмен приглашения, если оно есть в URL.
 2. `session::start_auth_driver` подписан на `Auth` через `map_future`: пока состояние
    `Auth::Restoring`, он проверяет cookie через `/api/me`; смена состояния отбрасывает
    этот GET. Для URL приглашения `Auth` уже вышло из `Restoring`, поэтому восстановление
    не идёт параллельно с exchange. Решение, чем закончить обмен приглашения, принимает
-   чистая `auth_flow::exchange_outcome`.
-3. После успешной аутентификации `install_session` вызывает `start_session_data`, которая
-   создаёт cancelable task с `load_session_data_inner`: при необходимости загружает
-   campaign summary, затем greetings и activity, для admin — campaigns, после чего
-   подключает SSE.
-4. `reset_session_state` отменяет session task и realtime subscriptions до очистки
-   пользовательского состояния. Invitation exchange устанавливает сессию тем же путём
-   и запускает загрузку данных в фоне.
+   чистая `auth_flow::resolve`.
+3. После успешной аутентификации `install_session` только меняет `Auth`. Всё, чем владеет
+   сессия, запускает `start_session_driver`: он подписан на идентичность сессии в `Auth`
+   (`SessionId`, `dedupe`) и при появлении новой сессии запускает в `session_tasks`
+   `run_session`. Идентичность не меняется на время обмена приглашения и после неудачного
+   обмена, поэтому ничего не перезапускается. `run_session` загружает campaign summary
+   (если нужно), greetings и activity, для admin — campaigns, затем отдаёт управление
+   `sse::run`.
+4. `sse::run` — одно будущее на сессию: оно владеет `EventSource` и ведёт сверку данных
+   (`reconciler`) и зонд сессии (`session_probe`). Подписка нигде больше не хранится.
+5. `reset_session_state` отменяет `session_tasks`, а с ними и `run_session`, до очистки
+   пользовательского состояния. Отмена синхронно запрещает любой дальнейший код внутри
+   и при ближайшем пробуждении дропает будущее, закрывая `EventSource`. Invitation
+   exchange устанавливает сессию тем же путём.
 
 ## Направление зависимостей
 
@@ -121,8 +128,27 @@ src/
   того же экрана не пересобирает приложение. Выбор экрана изолирован в чистой
   `screen_for` и покрыт unit-тестами.
 - **Фоновые задачи** имеют владельца. Session tasks отменяются при сбросе сессии;
-  SSE reconciliation принадлежит realtime subscription; app-level watchers живут
+  загрузка данных, сверка и зонд сессии по SSE живут в одной задаче `run_session`
+  в `session_tasks`; app-level watchers живут
   столько же, сколько приложение. Не добавлять бесхозные задачи, изменяющие session state.
+- **Жизненный цикл сессии** выводится из `Auth`, а не вызывается вручную. Задача сессии
+  живёт в `session_tasks`, а не в `map_future`: загрузчики применяют успешный ответ без
+  проверки сессии и полагаются на синхронную отмену в `reset_session_state`, тогда как
+  `map_future` отбросил бы будущее только на следующем опросе сигнала.
+- **Конец сессии** один: подтверждённо мёртвая сессия (ответ зонда, 401 или
+  `SessionReplaced` от любого запроса) уходит через `session::end_session_to_login`:
+  сброс состояния сессии, `Auth::Anonymous`, причина в заметке экрана входа. Запросы
+  входят через `util::end_session_for_request`, который завершает только ту сессию,
+  что ещё держит `Auth`, поэтому повторные ошибки от уже мёртвой сессии ничего не делают.
+  Признак «ошибка завершает сессию» один: `ApiError::ends_session`. Отдельного флага
+  «закончилась» у `Session` нет; `session_ended_signal` выводится из `Auth`.
+- **Зонд сессии** (`error` и `session_revoked` у EventSource) устроен как сигнальный
+  конвейер. Слушатели только пишут причину (`ProbeCause`) в `Mutable`; `map_future`
+  вытесняет зонд, который ещё в полёте, поэтому устаревший ответ `/api/me` не доходит
+  до решения. Что значит ответ, решает чистая `auth_flow::decide_probe`
+  (`ProbeTransition`), а исполняет единственная `session::apply_probe`. После
+  `session_revoked` поток закрыт намеренно и переоткрывается сразу; после `error`
+  браузер переподключается сам, и поток заменяется с паузой только если он `CLOSED`.
 - **DOM bindings** используют сигнальные свойства (`prop_signal`, `text_signal` и т. п.),
   когда значение может меняться после построения элемента. Снимки `get()` допустимы
   только для намеренно одноразовых значений.

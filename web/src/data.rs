@@ -59,12 +59,12 @@ pub(crate) fn advance_campaign_phase(
     state.app_tasks.clone().spawn(async move {
         let result = admin_api::advance_phase(&id, expected, &csrf).await;
         if let Err(AdvanceError::Other(error)) = &result {
-            crate::util::mark_session_end_for_session(&state, Some(&session), error);
+            crate::util::end_session_for_request(&state, Some(&session), error);
         }
 
         // A server mutation may finish after logout. Its result may update neither
         // a different session nor a newer phase operation.
-        if !state.is_authenticated_session(&session) {
+        if !state.holds_session(&session) {
             if state
                 .current_session()
                 .is_some_and(|current| Rc::ptr_eq(&current, &session))
@@ -86,7 +86,7 @@ pub(crate) fn advance_campaign_phase(
             let refresh_ticket = ticket.clone();
             refresh_state.session_tasks.clone().spawn(async move {
                 load_campaigns(refresh_state.clone()).await;
-                if !refresh_state.is_authenticated_session(&refresh_session)
+                if !refresh_state.holds_session(&refresh_session)
                     || !refresh_state
                         .admin
                         .phase_is_current(&refresh_id, &refresh_ticket)
@@ -94,7 +94,7 @@ pub(crate) fn advance_campaign_phase(
                     return;
                 }
                 load_campaign_participants(refresh_state.clone(), &refresh_id).await;
-                if refresh_state.is_authenticated_session(&refresh_session) {
+                if refresh_state.holds_session(&refresh_session) {
                     refresh_state
                         .admin
                         .finish_phase(&refresh_id, &refresh_ticket);
@@ -268,7 +268,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     .await;
     // The POST may complete after logout or a session exchange. Its server effect
     // remains, but only its originating authenticated session may update this UI.
-    if !state.is_authenticated_session(&session) {
+    if !state.holds_session(&session) {
         // If this is still the retained predecessor, roll back only the optimistic
         // UI state. A successful exchange will have reset this collection already.
         if state
@@ -501,7 +501,7 @@ pub(crate) async fn load_campaigns(state: AppState) {
     let fetched = match get_json::<Vec<CampaignAdminItem>>("/api/admin/campaigns").await {
         Ok(items) => items,
         Err(error) => {
-            crate::util::mark_session_end_for_session(&state, request_session.as_ref(), &error);
+            crate::util::end_session_for_request(&state, request_session.as_ref(), &error);
             let previous = std::mem::take(&mut *state.admin.campaigns_status.lock_mut());
             state
                 .admin
@@ -613,7 +613,7 @@ pub(crate) async fn fetch_campaign_participants(state: AppState, campaign_id: &s
     let fetched = match fetched {
         Ok(items) => items,
         Err(error) => {
-            crate::util::mark_session_end_for_session(&state, request_session.as_ref(), &error);
+            crate::util::end_session_for_request(&state, request_session.as_ref(), &error);
             let previous =
                 std::mem::take(&mut *state.admin.campaign_participants_status.lock_mut());
             state
@@ -677,7 +677,7 @@ pub(crate) async fn load_campaign_links(state: AppState, campaign_id: &str, noti
             stale_error: None,
         }),
         Err(error) => {
-            crate::util::mark_session_end_for_session(&state, request_session.as_ref(), &error);
+            crate::util::end_session_for_request(&state, request_session.as_ref(), &error);
             let message = error.to_string();
             let previous = std::mem::take(&mut *state.admin.campaign_links.lock_mut());
             state

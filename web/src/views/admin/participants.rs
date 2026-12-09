@@ -182,7 +182,7 @@ fn add_invitations_tools(ctx: &CampaignCtx) -> Dom {
                 let campaign_id = ctx.id.clone();
                 run(&ctx.state, move |current| async move {
                     let result = admin_api::add_invitations(&campaign_id, count, &csrf).await;
-                    if !current.is_authenticated_session(&session) {
+                    if !current.holds_session(&session) {
                         return Ok(None);
                     }
                     let created = result?;
@@ -360,7 +360,7 @@ fn emergency_reissue_panel(state: &AppState, campaign: &CampaignItemState) -> Do
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
                     let result = admin_api::reissue(&campaign_id, number, &csrf).await;
-                    if !current.is_authenticated_session(&session) {
+                    if !current.holds_session(&session) {
                         return Ok(None);
                     }
                     let data = result?;
@@ -815,7 +815,7 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
                     let result = admin_api::reissue(&campaign_id, number, &csrf).await;
-                    if !current.is_authenticated_session(&session) {
+                    if !current.holds_session(&session) {
                         return Ok(None);
                     }
                     let data = result?;
@@ -847,7 +847,7 @@ fn invitation_actions(state: &AppState, number: i16, campaign_id: &str) -> Dom {
                 let campaign_id = campaign_id.clone();
                 run(&state, move |current| async move {
                     let result = admin_api::revoke(&campaign_id, number, &csrf).await;
-                    if !current.is_authenticated_session(&session) {
+                    if !current.holds_session(&session) {
                         return Ok(None);
                     }
                     result?;

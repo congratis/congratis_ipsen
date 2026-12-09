@@ -203,7 +203,7 @@ fn dialog(state: &AppState) -> Dom {
                             "message": message
                         });
                         match post_json::<serde_json::Value>("/api/greetings", &body, Some(&csrf)).await {
-                            Ok(_) if current.is_authenticated_session(&session) => {
+                            Ok(_) if current.holds_session(&session) => {
                                 set_note(&current, "Поздравление опубликовано! ✨");
                                 clear_draft(&subject_id);
                                 current.submission.name.set(String::new());
@@ -228,10 +228,10 @@ fn dialog(state: &AppState) -> Dom {
                                     current.submission.submitting.set(false);
                                 }
                             }
-                            Err(error) if current.is_authenticated_session(&session) => {
+                            Err(error) if current.holds_session(&session) => {
                                 current.submission.submitting.set(false);
-                                crate::util::mark_session_end_for_error(&current, &error);
-                                if !matches!(&error, crate::api::ApiError::Unauthorized | crate::api::ApiError::UnauthorizedMessage(_) | crate::api::ApiError::SessionReplaced) {
+                                crate::util::end_current_session_for_error(&current, &error);
+                                if !error.ends_session() {
                                     set_submission_note(&current, error);
                                 }
                             }

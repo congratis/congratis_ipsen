@@ -11,7 +11,10 @@ use axum::{
     },
     Json,
 };
-use christmas_greetings::postgres::store::AuthSession;
+use christmas_greetings::postgres::{
+    outbox::PgOutboxEvent,
+    store::{AuthSession, PgStore},
+};
 use congratis_api_types::presence::PresenceMsg;
 use futures::{stream, SinkExt};
 use std::{
@@ -222,38 +225,134 @@ pub(crate) async fn presence_ws(
         .into_response())
 }
 
+/// Who one SSE connection speaks to. Fixed for the life of the connection.
+struct Subscriber {
+    session_id: String,
+    campaign_id: String,
+    is_admin: bool,
+}
+
+/// What a broadcast outbox event means for one subscriber.
+#[derive(Debug, PartialEq, Eq)]
+enum Delivery {
+    /// Send it and keep the stream open.
+    Forward,
+    /// Send it, then end the stream: this session has been revoked.
+    CloseAfter,
+    /// Not addressed to this subscriber.
+    Skip,
+}
+
+impl Subscriber {
+    /// Pure routing decision, free of the database and of HTTP. A `session_revoked`
+    /// event is addressed to one session and is never campaign-wide, so it is
+    /// matched by session alone; every other event goes by campaign scope.
+    fn route(&self, event: &PgOutboxEvent) -> Delivery {
+        if event.event_type == "session_revoked" {
+            return if event.targets_session(&self.session_id) {
+                Delivery::CloseAfter
+            } else {
+                Delivery::Skip
+            };
+        }
+        if self.is_admin || event.belongs_to_campaign(&self.campaign_id) {
+            Delivery::Forward
+        } else {
+            Delivery::Skip
+        }
+    }
+}
+
+fn resync_event() -> Event {
+    Event::default().event("resync").data("snapshot")
+}
+
+/// The wire form of an outbox event; an unserializable payload degrades to a resync.
+fn wire_event(event: &PgOutboxEvent) -> Event {
+    event.to_sse_event().unwrap_or_else(|_| resync_event())
+}
+
+/// State of one SSE stream, pulled lazily by `stream::unfold`.
+struct EventFeed {
+    receiver: broadcast::Receiver<PgOutboxEvent>,
+    subscriber: Subscriber,
+    store: PgStore,
+    closed: bool,
+}
+
+impl EventFeed {
+    async fn next(mut self) -> Option<(Result<Event, Infallible>, Self)> {
+        if self.closed {
+            return None;
+        }
+        let event = loop {
+            match self.receiver.recv().await {
+                Ok(outbox_event) => match self.subscriber.route(&outbox_event) {
+                    Delivery::Skip => continue,
+                    Delivery::Forward => break wire_event(&outbox_event),
+                    Delivery::CloseAfter => {
+                        self.closed = true;
+                        break wire_event(&outbox_event);
+                    }
+                },
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    match self
+                        .store
+                        .is_auth_session_active(&self.subscriber.session_id)
+                        .await
+                    {
+                        Ok(true) => break resync_event(),
+                        Ok(false) => return None,
+                        Err(error) => {
+                            tracing::error!(?error, "SSE session check after lag failed");
+                            return None;
+                        }
+                    }
+                }
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        };
+        Some((Ok(event), self))
+    }
+}
+
 pub(crate) async fn sse_events(
     State(state): State<AppState>,
     Extension(session): Extension<AuthSession>,
 ) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, ApiError> {
     let is_admin = session.principal.is_admin();
     let campaign_id = session.principal.campaign_scope().to_owned();
+    let session_id = session.id.clone();
+
+    // Subscribe first, then verify the database state. A revocation racing with
+    // this check is either observed by the query or already queued in this receiver.
     let receiver = state.events.subscribe();
-    let stream = stream::unfold(
-        (receiver, campaign_id, is_admin),
-        |(mut receiver, campaign_id, is_admin)| async move {
-            loop {
-                let event = match receiver.recv().await {
-                    Ok(outbox_event)
-                        if is_admin || outbox_event.belongs_to_campaign(&campaign_id) =>
-                    {
-                        outbox_event
-                            .to_sse_event()
-                            .unwrap_or_else(|_| Event::default().event("resync").data("snapshot"))
-                    }
-                    Ok(_) => continue,
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
-                        Event::default().event("resync").data("snapshot")
-                    }
-                    Err(broadcast::error::RecvError::Closed) => return None,
-                };
-                return Some((
-                    Ok::<Event, Infallible>(event),
-                    (receiver, campaign_id, is_admin),
-                ));
-            }
+    let active = state
+        .store
+        .is_auth_session_active(&session_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(?error, "SSE session revalidation failed");
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Ошибка проверки сессии")
+        })?;
+    if !active {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "Сессия отозвана или истекла",
+        ));
+    }
+
+    let feed = EventFeed {
+        receiver,
+        subscriber: Subscriber {
+            session_id,
+            campaign_id,
+            is_admin,
         },
-    );
+        store: state.store.clone(),
+        closed: false,
+    };
+    let stream = stream::unfold(feed, EventFeed::next);
     Ok(Sse::new(stream).keep_alive(
         KeepAlive::new()
             .interval(Duration::from_secs(15))
@@ -263,7 +362,65 @@ pub(crate) async fn sse_events(
 
 #[cfg(test)]
 mod tests {
-    use super::PresenceRecord;
+    use super::{Delivery, PresenceRecord, Subscriber};
+    use christmas_greetings::postgres::outbox::PgOutboxEvent;
+    use chrono::Utc;
+    use serde_json::json;
+
+    fn event(event_type: &str, payload: serde_json::Value) -> PgOutboxEvent {
+        PgOutboxEvent {
+            id: 1,
+            event_type: event_type.to_owned(),
+            payload,
+            created_at: Utc::now(),
+        }
+    }
+
+    fn subscriber(is_admin: bool) -> Subscriber {
+        Subscriber {
+            session_id: "mine".to_owned(),
+            campaign_id: "camp-a".to_owned(),
+            is_admin,
+        }
+    }
+
+    #[test]
+    fn revocation_of_this_session_forwards_then_closes() {
+        let revoked = event("session_revoked", json!({ "target_session_id": "mine" }));
+        assert_eq!(subscriber(false).route(&revoked), Delivery::CloseAfter);
+        assert_eq!(subscriber(true).route(&revoked), Delivery::CloseAfter);
+    }
+
+    #[test]
+    fn revocation_of_another_session_is_skipped_even_for_admin_or_same_campaign() {
+        let revoked = event(
+            "session_revoked",
+            json!({ "target_session_id": "other", "campaign_id": "camp-a" }),
+        );
+        assert_eq!(subscriber(false).route(&revoked), Delivery::Skip);
+        assert_eq!(subscriber(true).route(&revoked), Delivery::Skip);
+    }
+
+    #[test]
+    fn campaign_events_follow_campaign_scope() {
+        let own = event("phase_changed", json!({ "campaign_id": "camp-a" }));
+        let foreign = event("phase_changed", json!({ "campaign_id": "camp-b" }));
+        assert_eq!(subscriber(false).route(&own), Delivery::Forward);
+        assert_eq!(subscriber(false).route(&foreign), Delivery::Skip);
+    }
+
+    #[test]
+    fn admin_receives_every_campaign_event() {
+        let foreign = event("greeting_submitted", json!({ "campaign_id": "camp-b" }));
+        assert_eq!(subscriber(true).route(&foreign), Delivery::Forward);
+    }
+
+    #[test]
+    fn event_without_campaign_reaches_only_admin() {
+        let bare = event("resync", json!({}));
+        assert_eq!(subscriber(false).route(&bare), Delivery::Skip);
+        assert_eq!(subscriber(true).route(&bare), Delivery::Forward);
+    }
 
     fn active_record(last_activity: i64) -> PresenceRecord {
         PresenceRecord {

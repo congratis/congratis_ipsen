@@ -416,7 +416,7 @@ fn reissue(ctx: &Ctx, number: i16, label: &str) {
     let campaign_id = ctx.campaign_id.clone();
     run(&ctx.state, move |current| async move {
         let result = admin_api::reissue(&campaign_id, number, &csrf).await;
-        if !current.is_authenticated_session(&session) {
+        if !current.holds_session(&session) {
             return Ok(None);
         }
         let issued = result?;
