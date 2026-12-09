@@ -31,8 +31,16 @@ pub(super) fn toolbar(state: &AppState, user: &User) -> Dom {
         })))
         .child(html!("button", {
             .class(styles::secondary())
-            .text("Выйти")
+            .style("position", "relative")
+            .attr("type", "button")
+            .attr("aria-label", "Выйти")
+            .attr_signal("aria-busy", crate::browser::aria_bool(state.logout_pending.signal()))
             .prop_signal("disabled", state.logout_pending.signal())
+            .child(html!("span", {
+                .style_signal("opacity", state.logout_pending.signal().map(|pending| if pending { "0" } else { "1" }))
+                .text("Выйти")
+            }))
+            .child(crate::views::components::button_spinner(state.logout_pending.signal()))
             .event(clone!(state => move |_: events::Click| logout(state.clone())))
         }))
     })
