@@ -270,10 +270,14 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
             match slide_kind(&numbers, cursor) {
                 SlideKind::Greeting(number) => items.into_iter()
                     .find(|item| item.ornament_number == number)
-                    .map(|item| html!("span", {
-                        .class(styles::presentation_like_count())
+                    .map(|item| html!("div", {
+                        .class(styles::presentation_like_control())
                         .attr_signal("aria-label", item.like_count.signal().map(|count| format!("Лайков: {count}")))
-                        .text_signal(item.like_count.signal().map(|count| format!("♥ {count}")))
+                        .child(crate::like::heart_svg(true))
+                        .child(html!("span", {
+                            .class(styles::presentation_like_count())
+                            .text_signal(item.like_count.signal().map(|count| count.to_string()))
+                        }))
                     })),
                 SlideKind::Empty | SlideKind::Finale => None,
             }
