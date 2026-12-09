@@ -239,7 +239,13 @@ fn session_probe(
     connection: Connection,
     causes: Mutable<Option<ProbeCause>>,
 ) -> impl Future<Output = ()> + 'static {
-    probe_transitions(&causes, session.clone(), state.cookie_reads.clone(), fetch_me).for_each(move |transition| {
+    probe_transitions(
+        &causes,
+        session.clone(),
+        state.cookie_reads.clone(),
+        fetch_me,
+    )
+    .for_each(move |transition| {
         let state = state.clone();
         let session = session.clone();
         let connection = connection.clone();
@@ -401,7 +407,12 @@ mod tests {
     fn without_a_cause_no_probe_is_made() {
         let causes = Mutable::new(None);
         let (calls, probe) = probes(vec![]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
+        let mut transitions = pin!(probe_transitions(
+            &causes,
+            held("same"),
+            CookieReads::default(),
+            probe
+        ));
 
         assert!(decisions(transitions.as_mut()).is_empty());
         assert_eq!(calls.get(), 0);
@@ -412,7 +423,12 @@ mod tests {
         let causes = Mutable::new(None);
         let (first, second) = (slot(), slot());
         let (calls, probe) = probes(vec![first.clone(), second.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
+        let mut transitions = pin!(probe_transitions(
+            &causes,
+            held("same"),
+            CookieReads::default(),
+            probe
+        ));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());
@@ -435,7 +451,12 @@ mod tests {
         let causes = Mutable::new(None);
         let slot = slot();
         let (calls, probe) = probes(vec![slot.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
+        let mut transitions = pin!(probe_transitions(
+            &causes,
+            held("same"),
+            CookieReads::default(),
+            probe
+        ));
         assert!(decisions(transitions.as_mut()).is_empty());
 
         causes.set(Some(ProbeCause::TransportError));
@@ -456,7 +477,12 @@ mod tests {
         let causes = Mutable::new(None);
         let (first, second) = (slot(), slot());
         let (calls, probe) = probes(vec![first.clone(), second.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
+        let mut transitions = pin!(probe_transitions(
+            &causes,
+            held("same"),
+            CookieReads::default(),
+            probe
+        ));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());
@@ -482,7 +508,12 @@ mod tests {
         let causes = Mutable::new(None);
         let slot = slot();
         let (_, probe) = probes(vec![slot.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
+        let mut transitions = pin!(probe_transitions(
+            &causes,
+            held("same"),
+            CookieReads::default(),
+            probe
+        ));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());

@@ -296,7 +296,10 @@ mod tests {
 
     #[test]
     fn only_a_write_of_our_key_is_a_storage_announcement() {
-        assert!(is_identity_storage_event(Some(STORAGE_KEY), Some("1:1:0.5")));
+        assert!(is_identity_storage_event(
+            Some(STORAGE_KEY),
+            Some("1:1:0.5")
+        ));
         // Removing the key, or touching any other one, says nothing about the cookie.
         assert!(!is_identity_storage_event(Some(STORAGE_KEY), None));
         assert!(!is_identity_storage_event(Some("draft:1"), Some("x")));

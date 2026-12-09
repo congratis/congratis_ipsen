@@ -872,7 +872,11 @@ mod cookie_read_order_tests {
 
         assert!(matches!(
             state.auth.get_cloned(),
-            Auth::Exchanging { reconcile: true, reconcile_revision: 1, .. }
+            Auth::Exchanging {
+                reconcile: true,
+                reconcile_revision: 1,
+                ..
+            }
         ));
     }
 
@@ -883,8 +887,14 @@ mod cookie_read_order_tests {
         let second = state.cookie_reads.begin();
         assert!(first < second);
         assert!(state.cookie_reads.accept(second, true));
-        assert!(!state.cookie_reads.accept(first, true), "older than an applied read");
-        assert!(state.cookie_reads.accept(second, true), "the applied read itself is fine");
+        assert!(
+            !state.cookie_reads.accept(first, true),
+            "older than an applied read"
+        );
+        assert!(
+            state.cookie_reads.accept(second, true),
+            "the applied read itself is fine"
+        );
     }
 
     #[test]
