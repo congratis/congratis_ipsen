@@ -169,7 +169,7 @@ pub(crate) fn like_slot(
                     .class(styles::like_glow())
                     .attr("aria-hidden", "true")
                 }))))
-                .child_signal(greeting.liked_by_me.signal().map(|liked| liked.then(|| html!("span", {
+                .child_signal(greeting.like_celebration.signal().map(|celebrated| celebrated.then(|| html!("span", {
                     .class(styles::like_celebration())
                     .attr("aria-hidden", "true")
                     .child(html!("span", { .class(styles::like_trail_heart(0)).text("♥") }))
