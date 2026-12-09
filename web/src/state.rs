@@ -478,6 +478,40 @@ impl SessionId {
     }
 }
 
+/// Порядок чтений `/api/me`, которыми вкладка сверяет cookie. Читают независимо несколько
+/// источников (чужое сообщение, собственный POST, выход), и `map_future` упорядочивает лишь
+/// чтения внутри одного конвейера. Здесь порядок общий: чтение, начатое позже, считается
+/// свежее, и ответ более раннего чтения не применяется после него, даже если `Auth` за это
+/// время не сменился (`Anonymous` -> `Anonymous`, `Unchanged`).
+#[derive(Clone, Default)]
+pub(crate) struct CookieReads {
+    started: Rc<std::cell::Cell<u64>>,
+    applied: Rc<std::cell::Cell<u64>>,
+}
+
+impl CookieReads {
+    /// Номер чтения, берётся в момент отправки запроса.
+    pub(crate) fn begin(&self) -> u64 {
+        let ticket = self.started.get() + 1;
+        self.started.set(ticket);
+        ticket
+    }
+
+    /// Можно ли применять ответ чтения `ticket`. Отвергает чтение, которого опередило
+    /// более позднее уже применённое. `informative` — ответ что-то сообщил о cookie:
+    /// провал проверки ничего не узнал, поэтому не должен закрывать дорогу более раннему
+    /// чтению, у которого ответ есть.
+    pub(crate) fn accept(&self, ticket: u64, informative: bool) -> bool {
+        if ticket < self.applied.get() {
+            return false;
+        }
+        if informative {
+            self.applied.set(ticket);
+        }
+        true
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Session {
     pub(crate) id: SessionId,
@@ -584,6 +618,9 @@ pub(crate) struct AppState {
     pub(crate) realtime: crate::realtime::RealtimeState,
     /// Связь с другими вкладками этого браузера: у них общая cookie, значит, общая идентичность.
     pub(crate) tabs: crate::realtime::tabs::TabSync,
+    /// Общий порядок чтений `/api/me` для сверки cookie. Переживает сессии: сброс позволил
+    /// бы запоздавшему ответу времён прошлой сессии выглядеть новым.
+    pub(crate) cookie_reads: CookieReads,
     /// Input survives auth-screen transitions while an invitation exchange is pending.
     pub(crate) invitation_input: Mutable<String>,
     /// Событие «обмен приглашения принят» (счётчик). Растёт только при успешном обмене,
@@ -617,6 +654,7 @@ impl AppState {
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
             tabs: crate::realtime::tabs::TabSync::new(),
+            cookie_reads: CookieReads::default(),
             invitation_input: Mutable::new(String::new()),
             invitation_accepted: Mutable::new(0),
             note: Mutable::new(String::new()),
@@ -685,6 +723,7 @@ impl AppState {
             // Счётчики-токены переживают сессии: сброс позволил бы устаревшему сообщению
             // другой вкладки выглядеть новым.
             tabs: _,
+            cookie_reads: _,
             // Invitation input belongs to the application, not an authenticated session.
             invitation_input: _,
             invitation_accepted: _,

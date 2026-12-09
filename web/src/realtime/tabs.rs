@@ -16,12 +16,20 @@ use crate::realtime::{bump_revision, revisions_after_subscription};
 use crate::session::sync_cookie_with_other_tab;
 use crate::state::AppState;
 use crate::util::drive_both;
+use std::any::Any;
+use std::cell::Cell;
 use wasm_bindgen::JsValue;
-use web_sys::BroadcastChannel;
+use web_sys::{BroadcastChannel, StorageEvent};
 
 /// Канал общий для вкладок одного origin и одного профиля браузера, то есть ровно для
 /// тех вкладок, у которых общая cookie.
 const CHANNEL_NAME: &str = "congratis.identity";
+
+/// Ключ запасного пути: запись в `localStorage` будит событие `storage` во всех *других*
+/// документах того же origin (в записавшем оно не приходит, поэтому эха нет). Значение —
+/// только одноразовая метка, чтобы каждая запись отличалась от предыдущей и событие
+/// гарантированно приходило; смысла в нём нет.
+const STORAGE_KEY: &str = "congratis.identity.changed";
 
 /// Единственное сообщение канала. Тело фиксировано: получатель ничему не верит на слово
 /// и всё равно спрашивает сервер.
@@ -100,15 +108,15 @@ where
         .for_each(|_| async {})
 }
 
-/// Подключает вкладку к каналу. Браузер без `BroadcastChannel` остаётся без мгновенной
-/// синхронизации; остальные пути (ошибка транспорта, `session_revoked`) продолжают
-/// работать, поэтому это не ошибка.
-pub(crate) fn start_tab_sync(state: AppState) {
-    let Ok(channel) = BroadcastChannel::new(CHANNEL_NAME) else {
-        return;
-    };
+/// Как вкладка сообщает остальным и слушает их: функция отправки и всё, чем владеет
+/// подключение (слушатели, канал). Конвейер владеет парой, пока жива вкладка.
+type Link = (Box<dyn Fn()>, Box<dyn Any>);
 
-    let heard = state.tabs.heard.clone();
+/// Основной путь: `BroadcastChannel`. Сообщение — только факт смены.
+fn broadcast_link(heard: &Mutable<u32>) -> Option<Link> {
+    let channel = BroadcastChannel::new(CHANNEL_NAME).ok()?;
+
+    let heard = heard.clone();
     let listener = gloo_events::EventListener::new(channel.unchecked_ref(), "message", {
         move |event: &web_sys::Event| {
             if is_identity_change(message_text(event)) {
@@ -123,6 +131,58 @@ pub(crate) fn start_tab_sync(state: AppState) {
         // получатель всё равно сверится при следующей ошибке или событии.
         let _ = sender.post_message(&JsValue::from_str(IDENTITY_CHANGED));
     };
+    Some((Box::new(send), Box::new((channel, listener))))
+}
+
+/// Запасной путь для браузеров, где `BroadcastChannel` нет или его создание запрещено:
+/// событие `storage`. Тот же смысл сообщения — «cookie сменилась», ни пользователя, ни
+/// CSRF-токена. Без доступа к `localStorage` (запрещён политикой, переполнен) пути нет.
+fn storage_link(heard: &Mutable<u32>) -> Option<Link> {
+    let window = web_sys::window()?;
+    let storage = window.local_storage().ok()??;
+
+    let heard = heard.clone();
+    let listener = gloo_events::EventListener::new(&window, "storage", move |event| {
+        let Some(change) = event.dyn_ref::<StorageEvent>() else {
+            return;
+        };
+        if is_identity_storage_event(change.key().as_deref(), change.new_value().as_deref()) {
+            bump_revision(&heard);
+        }
+    });
+
+    let sequence = Cell::new(0_u32);
+    let send = move || {
+        sequence.set(sequence.get().wrapping_add(1));
+        let stamp = storage_stamp(js_sys::Date::now(), sequence.get(), js_sys::Math::random());
+        // Переполненное или запрещённое хранилище — та же потеря сообщения, что и выше.
+        let _ = storage.set_item(STORAGE_KEY, &stamp);
+    };
+    Some((Box::new(send), Box::new(listener)))
+}
+
+/// Запись `STORAGE_KEY` с новым значением — чужое объявление. Удаление ключа
+/// (`new_value == None`) и любые другие ключи игнорируются.
+fn is_identity_storage_event(key: Option<&str>, new_value: Option<&str>) -> bool {
+    key == Some(STORAGE_KEY) && new_value.is_some()
+}
+
+/// Одноразовая метка записи. Две вкладки могут писать в одну и ту же миллисекунду, а запись
+/// того же значения событие не вызывает, поэтому в метку входят счётчик и случайное число.
+fn storage_stamp(now_ms: f64, sequence: u32, random: f64) -> String {
+    format!("{now_ms:.0}:{sequence}:{random}")
+}
+
+/// Подключает вкладку к остальным: `BroadcastChannel`, а если его нет — `storage`.
+/// Только один путь, чтобы получатель не сверялся дважды на одно изменение. Браузер без
+/// обоих остаётся без мгновенной синхронизации; остальные пути (ошибка транспорта,
+/// `session_revoked`) продолжают работать, поэтому это не ошибка.
+pub(crate) fn start_tab_sync(state: AppState) {
+    let Some((send, owned)) =
+        broadcast_link(&state.tabs.heard).or_else(|| storage_link(&state.tabs.heard))
+    else {
+        return;
+    };
 
     let sync_state = state.clone();
     let pipeline = drive_both(
@@ -134,14 +194,17 @@ pub(crate) fn start_tab_sync(state: AppState) {
 
     // Канал и слушатель живут ровно столько, сколько конвейер: его владеет `app_tasks`.
     state.app_tasks.clone().spawn(async move {
-        let _owned = (channel, listener);
+        let _owned = owned;
         pipeline.await;
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{incoming, is_identity_change, outgoing, TabSync, IDENTITY_CHANGED};
+    use super::{
+        incoming, is_identity_change, is_identity_storage_event, outgoing, storage_stamp, TabSync,
+        IDENTITY_CHANGED, STORAGE_KEY,
+    };
     use crate::realtime::bump_revision;
     use std::cell::{Cell, RefCell};
     use std::future::{poll_fn, Future};
@@ -229,5 +292,27 @@ mod tests {
         gates[1].set(true);
         assert_eq!(poll_once(pipeline.as_mut()), Poll::Pending);
         assert_eq!(*finished.borrow(), vec![1], "only the latest one completes");
+    }
+
+    #[test]
+    fn only_a_write_of_our_key_is_a_storage_announcement() {
+        assert!(is_identity_storage_event(Some(STORAGE_KEY), Some("1:1:0.5")));
+        // Removing the key, or touching any other one, says nothing about the cookie.
+        assert!(!is_identity_storage_event(Some(STORAGE_KEY), None));
+        assert!(!is_identity_storage_event(Some("draft:1"), Some("x")));
+        assert!(!is_identity_storage_event(None, Some("x")));
+    }
+
+    #[test]
+    fn two_tabs_writing_in_the_same_millisecond_still_differ() {
+        // Writing a value equal to the stored one raises no `storage` event.
+        let now = 1_700_000_000_000.0;
+        let stamps = [
+            storage_stamp(now, 1, 0.25),
+            storage_stamp(now, 2, 0.25),
+            storage_stamp(now, 1, 0.75),
+        ];
+        assert_eq!(stamps[0], "1700000000000:1:0.25");
+        assert!(stamps[0] != stamps[1] && stamps[0] != stamps[2] && stamps[1] != stamps[2]);
     }
 }

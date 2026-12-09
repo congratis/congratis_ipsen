@@ -3101,3 +3101,160 @@ test("logging out in one tab signs every tab of the browser out", async ({ conte
   await expect(second.locator("[data-testid=scene]")).toHaveCount(0);
   await expect(second.getByTestId("guest-scene")).toBeVisible();
 });
+
+// --- Cross-tab identity: no BroadcastChannel, and concurrent reconciliation sources ---------------
+
+const participantA = { subject_id: "1", role: "participant", csrf_token: "csrf-a" };
+const participantB = { subject_id: "2", role: "participant", csrf_token: "csrf-b" };
+
+// The wire protocol of the tabs (web/src/realtime/tabs.rs), so a test can announce a cookie
+// change exactly as a tab does, without going through the UI of the tab that "changed" it.
+function announceIdentityChange(page) {
+  return page.evaluate(() => new BroadcastChannel("congratis.identity").postMessage("identity_changed"));
+}
+
+// Holds chosen /api/me answers in flight. The body is fixed when the request reaches the fake
+// server (what the cookie was at that moment), the response is released later: the shape of a
+// slow answer that is overtaken by a newer one. Registered after `mockSharedBrowser`, so it wins.
+async function controlMeReads(context, browser) {
+  const held = [];
+  let holdNext = 0;
+  await context.route("**/api/me", async route => {
+    const seen = browser.active;
+    if (holdNext > 0) {
+      holdNext -= 1;
+      await new Promise(release => held.push(release));
+    }
+    return seen
+      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(seen) })
+      : route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "Требуется авторизация" }) });
+  });
+  return {
+    holdNext: (count = 1) => { holdNext = count; },
+    heldCount: () => held.length,
+    releaseAll: () => held.splice(0).forEach(release => release()),
+  };
+}
+
+test("without BroadcastChannel the tabs still follow each other through localStorage", async ({ context }) => {
+  // `new BroadcastChannel(...)` throws in the app, as in a browser that lacks or forbids it.
+  await context.addInitScript(() => { delete window.BroadcastChannel; });
+  const browser = await mockSharedBrowser(context);
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await first.goto("/#invite=token-a");
+  await second.goto("/");
+  await expect(second.getByTestId("guest-scene")).toBeVisible();
+
+  await first.getByTestId("activate-invitation").click();
+  await expectShowsParticipant(first, 1);
+  await expectShowsParticipant(second, 1);
+  // The announcement is a bare fact: no user and no token in the stored value.
+  const stored = await first.evaluate(() => localStorage.getItem("congratis.identity.changed"));
+  expect(stored).not.toBeNull();
+  expect(stored).not.toContain("csrf");
+  expect(stored).not.toContain("subject");
+  // A `storage` event never reaches the writer, and the reader only reads: one exchange.
+  await first.waitForTimeout(300);
+  expect(browser.exchanges).toEqual(["token-a"]);
+
+  await first.getByRole("button", { name: "Выйти" }).click();
+  await expect(first.getByTestId("guest-scene")).toBeVisible();
+  await expect(second.getByTestId("guest-scene")).toBeVisible();
+});
+
+test("without BroadcastChannel and without localStorage nothing breaks, the other paths remain", async ({ context }) => {
+  await context.addInitScript(() => {
+    delete window.BroadcastChannel;
+    Object.defineProperty(window, "localStorage", { get() { throw new DOMException("denied", "SecurityError"); } });
+  });
+  await mockSharedBrowser(context);
+  const page = await context.newPage();
+  await page.goto("/#invite=token-a");
+  await page.getByTestId("activate-invitation").click();
+  await expectShowsParticipant(page, 1);
+});
+
+test("a slow /api/me cannot bring back an identity that a newer read already found gone", async ({ context }) => {
+  const browser = await mockSharedBrowser(context, { initial: participantA });
+  const me = await controlMeReads(context, browser);
+  const watcher = await context.newPage();
+  const actor = await context.newPage();
+  await mockEventSource(watcher);
+  await mockEventSource(actor);
+  await watcher.goto("/");
+  await actor.goto("/#invite=token-b");
+  await expectShowsParticipant(watcher, 1);
+  await expect(actor.getByTestId("activate-invitation")).toBeVisible();
+
+  // Source 1, the announcement: the actor signs in as B; the watcher's read of that is held.
+  me.holdNext(1);
+  await actor.getByTestId("activate-invitation").click();
+  await expect.poll(() => me.heldCount()).toBe(1);
+
+  // Source 2, the stream: the watcher's SSE drops, its probe reads /api/me at once and sees B.
+  await watcher.evaluate(() => window.__emitCongratisEvent("error"));
+  await expectShowsParticipant(watcher, 2);
+
+  // Source 1 again, a newer announcement: B signs out. The cookie is gone.
+  await actor.getByRole("button", { name: "Выйти" }).click();
+  await expect(watcher.getByTestId("guest-scene")).toBeVisible();
+
+  // Only now does the old answer ("B") reach the watcher. It must change nothing.
+  me.releaseAll();
+  await watcher.waitForTimeout(300);
+  await expect(watcher.getByTestId("guest-scene")).toBeVisible();
+  await expect(watcher.getByText(/Твой шар №/)).toHaveCount(0);
+});
+
+for (const transport of ["BroadcastChannel", "storage"]) {
+  test(`overlapping sign-in, sign-out and stream errors end on the cookie's last identity (${transport})`, async ({ context }) => {
+    if (transport === "storage") {
+      await context.addInitScript(() => { delete window.BroadcastChannel; });
+    }
+    const browser = await mockSharedBrowser(context, { initial: participantA });
+    const me = await controlMeReads(context, browser);
+    const watcher = await context.newPage();
+    const actor = await context.newPage();
+    await mockEventSource(watcher);
+    await watcher.goto("/");
+    await actor.goto("/");
+    await expectShowsParticipant(watcher, 1);
+
+    // Announce as another tab would: through the page's own transport.
+    const announce = transport === "BroadcastChannel"
+      ? () => announceIdentityChange(actor)
+      : () => actor.evaluate(() => localStorage.setItem("congratis.identity.changed", `${Date.now()}:${Math.random()}`));
+
+    // A -> B, with the watcher's read held; B -> nobody; nobody -> B again (a new session),
+    // each announced, with stream errors interleaved. The last cookie is B.
+    me.holdNext(1);
+    browser.active = participantB;
+    await announce();
+    await expect.poll(() => me.heldCount()).toBe(1);
+    await watcher.evaluate(() => window.__emitCongratisEvent("error"));
+    browser.active = null;
+    await announce();
+    await watcher.evaluate(() => window.__emitCongratisEvent("error"));
+    browser.active = { ...participantB, csrf_token: "csrf-b-2" };
+    await announce();
+    me.releaseAll();
+
+    await expectShowsParticipant(watcher, 2);
+    // No later read changes it back: settled means settled.
+    await watcher.waitForTimeout(300);
+    await expectShowsParticipant(watcher, 2);
+
+    // And the other way round: the last event is the sign-out.
+    me.holdNext(1);
+    browser.active = participantA;
+    await announce();
+    await expect.poll(() => me.heldCount()).toBe(1);
+    browser.active = null;
+    await announce();
+    me.releaseAll();
+    await expect(watcher.getByTestId("guest-scene")).toBeVisible();
+    await watcher.waitForTimeout(300);
+    await expect(watcher.getByTestId("guest-scene")).toBeVisible();
+  });
+}

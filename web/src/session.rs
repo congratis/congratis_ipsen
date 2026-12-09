@@ -144,20 +144,40 @@ fn reconcile_cookie(state: &AppState, notes: ReconcileNotes) {
 }
 
 /// One cookie reconciliation: look, decide (`decide_cookie_sync`, pure), apply. The
-/// answer is applied only if `Auth` is still the transition the question was asked in.
+/// answer is applied only if `Auth` is still the transition the question was asked in and
+/// no later read of `/api/me` has been applied before it (`CookieReads`).
 async fn reconcile_cookie_now(state: AppState, notes: ReconcileNotes) {
     let auth_snapshot = state.auth.get_cloned();
     if auth_snapshot.is_exchanging() {
         state.mark_auth_reconcile();
         return;
     }
-    let previous = auth_snapshot.session();
+    let read = state.cookie_reads.begin();
     let result = within(REQUEST_TIMEOUT_MS, fetch_me()).await;
-    if !auth_snapshot.is_same_transition(&state.auth.get_cloned()) {
+    settle_cookie_read(&state, notes, &auth_snapshot, read, result);
+}
+
+/// The answer of one cookie read arrives: drop it if it is stale, otherwise decide and
+/// apply. Synchronous and free of I/O, so the ordering of concurrent reads is testable.
+fn settle_cookie_read(
+    state: &AppState,
+    notes: ReconcileNotes,
+    asked_in: &Auth,
+    read: u64,
+    result: Result<Option<User>, ApiError>,
+) {
+    if !asked_in.is_same_transition(&state.auth.get_cloned()) {
         return;
     }
+    // A failed check learned nothing about the cookie; it must not shut out an older read
+    // that did.
+    let informative = matches!(&result, Ok(_) | Err(ApiError::SessionReplaced));
+    if !state.cookie_reads.accept(read, informative) {
+        return;
+    }
+    let previous = asked_in.session();
     let sync = decide_cookie_sync(previous.as_deref(), result);
-    apply_cookie_sync(&state, notes, previous.is_some(), sync);
+    apply_cookie_sync(state, notes, previous.is_some(), sync);
 }
 
 /// The single place where a cookie decision becomes effects.
@@ -721,5 +741,108 @@ mod session_lifecycle_tests {
             !state.holds_session(&held),
             "an exchange in flight does not hold it"
         );
+    }
+}
+
+#[cfg(test)]
+mod cookie_read_order_tests {
+    use super::{settle_cookie_read, ReconcileNotes};
+    use crate::api::ApiError;
+    use crate::prelude::User;
+    use crate::state::{AppState, Auth};
+    use congratis_api_types::auth::Role;
+
+    fn admin(subject_id: &str) -> User {
+        // An admin, so installing it does not touch the participant draft storage.
+        User {
+            subject_id: subject_id.into(),
+            role: Role::Admin,
+            csrf_token: format!("csrf-{subject_id}"),
+        }
+    }
+
+    fn anonymous_tab() -> (AppState, Auth) {
+        let state = AppState::new();
+        state.auth.set(Auth::Anonymous);
+        let asked_in = state.auth.get_cloned();
+        (state, asked_in)
+    }
+
+    /// Two reads are in flight from independent sources; the server saw the earlier one
+    /// while somebody was signed in and the later one after the sign-out. The answers
+    /// arrive in the opposite order.
+    #[test]
+    fn an_older_answer_never_restores_an_identity_a_newer_read_found_gone() {
+        let (state, asked_in) = anonymous_tab();
+        let older = state.cookie_reads.begin();
+        let newer = state.cookie_reads.begin();
+
+        settle_cookie_read(&state, ReconcileNotes::OTHER_TAB, &asked_in, newer, Ok(None));
+        settle_cookie_read(
+            &state,
+            ReconcileNotes::OTHER_TAB,
+            &asked_in,
+            older,
+            Ok(Some(admin("gone"))),
+        );
+
+        assert!(matches!(state.auth.get_cloned(), Auth::Anonymous));
+    }
+
+    #[test]
+    fn the_same_two_answers_in_send_order_end_signed_out() {
+        let (state, asked_in) = anonymous_tab();
+        let older = state.cookie_reads.begin();
+        let newer = state.cookie_reads.begin();
+
+        settle_cookie_read(
+            &state,
+            ReconcileNotes::OTHER_TAB,
+            &asked_in,
+            older,
+            Ok(Some(admin("first"))),
+        );
+        // The first answer switched the tab; the second was asked in another transition.
+        assert!(matches!(state.auth.get_cloned(), Auth::Authenticated(_)));
+        settle_cookie_read(&state, ReconcileNotes::OTHER_TAB, &asked_in, newer, Ok(None));
+        assert!(
+            matches!(state.auth.get_cloned(), Auth::Authenticated(_)),
+            "an answer asked in a transition that has passed is dropped by the Auth guard"
+        );
+    }
+
+    #[test]
+    fn a_failed_newer_read_does_not_shut_out_an_older_answer() {
+        let (state, asked_in) = anonymous_tab();
+        let older = state.cookie_reads.begin();
+        let newer = state.cookie_reads.begin();
+
+        settle_cookie_read(
+            &state,
+            ReconcileNotes::OTHER_TAB,
+            &asked_in,
+            newer,
+            Err(ApiError::Network),
+        );
+        settle_cookie_read(
+            &state,
+            ReconcileNotes::OTHER_TAB,
+            &asked_in,
+            older,
+            Ok(Some(admin("known"))),
+        );
+
+        assert!(matches!(state.auth.get_cloned(), Auth::Authenticated(_)));
+    }
+
+    #[test]
+    fn reads_are_numbered_in_the_order_they_start() {
+        let state = AppState::new();
+        let first = state.cookie_reads.begin();
+        let second = state.cookie_reads.begin();
+        assert!(first < second);
+        assert!(state.cookie_reads.accept(second, true));
+        assert!(!state.cookie_reads.accept(first, true), "older than an applied read");
+        assert!(state.cookie_reads.accept(second, true), "the applied read itself is fine");
     }
 }
