@@ -1049,10 +1049,23 @@ pub(crate) fn feed_like_button() -> String {
 pub(crate) fn feed_like_icon() -> String {
     sx("font-size:20px")
 }
-/// Reserved for the anonymous voting feed.
-#[allow(dead_code)]
 pub(crate) fn feed_like_count() -> String {
-    sx("font-size:11px")
+    sx("display:inline-flex;align-items:center;justify-content:center;min-width:42px;padding:6px 9px;border-radius:999px;color:#ff8790;font-size:12px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums")
+}
+pub(crate) fn like_heart_stack() -> String {
+    sx("position:relative;display:inline-grid;place-items:center;width:28px;height:28px;font-size:23px;line-height:1")
+}
+pub(crate) fn like_outline() -> String {
+    sx("grid-area:1/1;color:var(--muted)")
+}
+pub(crate) fn like_filled() -> String {
+    sx("grid-area:1/1;color:#ff7885;transition:opacity .18s ease")
+}
+pub(crate) fn like_glow() -> String {
+    sx("position:absolute;inset:5px;border-radius:50%;background:#ff788566;filter:blur(9px);box-shadow:0 0 14px 5px #ff788566;pointer-events:none")
+}
+pub(crate) fn presentation_like_count() -> String {
+    sxe("display:inline-flex;align-items:center;justify-content:center;gap:7px;margin:6px auto 0;color:#ff8790;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 14px #ff788544", &[Ext::Media("(max-width:760px)", "font-size:14px;margin-top:4px"), Ext::Media("(prefers-reduced-motion:reduce)", "transition:none")])
 }
 
 // Нижняя CTA-панель участника и её основные действия.
