@@ -4,10 +4,7 @@ use super::engine::{at_rule, global};
 
 pub(crate) fn install() {
     super::tokens::install();
-    global(
-        "*",
-        "box-sizing:border-box;scrollbar-width:thin",
-    );
+    global("*", "box-sizing:border-box;scrollbar-width:thin");
     // Firefox uses the standard scrollbar properties; WebKit/Blink gets a custom
     // track with vertical insets so the thumb never runs into rounded container corners.
     at_rule("@supports not selector(::-webkit-scrollbar){*{scrollbar-color:#e8c77b #ffffff1a}}");
