@@ -177,4 +177,19 @@ mod tests {
         assert!(is_voting(Some(Voting)));
         assert!(!is_voting(Some(Presentation)));
     }
+
+    #[test]
+    fn pending_guard_releases_key_and_row_signal_on_drop() {
+        let keys = Mutable::new(std::collections::HashSet::new());
+        let row_pending = Mutable::new(false);
+        {
+            let _guard = super::Pending::acquire(keys.clone(), 7_i16, row_pending.clone())
+                .expect("first request acquires the key");
+            assert!(row_pending.get());
+            assert!(keys.lock_ref().contains(&7));
+            assert!(super::Pending::acquire(keys.clone(), 7_i16, row_pending.clone()).is_none());
+        }
+        assert!(!row_pending.get());
+        assert!(!keys.lock_ref().contains(&7));
+    }
 }
