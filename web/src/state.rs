@@ -627,6 +627,8 @@ pub(crate) struct AppState {
     /// Authoritative phase-specific API projection; kept typed until a phase view consumes it.
     pub(crate) greetings_projection: Mutable<Option<GreetingsResponse>>,
     pub(crate) pending_likes: Mutable<HashSet<i16>>,
+    /// Shared aggregate; each like control observes one signal instead of rescanning every row.
+    pub(crate) likes_used: Mutable<usize>,
     pub(crate) leaderboard: Mutable<Vec<LeaderboardEntry>>,
     pub(crate) campaign_title: Mutable<String>,
     pub(crate) campaign_count: Mutable<usize>,
@@ -664,6 +666,7 @@ impl AppState {
             activity: MutableVec::new(),
             greetings_projection: Mutable::new(None),
             pending_likes: Mutable::new(HashSet::new()),
+            likes_used: Mutable::new(0),
             leaderboard: Mutable::new(Vec::new()),
             campaign_title: Mutable::new(String::new()),
             campaign_count: Mutable::new(0),
@@ -731,6 +734,7 @@ impl AppState {
             activity,
             greetings_projection,
             pending_likes,
+            likes_used,
             leaderboard,
             campaign_title,
             campaign_count,
@@ -758,6 +762,7 @@ impl AppState {
         activity.reset_to(&fresh.activity);
         greetings_projection.reset_to(&fresh.greetings_projection);
         pending_likes.reset_to(&fresh.pending_likes);
+        likes_used.reset_to(&fresh.likes_used);
         leaderboard.reset_to(&fresh.leaderboard);
         campaign_title.reset_to(&fresh.campaign_title);
         campaign_count.reset_to(&fresh.campaign_count);

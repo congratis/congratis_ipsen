@@ -252,6 +252,31 @@ pub(crate) fn field_with_disabled<S: Signal<Item = bool> + 'static>(
     }
 }
 
+/// Inline spinner whose visibility follows the request signal without affecting layout.
+pub(crate) fn button_spinner<S: Signal<Item = bool> + 'static>(pending: S) -> Dom {
+    html!("span", {
+        .class(styles::button_spinner_wrap())
+        .style_signal("visibility", pending.map(|pending| if pending { "visible" } else { "hidden" }))
+        .attr("aria-hidden", "true")
+        .child(html!("svg", {
+            .class(styles::button_spinner())
+            .attr("viewBox", "0 0 20 20")
+            .attr("width", "18")
+            .attr("height", "18")
+            .child(html!("circle", {
+                .attr("cx", "10")
+                .attr("cy", "10")
+                .attr("r", "8")
+                .attr("fill", "none")
+                .attr("stroke", "currentColor")
+                .attr("stroke-width", "2")
+                .attr("stroke-linecap", "round")
+                .attr("stroke-dasharray", "34 16")
+            }))
+        }))
+    })
+}
+
 pub(crate) fn ipsen_brand() -> Dom {
     html!("a", {
         .class(styles::ipsen_brand())

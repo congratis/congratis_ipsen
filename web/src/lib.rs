@@ -11,6 +11,7 @@ mod data;
 mod dialog;
 mod draft;
 mod icons;
+mod like;
 mod models;
 mod prelude;
 mod presentation;
@@ -35,6 +36,7 @@ pub fn main() {
     styles::install();
 
     let state = AppState::new();
+    crate::like::watch_likes_used(&state);
 
     // Route observation only enforces authorization; the auth driver restores the cookie session.
     watch_routes(state.clone());

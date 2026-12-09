@@ -191,6 +191,7 @@ where
                 "0 0 8px #e8c77b33"
             }
         }))
+        .class_signal(styles::ornament_filled_glow(), is_filled.signal())
         .style_signal("outline", ring.signal().map(|(p, mine)| {
             if p { Some("3px solid #fff4a8") } else if mine { Some("2px solid #fff2b0") } else { None }
         }))
@@ -285,7 +286,7 @@ fn scene_legend(voting: bool) -> Dom {
         .attr("aria-label", "Обозначения на ёлке")
         .child(item("вы", "Ваш шар", "display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 3px;border:1px solid #fff2b0;border-radius:50%;color:#fff2b0;font-size:9px;font-weight:700"))
         .apply_if(!voting, |builder| builder.child(item("+", "Свободный", "display:inline-grid;place-items:center;width:16px;height:16px;border:2px dashed #f5d98f;border-radius:50%;color:#f5d98f;font-size:12px;line-height:1")))
-        .child(item("✦", if voting { "Нажмите на пожелание" } else { "Нажмите на огонёк" }, "display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#e8bd65;color:#493414;font-size:10px"))
+        .child(item("✦", if voting { "Нажмите на пожелание" } else { "Нажмите на свой шар, чтобы добавить пожелание" }, "display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#e8bd65;color:#493414;font-size:10px"))
     })
 }
 
@@ -349,6 +350,7 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
                 .style("left", &format!("{x}%"))
                 .style("top", &format!("{y}%"))
                 .style_signal("background", is_filled.signal().map(styles::ornament_bg))
+                .class_signal(styles::ornament_filled_glow(), is_filled.signal())
                 .style_signal("outline", presenting.signal().map(|active| active.then_some("3px solid #fff4a8")))
                 .style_signal("outline-offset", presenting.signal().map(|active| active.then_some("5px")))
                 .style_signal("filter", presenting.signal().map(|active| active.then_some("brightness(1.8)")))

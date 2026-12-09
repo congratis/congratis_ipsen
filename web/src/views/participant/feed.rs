@@ -1,6 +1,5 @@
 //! Лента поздравлений участников.
 
-use crate::data::spawn_toggle_like;
 use crate::dialog::remember_dialog_trigger;
 use crate::models::GreetingItemState;
 use crate::prelude::*;
@@ -78,27 +77,6 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
                 state.active_dialog.set(Some(ActiveDialog::Greeting(ornament_number)));
             }))
         }))
-        .child(html!("button", {
-            .attr("type", "button")
-            .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| {
-                if liked { "Убрать отметку. Нравится".to_owned() } else { "Нравится".to_owned() }
-            }))
-            .attr("title", "Нравится")
-            .prop_signal("disabled", map_ref! {
-                let can_like = greeting.can_like.signal(),
-                let ended = state.session_ended_signal() => !*can_like || *ended
-            })
-            .class(styles::feed_like_button())
-            .style_signal("color", greeting.liked_by_me.signal().map(|liked| {
-                if liked { "var(--gold)" } else { "var(--muted)" }
-            }))
-            .child(html!("span", {
-                .class(styles::feed_like_icon())
-                .text_signal(greeting.liked_by_me.signal().map(|liked| if liked { "♥" } else { "♡" }))
-            }))
-            .event(clone!(state => move |_: events::Click| {
-                spawn_toggle_like(&state, ornament_number);
-            }))
-        }))
+        .child_signal(crate::like::like_slot(state, &greeting))
     })
 }

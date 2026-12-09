@@ -3,13 +3,14 @@
 use crate::api::admin::{self as admin_api, AdvanceError};
 use crate::api::{get_json, post_json};
 use crate::avatars::preload_avatar_images;
+use crate::like::Pending;
 use crate::models::{
     CampaignAdminItem, CampaignItemState, CampaignSummary, GreetingItemState, LikeResponse,
     Participant, ParticipantItemState, PhaseNotice, PhaseNoticeKind,
 };
 use crate::prelude::*;
 use crate::state::{AppState, Remote, Session};
-use crate::util::{report_for_session, set_note};
+use crate::util::{report_for_session, set_note, within, REQUEST_TIMEOUT_MS};
 use congratis_api_types::campaigns::{AdvanceCampaignPhaseResponse, CampaignPhase};
 use congratis_api_types::greetings::{ActivityFeed, GreetingActivity, GreetingsResponse};
 use gloo_timers::future::TimeoutFuture;
@@ -107,8 +108,9 @@ pub(crate) fn advance_campaign_phase(
 }
 
 /// Применяет подтверждённое сервером состояние лайка к реактивной строке.
-fn apply_like(greeting: &GreetingItemState, response: &LikeResponse) {
+fn apply_like(greeting: &GreetingItemState, response: &LikeResponse, was_liked: bool) {
     greeting.like_count.set(response.like_count);
+    greeting.like_celebration.set(response.liked && !was_liked);
     greeting.liked_by_me.set(response.liked);
 }
 
@@ -213,20 +215,7 @@ pub(crate) fn sync_keyed<T, I>(
     }
 }
 
-fn update_greeting(state: &AppState, number: i16, update: impl FnOnce(&GreetingItemState)) {
-    if let Some(greeting) = state
-        .greetings
-        .lock_ref()
-        .iter()
-        .find(|greeting| greeting.ornament_number == number)
-    {
-        update(greeting);
-    }
-}
-
-/// Запускает переключение лайка в `app_tasks`, а не в `session_tasks`: POST меняет
-/// состояние на сервере и не должен отменяться сбросом сессии. Устаревший ответ
-/// безопасен, потому что `toggle_greeting_like` сверяет исходную сессию после `await`.
+/// Runs the non-idempotent like mutation only while the authoritative projection is Voting.
 pub(crate) fn spawn_toggle_like(state: &AppState, ornament_number: i16) {
     let task_state = state.clone();
     state.app_tasks.clone().spawn(async move {
@@ -235,69 +224,87 @@ pub(crate) fn spawn_toggle_like(state: &AppState, ornament_number: i16) {
 }
 
 pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) {
+    // The phase gate is deliberately the first operation: no request or pending state
+    // can be created by a stale control after Voting has ended.
+    if !crate::like::is_voting(
+        state
+            .greetings_projection
+            .get_cloned()
+            .map(|projection| projection.phase()),
+    ) {
+        return;
+    }
     let Some(session) = state.authenticated_session() else {
         return;
     };
-    let previous = state
+    let row = state
         .greetings
         .lock_ref()
         .iter()
         .find(|greeting| greeting.ornament_number == ornament_number)
-        .map(GreetingItemState::to_api);
-    let Some(previous) = previous else {
+        .cloned();
+    let Some(row) = row else {
+        return;
+    };
+    let previous = row.to_api();
+
+    // A row-local signal drives its own glow; the keyed set prevents duplicate POSTs.
+    let Some(pending) = Pending::acquire(
+        state.pending_likes.clone(),
+        ornament_number,
+        row.like_pending.clone(),
+    ) else {
         return;
     };
 
-    // Only one request per greeting may be in flight; this keeps rollback deterministic.
-    if !state.pending_likes.lock_mut().insert(ornament_number) {
-        return;
-    }
-
     let csrf = state.csrf();
     let optimistic = toggled(&previous);
-    update_greeting(&state, ornament_number, |greeting| {
-        greeting.like_count.set(optimistic.like_count);
-        greeting.liked_by_me.set(optimistic.liked_by_me);
-    });
+    row.like_count.set(optimistic.like_count);
+    row.liked_by_me.set(optimistic.liked_by_me);
 
-    let result = post_json::<LikeResponse>(
-        &format!("/api/greetings/{}/like", previous.id),
-        &serde_json::json!({}),
-        Some(&csrf),
+    let result = within(
+        REQUEST_TIMEOUT_MS,
+        post_json::<LikeResponse>(
+            &format!("/api/greetings/{}/like", previous.id),
+            &serde_json::json!({}),
+            Some(&csrf),
+        ),
     )
     .await;
+
     // The POST may complete after logout or a session exchange. Its server effect
     // remains, but only its originating authenticated session may update this UI.
     if !state.holds_session(&session) {
-        // If this is still the retained predecessor, roll back only the optimistic
-        // UI state. A successful exchange will have reset this collection already.
         if state
             .current_session()
             .is_some_and(|current| Rc::ptr_eq(&current, &session))
         {
-            state.pending_likes.lock_mut().remove(&ornament_number);
-            update_greeting(&state, ornament_number, |greeting| {
-                greeting.like_count.set(previous.like_count);
-                greeting.liked_by_me.set(previous.liked_by_me);
-            });
+            row.like_count.set(previous.like_count);
+            row.liked_by_me.set(previous.liked_by_me);
         }
         return;
     }
-    match report_for_session(&state, Some(&session), "Не удалось сохранить лайк", result)
-    {
-        Some(response) => {
-            state.pending_likes.lock_mut().remove(&ornament_number);
-            update_greeting(&state, ornament_number, |greeting| {
-                apply_like(greeting, &response);
-            });
+
+    match result {
+        Ok(response) => {
+            apply_like(&row, &response, previous.liked_by_me);
         }
-        None => {
-            state.pending_likes.lock_mut().remove(&ornament_number);
-            // Restore the exact pre-request snapshot, not an inversion of current state.
-            update_greeting(&state, ornament_number, |greeting| {
-                greeting.like_count.set(previous.like_count);
-                greeting.liked_by_me.set(previous.liked_by_me);
-            });
+        Err(error) => {
+            // Roll back the optimistic projection first. A network/timeout/5xx error
+            // is ambiguous, so the subsequent authoritative read decides whether
+            // the server actually committed the like.
+            row.like_count.set(previous.like_count);
+            row.liked_by_me.set(previous.liked_by_me);
+            let ambiguous = error.is_ambiguous();
+            drop(pending);
+            if ambiguous && state.holds_session(&session) {
+                load_greetings(state.clone()).await;
+            }
+            if error.ends_session() {
+                crate::util::end_session_for_request(&state, Some(&session), &error);
+            } else {
+                set_note(&state, format!("Не удалось сохранить лайк: {error}"));
+            }
         }
     }
 }
@@ -823,10 +830,11 @@ mod reducer_tests {
             like_count: 4,
         };
 
-        apply_like(&row, &response);
+        apply_like(&row, &response, false);
 
         assert_eq!(row.like_count.get(), 4);
         assert!(row.liked_by_me.get());
+        assert!(row.like_celebration.get());
     }
 
     #[test]

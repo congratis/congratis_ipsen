@@ -345,7 +345,7 @@ test("writing submission refreshes the private greeting and campaign-wide progre
   await dialog.getByRole("textbox", { name: "Фамилия", exact: true }).fill("Иванов");
   await dialog.getByRole("textbox", { name: "Имя", exact: true }).fill("Иван");
   await dialog.getByRole("textbox", { name: "Твоё поздравление", exact: true }).fill("Счастья и добра в новом году!");
-  await dialog.getByRole("button", { name: "Опубликовать поздравление" }).click();
+  await dialog.getByRole("button", { name: "Опубликовать" }).click();
 
   await expect(dialog).toHaveCount(0);
   const ownGreeting = page.locator("[data-testid=writing-greeting]");
@@ -742,7 +742,7 @@ test("submission dialog traps keyboard focus and restores it without discarding 
   await expect(dialog).toBeVisible();
 
   const close = dialog.getByRole("button", { name: "Закрыть форму поздравления" });
-  const submit = dialog.getByRole("button", { name: "Опубликовать поздравление" });
+  const submit = dialog.getByRole("button", { name: "Опубликовать" });
   await expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
   await close.focus();
   await page.keyboard.press("Shift+Tab");
@@ -810,7 +810,7 @@ test("participant can submit a greeting only once even after a rapid double clic
   await page.getByRole("textbox", { name: "Фамилия", exact: true }).fill("Смирнов");
   await page.getByRole("textbox", { name: "Имя", exact: true }).fill("Алексей");
   await page.getByRole("textbox", { name: "Твоё поздравление", exact: true }).fill("Счастья и добра в новом году!");
-  const submit = page.getByRole("button", { name: "Опубликовать поздравление" });
+  const submit = page.getByRole("button", { name: "Опубликовать" });
   // Dispatch both click events in the same task: the first handler must synchronously
   // lock submission before a second event can start another request. A second Playwright
   // click() would wait for the intentionally disabled button and time out.
@@ -851,7 +851,7 @@ test("participant can attach an optional image avatar to a greeting", async ({ p
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64")
   });
   await expect(page.getByRole("dialog").locator("[data-testid=status-note]")).toContainText("Фотография добавлена");
-  await page.getByRole("button", { name: "Опубликовать поздравление" }).click();
+  await page.getByRole("button", { name: "Опубликовать" }).click();
   await expect.poll(() => submitted).not.toBeNull();
   expect(submitted.surname).toBe("Иванов");
   expect(submitted.first_name).toBe("Иван");
@@ -2915,7 +2915,7 @@ test("expired submission session returns to sign-in and says why", async ({ page
   await page.getByPlaceholder("Твоя фамилия").fill("Иванов");
   await page.getByPlaceholder("Твоё имя").fill("Иван");
   await page.getByPlaceholder("Пусть в новом году...").fill("Счастья и добра!");
-  await page.getByRole("button", { name: "Опубликовать поздравление" }).click();
+  await page.getByRole("button", { name: "Опубликовать" }).click();
 
   // One outcome for every confirmed-dead session: the sign-in screen, with the reason.
   await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
