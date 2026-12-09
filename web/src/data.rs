@@ -226,7 +226,10 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     // The phase gate is deliberately the first operation: no request or pending state
     // can be created by a stale control after Voting has ended.
     if !crate::like::is_voting(
-        state.greetings_projection.get_cloned().map(|projection| projection.phase()),
+        state
+            .greetings_projection
+            .get_cloned()
+            .map(|projection| projection.phase()),
     ) {
         return;
     }
