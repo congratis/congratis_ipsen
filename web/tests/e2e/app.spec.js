@@ -748,6 +748,11 @@ test("submission dialog traps keyboard focus and restores it without discarding 
   await ornament.click();
   let dialog = page.getByRole("dialog", { name: "Добавь своё пожелание" });
   await expect(dialog).toBeVisible();
+  const message = dialog.getByRole("textbox", { name: "Твоё поздравление", exact: true });
+  await message.fill("П".repeat(500));
+  await expect.poll(() => dialog.locator("section").evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+  await expect.poll(() => message.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  await expect(message).toHaveCSS("overflow-y", "auto");
 
   const close = dialog.getByRole("button", { name: "Закрыть форму поздравления" });
   const submit = dialog.getByRole("button", { name: "Опубликовать" });
