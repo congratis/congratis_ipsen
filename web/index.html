@@ -11,7 +11,52 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap">
 </head>
 <body>
-<div id="app"></div>
-<script type="module" src="js/index.js?v=__JS_VERSION__"></script>
+<div id="app" aria-hidden="true"></div>
+<div id="boot-screen" role="status" aria-live="polite">
+  <div class="boot-content">
+    <div class="boot-title">Готовим новогодние пожелания</div>
+    <div class="candy-track" role="progressbar" aria-label="Загрузка приложения" aria-valuetext="Загрузка">
+      <div class="candy-fill"></div>
+    </div>
+    <div id="boot-error" hidden>
+      <p>Не удалось загрузить приложение.</p>
+      <button id="boot-retry" type="button">Попробовать снова</button>
+    </div>
+  </div>
+</div>
+<style>
+  #app{opacity:0;transition:opacity .55s ease}
+  body.app-ready #app{opacity:1}
+  #boot-screen{position:fixed;z-index:9999;inset:0;display:grid;place-items:center;padding:24px;background:transparent;opacity:1;transition:opacity .55s ease,visibility 0s linear .55s}
+  #boot-screen.is-ready{opacity:0;visibility:hidden;pointer-events:none}
+  .boot-content{width:min(360px,82vw);text-align:center}
+  .boot-title{margin-bottom:22px;color:#f8e9c4;font:600 clamp(17px,3vw,21px)/1.4 'Playfair Display',serif;text-shadow:0 2px 18px #000b}
+  .candy-track{position:relative;height:22px;padding:3px;overflow:hidden;border:1px solid #f5dfb0;border-radius:999px;background:#fff9ed;box-shadow:0 5px 24px #0008,inset 0 1px 3px #0003}
+  .candy-fill{width:0;height:100%;border-radius:999px;background:repeating-linear-gradient(45deg,#c62835 0 9px,#fff8e9 9px 18px);box-shadow:0 0 12px #f4d18c99;animation:boot-fill 6s cubic-bezier(.16,.72,.24,1) forwards}
+  #boot-screen.is-ready .candy-fill{width:100%;animation:none;transition:width .28s ease}
+  #boot-error{margin-top:20px;color:#fff0d0;font:14px 'DM Sans',sans-serif}
+  #boot-error button{padding:9px 16px;border:1px solid #e8c77b;border-radius:999px;background:#0b2c24;color:#f8e9c4}
+  @keyframes boot-fill{0%{width:0}70%{width:78%}100%{width:88%}}
+  @media(prefers-reduced-motion:reduce){#app,#boot-screen{transition:none}.candy-fill{animation:none;width:72%}}
+</style>
+<script type="module">
+  const boot = document.getElementById("boot-screen");
+  const app = document.getElementById("app");
+  const error = document.getElementById("boot-error");
+  const load = () => {
+    error.hidden = true;
+    import("./js/index.js?v=__JS_VERSION__").then(() => {
+      boot.classList.add("is-ready");
+      window.setTimeout(() => {
+        document.body.classList.add("app-ready");
+        app.removeAttribute("aria-hidden");
+      }, 280);
+    }).catch(() => {
+      error.hidden = false;
+    });
+  };
+  document.getElementById("boot-retry").addEventListener("click", load);
+  load();
+</script>
 </body>
 </html>
