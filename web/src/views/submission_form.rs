@@ -31,9 +31,16 @@ fn clear_avatar_selection(state: &AppState, selected_file: &Mutable<Option<gloo_
 
 /// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
 pub(crate) fn show_form(state: AppState) {
-    let writing = state.greetings_projection.lock_ref().as_ref().is_some_and(
-        |projection| matches!(projection, congratis_api_types::greetings::GreetingsResponse::Writing { .. }),
-    );
+    let writing = state
+        .greetings_projection
+        .lock_ref()
+        .as_ref()
+        .is_some_and(|projection| {
+            matches!(
+                projection,
+                congratis_api_types::greetings::GreetingsResponse::Writing { .. }
+            )
+        });
     if writing && state.authenticated_session().is_some() {
         state.active_dialog.set(Some(ActiveDialog::Submission));
     }
