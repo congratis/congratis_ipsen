@@ -40,7 +40,7 @@
   #boot-error button{padding:9px 16px;border:1px solid #e8c77b;border-radius:999px;background:#0b2c24;color:#f8e9c4}
   @keyframes boot-fill{0%{width:0}70%{width:78%}100%{width:88%}}
   @keyframes boot-snow-drift{from{transform:translateY(-2%)}to{transform:translateY(2%)}}
-  @media(prefers-reduced-motion:reduce){#app,#boot-screen,#boot-screen::before{transition:none}.candy-fill{animation:none;width:72%}.boot-snow-drift{animation:none}}
+  @media(prefers-reduced-motion:reduce){#app,#boot-screen,#boot-screen::before{transition:none}.candy-fill{animation:none;width:72%}#boot-screen::before{animation:none}}
 </style>
 <script type="module">
   const boot = document.getElementById("boot-screen");
