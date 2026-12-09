@@ -38,6 +38,7 @@ pub(crate) fn admin_header(state: &AppState) -> Dom {
             .child(html!("button", {
                 .class(styles::adm_header_button())
                 .text("Выйти")
+                .prop_signal("disabled", state.logout_pending.signal())
                 .event(clone!(state => move |_: events::Click| logout(state.clone())))
             }))
         }))

@@ -588,6 +588,8 @@ pub(crate) struct AppState {
     /// не при восстановлении сессии. Единственный вход для `watch_invitation_accepted`.
     pub(crate) invitation_accepted: Mutable<u64>,
     pub(crate) note: Mutable<String>,
+    /// A logout request is in flight: the control is disabled and a second click is ignored.
+    pub(crate) logout_pending: Mutable<bool>,
     pub(crate) dialog_return_focus: Mutable<Option<web_sys::HtmlElement>>,
     /// Fallback focus target owned by the currently mounted screen's main view.
     pub(crate) dialog_fallback_focus: Mutable<Option<web_sys::HtmlElement>>,
@@ -615,6 +617,7 @@ impl AppState {
             invitation_input: Mutable::new(String::new()),
             invitation_accepted: Mutable::new(0),
             note: Mutable::new(String::new()),
+            logout_pending: Mutable::new(false),
             dialog_return_focus: Mutable::new(None),
             dialog_fallback_focus: Mutable::new(None),
         }
@@ -680,6 +683,7 @@ impl AppState {
             invitation_input: _,
             invitation_accepted: _,
             note,
+            logout_pending,
             dialog_return_focus,
             dialog_fallback_focus,
         } = self;
@@ -698,6 +702,7 @@ impl AppState {
         admin.reset_for_session();
         submission.reset_for_session();
         realtime.reset_for_session();
+        logout_pending.reset_to(&fresh.logout_pending);
         dialog_return_focus.reset_to(&fresh.dialog_return_focus);
         dialog_fallback_focus.reset_to(&fresh.dialog_fallback_focus);
         note.reset_to(&fresh.note);

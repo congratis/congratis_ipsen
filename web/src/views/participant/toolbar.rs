@@ -32,6 +32,7 @@ pub(super) fn toolbar(state: &AppState, user: &User) -> Dom {
         .child(html!("button", {
             .class(styles::secondary())
             .text("Выйти")
+            .prop_signal("disabled", state.logout_pending.signal())
             .event(clone!(state => move |_: events::Click| logout(state.clone())))
         }))
     })

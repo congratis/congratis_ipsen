@@ -23,6 +23,55 @@ pub(crate) fn spawn_cancelable(task: impl Future<Output = ()> + 'static) -> Task
     Box::new(handle)
 }
 
+/// How long a request the person is waiting on may stay silent before it counts as failed.
+/// A dead connection that never errors would otherwise leave the control waiting forever.
+pub(crate) const REQUEST_TIMEOUT_MS: u32 = 15_000;
+
+/// The result of `first_of`: which of the two futures finished first.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Either<A, B> {
+    Left(A),
+    Right(B),
+}
+
+/// Resolves with whichever future finishes first and drops the other, so whatever the
+/// loser owns is released with it. `a` is polled first, so it wins a tie.
+pub(crate) async fn first_of<A: Future, B: Future>(a: A, b: B) -> Either<A::Output, B::Output> {
+    let mut a = std::pin::pin!(a);
+    let mut b = std::pin::pin!(b);
+    std::future::poll_fn(move |cx| {
+        if let std::task::Poll::Ready(value) = a.as_mut().poll(cx) {
+            return std::task::Poll::Ready(Either::Left(value));
+        }
+        if let std::task::Poll::Ready(value) = b.as_mut().poll(cx) {
+            return std::task::Poll::Ready(Either::Right(value));
+        }
+        std::task::Poll::Pending
+    })
+    .await
+}
+
+/// `work`, or `ApiError::Timeout` if `timer` fires first. The timer is a parameter so the
+/// race is decided without a clock.
+async fn within_timer<T>(
+    work: impl Future<Output = Result<T, ApiError>>,
+    timer: impl Future<Output = ()>,
+) -> Result<T, ApiError> {
+    match first_of(work, timer).await {
+        Either::Left(result) => result,
+        Either::Right(()) => Err(ApiError::Timeout),
+    }
+}
+
+/// Bounds a request by `ms`. The abandoned request is dropped, not cancelled: the server
+/// may still have handled it, which is why `Timeout` is an ambiguous error.
+pub(crate) async fn within<T>(
+    ms: u32,
+    work: impl Future<Output = Result<T, ApiError>>,
+) -> Result<T, ApiError> {
+    within_timer(work, TimeoutFuture::new(ms)).await
+}
+
 /// Ведёт два будущих как одно. Результат готов, когда завершились оба; уже завершённое
 /// не опрашивается повторно. Дроп результата дропает оба, поэтому всё, чем они владеют,
 /// освобождается вместе с владельцем, а не отдельными задачами со своими дескрипторами.
@@ -261,6 +310,66 @@ mod session_end_error_tests {
         state.note.set(String::new());
         end_session_for_request(&state, Some(&held), &ApiError::Unauthorized);
         assert!(state.note.get_cloned().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod first_of_tests {
+    use super::{first_of, within_timer, ApiError, Either};
+    use std::future::{pending, ready, Future};
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    fn poll<F: Future>(future: F) -> Poll<F::Output> {
+        pin!(future)
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+    }
+
+    #[test]
+    fn the_first_ready_future_wins_and_the_left_one_wins_a_tie() {
+        assert_eq!(
+            poll(first_of(ready(1), pending::<u8>())),
+            Poll::Ready(Either::Left(1))
+        );
+        assert_eq!(
+            poll(first_of(pending::<u8>(), ready(2))),
+            Poll::Ready(Either::Right(2))
+        );
+        assert_eq!(
+            poll(first_of(ready(1), ready(2))),
+            Poll::Ready(Either::Left(1))
+        );
+        assert_eq!(
+            poll(first_of(pending::<u8>(), pending::<u8>())),
+            Poll::Pending
+        );
+    }
+
+    #[test]
+    fn a_silent_request_becomes_a_timeout_and_a_prompt_one_keeps_its_result() {
+        let silent = pending::<Result<(), ApiError>>();
+        assert_eq!(
+            poll(within_timer(silent, ready(()))),
+            Poll::Ready(Err(ApiError::Timeout))
+        );
+        assert_eq!(
+            poll(within_timer(ready(Ok(7)), pending::<()>())),
+            Poll::Ready(Ok(7))
+        );
+        assert_eq!(
+            poll(within_timer(
+                ready(Err::<(), _>(ApiError::Forbidden)),
+                ready(())
+            )),
+            Poll::Ready(Err(ApiError::Forbidden))
+        );
+    }
+
+    #[test]
+    fn timeout_is_ambiguous_and_does_not_end_a_session() {
+        assert!(ApiError::Timeout.is_ambiguous());
+        assert!(!ApiError::Timeout.ends_session());
     }
 }
 

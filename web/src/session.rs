@@ -9,7 +9,7 @@ use crate::data::{
 use crate::draft::restore_draft;
 use crate::prelude::*;
 use crate::state::{AppState, Auth, Session, SessionId};
-use crate::util::{set_note, trace};
+use crate::util::{set_note, trace, within, REQUEST_TIMEOUT_MS};
 use futures_signals::signal::Signal;
 
 /// One driver owns the idempotent /api/me restore. Changing Auth away from
@@ -82,9 +82,34 @@ pub(crate) fn complete_admin_login(state: &AppState, user: User) {
     install_session(state, user);
 }
 
+/// What a cookie reconciliation says when the caller's POST left something to explain.
+#[derive(Clone, Copy)]
+struct ReconcileNotes {
+    /// The reconciling `/api/me` itself failed (offline, timeout, server error).
+    failed: fn(&ApiError) -> String,
+    /// `/api/me` found the same session alive: the POST changed nothing.
+    unchanged: Option<&'static str>,
+}
+
+fn describe_plainly(error: &ApiError) -> String {
+    error.to_string()
+}
+
+impl ReconcileNotes {
+    /// For POSTs whose failure needs no wording of their own (exchange, admin login).
+    const PLAIN: Self = Self {
+        failed: describe_plainly,
+        unchanged: None,
+    };
+}
+
 /// Reconcile the cookie after an ambiguous auth POST response. The GET is
 /// app-scoped and its result is applied only if the Auth snapshot is unchanged.
 pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
+    reconcile_cookie(state, ReconcileNotes::PLAIN);
+}
+
+fn reconcile_cookie(state: &AppState, notes: ReconcileNotes) {
     let auth_snapshot = state.auth.get_cloned();
     if auth_snapshot.is_exchanging() {
         state.mark_auth_reconcile();
@@ -93,7 +118,7 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
     let previous = auth_snapshot.session();
     let current = state.clone();
     current.app_tasks.clone().spawn(async move {
-        let result = fetch_me().await;
+        let result = within(REQUEST_TIMEOUT_MS, fetch_me()).await;
         let auth_is_current = auth_snapshot.is_same_transition(&current.auth.get_cloned());
         if !auth_is_current {
             return;
@@ -106,6 +131,8 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
                     .is_some_and(|session| session.matches_user(&user));
                 if !same_session {
                     install_session(&current, user);
+                } else if let Some(note) = notes.unchanged {
+                    set_note(&current, note);
                 }
             }
             Ok(None) => {
@@ -117,7 +144,7 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
             Err(ApiError::SessionReplaced) => {
                 end_session_to_login(&current, ApiError::SessionReplaced);
             }
-            Err(error) => set_note(&current, error),
+            Err(error) => set_note(&current, (notes.failed)(&error)),
         }
     });
 }
@@ -130,6 +157,19 @@ fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
     )
 }
 
+/// Wording for a logout that did not happen, so the person is never left guessing
+/// whether they are still signed in.
+fn logout_failure_note(error: &ApiError) -> String {
+    format!("Выход не выполнен. {error}")
+}
+
+const LOGOUT_NOT_CONFIRMED: &str = "Выход не выполнен. Попробуйте ещё раз.";
+
+const LOGOUT_NOTES: ReconcileNotes = ReconcileNotes {
+    failed: logout_failure_note,
+    unchanged: Some(LOGOUT_NOT_CONFIRMED),
+};
+
 /// Logout is a server mutation, so its waiter belongs to the application lifetime.
 /// A result arriving during Exchanging marks reconciliation instead of interrupting it.
 pub(crate) fn logout(state: AppState) {
@@ -140,10 +180,16 @@ pub(crate) fn logout(state: AppState) {
         // Never start a second auth mutation while an invitation exchange owns the cookie.
         Auth::Exchanging { .. } | Auth::Restoring | Auth::Anonymous => return,
     };
+    // One logout at a time: the control is disabled while this is true, and a stray
+    // second activation (keyboard, double tap) is ignored here.
+    if state.logout_pending.replace(true) {
+        return;
+    }
 
     let csrf = session.user.csrf_token.clone();
     state.app_tasks.clone().spawn(async move {
-        match post_empty("/api/auth/logout", &csrf).await {
+        let result = within(REQUEST_TIMEOUT_MS, post_empty("/api/auth/logout", &csrf)).await;
+        match result {
             Ok(()) if state.auth.lock_ref().is_exchanging() => {
                 state.mark_auth_reconcile();
             }
@@ -162,12 +208,15 @@ pub(crate) fn logout(state: AppState) {
                 // Even an unreadable POST response may have applied Set-Cookie.
                 state.mark_auth_reconcile();
                 if !error.ends_session() {
-                    set_note(&state, error);
+                    set_note(&state, logout_failure_note(&error));
                 }
             }
             Err(error) if error.is_ambiguous() => {
-                reconcile_cookie_after_auth_post(&state);
-                set_note(&state, error);
+                // Offline, silent or garbled: the server may or may not have revoked the
+                // session. Ask it, and say in the meantime that nothing is confirmed. The
+                // reconciliation replaces this note only if it learns something.
+                set_note(&state, logout_failure_note(&error));
+                reconcile_cookie(&state, LOGOUT_NOTES);
             }
             Err(error)
                 if logout_unauthorized_is_complete(&error) && state.holds_session(&session) =>
@@ -182,7 +231,7 @@ pub(crate) fn logout(state: AppState) {
                 end_session_to_login(&state, ApiError::SessionReplaced);
             }
             Err(error) if state.holds_session(&session) => {
-                set_note(&state, error);
+                set_note(&state, logout_failure_note(&error));
             }
             Err(error) => {
                 // Even an auth error can race a newer cookie-setting POST. If this
@@ -190,10 +239,11 @@ pub(crate) fn logout(state: AppState) {
                 // either ending or silently retaining whichever session is visible.
                 reconcile_cookie_after_auth_post(&state);
                 if !error.ends_session() {
-                    set_note(&state, error);
+                    set_note(&state, logout_failure_note(&error));
                 }
             }
         }
+        state.logout_pending.set(false);
     });
 }
 
@@ -468,7 +518,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
 
 #[cfg(test)]
 mod logout_tests {
-    use super::logout_unauthorized_is_complete;
+    use super::{logout_failure_note, logout_unauthorized_is_complete, LOGOUT_NOTES};
     use crate::api::ApiError;
 
     #[test]
@@ -483,6 +533,27 @@ mod logout_tests {
     fn other_logout_errors_are_not_treated_as_success() {
         assert!(!logout_unauthorized_is_complete(&ApiError::Network));
         assert!(!logout_unauthorized_is_complete(&ApiError::SessionReplaced));
+    }
+
+    #[test]
+    fn a_failed_logout_says_it_did_not_happen_and_why() {
+        for error in [ApiError::Network, ApiError::Timeout, ApiError::Server] {
+            let note = logout_failure_note(&error);
+            assert!(note.starts_with("Выход не выполнен."), "{note}");
+            assert!(note.ends_with(&error.to_string()), "{note}");
+        }
+    }
+
+    #[test]
+    fn reconciling_a_logout_explains_both_a_failed_probe_and_an_unchanged_session() {
+        assert_eq!(
+            (LOGOUT_NOTES.failed)(&ApiError::Network),
+            logout_failure_note(&ApiError::Network)
+        );
+        assert_eq!(
+            LOGOUT_NOTES.unchanged,
+            Some("Выход не выполнен. Попробуйте ещё раз.")
+        );
     }
 }
 

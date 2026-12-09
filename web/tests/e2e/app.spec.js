@@ -2833,6 +2833,61 @@ test("logout completing during invitation exchange reconciles the final browser 
 });
 
 
+test("logout without a connection keeps the session, says so, and can be retried", async ({ page }) => {
+  await mockEventSource(page);
+  await mockParticipantSession(page);
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+
+  // Offline: neither the logout POST nor the reconciling /api/me reaches the server.
+  let logoutCalls = 0;
+  await page.route("**/api/auth/logout", route => { logoutCalls += 1; return route.abort(); });
+  await page.route("**/api/me", route => route.abort());
+
+  const logoutButton = page.getByRole("button", { name: "Выйти" });
+  await logoutButton.click();
+
+  // Still signed in, and told plainly that the logout did not happen.
+  await expect(page.getByText("Выход не выполнен.").first()).toBeVisible();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+  await expect(logoutButton).toBeEnabled();
+  expect(logoutCalls).toBe(1);
+
+  // The connection is back: the same button now completes the logout.
+  await page.route("**/api/auth/logout", route => { logoutCalls += 1; return route.fulfill({ status: 204, body: "" }); });
+  await logoutButton.click();
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  expect(logoutCalls).toBe(2);
+});
+
+test("logout in flight disables the button so it cannot be sent twice", async ({ page }) => {
+  await mockEventSource(page);
+  await mockParticipantSession(page);
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
+  await expect(page.locator("[data-testid=scene]")).toBeVisible();
+
+  let logoutCalls = 0;
+  let releaseLogout;
+  await page.route("**/api/auth/logout", async route => {
+    logoutCalls += 1;
+    await new Promise(resolve => { releaseLogout = resolve; });
+    return route.fulfill({ status: 204, body: "" });
+  });
+
+  const logoutButton = page.getByRole("button", { name: "Выйти" });
+  await logoutButton.click();
+  await expect(logoutButton).toBeDisabled();
+  await expect.poll(() => typeof releaseLogout).toBe("function");
+  expect(logoutCalls).toBe(1);
+
+  releaseLogout();
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  expect(logoutCalls).toBe(1);
+});
+
+
 test("expired submission session returns to sign-in and says why", async ({ page }) => {
   await mockParticipantSession(page);
   await page.route("**/api/campaign", route => route.fulfill({

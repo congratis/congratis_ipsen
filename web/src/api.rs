@@ -6,6 +6,9 @@ use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ApiError {
     Network,
+    /// The server stayed silent past `util::REQUEST_TIMEOUT_MS`; like `Network`, the
+    /// request may still have reached it.
+    Timeout,
     Unauthorized,
     UnauthorizedMessage(String),
     SessionReplaced,
@@ -23,7 +26,7 @@ impl ApiError {
     /// Whether a failed auth mutation may have reached the server and changed its cookie.
     pub(crate) fn is_ambiguous(&self) -> bool {
         match self {
-            Self::Network | Self::BadResponse | Self::Server => true,
+            Self::Network | Self::Timeout | Self::BadResponse | Self::Server => true,
             Self::Unauthorized
             | Self::UnauthorizedMessage(_)
             | Self::SessionReplaced
@@ -51,6 +54,9 @@ impl fmt::Display for ApiError {
         let message = match self {
             Self::Network => {
                 "Не удалось связаться с сервером. Проверьте подключение и повторите попытку."
+            }
+            Self::Timeout => {
+                "Сервер не ответил вовремя. Проверьте подключение и повторите попытку."
             }
             Self::Unauthorized => "Сессия истекла. Войдите снова.",
             Self::UnauthorizedMessage(message) => message,
