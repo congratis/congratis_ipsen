@@ -1268,7 +1268,8 @@ impl PgStore {
 
         sqlx::query(
             "UPDATE invitations SET activated_at = COALESCE(activated_at, $3), \
-             entry_count = entry_count + 1, last_entry_at = $3 \
+             entry_count = entry_count + 1, \
+             last_entry_at = GREATEST(last_entry_at, $3) \
              WHERE campaign_id = $1 AND slot_number = $2",
         )
         .bind(&campaign_id)
@@ -1820,6 +1821,50 @@ mod tests {
         .await
         .expect("count concurrent phase events");
         assert_eq!(events, 1);
+
+        cleanup_phase_fixture(&pool, &campaign_id).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PostgreSQL 18 database (run in the postgres CI job)"]
+    async fn invitation_last_entry_at_never_moves_backwards() {
+        let pool = test_pool().await;
+        let (campaign_id, suffix) = phase_fixture(&pool, 0).await;
+        let store = PgStore::new(pool.clone());
+        let token_hash = format!("{:064x}", suffix + 1);
+        let earlier = Utc::now();
+        let later = earlier + Duration::seconds(10);
+
+        // Exchanges can commit in a different order than the timestamps the
+        // app stamped on them before waiting for the invitation lock.
+        for (index, created_at) in [later, earlier].into_iter().enumerate() {
+            let session = NewParticipantSession {
+                id: format!("{:064x}", suffix + 70_000 + index as u128),
+                csrf_hash: format!("{:064x}", suffix + 80_000 + index as u128),
+                created_at,
+                expires_at: created_at + Duration::days(30),
+            };
+            assert_eq!(
+                store
+                    .exchange_invitation(&token_hash, &session)
+                    .await
+                    .expect("exchange invitation"),
+                Some(1)
+            );
+        }
+
+        let (entry_count, last_entry_at): (i32, chrono::DateTime<Utc>) = sqlx::query_as(
+            "SELECT entry_count, last_entry_at FROM invitations WHERE campaign_id = $1 AND slot_number = 1",
+        )
+        .bind(&campaign_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read invitation entry statistics");
+        assert_eq!(entry_count, 2);
+        assert!(
+            last_entry_at > earlier + Duration::seconds(5),
+            "an exchange stamped earlier must not move last_entry_at backwards"
+        );
 
         cleanup_phase_fixture(&pool, &campaign_id).await;
     }
