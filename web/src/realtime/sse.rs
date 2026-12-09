@@ -5,7 +5,12 @@ use crate::data::{
 };
 use crate::prelude::*;
 use crate::state::{AppState, Session};
+use gloo_timers::future::TimeoutFuture;
 use wasm_bindgen::{JsCast, JsValue};
+
+/// EventSource's own default reconnection delay. It paces our reopen of a stream
+/// that the browser has given up on, so a persistent failure cannot spin.
+const REOPEN_DELAY_MS: u32 = 3_000;
 
 /// RAII-подписка: при освобождении снимает обработчики и закрывает EventSource.
 pub(crate) struct Subscription {
@@ -38,6 +43,25 @@ impl Drop for Subscription {
     fn drop(&mut self) {
         self.source.close();
     }
+}
+
+/// A stream needs a replacement only when the browser will not retry it by itself:
+/// a `CLOSED` source (fatal HTTP status, or closed on purpose) or no source at all.
+/// A `CONNECTING` source is already retrying on the browser's schedule, and
+/// replacing it would discard that pacing.
+fn needs_new_stream(ready_state: Option<u16>) -> bool {
+    ready_state.is_none_or(|state| state == EventSource::CLOSED)
+}
+
+fn stream_needs_reopen(state: &AppState) -> bool {
+    needs_new_stream(
+        state
+            .realtime
+            .sse_connection
+            .borrow()
+            .as_ref()
+            .map(|subscription| subscription.source.ready_state()),
+    )
 }
 
 /// Событие только «поднимает ревизию»; саму сверку выполняет один конвейер (`reconciler`).
@@ -144,4 +168,34 @@ pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
 /// Reopen only the transport after an inconclusive /api/me probe.
 pub(crate) fn reconnect_events(state: AppState, session: Rc<Session>) {
     open_event_stream(state, session);
+}
+
+/// After an inconclusive probe of a stream that raised `error`: leave a stream the
+/// browser is still retrying alone; replace a closed one after a delay, and only
+/// if the same session still owns the app and nobody has reopened it meanwhile.
+pub(crate) async fn reopen_if_closed(state: AppState, session: Rc<Session>) {
+    if !stream_needs_reopen(&state) {
+        return;
+    }
+    TimeoutFuture::new(REOPEN_DELAY_MS).await;
+    if state.is_authenticated_session(&session) && stream_needs_reopen(&state) {
+        reconnect_events(state, session);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{needs_new_stream, EventSource};
+
+    #[test]
+    fn a_connecting_or_open_stream_is_left_to_the_browser() {
+        assert!(!needs_new_stream(Some(EventSource::CONNECTING)));
+        assert!(!needs_new_stream(Some(EventSource::OPEN)));
+    }
+
+    #[test]
+    fn a_closed_or_missing_stream_needs_a_replacement() {
+        assert!(needs_new_stream(Some(EventSource::CLOSED)));
+        assert!(needs_new_stream(None));
+    }
 }

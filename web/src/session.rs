@@ -257,7 +257,7 @@ pub(crate) async fn reconcile_sse_connection(state: AppState, session: Rc<Sessio
         }
         Err(error) => {
             set_note(&state, error);
-            crate::realtime::sse::reconnect_events(state, session);
+            crate::realtime::sse::reopen_if_closed(state, session).await;
         }
     }
 }
