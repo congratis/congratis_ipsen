@@ -611,6 +611,17 @@ for (const participantCount of [1, 2, 20, 35]) {
 
 test("ornaments are keyboard-operable and expose an accessible focus target", async ({ page }) => {
   await mockParticipantSession(page);
+  // This interaction is valid only during Writing; the shared participant fixture defaults to Presentation.
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([]))
+  }));
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
 
@@ -741,6 +752,17 @@ test("participant draft is restored from local storage and updated while typing"
     }));
   });
   await mockParticipantSession(page);
+  // Opening an empty ornament for drafting is a Writing-phase interaction.
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([]))
+  }));
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
@@ -767,6 +789,16 @@ test("participant draft is restored from local storage and updated while typing"
 
 test("submission dialog traps keyboard focus and restores it without discarding the draft", async ({ page }) => {
   await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([]))
+  }));
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
@@ -807,6 +839,16 @@ test("submission dialog traps keyboard focus and restores it without discarding 
 
 test("dialog focus falls back to the owning screen when its trigger is removed", async ({ page }) => {
   await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([]))
+  }));
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
@@ -826,11 +868,16 @@ test("dialog focus falls back to the owning screen when its trigger is removed",
 
 test("participant can submit a greeting only once even after a rapid double click", async ({ page }) => {
   await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
   let submissions = 0;
 
   await page.route("**/api/greetings", async route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(writingResponse([])) });
     }
     submissions += 1;
     await new Promise(resolve => setTimeout(resolve, 350));
@@ -866,10 +913,15 @@ test("participant can submit a greeting only once even after a rapid double clic
 
 test("participant can attach an optional image avatar to a greeting", async ({ page }) => {
   await mockParticipantSession(page);
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
   let submitted = null;
   await page.route("**/api/greetings", async route => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(presentationResponse([])) });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(writingResponse([])) });
     }
     submitted = route.request().postDataJSON();
     return route.fulfill({

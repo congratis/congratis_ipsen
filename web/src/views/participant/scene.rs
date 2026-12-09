@@ -18,6 +18,10 @@ fn is_voting(projection: &Option<GreetingsResponse>) -> bool {
     matches!(projection, Some(GreetingsResponse::Voting { .. }))
 }
 
+fn is_presentation(projection: &Option<GreetingsResponse>) -> bool {
+    matches!(projection, Some(GreetingsResponse::Presentation { .. }))
+}
+
 /// Чей шар «свой»: в голосовании это шар собственного поздравления, иначе номер из сессии.
 fn own_for(voting: bool, own_greeting: Option<i16>, fallback_own: Option<i16>) -> Option<i16> {
     if voting {
@@ -295,7 +299,9 @@ where
             if let Some(greeting_number) = greeting_number {
                 remember_dialog_trigger(&state, &event);
                 state.active_dialog.set(Some(ActiveDialog::Greeting(greeting_number)));
-            } else if mine {
+            } else if mine && !is_presentation(&state.greetings_projection.lock_ref()) {
+                // The participant may submit only during Writing. In Presentation,
+                // an empty own ornament is inert; existing greetings remain viewable.
                 remember_dialog_trigger(&state, &event);
                 show_form(state.clone());
             } else if state.activity.lock_ref().iter().any(|item| item.participant_number == number) {
@@ -423,8 +429,25 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
 
 #[cfg(test)]
 mod tests {
-    use super::{filled_number_set, voting_tree_greeting_id, voting_tree_position};
+    use super::{
+        filled_number_set, is_presentation, voting_tree_greeting_id, voting_tree_position,
+    };
+    use congratis_api_types::greetings::GreetingsResponse;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn presentation_phase_is_not_interactive() {
+        assert!(is_presentation(&Some(GreetingsResponse::Presentation {
+            items: Vec::new()
+        })));
+        assert!(!is_presentation(&Some(GreetingsResponse::Writing {
+            items: Vec::new()
+        })));
+        assert!(!is_presentation(&Some(GreetingsResponse::Voting {
+            items: Vec::new()
+        })));
+        assert!(!is_presentation(&None));
+    }
 
     #[test]
     fn voting_tree_positions_are_stable_and_independent_of_sidebar_order() {
