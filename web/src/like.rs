@@ -116,7 +116,7 @@ pub(crate) fn like_slot(
             };
             Some(html!("button", {
                 .attr("type", "button")
-                .attr("data-testid", "phase-like")
+                .attr("data-testid", "voting-like")
                 .attr_signal("aria-label", greeting.liked_by_me.signal().map(|liked| if liked { "Убрать лайк" } else { "Поставить лайк" }))
                 .attr_signal("aria-pressed", greeting.liked_by_me.signal().map(|liked| if liked { "true" } else { "false" }))
                 .attr("title", "Нравится")
