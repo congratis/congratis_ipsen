@@ -492,7 +492,10 @@ pub(crate) fn participant_sidebar_scroll() -> String {
         "flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c69a4c #102b23;padding:0 28px 28px;display:flex;flex-direction:column;align-items:stretch;text-align:left",
         &[
             Ext::Media("(max-width:899px)", "align-items:center;text-align:center;padding:0 16px 24px"),
-            Ext::Media("(max-width:600px)", "scrollbar-width:thin"),
+            Ext::Pseudo("::-webkit-scrollbar", "width:6px"),
+            Ext::Pseudo("::-webkit-scrollbar-track", "background:#102b23;border-radius:99px"),
+            Ext::Pseudo("::-webkit-scrollbar-thumb", "background:linear-gradient(180deg,#f0d58d,#a9782f);border-radius:99px;border:1px solid #102b23"),
+            Ext::Pseudo("::-webkit-scrollbar-thumb:hover", "background:#f5d98f"),
         ],
     )
 }
@@ -1055,7 +1058,7 @@ pub(crate) fn feed_message() -> String {
     sx("font-size:13px;line-height:1.45;color:#d9e3da;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden")
 }
 pub(crate) fn feed_like_button() -> String {
-    sx("position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:48px;padding:6px 4px;border:0;border-radius:10px;background:transparent")
+    sxe("position:relative;display:flex;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:96px;height:96px;min-width:96px;padding:4px;border:0;border-radius:16px;background:transparent", &[Ext::Media("(max-width:760px)", "width:84px;height:84px;min-width:84px")])
 }
 pub(crate) fn feed_like_count() -> String {
     sx("display:inline-flex;align-items:center;justify-content:center;min-width:42px;padding:6px 9px;border-radius:999px;color:#ff8790;font-size:12px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums")
@@ -1104,7 +1107,7 @@ pub(crate) fn like_filled() -> String {
     )
 }
 pub(crate) fn like_glow() -> String {
-    sx("position:absolute;z-index:0;inset:5px;border-radius:50%;background:#ff788566;filter:blur(9px);box-shadow:0 0 14px 5px #ff788566;pointer-events:none")
+    sxe("position:absolute;z-index:0;inset:5px;border-radius:50%;background:#ff788566;filter:blur(9px);box-shadow:0 0 14px 5px #ff788566;pointer-events:none;animation:like-pending-pulse 650ms ease-in-out infinite alternate", &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none")])
 }
 pub(crate) fn presentation_like_control() -> String {
     sxe("display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;margin:8px auto 0;color:#ff4058;filter:drop-shadow(0 0 14px #ff405855)", &[Ext::Media("(max-width:760px)", "margin-top:5px")])
