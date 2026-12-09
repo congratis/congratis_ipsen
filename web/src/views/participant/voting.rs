@@ -63,7 +63,7 @@ fn voting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
             .class(styles::feed_text())
             .style("flex", "1")
             .child(html!("span", {
-                .class(styles::feed_message())
+                .class(styles::voting_message())
                 .text_signal(greeting.message.signal_cloned())
             }))
         }))
