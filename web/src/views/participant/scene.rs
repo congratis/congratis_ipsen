@@ -18,6 +18,10 @@ fn is_voting(projection: &Option<GreetingsResponse>) -> bool {
     matches!(projection, Some(GreetingsResponse::Voting { .. }))
 }
 
+fn is_presentation(projection: &Option<GreetingsResponse>) -> bool {
+    matches!(projection, Some(GreetingsResponse::Presentation { .. }))
+}
+
 /// Чей шар «свой»: в голосовании это шар собственного поздравления, иначе номер из сессии.
 fn own_for(voting: bool, own_greeting: Option<i16>, fallback_own: Option<i16>) -> Option<i16> {
     if voting {
@@ -224,6 +228,7 @@ where
     .dedupe()
     .broadcast();
     html!("button", {
+        .prop_signal("disabled", state.greetings_projection.signal_ref(is_presentation))
         .class(styles::ornament(dense))
         .class_signal(styles::ornament_presenting(), presenting.signal())
         .style_signal("background", is_filled.signal().map(styles::ornament_bg))
@@ -268,6 +273,11 @@ where
             if mine { "вы" } else if is_filled || voting { "" } else { "+" }.to_owned()
         }))
         .event(clone!(state => move |event: events::Click| {
+            // В Presentation шары — только визуальная проекция: никакие диалоги
+            // и действия участника по клику недоступны.
+            if is_presentation(&state.greetings_projection.lock_ref()) {
+                return;
+            }
             // Граница с императивным миром: актуальный снимок на момент клика,
             // а не значение, замороженное при сборке кнопки.
             let voting = is_voting(&state.greetings_projection.lock_ref());
@@ -423,8 +433,17 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
 
 #[cfg(test)]
 mod tests {
-    use super::{filled_number_set, voting_tree_greeting_id, voting_tree_position};
+    use super::{filled_number_set, is_presentation, voting_tree_greeting_id, voting_tree_position};
+    use congratis_api_types::greetings::GreetingsResponse;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn presentation_phase_is_not_interactive() {
+        assert!(is_presentation(&Some(GreetingsResponse::Presentation { items: Vec::new() })));
+        assert!(!is_presentation(&Some(GreetingsResponse::Writing { items: Vec::new() })));
+        assert!(!is_presentation(&Some(GreetingsResponse::Voting { items: Vec::new() })));
+        assert!(!is_presentation(&None));
+    }
 
     #[test]
     fn voting_tree_positions_are_stable_and_independent_of_sidebar_order() {
