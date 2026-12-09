@@ -4,7 +4,7 @@ use crate::dialog::{mount_modal, DialogClose};
 use crate::draft::persist_draft;
 use crate::prelude::*;
 use crate::realtime::presence::send_presence_activity;
-use crate::state::{AppState, EndReason};
+use crate::state::AppState;
 use crate::styles;
 use futures_signals::signal::Signal;
 
@@ -250,48 +250,6 @@ pub(crate) fn field_with_disabled<S: Signal<Item = bool> + 'static>(
             }))
         })) })
     }
-}
-
-/// Persistent recovery prompt driven by the session lifecycle.
-pub(crate) fn session_ended_notice(state: &AppState) -> impl Signal<Item = Option<Dom>> {
-    // Без сессии напоминать не о чем: уведомление не показывается.
-    let ended = state
-        .current_session()
-        .map(|session| session.ended.clone())
-        .unwrap_or_else(|| Mutable::new(None))
-        .signal();
-    let state = state.clone();
-    ended.map(move |reason| {
-        reason.map(|reason| {
-            let message = match reason {
-                EndReason::Expired => {
-                    "Срок действия сессии истёк. Войдите заново, чтобы продолжить."
-                }
-                EndReason::Replaced => {
-                    "Вы вошли с другого устройства. Войдите заново, чтобы продолжить."
-                }
-            };
-            html!("section", {
-                .class(styles::note())
-                .attr("role", "alert")
-                .attr("data-testid", "session-ended-notice")
-                .style("display", "flex")
-                .style("align-items", "center")
-                .style("justify-content", "space-between")
-                .style("gap", "12px")
-                .child(html!("span", {.text(message)}))
-                .child(html!("button", {
-                    .class(styles::secondary())
-                    .attr("type", "button")
-                    .attr("data-testid", "session-relogin")
-                    .text("Войти заново")
-                    .event(clone!(state => move |_: events::Click| {
-                        crate::session::restart_login(state.clone());
-                    }))
-                }))
-            })
-        })
-    })
 }
 
 pub(crate) fn ipsen_brand() -> Dom {

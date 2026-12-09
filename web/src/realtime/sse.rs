@@ -203,10 +203,7 @@ async fn recover_stream(
                 return;
             }
             TimeoutFuture::new(REOPEN_DELAY_MS).await;
-            if state.holds_session(session)
-                && session.ended.get().is_none()
-                && stream_needs_reopen(connection)
-            {
+            if state.holds_session(session) && stream_needs_reopen(connection) {
                 open_event_stream(state, connection, causes);
             }
         }

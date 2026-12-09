@@ -109,19 +109,12 @@ fn advance(state: &AppState, campaign: &CampaignItemState, dialog_id: Option<Str
     let id = campaign.id.clone();
     let expected = campaign.phase.get();
     let Some(session) = state.authenticated_session() else {
-        if state
-            .current_session()
-            .is_some_and(|current| current.ended.get().is_some())
-        {
-            crate::session::logout(state.clone());
-        } else {
-            set_notice(
-                state,
-                &id,
-                PhaseNoticeKind::Error,
-                "Сессия недоступна. Войдите снова.".to_owned(),
-            );
-        }
+        set_notice(
+            state,
+            &id,
+            PhaseNoticeKind::Error,
+            "Сессия недоступна. Войдите снова.".to_owned(),
+        );
         return;
     };
     let Some(ticket) = state.admin.begin_phase(&id) else {

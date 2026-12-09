@@ -2,7 +2,7 @@
 
 use crate::api::ApiError;
 use crate::prelude::*;
-use crate::state::{AppState, Auth, EndReason};
+use crate::state::{AppState, Auth};
 use gloo_timers::future::TimeoutFuture;
 use std::future::Future;
 use wasm_bindgen_futures::spawn_local;
@@ -132,39 +132,28 @@ pub(crate) fn set_submission_note(state: &AppState, value: impl ToString) {
     state.submission.notice.set(value.to_string());
 }
 
-fn end_reason_for_error(error: &ApiError) -> Option<EndReason> {
-    match error {
-        ApiError::Unauthorized | ApiError::UnauthorizedMessage(_) => Some(EndReason::Expired),
-        ApiError::SessionReplaced => Some(EndReason::Replaced),
-        _ => None,
-    }
-}
-
-/// Converts an authentication failure into a durable end state only for the
-/// exact session that owned the request. A request started while anonymous must
-/// never be allowed to expire a session installed while it was in flight.
-pub(crate) fn mark_session_end_for_session(
+/// Ends the session that owned a request when the server says it is gone. Only the
+/// exact session still held by `Auth` may be ended: a request started while anonymous
+/// must never end a session installed while it was in flight, and a second failure from
+/// the same dead session finds `Auth` already anonymous and does nothing. The error
+/// becomes the sign-in screen's note.
+pub(crate) fn end_session_for_request(
     state: &AppState,
     request_session: Option<&Rc<crate::state::Session>>,
     error: &ApiError,
 ) {
-    let Some(reason) = end_reason_for_error(error) else {
+    if !error.ends_session() {
         return;
-    };
-    let Some(session) = request_session.filter(|session| state.is_authenticated_session(session))
-    else {
-        return;
-    };
-    match reason {
-        EndReason::Expired => crate::realtime::presence::mark_session_expired(state, session),
-        EndReason::Replaced => crate::realtime::presence::mark_session_ended(state, session),
+    }
+    if request_session.is_some_and(|session| state.holds_session(session)) {
+        crate::session::end_session_to_login(state, error.clone());
     }
 }
 
-/// Compatibility helper for synchronous/current-session error paths.
-pub(crate) fn mark_session_end_for_error(state: &AppState, error: &ApiError) {
+/// Synchronous/current-session variant of `end_session_for_request`.
+pub(crate) fn end_current_session_for_error(state: &AppState, error: &ApiError) {
     let session = state.current_session();
-    mark_session_end_for_session(state, session.as_ref(), error);
+    end_session_for_request(state, session.as_ref(), error);
 }
 
 /// Reports a request result against the session that initiated that request.
@@ -176,15 +165,8 @@ pub(crate) fn report_for_session<T>(
 ) -> Option<T> {
     match result {
         Ok(value) => Some(value),
-        Err(error)
-            if matches!(
-                &error,
-                ApiError::Unauthorized
-                    | ApiError::UnauthorizedMessage(_)
-                    | ApiError::SessionReplaced
-            ) =>
-        {
-            mark_session_end_for_session(state, request_session, &error);
+        Err(error) if error.ends_session() => {
+            end_session_for_request(state, request_session, &error);
             None
         }
         Err(error) => {
@@ -214,21 +196,9 @@ where
         match result {
             Ok(Some(message)) => set_note(&state, message),
             Ok(None) => {}
-            Err(error)
-                if matches!(
-                    &error,
-                    ApiError::Unauthorized
-                        | ApiError::UnauthorizedMessage(_)
-                        | ApiError::SessionReplaced
-                ) =>
-            {
-                // Auth failures are valid only for the exact current Authenticated Session.
-                if session
-                    .as_ref()
-                    .is_some_and(|session| state.is_authenticated_session(session))
-                {
-                    mark_session_end_for_error(&state, &error);
-                }
+            // Auth failures are valid only for the exact current Authenticated Session.
+            Err(error) if error.ends_session() => {
+                end_session_for_request(&state, session.as_ref(), &error);
             }
             Err(error) => set_note(&state, error),
         }
@@ -237,19 +207,60 @@ where
 
 #[cfg(test)]
 mod session_end_error_tests {
-    use super::{end_reason_for_error, ApiError, EndReason};
+    use super::{end_session_for_request, ApiError};
+    use crate::prelude::User;
+    use crate::state::{AppState, Auth, Session};
+    use congratis_api_types::auth::Role;
+    use std::rc::Rc;
+
+    fn session() -> Rc<Session> {
+        Rc::new(Session::new(User {
+            subject_id: "p".into(),
+            role: Role::Participant,
+            csrf_token: "csrf".into(),
+        }))
+    }
 
     #[test]
-    fn unauthorized_and_replaced_sessions_have_distinct_end_reasons() {
+    fn only_auth_failures_end_a_session() {
+        assert!(ApiError::Unauthorized.ends_session());
+        assert!(ApiError::UnauthorizedMessage("x".into()).ends_session());
+        assert!(ApiError::SessionReplaced.ends_session());
+        for error in [
+            ApiError::Network,
+            ApiError::Forbidden,
+            ApiError::Conflict,
+            ApiError::Server,
+            ApiError::Message("x".into()),
+        ] {
+            assert!(!error.ends_session(), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_dead_session_goes_to_sign_in_with_the_reason_exactly_once() {
+        let state = AppState::new();
+        let held = session();
+        state.auth.set(Auth::Authenticated(held.clone()));
+
+        // Not an auth failure, or not the session `Auth` holds: nothing happens.
+        end_session_for_request(&state, Some(&held), &ApiError::Network);
+        end_session_for_request(&state, Some(&session()), &ApiError::Unauthorized);
+        end_session_for_request(&state, None, &ApiError::Unauthorized);
+        assert!(matches!(state.auth.get_cloned(), Auth::Authenticated(_)));
+        assert!(state.note.get_cloned().is_empty());
+
+        end_session_for_request(&state, Some(&held), &ApiError::SessionReplaced);
+        assert!(matches!(state.auth.get_cloned(), Auth::Anonymous));
         assert_eq!(
-            end_reason_for_error(&ApiError::Unauthorized),
-            Some(EndReason::Expired)
+            state.note.get_cloned(),
+            ApiError::SessionReplaced.to_string()
         );
-        assert_eq!(
-            end_reason_for_error(&ApiError::SessionReplaced),
-            Some(EndReason::Replaced)
-        );
-        assert_eq!(end_reason_for_error(&ApiError::Network), None);
+
+        // A late failure from the same dead session must not touch what follows it.
+        state.note.set(String::new());
+        end_session_for_request(&state, Some(&held), &ApiError::Unauthorized);
+        assert!(state.note.get_cloned().is_empty());
     }
 }
 

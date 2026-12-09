@@ -122,16 +122,6 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
     });
 }
 
-/// Clears the ended session and returns to the appropriate login entry point.
-pub(crate) fn restart_login(state: AppState) {
-    let is_admin = state
-        .current_session()
-        .is_some_and(|session| session.user.role.is_admin());
-    reset_session_state(&state);
-    state.auth.set(Auth::Anonymous);
-    routing::go_to_url(if is_admin { "/#/admin" } else { "/" });
-}
-
 /// A 401 from logout means the server-side session is already absent.
 fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
     matches!(
@@ -151,22 +141,13 @@ pub(crate) fn logout(state: AppState) {
         Auth::Exchanging { .. } | Auth::Restoring | Auth::Anonymous => return,
     };
 
-    // A replaced/ended session cannot authenticate a logout POST. Finish the local
-    // logout immediately so the still-mounted toolbar cannot become a dead control.
-    if session.ended.get().is_some() {
-        reset_session_state(&state);
-        state.auth.set(Auth::Anonymous);
-        routing::go_to_url("/");
-        return;
-    }
-
     let csrf = session.user.csrf_token.clone();
     state.app_tasks.clone().spawn(async move {
         match post_empty("/api/auth/logout", &csrf).await {
             Ok(()) if state.auth.lock_ref().is_exchanging() => {
                 state.mark_auth_reconcile();
             }
-            Ok(()) if state.is_authenticated_session(&session) => {
+            Ok(()) if state.holds_session(&session) => {
                 reset_session_state(&state);
                 state.auth.set(Auth::Anonymous);
                 routing::go_to_url("/");
@@ -180,12 +161,7 @@ pub(crate) fn logout(state: AppState) {
             Err(error) if state.auth.lock_ref().is_exchanging() => {
                 // Even an unreadable POST response may have applied Set-Cookie.
                 state.mark_auth_reconcile();
-                if !matches!(
-                    &error,
-                    ApiError::Unauthorized
-                        | ApiError::UnauthorizedMessage(_)
-                        | ApiError::SessionReplaced
-                ) {
+                if !error.ends_session() {
                     set_note(&state, error);
                 }
             }
@@ -194,8 +170,7 @@ pub(crate) fn logout(state: AppState) {
                 set_note(&state, error);
             }
             Err(error)
-                if logout_unauthorized_is_complete(&error)
-                    && state.is_authenticated_session(&session) =>
+                if logout_unauthorized_is_complete(&error) && state.holds_session(&session) =>
             {
                 // A 401 means the server no longer recognizes this cookie: logout
                 // is already effective, even if the client still held stale auth state.
@@ -203,12 +178,10 @@ pub(crate) fn logout(state: AppState) {
                 state.auth.set(Auth::Anonymous);
                 routing::go_to_url("/");
             }
-            Err(ApiError::SessionReplaced) if state.is_authenticated_session(&session) => {
-                reset_session_state(&state);
-                state.auth.set(Auth::Anonymous);
-                set_note(&state, ApiError::SessionReplaced);
+            Err(ApiError::SessionReplaced) if state.holds_session(&session) => {
+                end_session_to_login(&state, ApiError::SessionReplaced);
             }
-            Err(error) if state.is_authenticated_session(&session) => {
+            Err(error) if state.holds_session(&session) => {
                 set_note(&state, error);
             }
             Err(error) => {
@@ -216,12 +189,7 @@ pub(crate) fn logout(state: AppState) {
                 // logout no longer owns the active Session, reconcile instead of
                 // either ending or silently retaining whichever session is visible.
                 reconcile_cookie_after_auth_post(&state);
-                if !matches!(
-                    &error,
-                    ApiError::Unauthorized
-                        | ApiError::UnauthorizedMessage(_)
-                        | ApiError::SessionReplaced
-                ) {
+                if !error.ends_session() {
                     set_note(&state, error);
                 }
             }
@@ -232,7 +200,7 @@ pub(crate) fn logout(state: AppState) {
 /// The one transition for a session that /api/me has confirmed dead: drop what the
 /// session owned, return to the sign-in screen and say why. `Auth` is the only
 /// record of the outcome; the retired `Session` is discarded, not written to.
-fn end_session_to_login(state: &AppState, note: ApiError) {
+pub(crate) fn end_session_to_login(state: &AppState, note: ApiError) {
     reset_session_state(state);
     state.auth.set(Auth::Anonymous);
     set_note(state, note);

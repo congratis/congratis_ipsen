@@ -642,7 +642,6 @@ test("a device with a rotated participant session returns to anonymous after the
   await page.evaluate(() => window.__emitCongratisEvent("error"));
   await expect(page.locator("[data-testid=scene]")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
-  await expect(page.getByTestId("session-ended-notice")).toHaveCount(0);
 });
 
 test("failed invalid invite keeps the token available for retry", async ({ page }) => {
@@ -2722,7 +2721,6 @@ test("401 from a previous-session request is ignored during invitation exchange"
   // Wait for the exchange state to settle rather than asserting its note text.
   await expect(page.getByTestId("activate-invitation")).toBeEnabled();
   await expect(page.getByText("Сессия истекла")).toHaveCount(0);
-  await expect(page.getByTestId("session-ended-notice")).toHaveCount(0);
 });
 
 test("SessionReplaced from the previous SSE connection is ignored during invitation exchange", async ({ page }) => {
@@ -2835,7 +2833,7 @@ test("logout completing during invitation exchange reconciles the final browser 
 });
 
 
-test("expired submission session disables the form and offers re-login", async ({ page }) => {
+test("expired submission session returns to sign-in and says why", async ({ page }) => {
   await mockParticipantSession(page);
   await page.route("**/api/campaign", route => route.fulfill({
     status: 200,
@@ -2861,15 +2859,13 @@ test("expired submission session disables the form and offers re-login", async (
   await page.getByPlaceholder("Пусть в новом году...").fill("Счастья и добра!");
   await page.getByRole("button", { name: "Опубликовать поздравление" }).click();
 
-  await expect(page.getByTestId("session-ended-notice")).toContainText("Срок действия сессии истёк");
-  await expect(page.getByPlaceholder("Твоя фамилия")).toBeDisabled();
-  await expect(page.getByPlaceholder("Твоё имя")).toBeDisabled();
-  await expect(page.getByPlaceholder("Пусть в новом году...")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Опубликовать поздравление" })).toBeDisabled();
-  await expect(page.getByTestId("session-relogin")).toBeVisible();
+  // One outcome for every confirmed-dead session: the sign-in screen, with the reason.
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect(page.getByText("Сессия истекла. Войдите снова.")).toBeVisible();
+  await expect(page.getByPlaceholder("Твоя фамилия")).toHaveCount(0);
 });
 
-test("expired voting session disables likes and offers re-login", async ({ page }) => {
+test("expired voting session returns to sign-in and says why", async ({ page }) => {
   await mockEventSource(page);
   await mockParticipantSession(page);
   await page.route("**/api/campaign", route => route.fulfill({
@@ -2926,7 +2922,7 @@ test("expired voting session disables likes and offers re-login", async ({ page 
   await expect(likeButton).toBeEnabled();
   await likeButton.click();
 
-  await expect(page.getByTestId("session-ended-notice")).toContainText("Срок действия сессии истёк");
-  await expect(page.getByTestId("voting-like").first()).toBeDisabled();
-  await expect(page.getByTestId("session-relogin")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
+  await expect(page.getByText("Сессия истекла. Войдите снова.")).toBeVisible();
+  await expect(page.getByTestId("voting-like")).toHaveCount(0);
 });

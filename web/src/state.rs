@@ -467,14 +467,6 @@ pub(crate) enum ActiveDialog {
     Admin(String),
 }
 
-/// Why a server-side session stopped being usable. A replaced session remains
-/// visible so the participant can read the existing recovery instruction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EndReason {
-    Replaced,
-    Expired,
-}
-
 /// Стабильная идентичность сессии: сравнима и `Copy`, в отличие от `Rc<Session>` с вложенным `Mutable`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SessionId(u64);
@@ -490,7 +482,6 @@ impl SessionId {
 pub(crate) struct Session {
     pub(crate) id: SessionId,
     pub(crate) user: User,
-    pub(crate) ended: Mutable<Option<EndReason>>,
 }
 
 impl Session {
@@ -498,7 +489,6 @@ impl Session {
         Self {
             id: SessionId::next(),
             user,
-            ended: Mutable::new(None),
         }
     }
 }
@@ -633,30 +623,25 @@ impl AppState {
         self.auth.lock_ref().session()
     }
 
-    /// Reactively observes the end reason of the currently retained session.
-    /// Без сессии взаимодействовать не с чем, поэтому считается, что она закончилась:
-    /// поля и кнопки блокируются, а не паникуют в WASM.
+    /// True while there is no session to act on. The session is dropped from `Auth` the
+    /// moment it ends, so this is derived from `Auth` and has no state of its own: fields
+    /// and buttons are blocked rather than panicking in WASM.
     pub(crate) fn session_ended_signal(
         &self,
     ) -> impl futures_signals::signal::Signal<Item = bool> + 'static {
-        self.current_session()
-            .map(|session| session.ended.clone())
-            .unwrap_or_else(|| Mutable::new(Some(EndReason::Expired)))
-            .signal()
-            .map(|reason| reason.is_some())
+        self.auth
+            .signal_cloned()
+            .map(|auth| auth.session().is_none())
     }
 
     pub(crate) fn authenticated_session(&self) -> Option<Rc<Session>> {
         match self.auth.get_cloned() {
-            Auth::Authenticated(session) if session.ended.get().is_none() => Some(session),
-            Auth::Restoring
-            | Auth::Exchanging { .. }
-            | Auth::Anonymous
-            | Auth::Authenticated(_) => None,
+            Auth::Authenticated(session) => Some(session),
+            Auth::Restoring | Auth::Exchanging { .. } | Auth::Anonymous => None,
         }
     }
 
-    /// Whether `Auth` is `Authenticated` with this session, ended or not. Identity is the
+    /// Whether `Auth` is `Authenticated` with this session. Identity is the
     /// `SessionId`: a failed invitation exchange re-wraps the same session in a new `Rc`
     /// (`auth_flow::resolve`), and that is still the same session.
     pub(crate) fn holds_session(&self, session: &Session) -> bool {
@@ -664,10 +649,6 @@ impl AppState {
             self.auth.get_cloned(),
             Auth::Authenticated(current) if current.id == session.id
         )
-    }
-
-    pub(crate) fn is_authenticated_session(&self, session: &Rc<Session>) -> bool {
-        self.holds_session(session) && session.ended.get().is_none()
     }
 
     /// Сбрасывает данные, принадлежащие сессии; начальные значения берутся из `new()`.

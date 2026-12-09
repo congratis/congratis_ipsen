@@ -107,7 +107,6 @@ fn sidebar_content(state: &AppState, user: &User, view: SidebarView) -> Dom {
     html!("div", {
         .children(hero::hero(state))
         .child(toolbar::toolbar(state, user))
-        .child_signal(crate::views::components::session_ended_notice(state))
         .child(match view {
             SidebarView::Loading => html!("p", {
                 .class(styles::muted())
