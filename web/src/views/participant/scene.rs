@@ -350,6 +350,7 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
                 .style("left", &format!("{x}%"))
                 .style("top", &format!("{y}%"))
                 .style_signal("background", is_filled.signal().map(styles::ornament_bg))
+                .class_signal(styles::ornament_filled_glow(), is_filled.signal())
                 .style_signal("outline", presenting.signal().map(|active| active.then_some("3px solid #fff4a8")))
                 .style_signal("outline-offset", presenting.signal().map(|active| active.then_some("5px")))
                 .style_signal("filter", presenting.signal().map(|active| active.then_some("brightness(1.8)")))
