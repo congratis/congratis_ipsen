@@ -94,16 +94,19 @@ fn dialog(state: &AppState) -> Dom {
             }))
             .child(html!("div", {
                 .class(styles::kicker())
+                .style("text-align", "center")
                 .text("YOUR PERSONAL ORNAMENT")
             }))
             .child(html!("h2", {
                 .class(styles::dialog_title())
+                .style("text-align", "center")
                 .attr("id", "submission-title")
                 .text("Добавь своё пожелание")
             }))
             .child(html!("p", {
                 .class(styles::muted_in_dialog())
-                .text("Твоё приглашение одноразовое. После публикации поздравление появится у всей команды.")
+                .style("text-align", "center")
+                .text("После публикации пожелание не редактируется и появляется у всей команды.")
             }))
             .child(field_with_disabled("Фамилия", "Твоя фамилия", state.submission.name.clone(), false, Some(form_state.clone()), Some(subject_id.clone()), form_state.session_ended_signal()))
             .child(field_with_disabled("Имя", "Твоё имя", state.submission.first_name.clone(), false, Some(form_state.clone()), Some(subject_id.clone()), form_state.session_ended_signal()))
