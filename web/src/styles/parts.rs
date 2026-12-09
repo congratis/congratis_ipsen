@@ -1079,7 +1079,17 @@ pub(crate) fn like_trail_heart(index: usize) -> String {
         2 => ("-5px", "-66px", "160ms", ".48"),
         _ => ("34px", "-34px", "220ms", ".64"),
     };
-    sx(&format!("position:absolute;left:50%;top:50%;color:#ff7182;font-size:17px;line-height:1;opacity:0;text-shadow:0 0 10px #ff536a88;--trail-x:{x};--trail-y:{y};--trail-scale:{scale};animation:like-heart-trail 900ms {delay} ease-out forwards"))
+    sxe(
+        &format!("position:absolute;left:50%;top:50%;color:#ff7182;font-size:17px;line-height:1;opacity:0;text-shadow:0 0 10px #ff536a88;--trail-x:{x};--trail-y:{y};--trail-scale:{scale};animation:like-heart-trail 900ms {delay} ease-out forwards"),
+        &[Ext::Media("(prefers-reduced-motion:reduce)", "display:none;animation:none")],
+    )
+}
+
+pub(crate) fn ornament_filled_glow() -> String {
+    sxe(
+        "animation:ornament-gold-glow 2.8s ease-in-out infinite",
+        &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none")],
+    )
 }
 pub(crate) fn like_outline() -> String {
     sx("grid-area:1/1;color:var(--muted)")
