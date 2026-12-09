@@ -102,11 +102,14 @@ pub(crate) fn like_slot(
     state: &AppState,
     greeting: &GreetingItemState,
 ) -> impl Signal<Item = Option<Dom>> + 'static {
-    let projection = state.greetings_projection.clone();
+    let phase = state
+        .greetings_projection
+        .signal_cloned()
+        .map(|value| value.map(|value| value.phase()));
     let own = greeting.is_mine.clone();
     let can_like = greeting.can_like.clone();
     map_ref! {
-        let phase = projection.signal_ref(|value| value.as_ref().map(|value| value.phase())),
+        let phase = phase,
         let own = own.signal(),
         let can_like = can_like.signal() => like_view(*phase, *own, *can_like)
     }
