@@ -834,6 +834,7 @@ mod reducer_tests {
 
         assert_eq!(row.like_count.get(), 4);
         assert!(row.liked_by_me.get());
+        assert!(row.like_celebration.get());
     }
 
     #[test]
