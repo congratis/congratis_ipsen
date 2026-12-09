@@ -214,16 +214,6 @@ pub(crate) fn sync_keyed<T, I>(
     }
 }
 
-fn sync_likes_used(state: &AppState) {
-    let used = state
-        .greetings
-        .lock_ref()
-        .iter()
-        .filter(|greeting| greeting.liked_by_me.get())
-        .count();
-    state.likes_used.set_neq(used);
-}
-
 /// Runs the non-idempotent like mutation only while the authoritative projection is Voting.
 pub(crate) fn spawn_toggle_like(state: &AppState, ornament_number: i16) {
     let task_state = state.clone();
@@ -267,7 +257,6 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     let optimistic = toggled(&previous);
     row.like_count.set(optimistic.like_count);
     row.liked_by_me.set(optimistic.liked_by_me);
-    sync_likes_used(&state);
 
     let result = within(
         REQUEST_TIMEOUT_MS,
@@ -288,7 +277,6 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         {
             row.like_count.set(previous.like_count);
             row.liked_by_me.set(previous.liked_by_me);
-            sync_likes_used(&state);
         }
         return;
     }
@@ -296,7 +284,6 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     match result {
         Ok(response) => {
             apply_like(&row, &response);
-            sync_likes_used(&state);
         }
         Err(error) => {
             // Roll back the optimistic projection first. A network/timeout/5xx error
@@ -304,7 +291,6 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
             // the server actually committed the like.
             row.like_count.set(previous.like_count);
             row.liked_by_me.set(previous.liked_by_me);
-            sync_likes_used(&state);
             let ambiguous = error.is_ambiguous();
             drop(pending);
             if ambiguous && state.holds_session(&session) {
@@ -492,7 +478,6 @@ pub(crate) async fn load_greetings(state: AppState) {
             GreetingItemState::update_from,
             GreetingItemState::new,
         );
-        sync_likes_used(&state);
         state.greetings_status.set(Remote::Ready {
             data: (),
             stale_error: None,
