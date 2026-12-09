@@ -52,7 +52,8 @@ pub(crate) fn install() {
 
     at_rule("@keyframes snow{to{background-position:0 220px}}");
     at_rule("@keyframes like-heart-trail{0%{opacity:0;transform:translate(-50%,-50%) scale(.25)}12%{opacity:.82}100%{opacity:0;transform:translate(calc(-50% + var(--trail-x)),calc(-50% + var(--trail-y))) scale(var(--trail-scale))}}");
-    at_rule("@keyframes ornament-gold-glow{0%,100%{filter:drop-shadow(0 0 3px #f4d27a66)}50%{filter:drop-shadow(0 0 13px #f5d36bcc)}}");
+    at_rule("@keyframes ornament-gold-glow{0%,100%{box-shadow:0 0 12px #f5d98f66,inset -6px -7px 9px #0005,inset 4px 4px 7px #ffffff66}50%{box-shadow:0 0 27px #f5d98fcc,inset -6px -7px 9px #0005,inset 4px 4px 7px #ffffff66}}");
+    at_rule("@keyframes like-pending-pulse{from{opacity:.42;transform:scale(.88)}to{opacity:1;transform:scale(1.12)}}");
     at_rule("@keyframes presentation-glow{to{box-shadow:0 0 18px #ffe7a0,0 0 30px #f2c96d}}");
     at_rule("@keyframes story-progress{from{width:0}to{width:100%}}");
     at_rule("@keyframes finale-arrive{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}");
