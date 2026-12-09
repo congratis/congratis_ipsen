@@ -367,7 +367,7 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
     status: 200,
     contentType: "application/json",
     body: JSON.stringify(votingResponse([
-      { id: "10000000-0000-4000-8000-000000000002", ornament_number: 1, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
+      { id: "10000000-0000-4000-8000-000000000002", ornament_number: 1, message: "Мира и добра! Пусть каждый новый день приносит радость, вдохновение и множество счастливых встреч!", is_mine: false, liked_by_me: false, can_like: true },
       { id: "10000000-0000-4000-8000-000000000003", ornament_number: 2, message: "Больше радостных встреч!", is_mine: false, liked_by_me: false, can_like: true },
       { id: "10000000-0000-4000-8000-000000000001", ornament_number: 3, message: "Пусть сбудутся мечты!", is_mine: true, liked_by_me: false, can_like: false },
       { id: "10000000-0000-4000-8000-000000000004", ornament_number: 4, message: "Здоровья всей семье!", is_mine: false, liked_by_me: false, can_like: true }
@@ -393,13 +393,18 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
 
   await expect(page.locator("main[data-phase=voting]")).toBeVisible();
   await expect(page.locator("[data-testid=voting-panel]")).toBeVisible();
+  await expect(page.getByTestId("activity-feed")).toHaveCount(0);
+  const fullVotingMessage = page.locator('[data-testid="voting-card"]').filter({ hasText: "Мира и добра! Пусть каждый новый день приносит радость, вдохновение и множество счастливых встреч!" }).locator("span").first();
+  await expect(fullVotingMessage).toHaveText("Мира и добра! Пусть каждый новый день приносит радость, вдохновение и множество счастливых встреч!");
+  await expect.poll(() => fullVotingMessage.evaluate(element => getComputedStyle(element).webkitLineClamp)).toBe("none");
+
   await expect(page.locator("[data-testid=voting-card]")).toHaveCount(4);
   await expect(page.locator("[data-testid=voting-card][data-own=true]")).toContainText("Пусть сбудутся мечты!");
   await expect(page.locator("[data-testid=ornament-1]")).toHaveAttribute("aria-label", "Ваш шар номер 1");
   // Tree positions come from the anonymous Voting projection, never from roster activity numbers.
   for (const [number, message] of [
     [1, "Пусть сбудутся мечты!"],
-    [2, "Мира и добра!"],
+    [2, "Мира и добра! Пусть каждый новый день приносит радость, вдохновение и множество счастливых встреч!"],
     [3, "Больше радостных встреч!"],
     [4, "Здоровья всей семье!"]
   ]) {
@@ -1572,6 +1577,7 @@ test("presentation phase shows results without exposing voting controls", async 
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
   await expect(page.locator("[data-testid=presentation-panel]")).toBeVisible();
+  await expect(page.getByTestId("activity-feed")).toHaveCount(0);
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
   await page.getByRole("button", { name: "Начать презентацию" }).click();
