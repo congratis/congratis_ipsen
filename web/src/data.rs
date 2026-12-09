@@ -296,12 +296,11 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
             if ambiguous && state.holds_session(&session) {
                 load_greetings(state.clone()).await;
             }
-            report_for_session(
-                &state,
-                Some(&session),
-                "Не удалось сохранить лайк",
-                Err(error),
-            );
+            if error.ends_session() {
+                crate::util::end_session_for_request(&state, Some(&session), &error);
+            } else {
+                set_note(&state, format!("Не удалось сохранить лайк: {error}"));
+            }
         }
     }
 }
