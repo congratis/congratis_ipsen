@@ -589,7 +589,9 @@ test("ornaments are keyboard-operable and expose an accessible focus target", as
 
 
 test("a participant can exchange the same personal invitation again", async ({ page }) => {
-  await mockParticipantSession(page);
+  // Keep the SSE connection open and make /api/me reflect the cookie after each exchange.
+  await mockEventSource(page);
+  await mockParticipantSession(page, { meUser: participant });
   let exchanges = 0;
   await page.route("**/api/auth/participant/exchange", route => {
     exchanges += 1;
