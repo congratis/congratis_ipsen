@@ -1278,8 +1278,11 @@ impl PgStore {
         .await
         .context("recording first invitation activation")?;
 
+        // `session.created_at` is taken before this transaction waits for the invitation
+        // lock, so a concurrent exchange can revoke a session stamped later than its own.
+        // GREATEST keeps `revoked_at >= created_at` (auth_sessions_time_order_check).
         let revoked_session_ids: Vec<String> = sqlx::query_scalar(
-            "UPDATE auth_sessions SET revoked_at = $3 \
+            "UPDATE auth_sessions SET revoked_at = GREATEST($3, created_at) \
              WHERE campaign_id = $1 AND participant_number = $2 AND role = 'participant' \
                AND revoked_at IS NULL RETURNING id",
         )
