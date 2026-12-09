@@ -14,7 +14,8 @@ src/
 ├── models.rs               API DTO re-exports и реактивные модели строк
 ├── prelude.rs              общие импорты Dominator, futures-signals и web APIs
 ├── api.rs                  HTTP-клиент, API errors и JSON helpers
-├── auth_flow.rs            чистые решения о переходах аутентификации (`resolve`, `decide_probe`)
+├── auth_flow.rs            чистые решения о переходах аутентификации (`resolve`, `decide_probe`,
+│                           `decide_cookie_sync`)
 ├── session.rs              start_auth_driver, install_session, begin_invitation, logout,
 │                           start_session_driver, apply_probe, reset_session_state,
 │                           run_session и load_session_data
@@ -22,6 +23,7 @@ src/
 ├── realtime/
 │   ├── mod.rs              realtime state и общие exports
 │   ├── sse.rs              `run`: SSE-поток, сверка данных и зонд одной сессии
+│   ├── tabs.rs             `BroadcastChannel`: вкладки одного браузера сообщают о смене cookie
 │   └── presence.rs         WebSocket presence
 ├── presentation.rs         слайды, таймеры, аудио и lifecycle презентации
 ├── dialog.rs               управление <dialog>, focus trap и keyboard handling
@@ -78,7 +80,8 @@ src/
 ## Поток запуска и сессии
 
 1. `lib.rs::main` создаёт `AppState` и запускает `watch_routes`, `start_auth_driver`,
-   `start_session_driver`, `watch_presence_events` и `util::watch_timed_notices`, затем монтирует `app::render`.
+   `start_session_driver`, `start_tab_sync`, `watch_presence_events` и `util::watch_timed_notices`,
+   затем монтирует `app::render`.
    Обработчик клавиатуры диалогов подключается на корневом элементе в `render`.
    `watch_routes` синхронно начинает обмен приглашения, если оно есть в URL.
 2. `session::start_auth_driver` подписан на `Auth` через `map_future`: пока состояние
@@ -99,6 +102,21 @@ src/
    пользовательского состояния. Отмена синхронно запрещает любой дальнейший код внутри
    и при ближайшем пробуждении дропает будущее, закрывая `EventSource`. Invitation
    exchange устанавливает сессию тем же путём.
+6. **Одна браузерная среда — одна активная идентичность.** Cookie общая для всех вкладок
+   браузера, а `HttpOnly`-cookie вкладке не видна, поэтому вход в одной вкладке (обмен
+   приглашения, вход админа) или выход меняют идентичность для всех. Вкладка, сменившая
+   cookie, поднимает счётчик `TabSync::announce` (после ответа POST, если он мог сменить
+   cookie: `auth_flow::sign_in_may_have_changed_cookie`, `logout_cleared_cookie`).
+   `realtime::tabs` пересылает это как сообщение без данных по `BroadcastChannel`; остальные
+   вкладки спрашивают `/api/me`, чистая `auth_flow::decide_cookie_sync` решает, что это
+   значит для показанной идентичности (`Unchanged`, `Switch`, `SignedOut`, `Ended`,
+   `Failed`), и `session::apply_cookie_sync` применяет решение через те же `install_session` /
+   `reset_session_state`. Состояние страницы участника не привязано к приглашению: оно
+   выводится из `Auth`. Вкладка на экране приглашения, получившая `Switch`, уходит с него
+   тем же `invitation_accepted`. Новое сообщение вытесняет сверку в полёте (`map_future`),
+   а реакция на чужое сообщение сама ничего не объявляет, поэтому вкладки не перекликаются.
+   Если канала нет или сообщение потеряно, идентичность всё равно сверяется при ошибке
+   транспорта: `decide_probe` переустанавливает сессию, если cookie принадлежит другому.
 
 ## Направление зависимостей
 

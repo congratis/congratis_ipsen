@@ -1,7 +1,10 @@
 //! Authentication state machine and session lifecycle.
 
 use crate::api::{fetch_me, post_empty, post_json, ApiError};
-use crate::auth_flow::{resolve, ProbeTransition, Reopen, Resolution};
+use crate::auth_flow::{
+    decide_cookie_sync, logout_cleared_cookie, logout_unauthorized_is_complete, resolve,
+    sign_in_may_have_changed_cookie, CookieSync, ProbeTransition, Reopen, Resolution,
+};
 use crate::avatars::clear_avatar_preloads;
 use crate::data::{
     load_activity, load_campaign, load_campaigns, load_greetings, should_load_campaign_summary,
@@ -89,10 +92,18 @@ struct ReconcileNotes {
     failed: fn(&ApiError) -> String,
     /// `/api/me` found the same session alive: the POST changed nothing.
     unchanged: Option<&'static str>,
+    /// An identity adopted from the cookie also takes the tab off an invitation screen.
+    /// True only where another tab changed the identity: the invitation this tab was
+    /// waiting to confirm is no longer the browser's business.
+    leaves_invitation_on_switch: bool,
 }
 
 fn describe_plainly(error: &ApiError) -> String {
     error.to_string()
+}
+
+fn describe_tab_sync_failure(error: &ApiError) -> String {
+    format!("Не удалось обновить сессию после входа в другой вкладке: {error}")
 }
 
 impl ReconcileNotes {
@@ -100,6 +111,14 @@ impl ReconcileNotes {
     const PLAIN: Self = Self {
         failed: describe_plainly,
         unchanged: None,
+        leaves_invitation_on_switch: false,
+    };
+
+    /// For a cookie that another tab of this browser has just changed.
+    const OTHER_TAB: Self = Self {
+        failed: describe_tab_sync_failure,
+        unchanged: None,
+        leaves_invitation_on_switch: true,
     };
 }
 
@@ -109,52 +128,62 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
     reconcile_cookie(state, ReconcileNotes::PLAIN);
 }
 
+/// Another tab of this browser has changed the cookie: ask the server who the browser
+/// is now and make this tab show exactly that. One browser, one active identity.
+/// The caller owns the future, so a newer announcement can drop this one in flight.
+pub(crate) async fn sync_cookie_with_other_tab(state: AppState) {
+    reconcile_cookie_now(state, ReconcileNotes::OTHER_TAB).await;
+}
+
 fn reconcile_cookie(state: &AppState, notes: ReconcileNotes) {
+    let current = state.clone();
+    state
+        .app_tasks
+        .clone()
+        .spawn(reconcile_cookie_now(current, notes));
+}
+
+/// One cookie reconciliation: look, decide (`decide_cookie_sync`, pure), apply. The
+/// answer is applied only if `Auth` is still the transition the question was asked in.
+async fn reconcile_cookie_now(state: AppState, notes: ReconcileNotes) {
     let auth_snapshot = state.auth.get_cloned();
     if auth_snapshot.is_exchanging() {
         state.mark_auth_reconcile();
         return;
     }
     let previous = auth_snapshot.session();
-    let current = state.clone();
-    current.app_tasks.clone().spawn(async move {
-        let result = within(REQUEST_TIMEOUT_MS, fetch_me()).await;
-        let auth_is_current = auth_snapshot.is_same_transition(&current.auth.get_cloned());
-        if !auth_is_current {
-            return;
-        }
-
-        match result {
-            Ok(Some(user)) => {
-                let same_session = previous
-                    .as_ref()
-                    .is_some_and(|session| session.matches_user(&user));
-                if !same_session {
-                    install_session(&current, user);
-                } else if let Some(note) = notes.unchanged {
-                    set_note(&current, note);
-                }
-            }
-            Ok(None) => {
-                if previous.is_some() {
-                    reset_session_state(&current);
-                }
-                current.auth.set(Auth::Anonymous);
-            }
-            Err(ApiError::SessionReplaced) => {
-                end_session_to_login(&current, ApiError::SessionReplaced);
-            }
-            Err(error) => set_note(&current, (notes.failed)(&error)),
-        }
-    });
+    let result = within(REQUEST_TIMEOUT_MS, fetch_me()).await;
+    if !auth_snapshot.is_same_transition(&state.auth.get_cloned()) {
+        return;
+    }
+    let sync = decide_cookie_sync(previous.as_deref(), result);
+    apply_cookie_sync(&state, notes, previous.is_some(), sync);
 }
 
-/// A 401 from logout means the server-side session is already absent.
-fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
-    matches!(
-        error,
-        ApiError::Unauthorized | ApiError::UnauthorizedMessage(_)
-    )
+/// The single place where a cookie decision becomes effects.
+fn apply_cookie_sync(state: &AppState, notes: ReconcileNotes, had_session: bool, sync: CookieSync) {
+    match sync {
+        CookieSync::Unchanged => {
+            if let Some(note) = notes.unchanged {
+                set_note(state, note);
+            }
+        }
+        CookieSync::Switch(user) => {
+            // Drops everything the previous identity owned, then shows the new one.
+            install_session(state, user);
+            if notes.leaves_invitation_on_switch {
+                mark_invitation_accepted(state);
+            }
+        }
+        CookieSync::SignedOut => {
+            if had_session {
+                reset_session_state(state);
+            }
+            state.auth.set(Auth::Anonymous);
+        }
+        CookieSync::Ended(error) => end_session_to_login(state, error),
+        CookieSync::Failed(error) => set_note(state, (notes.failed)(&error)),
+    }
 }
 
 /// Wording for a logout that did not happen, so the person is never left guessing
@@ -168,6 +197,7 @@ const LOGOUT_NOT_CONFIRMED: &str = "Выход не выполнен. Попро
 const LOGOUT_NOTES: ReconcileNotes = ReconcileNotes {
     failed: logout_failure_note,
     unchanged: Some(LOGOUT_NOT_CONFIRMED),
+    leaves_invitation_on_switch: false,
 };
 
 /// Logout is a server mutation, so its waiter belongs to the application lifetime.
@@ -189,6 +219,10 @@ pub(crate) fn logout(state: AppState) {
     let csrf = session.user.csrf_token.clone();
     state.app_tasks.clone().spawn(async move {
         let result = within(REQUEST_TIMEOUT_MS, post_empty("/api/auth/logout", &csrf)).await;
+        // The browser has no session now, whatever this tab still shows: say so to the others.
+        if logout_cleared_cookie(&result) {
+            state.tabs.announce();
+        }
         match result {
             Ok(()) if state.auth.lock_ref().is_exchanging() => {
                 state.mark_auth_reconcile();
@@ -474,6 +508,10 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
     state.app_tasks.clone().spawn(async move {
         trace("invite: exchange started");
         let result = exchange_invitation(token).await;
+        // The browser's cookie may have changed hands, so every other tab must look again.
+        if sign_in_may_have_changed_cookie(&result) {
+            state.tabs.announce();
+        }
 
         let (previous, reconcile) = match state.auth.get_cloned() {
             Auth::Exchanging {

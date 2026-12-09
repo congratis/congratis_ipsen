@@ -2981,3 +2981,121 @@ test("expired voting session returns to sign-in and says why", async ({ page }) 
   await expect(page.getByText("Сессия истекла. Войдите снова.")).toBeVisible();
   await expect(page.getByTestId("voting-like")).toHaveCount(0);
 });
+
+// One browser has one cookie, so one active identity, however many tabs are open. This fake
+// server mirrors that: a single `active` identity shared by every page of the context, changed
+// only by a successful sign-in or logout, exactly as the real `Set-Cookie` is.
+async function mockSharedBrowser(context, { initial = null } = {}) {
+  const participants = {
+    "token-a": { subject_id: "1", role: "participant", csrf_token: "csrf-a" },
+    "token-b": { subject_id: "2", role: "participant", csrf_token: "csrf-b" }
+  };
+  const browser = { active: initial, exchanges: [] };
+  const json = (route, body, status = 200) =>
+    route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+  await context.route("**/api/me", route =>
+    browser.active ? json(route, browser.active) : json(route, { message: "Требуется авторизация" }, 401));
+  await context.route("**/api/auth/participant/exchange", route => {
+    const { token } = route.request().postDataJSON();
+    const user = participants[token];
+    if (!user) return json(route, { message: "Приглашение отозвано или недействительно" }, 404);
+    browser.active = user;
+    browser.exchanges.push(token);
+    return json(route, user);
+  });
+  await context.route("**/api/auth/logout", route => {
+    browser.active = null;
+    return route.fulfill({ status: 204, body: "" });
+  });
+  await context.route("**/api/events", route =>
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 60000\n: connected\n\n" }));
+  await context.route("**/api/campaign", route =>
+    json(route, { phase: "presentation", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" }));
+  await context.route("**/api/greetings", route => json(route, presentationResponse([])));
+  await context.route("**/api/activity", route => json(route, { submitted_count: 0, items: [] }));
+  await context.route("**/api/leaderboard", route => json(route, []));
+  await context.route("**/api/admin/campaigns", route => json(route, []));
+  await context.route("**/api/admin/campaigns/*/participants", route => json(route, []));
+  return browser;
+}
+
+async function expectShowsParticipant(tab, number) {
+  await expect(tab.getByText(`Твой шар №${number}`)).toBeVisible();
+  // Nothing of the previous identity survives the switch.
+  for (const other of [1, 2].filter(candidate => candidate !== number)) {
+    await expect(tab.getByText(`Твой шар №${other}`)).toHaveCount(0);
+  }
+}
+
+test("signing in as someone else in one tab switches every tab of the browser, with no reload", async ({ context }) => {
+  const browser = await mockSharedBrowser(context, { initial: admin });
+
+  // Tab 1: the admin. Tab 2: participant A's link. Tab 3: participant B's link.
+  const adminTab = await context.newPage();
+  const tabA = await context.newPage();
+  const tabB = await context.newPage();
+  await adminTab.goto("/#/admin");
+  await tabA.goto("/#invite=token-a");
+  await tabB.goto("/#invite=token-b");
+  await expect(adminTab.locator("[data-testid=scene]")).toHaveCount(0);
+  await expect(adminTab.getByRole("textbox", { name: "Логин" })).toHaveCount(0);
+  await expect(tabA.getByTestId("activate-invitation")).toBeVisible();
+  await expect(tabB.getByTestId("activate-invitation")).toBeVisible();
+
+  // 1. Participant A signs in: the admin tab and the unconfirmed link of B follow the cookie.
+  await tabA.getByTestId("activate-invitation").click();
+  for (const tab of [tabA, adminTab, tabB]) {
+    await expectShowsParticipant(tab, 1);
+  }
+  await expect.poll(() => adminTab.evaluate(() => location.hash)).not.toContain("/admin");
+  await expect.poll(() => tabB.evaluate(() => location.hash)).toBe("");
+
+  // 2. B's link, opened in a new tab: restoring the session must not skip the confirmation.
+  const newTab = await context.newPage();
+  await newTab.goto("/#invite=token-b");
+  await expect(newTab.getByTestId("activate-invitation")).toBeVisible();
+  await newTab.getByTestId("activate-invitation").click();
+  for (const tab of [newTab, tabA, tabB, adminTab]) {
+    await expectShowsParticipant(tab, 2);
+  }
+
+  // 3. Back to A's link, which is already activated: every tab returns to A.
+  await newTab.evaluate(() => { location.hash = "#invite=token-a"; });
+  await newTab.getByTestId("activate-invitation").click();
+  for (const tab of [newTab, tabA, tabB, adminTab]) {
+    await expectShowsParticipant(tab, 1);
+  }
+  expect(browser.exchanges).toEqual(["token-a", "token-b", "token-a"]);
+});
+
+test("a tab that only reacts to another tab's sign-in never signs in again itself", async ({ context }) => {
+  const browser = await mockSharedBrowser(context);
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await first.goto("/#invite=token-a");
+  await second.goto("/");
+  await expect(second.getByTestId("guest-scene")).toBeVisible();
+
+  await first.getByTestId("activate-invitation").click();
+  await expectShowsParticipant(first, 1);
+  await expectShowsParticipant(second, 1);
+  // The echo guard: reacting is a read, never a second exchange or a second announcement.
+  await first.waitForTimeout(300);
+  expect(browser.exchanges).toEqual(["token-a"]);
+});
+
+test("logging out in one tab signs every tab of the browser out", async ({ context }) => {
+  await mockSharedBrowser(context, { initial: { subject_id: "1", role: "participant", csrf_token: "csrf-a" } });
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await first.goto("/");
+  await second.goto("/");
+  await expectShowsParticipant(first, 1);
+  await expectShowsParticipant(second, 1);
+
+  await first.getByRole("button", { name: "Выйти" }).click();
+  await expect(first.getByTestId("guest-scene")).toBeVisible();
+  await expect(second.locator("[data-testid=scene]")).toHaveCount(0);
+  await expect(second.getByTestId("guest-scene")).toBeVisible();
+});

@@ -582,6 +582,8 @@ pub(crate) struct AppState {
     pub(crate) submission: SubmissionState,
     pub(crate) admin: AdminState,
     pub(crate) realtime: crate::realtime::RealtimeState,
+    /// Связь с другими вкладками этого браузера: у них общая cookie, значит, общая идентичность.
+    pub(crate) tabs: crate::realtime::tabs::TabSync,
     /// Input survives auth-screen transitions while an invitation exchange is pending.
     pub(crate) invitation_input: Mutable<String>,
     /// Событие «обмен приглашения принят» (счётчик). Растёт только при успешном обмене,
@@ -614,6 +616,7 @@ impl AppState {
             submission: SubmissionState::new(),
             admin: AdminState::new(),
             realtime: crate::realtime::RealtimeState::new(),
+            tabs: crate::realtime::tabs::TabSync::new(),
             invitation_input: Mutable::new(String::new()),
             invitation_accepted: Mutable::new(0),
             note: Mutable::new(String::new()),
@@ -679,6 +682,9 @@ impl AppState {
             submission,
             admin,
             realtime,
+            // Счётчики-токены переживают сессии: сброс позволил бы устаревшему сообщению
+            // другой вкладки выглядеть новым.
+            tabs: _,
             // Invitation input belongs to the application, not an authenticated session.
             invitation_input: _,
             invitation_accepted: _,

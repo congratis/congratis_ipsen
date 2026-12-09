@@ -25,6 +25,7 @@ mod views;
 use crate::app::{render, watch_routes};
 use crate::prelude::*;
 use crate::realtime::presence::watch_presence_events;
+use crate::realtime::tabs::start_tab_sync;
 use crate::session::{start_auth_driver, start_session_driver};
 use crate::state::AppState;
 
@@ -39,6 +40,7 @@ pub fn main() {
     watch_routes(state.clone());
     start_auth_driver(state.clone());
     start_session_driver(state.clone());
+    start_tab_sync(state.clone());
     watch_presence_events(state.clone());
     crate::util::watch_timed_notices(&state);
 

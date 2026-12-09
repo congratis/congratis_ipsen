@@ -74,18 +74,14 @@ fn stream_needs_reopen(connection: &Connection) -> bool {
 
 /// Событие только «поднимает ревизию»; саму сверку выполняет один конвейер (`reconciler`).
 fn request_reconcile(revision: &Mutable<u32>) {
-    revision.set(revision.get().wrapping_add(1));
+    super::bump_revision(revision);
 }
 
-/// Запросы на сверку как сигнал. Ревизия — монотонный токен, переживающий сессии
-/// (см. `RealtimeState::reset_for_session`), поэтому значение на момент создания
-/// конвейера — снимок, а не событие, и даёт `None`. Любая более поздняя ревизия
-/// даёт `Some`. Состояние несёт сам сигнал, а не флаг внутри замыкания.
+/// Запросы на сверку как сигнал: см. `revisions_after_subscription`. Ревизия переживает
+/// сессии (см. `RealtimeState::reset_for_session`), поэтому значение на момент создания
+/// конвейера — снимок, а не событие.
 fn reconcile_requests(revision: &Mutable<u32>) -> impl Signal<Item = Option<u32>> + 'static {
-    let baseline = revision.get();
-    revision
-        .signal()
-        .filter_map(move |current| (current != baseline).then_some(current))
+    super::revisions_after_subscription(revision)
 }
 
 async fn reconcile_snapshot(state: AppState, is_admin: bool) {
@@ -165,6 +161,7 @@ fn open_event_stream(
 /// сам сигнал; зонд передаётся параметром, поэтому вытеснение проверяется без сети.
 fn probe_transitions<F, Fut>(
     causes: &Mutable<Option<ProbeCause>>,
+    session: Rc<Session>,
     fetch: F,
 ) -> impl Signal<Item = Option<ProbeTransition>> + 'static
 where
@@ -176,7 +173,8 @@ where
         .map_future(move |cause| {
             let probe = cause.map(|cause| {
                 let response = fetch();
-                async move { decide_probe(cause, response.await) }
+                let session = session.clone();
+                async move { decide_probe(cause, &session, response.await) }
             });
             async move {
                 match probe {
@@ -219,7 +217,7 @@ fn session_probe(
     connection: Connection,
     causes: Mutable<Option<ProbeCause>>,
 ) -> impl Future<Output = ()> + 'static {
-    probe_transitions(&causes, fetch_me).for_each(move |transition| {
+    probe_transitions(&causes, session.clone(), fetch_me).for_each(move |transition| {
         let state = state.clone();
         let session = session.clone();
         let connection = connection.clone();
@@ -262,6 +260,7 @@ mod tests {
     use crate::api::ApiError;
     use crate::auth_flow::{ProbeCause, ProbeTransition};
     use crate::prelude::User;
+    use crate::state::Session;
     use congratis_api_types::auth::Role;
     use futures_signals::signal::{Mutable, Signal};
     use std::cell::{Cell, RefCell};
@@ -329,6 +328,11 @@ mod tests {
         }
     }
 
+    /// The session the tab under test holds.
+    fn held(subject_id: &str) -> Rc<Session> {
+        Rc::new(Session::new(user(subject_id)))
+    }
+
     /// A probe whose response is delivered by hand, so a test decides who finishes when.
     fn slot() -> Slot {
         Rc::new(Cell::new(None))
@@ -375,7 +379,7 @@ mod tests {
     fn without_a_cause_no_probe_is_made() {
         let causes = Mutable::new(None);
         let (calls, probe) = probes(vec![]);
-        let mut transitions = pin!(probe_transitions(&causes, probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
 
         assert!(decisions(transitions.as_mut()).is_empty());
         assert_eq!(calls.get(), 0);
@@ -386,7 +390,7 @@ mod tests {
         let causes = Mutable::new(None);
         let (first, second) = (slot(), slot());
         let (calls, probe) = probes(vec![first.clone(), second.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());
@@ -409,7 +413,7 @@ mod tests {
         let causes = Mutable::new(None);
         let slot = slot();
         let (calls, probe) = probes(vec![slot.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
         assert!(decisions(transitions.as_mut()).is_empty());
 
         causes.set(Some(ProbeCause::TransportError));
@@ -430,7 +434,7 @@ mod tests {
         let causes = Mutable::new(None);
         let (first, second) = (slot(), slot());
         let (calls, probe) = probes(vec![first.clone(), second.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());
@@ -448,5 +452,22 @@ mod tests {
             [ProbeTransition::End(_)]
         ));
         assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn a_dropped_stream_that_finds_another_identity_in_the_cookie_switches_to_it() {
+        // Another tab signed in as someone else while this tab's stream was down.
+        let causes = Mutable::new(None);
+        let slot = slot();
+        let (_, probe) = probes(vec![slot.clone()]);
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
+
+        causes.set(Some(ProbeCause::TransportError));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        slot.set(Some(Ok(Some(user("someone-else")))));
+        assert!(matches!(
+            decisions(transitions.as_mut()).as_slice(),
+            [ProbeTransition::Reinstall(installed)] if *installed == user("someone-else")
+        ));
     }
 }

@@ -2,9 +2,28 @@
 
 pub(crate) mod presence;
 pub(crate) mod sse;
+pub(crate) mod tabs;
 
-use crate::prelude::Mutable;
+use crate::prelude::{Mutable, SignalExt};
 use crate::state::ResetTo;
+use futures_signals::signal::Signal;
+
+/// Запросы, поднятые монотонным счётчиком, как сигнал. Значение счётчика на момент
+/// создания конвейера — снимок, а не событие, и даёт `None`; любая более поздняя
+/// ревизия даёт `Some`. Состояние несёт сам сигнал, а не флаг внутри замыкания.
+pub(crate) fn revisions_after_subscription(
+    revision: &Mutable<u32>,
+) -> impl Signal<Item = Option<u32>> + 'static {
+    let baseline = revision.get();
+    revision
+        .signal()
+        .filter_map(move |current| (current != baseline).then_some(current))
+}
+
+/// Поднимает ревизию: единственный способ «послать событие» через счётчик.
+pub(crate) fn bump_revision(revision: &Mutable<u32>) {
+    revision.set(revision.get().wrapping_add(1));
+}
 
 /// Realtime signals and the currently active presence socket. The SSE subscription is
 /// not stored here: `sse::run` owns it for as long as its session task lives.

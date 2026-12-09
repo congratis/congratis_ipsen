@@ -65,15 +65,24 @@ pub(crate) enum ProbeTransition {
 }
 
 /// Decide what a probe result means, without I/O or state mutation.
+///
+/// `current` is the session this tab holds. The cookie is shared by every tab of the
+/// browser, so a valid cookie after a transport error may already belong to someone else
+/// (another tab signed in as a different participant or as the admin): that is a switch
+/// of identity, not a reason to keep the old one.
 pub(crate) fn decide_probe(
     cause: ProbeCause,
+    current: &Session,
     result: Result<Option<User>, ApiError>,
 ) -> ProbeTransition {
     match (cause, result) {
         (_, Ok(None)) => ProbeTransition::End(ApiError::Unauthorized),
         (_, Err(ApiError::SessionReplaced)) => ProbeTransition::End(ApiError::SessionReplaced),
         (ProbeCause::Revoked, Ok(Some(user))) => ProbeTransition::Reinstall(user),
-        (ProbeCause::TransportError, Ok(Some(_))) => ProbeTransition::Keep,
+        (ProbeCause::TransportError, Ok(Some(user))) if current.matches_user(&user) => {
+            ProbeTransition::Keep
+        }
+        (ProbeCause::TransportError, Ok(Some(user))) => ProbeTransition::Reinstall(user),
         (ProbeCause::Revoked, Err(error)) => ProbeTransition::Degraded {
             error,
             reopen: Reopen::Now,
@@ -85,9 +94,77 @@ pub(crate) fn decide_probe(
     }
 }
 
+/// What the browser's cookie says about the identity this tab shows.
+///
+/// One browser has one cookie, hence one active identity, whatever tabs are open. A tab
+/// learns the current identity only from `/api/me`; this is the decision for its answer.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CookieSync {
+    /// The cookie still belongs to the identity the tab shows (or the tab shows none
+    /// and the cookie has none either): nothing to rebuild.
+    Unchanged,
+    /// The cookie belongs to a different identity (or to one the tab did not have):
+    /// drop what the old identity owned and show the new one.
+    Switch(User),
+    /// The cookie holds no session any more.
+    SignedOut,
+    /// The server says the session was replaced.
+    Ended(ApiError),
+    /// The check itself failed. Nothing was learned, so nothing changes.
+    Failed(ApiError),
+}
+
+/// Decide what a cookie check means for the tab, without I/O or state mutation.
+/// `previous` is the session the tab shows, if any.
+pub(crate) fn decide_cookie_sync(
+    previous: Option<&Session>,
+    result: Result<Option<User>, ApiError>,
+) -> CookieSync {
+    match result {
+        Ok(Some(user)) if previous.is_some_and(|session| session.matches_user(&user)) => {
+            CookieSync::Unchanged
+        }
+        Ok(Some(user)) => CookieSync::Switch(user),
+        Ok(None) => CookieSync::SignedOut,
+        Err(ApiError::SessionReplaced) => CookieSync::Ended(ApiError::SessionReplaced),
+        Err(error) => CookieSync::Failed(error),
+    }
+}
+
+/// Whether a finished sign-in POST (invitation exchange, admin login) may have replaced
+/// the browser's cookie, so that the other tabs must look again. A failure the request
+/// may have survived (timeout, dropped connection) counts: `Set-Cookie` may have applied.
+pub(crate) fn sign_in_may_have_changed_cookie<T>(result: &Result<T, ApiError>) -> bool {
+    match result {
+        Ok(_) => true,
+        Err(error) => error.is_ambiguous(),
+    }
+}
+
+/// A 401 from logout means the server-side session is already absent.
+pub(crate) fn logout_unauthorized_is_complete(error: &ApiError) -> bool {
+    matches!(
+        error,
+        ApiError::Unauthorized | ApiError::UnauthorizedMessage(_)
+    )
+}
+
+/// Whether a finished logout left the browser without a session: it succeeded, or the
+/// server did not recognise the cookie in the first place.
+pub(crate) fn logout_cleared_cookie(result: &Result<(), ApiError>) -> bool {
+    match result {
+        Ok(()) => true,
+        Err(error) => logout_unauthorized_is_complete(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{decide_probe, resolve, ProbeCause, ProbeTransition, Reopen, Resolution};
+    use super::{
+        decide_cookie_sync, decide_probe, logout_cleared_cookie, resolve,
+        sign_in_may_have_changed_cookie, CookieSync, ProbeCause, ProbeTransition, Reopen,
+        Resolution,
+    };
     use crate::api::ApiError;
     use crate::prelude::User;
     use crate::state::Session;
@@ -100,6 +177,10 @@ mod tests {
             role: Role::Participant,
             csrf_token: format!("csrf-{subject_id}"),
         }
+    }
+
+    fn held(subject_id: &str) -> Session {
+        Session::new(user(subject_id))
     }
 
     #[test]
@@ -227,11 +308,11 @@ mod tests {
     fn a_confirmed_dead_session_ends_whatever_the_cause() {
         for cause in [ProbeCause::TransportError, ProbeCause::Revoked] {
             assert!(matches!(
-                decide_probe(cause, Ok(None)),
+                decide_probe(cause, &held("same"), Ok(None)),
                 ProbeTransition::End(ApiError::Unauthorized)
             ));
             assert!(matches!(
-                decide_probe(cause, Err(ApiError::SessionReplaced)),
+                decide_probe(cause, &held("same"), Err(ApiError::SessionReplaced)),
                 ProbeTransition::End(ApiError::SessionReplaced)
             ));
         }
@@ -240,7 +321,11 @@ mod tests {
     #[test]
     fn a_valid_cookie_after_a_transport_error_keeps_the_session() {
         assert!(matches!(
-            decide_probe(ProbeCause::TransportError, Ok(Some(user("same")))),
+            decide_probe(
+                ProbeCause::TransportError,
+                &held("same"),
+                Ok(Some(user("same")))
+            ),
             ProbeTransition::Keep
         ));
     }
@@ -249,7 +334,11 @@ mod tests {
     fn a_valid_cookie_after_a_targeted_revocation_reinstalls_the_session() {
         let replacement = user("replacement");
         assert!(matches!(
-            decide_probe(ProbeCause::Revoked, Ok(Some(replacement.clone()))),
+            decide_probe(
+                ProbeCause::Revoked,
+                &held("old"),
+                Ok(Some(replacement.clone()))
+            ),
             ProbeTransition::Reinstall(installed) if installed == replacement
         ));
     }
@@ -265,7 +354,7 @@ mod tests {
         ] {
             for cause in [ProbeCause::TransportError, ProbeCause::Revoked] {
                 assert!(matches!(
-                    decide_probe(cause, Err(error.clone())),
+                    decide_probe(cause, &held("same"), Err(error.clone())),
                     ProbeTransition::Degraded { .. }
                 ));
             }
@@ -275,18 +364,138 @@ mod tests {
     #[test]
     fn a_deliberately_closed_stream_reopens_at_once_and_a_retrying_one_waits() {
         assert!(matches!(
-            decide_probe(ProbeCause::Revoked, Err(ApiError::Network)),
+            decide_probe(ProbeCause::Revoked, &held("same"), Err(ApiError::Network)),
             ProbeTransition::Degraded {
                 error: ApiError::Network,
                 reopen: Reopen::Now
             }
         ));
         assert!(matches!(
-            decide_probe(ProbeCause::TransportError, Err(ApiError::Network)),
+            decide_probe(
+                ProbeCause::TransportError,
+                &held("same"),
+                Err(ApiError::Network)
+            ),
             ProbeTransition::Degraded {
                 error: ApiError::Network,
                 reopen: Reopen::WhenClosed
             }
         ));
+    }
+
+    #[test]
+    fn a_valid_cookie_of_another_identity_after_a_transport_error_is_a_switch() {
+        // Another tab signed in as someone else while this tab's stream was down.
+        let other = user("other");
+        assert!(matches!(
+            decide_probe(
+                ProbeCause::TransportError,
+                &held("same"),
+                Ok(Some(other.clone()))
+            ),
+            ProbeTransition::Reinstall(installed) if installed == other
+        ));
+    }
+
+    #[test]
+    fn the_same_subject_with_a_rotated_session_is_still_a_switch() {
+        let mut rotated = user("same");
+        rotated.csrf_token = "rotated".into();
+        assert!(matches!(
+            decide_probe(ProbeCause::TransportError, &held("same"), Ok(Some(rotated))),
+            ProbeTransition::Reinstall(_)
+        ));
+    }
+
+    #[test]
+    fn a_cookie_of_the_same_identity_changes_nothing() {
+        let shown = held("participant");
+        assert_eq!(
+            decide_cookie_sync(Some(&shown), Ok(Some(user("participant")))),
+            CookieSync::Unchanged
+        );
+    }
+
+    #[test]
+    fn a_cookie_of_another_identity_is_a_switch_for_every_kind_of_tab() {
+        let other = user("other");
+        // Participant A -> participant B.
+        assert_eq!(
+            decide_cookie_sync(Some(&held("a")), Ok(Some(other.clone()))),
+            CookieSync::Switch(other.clone())
+        );
+        // A tab that showed nobody (landing, invitation screen) adopts the identity.
+        assert_eq!(
+            decide_cookie_sync(None, Ok(Some(other.clone()))),
+            CookieSync::Switch(other)
+        );
+    }
+
+    #[test]
+    fn a_role_change_is_a_switch() {
+        let admin = User {
+            subject_id: "a".into(),
+            role: Role::Admin,
+            csrf_token: "csrf-a".into(),
+        };
+        assert_eq!(
+            decide_cookie_sync(Some(&held("a")), Ok(Some(admin.clone()))),
+            CookieSync::Switch(admin)
+        );
+    }
+
+    #[test]
+    fn an_empty_cookie_signs_the_tab_out_with_or_without_a_session() {
+        assert_eq!(
+            decide_cookie_sync(Some(&held("a")), Ok(None)),
+            CookieSync::SignedOut
+        );
+        assert_eq!(decide_cookie_sync(None, Ok(None)), CookieSync::SignedOut);
+    }
+
+    #[test]
+    fn a_replaced_session_ends_and_a_failed_check_decides_nothing() {
+        assert_eq!(
+            decide_cookie_sync(Some(&held("a")), Err(ApiError::SessionReplaced)),
+            CookieSync::Ended(ApiError::SessionReplaced)
+        );
+        for error in [ApiError::Network, ApiError::Timeout, ApiError::Server] {
+            assert_eq!(
+                decide_cookie_sync(Some(&held("a")), Err(error.clone())),
+                CookieSync::Failed(error)
+            );
+        }
+    }
+
+    #[test]
+    fn a_sign_in_that_may_have_set_the_cookie_is_announced_to_other_tabs() {
+        assert!(sign_in_may_have_changed_cookie(&Ok(user("new"))));
+        for error in [ApiError::Network, ApiError::Timeout, ApiError::Server] {
+            assert!(sign_in_may_have_changed_cookie::<User>(&Err(error)));
+        }
+    }
+
+    #[test]
+    fn a_refused_sign_in_leaves_the_cookie_and_the_other_tabs_alone() {
+        for error in [
+            ApiError::Forbidden,
+            ApiError::Conflict,
+            ApiError::Unauthorized,
+            ApiError::RateLimited,
+            ApiError::Message("validation".into()),
+        ] {
+            assert!(!sign_in_may_have_changed_cookie::<User>(&Err(error)));
+        }
+    }
+
+    #[test]
+    fn a_logout_clears_the_cookie_when_it_succeeded_or_found_none() {
+        assert!(logout_cleared_cookie(&Ok(())));
+        assert!(logout_cleared_cookie(&Err(ApiError::Unauthorized)));
+        assert!(logout_cleared_cookie(&Err(ApiError::UnauthorizedMessage(
+            "Сессия истекла".into()
+        ))));
+        assert!(!logout_cleared_cookie(&Err(ApiError::Network)));
+        assert!(!logout_cleared_cookie(&Err(ApiError::SessionReplaced)));
     }
 }
