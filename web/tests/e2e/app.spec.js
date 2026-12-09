@@ -610,6 +610,17 @@ for (const participantCount of [1, 2, 20, 35]) {
 
 test("ornaments are keyboard-operable and expose an accessible focus target", async ({ page }) => {
   await mockParticipantSession(page);
+  // This interaction is valid only during Writing; the shared participant fixture defaults to Presentation.
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: "writing", participant_count: 20, submitted_count: 0, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(writingResponse([]))
+  }));
   await page.goto("/#invite=valid-invite-token");
   await page.getByTestId("activate-invitation").click();
 
