@@ -1115,7 +1115,7 @@ test("live activity shows author avatar, increments count, and fills the matchin
   let activityReads = 0;
   await page.route("**/api/activity", route => {
     activityReads += 1;
-    const submitted = activityReads >= 3;
+    const submitted = activityReads >= 2;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
