@@ -113,9 +113,7 @@ pub(crate) fn reconcile_cookie_after_auth_post(state: &AppState) {
                 current.auth.set(Auth::Anonymous);
             }
             Err(ApiError::SessionReplaced) => {
-                reset_session_state(&current);
-                current.auth.set(Auth::Anonymous);
-                set_note(&current, ApiError::SessionReplaced);
+                end_session_to_login(&current, ApiError::SessionReplaced);
             }
             Err(error) => set_note(&current, error),
         }
@@ -229,6 +227,15 @@ pub(crate) fn logout(state: AppState) {
     });
 }
 
+/// The one transition for a session that /api/me has confirmed dead: drop what the
+/// session owned, return to the sign-in screen and say why. `Auth` is the only
+/// record of the outcome; the retired `Session` is discarded, not written to.
+fn end_session_to_login(state: &AppState, note: ApiError) {
+    reset_session_state(state);
+    state.auth.set(Auth::Anonymous);
+    set_note(state, note);
+}
+
 /// Reconcile an SSE reconnect failure against the authoritative session API.
 /// A valid cookie leaves the current Session untouched; only a confirmed 401 ends it.
 pub(crate) async fn reconcile_sse_connection(state: AppState, session: Rc<Session>) {
@@ -244,16 +251,10 @@ pub(crate) async fn reconcile_sse_connection(state: AppState, session: Rc<Sessio
     match result {
         Ok(Some(_)) => {}
         Ok(None) => {
-            session.ended.set(Some(crate::state::EndReason::Expired));
-            reset_session_state(&state);
-            state.auth.set(Auth::Anonymous);
-            set_note(&state, ApiError::Unauthorized);
+            end_session_to_login(&state, ApiError::Unauthorized);
         }
         Err(ApiError::SessionReplaced) => {
-            session.ended.set(Some(crate::state::EndReason::Replaced));
-            reset_session_state(&state);
-            state.auth.set(Auth::Anonymous);
-            set_note(&state, ApiError::SessionReplaced);
+            end_session_to_login(&state, ApiError::SessionReplaced);
         }
         Err(error) => {
             set_note(&state, error);
@@ -277,16 +278,10 @@ pub(crate) async fn reconcile_revoked_session(state: AppState, session: Rc<Sessi
     match result {
         Ok(Some(user)) => install_session(&state, user),
         Ok(None) => {
-            session.ended.set(Some(crate::state::EndReason::Expired));
-            reset_session_state(&state);
-            state.auth.set(Auth::Anonymous);
-            set_note(&state, ApiError::Unauthorized);
+            end_session_to_login(&state, ApiError::Unauthorized);
         }
         Err(ApiError::SessionReplaced) => {
-            session.ended.set(Some(crate::state::EndReason::Replaced));
-            reset_session_state(&state);
-            state.auth.set(Auth::Anonymous);
-            set_note(&state, ApiError::SessionReplaced);
+            end_session_to_login(&state, ApiError::SessionReplaced);
         }
         Err(error) => {
             set_note(&state, error);
