@@ -65,7 +65,7 @@ pub(crate) fn admin_login(state: AppState) -> Dom {
                         let result = post_json::<User>("/api/auth/admin/login", &body, None).await;
                         // The browser's cookie may be the admin's now: every other tab must look again.
                         if sign_in_may_have_changed_cookie(&result) {
-                            current.tabs.announce();
+                            current.cookie_changed_here();
                         }
                         match result {
                             Ok(_) if current.auth.lock_ref().is_exchanging() => {

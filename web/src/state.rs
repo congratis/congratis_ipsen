@@ -479,10 +479,12 @@ impl SessionId {
 }
 
 /// Порядок чтений `/api/me`, которыми вкладка сверяет cookie. Читают независимо несколько
-/// источников (чужое сообщение, собственный POST, выход), и `map_future` упорядочивает лишь
-/// чтения внутри одного конвейера. Здесь порядок общий: чтение, начатое позже, считается
-/// свежее, и ответ более раннего чтения не применяется после него, даже если `Auth` за это
-/// время не сменился (`Anonymous` -> `Anonymous`, `Unchanged`).
+/// источников (чужое сообщение, собственный POST, выход, зонд SSE), и `map_future`
+/// упорядочивает лишь чтения внутри одного конвейера. Здесь порядок общий: чтение, начатое
+/// позже, свежее, и ответ более раннего не применяется после него. Ответ применяется
+/// к *текущему* `Auth`, а не к тому, в котором задан вопрос: более старое чтение могло
+/// успеть сменить `Auth`, и это не повод отбросить более новое. Собственный вход или выход
+/// вкладки отдельно обесценивает все чтения, начатые до него (`supersede`).
 #[derive(Clone, Default)]
 pub(crate) struct CookieReads {
     started: Rc<std::cell::Cell<u64>>,
@@ -495,6 +497,20 @@ impl CookieReads {
         let ticket = self.started.get() + 1;
         self.started.set(ticket);
         ticket
+    }
+
+    /// Собственный вход или выход этой вкладки сменил cookie: ответы всех чтений, начатых
+    /// до этого момента, могли быть сняты со старой cookie и больше не применяются.
+    pub(crate) fn supersede(&self) {
+        // The mark takes a number of its own, so every read begun before it is strictly older.
+        let mark = self.begin();
+        self.applied.set(mark);
+    }
+
+    /// Запоминает применённое чтение, у которого есть своё право на применение (конвейер
+    /// восстановления, обмен приглашения): более раннее чтение после него уже не пройдёт.
+    pub(crate) fn note_applied(&self, ticket: u64, informative: bool) {
+        let _ = self.accept(ticket, informative);
     }
 
     /// Можно ли применять ответ чтения `ticket`. Отвергает чтение, которого опередило
@@ -751,6 +767,13 @@ impl AppState {
         dialog_return_focus.reset_to(&fresh.dialog_return_focus);
         dialog_fallback_focus.reset_to(&fresh.dialog_fallback_focus);
         note.reset_to(&fresh.note);
+    }
+
+    /// Эта вкладка сама сменила (или могла сменить) cookie браузера: чтения, начатые до
+    /// этого, обесцениваются, остальным вкладкам об этом сообщается.
+    pub(crate) fn cookie_changed_here(&self) {
+        self.cookie_reads.supersede();
+        self.tabs.announce();
     }
 
     pub(crate) fn mark_auth_reconcile(&self) {

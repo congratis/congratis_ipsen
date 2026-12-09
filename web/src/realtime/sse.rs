@@ -7,7 +7,7 @@ use crate::data::{
 };
 use crate::prelude::*;
 use crate::session::apply_probe;
-use crate::state::{AppState, Session};
+use crate::state::{AppState, CookieReads, Session};
 use crate::util::drive_both;
 use futures_signals::signal::Signal;
 use gloo_timers::future::TimeoutFuture;
@@ -162,6 +162,7 @@ fn open_event_stream(
 fn probe_transitions<F, Fut>(
     causes: &Mutable<Option<ProbeCause>>,
     session: Rc<Session>,
+    reads: CookieReads,
     fetch: F,
 ) -> impl Signal<Item = Option<ProbeTransition>> + 'static
 where
@@ -172,9 +173,16 @@ where
         .signal()
         .map_future(move |cause| {
             let probe = cause.map(|cause| {
+                let ticket = reads.begin();
                 let response = fetch();
                 let session = session.clone();
-                async move { decide_probe(cause, &session, response.await) }
+                let reads = reads.clone();
+                async move {
+                    let result = response.await;
+                    let informative = matches!(&result, Ok(_) | Err(ApiError::SessionReplaced));
+                    let fresh = reads.accept(ticket, informative);
+                    settle_probe(decide_probe(cause, &session, result), cause, fresh)
+                }
             });
             async move {
                 match probe {
@@ -184,6 +192,20 @@ where
             }
         })
         .map(Option::flatten)
+}
+
+/// Ответ зонда, обогнанный более поздним чтением `/api/me`, ничего не говорит о том, кто
+/// сейчас в cookie: решение о смене идентичности он не несёт, а обязанность возвращать
+/// транспорт к жизни остаётся. Целевой отзыв (`Revoked`) — не о порядке чтений.
+fn settle_probe(transition: ProbeTransition, cause: ProbeCause, fresh: bool) -> ProbeTransition {
+    match transition {
+        ProbeTransition::Reinstall(_) | ProbeTransition::End(_)
+            if !fresh && matches!(cause, ProbeCause::TransportError) =>
+        {
+            ProbeTransition::Keep
+        }
+        other => other,
+    }
 }
 
 /// Возвращает транспорт к жизни после зонда, который ничего не решил.
@@ -217,7 +239,7 @@ fn session_probe(
     connection: Connection,
     causes: Mutable<Option<ProbeCause>>,
 ) -> impl Future<Output = ()> + 'static {
-    probe_transitions(&causes, session.clone(), fetch_me).for_each(move |transition| {
+    probe_transitions(&causes, session.clone(), state.cookie_reads.clone(), fetch_me).for_each(move |transition| {
         let state = state.clone();
         let session = session.clone();
         let connection = connection.clone();
@@ -260,7 +282,7 @@ mod tests {
     use crate::api::ApiError;
     use crate::auth_flow::{ProbeCause, ProbeTransition};
     use crate::prelude::User;
-    use crate::state::Session;
+    use crate::state::{CookieReads, Session};
     use congratis_api_types::auth::Role;
     use futures_signals::signal::{Mutable, Signal};
     use std::cell::{Cell, RefCell};
@@ -379,7 +401,7 @@ mod tests {
     fn without_a_cause_no_probe_is_made() {
         let causes = Mutable::new(None);
         let (calls, probe) = probes(vec![]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
 
         assert!(decisions(transitions.as_mut()).is_empty());
         assert_eq!(calls.get(), 0);
@@ -390,7 +412,7 @@ mod tests {
         let causes = Mutable::new(None);
         let (first, second) = (slot(), slot());
         let (calls, probe) = probes(vec![first.clone(), second.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());
@@ -413,7 +435,7 @@ mod tests {
         let causes = Mutable::new(None);
         let slot = slot();
         let (calls, probe) = probes(vec![slot.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
         assert!(decisions(transitions.as_mut()).is_empty());
 
         causes.set(Some(ProbeCause::TransportError));
@@ -434,7 +456,7 @@ mod tests {
         let causes = Mutable::new(None);
         let (first, second) = (slot(), slot());
         let (calls, probe) = probes(vec![first.clone(), second.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());
@@ -460,7 +482,7 @@ mod tests {
         let causes = Mutable::new(None);
         let slot = slot();
         let (_, probe) = probes(vec![slot.clone()]);
-        let mut transitions = pin!(probe_transitions(&causes, held("same"), probe));
+        let mut transitions = pin!(probe_transitions(&causes, held("same"), CookieReads::default(), probe));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());
@@ -468,6 +490,32 @@ mod tests {
         assert!(matches!(
             decisions(transitions.as_mut()).as_slice(),
             [ProbeTransition::Reinstall(installed)] if *installed == user("someone-else")
+        ));
+    }
+
+    #[test]
+    fn a_probe_answer_overtaken_by_a_newer_read_cannot_switch_the_identity() {
+        let causes = Mutable::new(None);
+        let reads = CookieReads::default();
+        let slot = slot();
+        let (_, probe) = probes(vec![slot.clone()]);
+        let mut transitions = pin!(probe_transitions(
+            &causes,
+            held("same"),
+            reads.clone(),
+            probe
+        ));
+
+        causes.set(Some(ProbeCause::TransportError));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        // Another source's newer read of /api/me is applied while the probe is in flight.
+        let newer = reads.begin();
+        assert!(reads.accept(newer, true));
+        slot.set(Some(Ok(Some(user("someone-else")))));
+        // It says nothing about the cookie any more, but the stream is still looked after.
+        assert!(matches!(
+            decisions(transitions.as_mut()).as_slice(),
+            [ProbeTransition::Keep]
         ));
     }
 }
