@@ -27,20 +27,44 @@ fn own_for(voting: bool, own_greeting: Option<i16>, fallback_own: Option<i16>) -
     }
 }
 
-/// Номера шаров с опубликованным поздравлением: одна сводка на всё дерево,
-/// а не O(n)-проход по `activity` на каждую привязку каждого шара.
+/// Числа заполненных шаров принадлежат текущей фазовой проекции:
+/// в Voting это анонимные синтетические позиции пожеланий, в остальных фазах —
+/// исходные номера участников из activity. Эти пространства номеров не смешиваются.
+fn filled_number_set(
+    voting: bool,
+    greeting_numbers: &[i16],
+    activity_numbers: &[i16],
+) -> BTreeSet<i16> {
+    if voting {
+        greeting_numbers.iter().copied().collect()
+    } else {
+        activity_numbers.iter().copied().collect()
+    }
+}
+
+/// Одна реактивная сводка на всё дерево, а не O(n)-проход на каждую кнопку.
 fn filled_numbers(state: &AppState) -> Broadcaster<impl Signal<Item = BTreeSet<i16>> + 'static> {
-    state
+    let voting = state
+        .greetings_projection
+        .signal_ref(is_voting);
+    let greeting_numbers = state
+        .greetings
+        .signal_vec_cloned()
+        .map(|greeting| greeting.ornament_number)
+        .to_signal_cloned();
+    let activity_numbers = state
         .activity
         .signal_vec_cloned()
-        .to_signal_map(|items| {
-            items
-                .iter()
-                .map(|item| item.participant_number)
-                .collect::<BTreeSet<_>>()
-        })
-        .dedupe_cloned()
-        .broadcast()
+        .map(|item| item.participant_number)
+        .to_signal_cloned();
+    map_ref! {
+        let voting = voting,
+        let greeting_numbers = greeting_numbers,
+        let activity_numbers = activity_numbers =>
+            filled_number_set(*voting, greeting_numbers, activity_numbers)
+    }
+    .dedupe_cloned()
+    .broadcast()
 }
 
 /// Общие сигналы сцены, которые раздаются всем шарам.
