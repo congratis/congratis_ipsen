@@ -1,9 +1,12 @@
 //! Реалтайм через Server-Sent Events.
 
+use crate::api::{fetch_me, ApiError};
+use crate::auth_flow::{decide_probe, ProbeCause, ProbeTransition, Reopen};
 use crate::data::{
     load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary,
 };
 use crate::prelude::*;
+use crate::session::apply_probe;
 use crate::state::{AppState, Session};
 use futures_signals::signal::Signal;
 use gloo_timers::future::TimeoutFuture;
@@ -107,96 +110,152 @@ fn reconciler(state: AppState, is_admin: bool) -> impl std::future::Future<Outpu
         .for_each(|_| async {})
 }
 
-fn open_event_stream(state: AppState, session: Rc<Session>) {
+/// События, которые только просят сверить данные. Их обработчик всегда один и тот же,
+/// поэтому это таблица имён, а не по слушателю на каждое.
+const RECONCILE_EVENTS: [&str; 4] = ["open", "greeting_submitted", "resync", "phase_changed"];
+
+/// Слушатели ничего не решают и ничего не запускают: они лишь записывают причину
+/// проверки сессии (`error`, `session_revoked`) или поднимают ревизию сверки данных.
+/// Решает `auth_flow::decide_probe`, исполняет единственный конвейер `session_probe`.
+fn open_event_stream(state: &AppState, causes: &Mutable<Option<ProbeCause>>) {
     // Taking the previous subscription runs Drop before opening its replacement.
     state.realtime.sse_connection.borrow_mut().take();
     let Ok(mut subscription) = Subscription::new("/api/events") else {
         return;
     };
 
-    let reconcile_revision = state.realtime.reconcile_revision.clone();
-    let greeting_revision = reconcile_revision.clone();
-    subscription.listen("greeting_submitted", move |_: &web_sys::Event| {
-        request_reconcile(&greeting_revision);
-    });
+    for event_name in RECONCILE_EVENTS {
+        let revision = state.realtime.reconcile_revision.clone();
+        subscription.listen(event_name, move |_: &web_sys::Event| {
+            request_reconcile(&revision);
+        });
+    }
 
-    let resync_revision = reconcile_revision.clone();
-    subscription.listen("resync", move |_: &web_sys::Event| {
-        request_reconcile(&resync_revision);
-    });
-
-    let phase_revision = reconcile_revision.clone();
-    subscription.listen("phase_changed", move |_: &web_sys::Event| {
-        request_reconcile(&phase_revision);
-    });
-
-    let revoked_state = state.clone();
-    let revoked_session = session.clone();
+    let connection = state.realtime.sse_connection.clone();
+    let revoked_causes = causes.clone();
     subscription.listen("session_revoked", move |_: &web_sys::Event| {
         // Stop this stream synchronously before its server-side close can emit
-        // a second generic "error" probe. The session check below decides the
-        // transition; a transient failure explicitly opens a fresh subscription.
-        revoked_state.realtime.sse_connection.borrow_mut().take();
-        let state = revoked_state.clone();
-        let session = revoked_session.clone();
-        state
-            .app_tasks
-            .clone()
-            .spawn(crate::session::reconcile_revoked_session(state, session));
+        // a second generic "error" probe; the cause is recorded only after that.
+        connection.borrow_mut().take();
+        revoked_causes.set(Some(ProbeCause::Revoked));
     });
 
-    let error_state = state.clone();
-    let error_session = session;
-    let error_tasks = state.app_tasks.clone();
+    let error_causes = causes.clone();
     subscription.listen("error", move |_: &web_sys::Event| {
-        let state = error_state.clone();
-        let session = error_session.clone();
-        error_tasks
-            .clone()
-            .spawn(crate::session::reconcile_sse_connection(state, session));
-    });
-
-    subscription.listen("open", move |_: &web_sys::Event| {
-        request_reconcile(&reconcile_revision);
+        error_causes.set(Some(ProbeCause::TransportError));
     });
 
     *state.realtime.sse_connection.borrow_mut() = Some(subscription);
 }
 
-/// Initial session setup owns one data reconciler. Reconnects only replace
-/// EventSource so a transient probe failure cannot accumulate duplicate pipelines.
+/// Причины проверки как сигнал решений. `map_future` вытесняет зонд, который ещё в
+/// полёте, когда приходит новая причина: устаревший ответ `/api/me` не дойдёт до
+/// решения, и «побеждает тот, кто закончил последним» невозможно. Состояние несёт
+/// сам сигнал; зонд передаётся параметром, поэтому вытеснение проверяется без сети.
+fn probe_transitions<F, Fut>(
+    causes: &Mutable<Option<ProbeCause>>,
+    fetch: F,
+) -> impl Signal<Item = Option<ProbeTransition>> + 'static
+where
+    F: Fn() -> Fut + 'static,
+    Fut: Future<Output = Result<Option<User>, ApiError>> + 'static,
+{
+    causes
+        .signal()
+        .map_future(move |cause| {
+            let probe = cause.map(|cause| {
+                let response = fetch();
+                async move { decide_probe(cause, response.await) }
+            });
+            async move {
+                match probe {
+                    Some(probe) => Some(probe.await),
+                    None => None,
+                }
+            }
+        })
+        .map(Option::flatten)
+}
+
+/// Возвращает транспорт к жизни после зонда, который ничего не решил.
+async fn recover_stream(
+    state: &AppState,
+    session: &Rc<Session>,
+    causes: &Mutable<Option<ProbeCause>>,
+    reopen: Reopen,
+) {
+    match reopen {
+        Reopen::Now => open_event_stream(state, causes),
+        Reopen::WhenClosed => {
+            if !stream_needs_reopen(state) {
+                return;
+            }
+            TimeoutFuture::new(REOPEN_DELAY_MS).await;
+            if state.is_authenticated_session(session) && stream_needs_reopen(state) {
+                open_event_stream(state, causes);
+            }
+        }
+    }
+}
+
+/// Один конвейер зонда на сессию; живёт в `session_tasks`, поэтому сброс сессии
+/// отменяет его вместе со всем остальным и ничего не переживает хозяина.
+/// Результат применяется, только пока `Auth` всё ещё держит эту сессию
+/// (например, не идёт обмен приглашения).
+fn session_probe(
+    state: AppState,
+    session: Rc<Session>,
+    causes: Mutable<Option<ProbeCause>>,
+) -> impl Future<Output = ()> + 'static {
+    probe_transitions(&causes, fetch_me).for_each(move |transition| {
+        let state = state.clone();
+        let session = session.clone();
+        let causes = causes.clone();
+        async move {
+            let Some(transition) = transition else {
+                return;
+            };
+            if !state.holds_session(&session) {
+                return;
+            }
+            if let Some(reopen) = apply_probe(&state, transition) {
+                recover_stream(&state, &session, &causes, reopen).await;
+            }
+        }
+    })
+}
+
+/// Initial session setup owns one data reconciler and one session probe. Reopening
+/// the stream replaces only the EventSource, so neither pipeline is ever duplicated.
 pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
     let is_admin = session.user.role.is_admin();
+    let causes = Mutable::new(None);
     state
         .session_tasks
         .clone()
         .spawn(reconciler(state.clone(), is_admin));
-    open_event_stream(state, session);
-}
-
-/// Reopen only the transport after an inconclusive /api/me probe.
-pub(crate) fn reconnect_events(state: AppState, session: Rc<Session>) {
-    open_event_stream(state, session);
-}
-
-/// After an inconclusive probe of a stream that raised `error`: leave a stream the
-/// browser is still retrying alone; replace a closed one after a delay, and only
-/// if the same session still owns the app and nobody has reopened it meanwhile.
-pub(crate) async fn reopen_if_closed(state: AppState, session: Rc<Session>) {
-    if !stream_needs_reopen(&state) {
-        return;
-    }
-    TimeoutFuture::new(REOPEN_DELAY_MS).await;
-    if state.is_authenticated_session(&session) && stream_needs_reopen(&state) {
-        reconnect_events(state, session);
-    }
+    state
+        .session_tasks
+        .clone()
+        .spawn(session_probe(state.clone(), session, causes.clone()));
+    open_event_stream(&state, &causes);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{needs_new_stream, reconcile_requests, request_reconcile, EventSource};
+    use super::{
+        needs_new_stream, probe_transitions, reconcile_requests, request_reconcile, EventSource,
+    };
+    use crate::api::ApiError;
+    use crate::auth_flow::{ProbeCause, ProbeTransition};
+    use crate::prelude::User;
+    use congratis_api_types::auth::Role;
     use futures_signals::signal::{Mutable, Signal};
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::future::{poll_fn, Future};
     use std::pin::{pin, Pin};
+    use std::rc::Rc;
     use std::task::{Context, Poll, Waker};
 
     fn poll<S: Signal>(signal: Pin<&mut S>) -> Poll<Option<S::Item>> {
@@ -244,5 +303,137 @@ mod tests {
 
         request_reconcile(&revision);
         assert_eq!(poll(requests.as_mut()), Poll::Ready(Some(Some(1))));
+    }
+
+    type Response = Result<Option<User>, ApiError>;
+    type Slot = Rc<Cell<Option<Response>>>;
+
+    fn user(subject_id: &str) -> User {
+        User {
+            subject_id: subject_id.into(),
+            role: Role::Participant,
+            csrf_token: format!("csrf-{subject_id}"),
+        }
+    }
+
+    /// A probe whose response is delivered by hand, so a test decides who finishes when.
+    fn slot() -> Slot {
+        Rc::new(Cell::new(None))
+    }
+
+    fn pending_until(slot: Slot) -> impl Future<Output = Response> {
+        poll_fn(move |_| match slot.take() {
+            Some(response) => Poll::Ready(response),
+            None => Poll::Pending,
+        })
+    }
+
+    /// Each call of the injected probe takes the next prepared slot and counts itself.
+    fn probes(
+        slots: Vec<Slot>,
+    ) -> (
+        Rc<Cell<usize>>,
+        impl Fn() -> Pin<Box<dyn Future<Output = Response>>>,
+    ) {
+        let calls = Rc::new(Cell::new(0));
+        let counted = calls.clone();
+        let queue = RefCell::new(VecDeque::from(slots));
+        let probe = move || -> Pin<Box<dyn Future<Output = Response>>> {
+            counted.set(counted.get() + 1);
+            Box::pin(pending_until(
+                queue.borrow_mut().pop_front().expect("unexpected probe"),
+            ))
+        };
+        (calls, probe)
+    }
+
+    /// Polls until the signal has nothing more to say right now; returns the decisions.
+    fn decisions<S: Signal<Item = Option<ProbeTransition>>>(
+        mut signal: Pin<&mut S>,
+    ) -> Vec<ProbeTransition> {
+        let mut out = Vec::new();
+        while let Poll::Ready(Some(item)) = poll(signal.as_mut()) {
+            out.extend(item);
+        }
+        out
+    }
+
+    #[test]
+    fn without_a_cause_no_probe_is_made() {
+        let causes = Mutable::new(None);
+        let (calls, probe) = probes(vec![]);
+        let mut transitions = pin!(probe_transitions(&causes, probe));
+
+        assert!(decisions(transitions.as_mut()).is_empty());
+        assert_eq!(calls.get(), 0);
+    }
+
+    #[test]
+    fn a_newer_cause_supersedes_the_probe_in_flight() {
+        let causes = Mutable::new(None);
+        let (first, second) = (slot(), slot());
+        let (calls, probe) = probes(vec![first.clone(), second.clone()]);
+        let mut transitions = pin!(probe_transitions(&causes, probe));
+
+        causes.set(Some(ProbeCause::TransportError));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        causes.set(Some(ProbeCause::Revoked));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        assert_eq!(calls.get(), 2);
+
+        // The abandoned probe answers last and would end the session; it must be ignored.
+        second.set(Some(Ok(Some(user("replacement")))));
+        first.set(Some(Ok(None)));
+        let decided = decisions(transitions.as_mut());
+        assert!(matches!(
+            decided.as_slice(),
+            [ProbeTransition::Reinstall(installed)] if *installed == user("replacement")
+        ));
+    }
+
+    #[test]
+    fn causes_raised_before_the_pipeline_runs_collapse_into_one_probe() {
+        let causes = Mutable::new(None);
+        let slot = slot();
+        let (calls, probe) = probes(vec![slot.clone()]);
+        let mut transitions = pin!(probe_transitions(&causes, probe));
+        assert!(decisions(transitions.as_mut()).is_empty());
+
+        causes.set(Some(ProbeCause::TransportError));
+        causes.set(Some(ProbeCause::TransportError));
+        causes.set(Some(ProbeCause::Revoked));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        assert_eq!(calls.get(), 1);
+
+        slot.set(Some(Ok(Some(user("same")))));
+        assert!(matches!(
+            decisions(transitions.as_mut()).as_slice(),
+            [ProbeTransition::Reinstall(_)]
+        ));
+    }
+
+    #[test]
+    fn every_error_of_a_settled_probe_starts_a_fresh_one() {
+        let causes = Mutable::new(None);
+        let (first, second) = (slot(), slot());
+        let (calls, probe) = probes(vec![first.clone(), second.clone()]);
+        let mut transitions = pin!(probe_transitions(&causes, probe));
+
+        causes.set(Some(ProbeCause::TransportError));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        first.set(Some(Ok(Some(user("same")))));
+        assert!(matches!(
+            decisions(transitions.as_mut()).as_slice(),
+            [ProbeTransition::Keep]
+        ));
+
+        causes.set(Some(ProbeCause::TransportError));
+        assert!(decisions(transitions.as_mut()).is_empty());
+        second.set(Some(Ok(None)));
+        assert!(matches!(
+            decisions(transitions.as_mut()).as_slice(),
+            [ProbeTransition::End(_)]
+        ));
+        assert_eq!(calls.get(), 2);
     }
 }

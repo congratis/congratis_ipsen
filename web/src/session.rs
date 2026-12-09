@@ -1,7 +1,7 @@
 //! Authentication state machine and session lifecycle.
 
 use crate::api::{fetch_me, post_empty, post_json, ApiError};
-use crate::auth_flow::{resolve, Resolution};
+use crate::auth_flow::{resolve, ProbeTransition, Reopen, Resolution};
 use crate::avatars::clear_avatar_preloads;
 use crate::data::{
     load_activity, load_campaign, load_campaigns, load_greetings, should_load_campaign_summary,
@@ -236,56 +236,23 @@ fn end_session_to_login(state: &AppState, note: ApiError) {
     set_note(state, note);
 }
 
-/// Reconcile an SSE reconnect failure against the authoritative session API.
-/// A valid cookie leaves the current Session untouched; only a confirmed 401 ends it.
-pub(crate) async fn reconcile_sse_connection(state: AppState, session: Rc<Session>) {
-    let result = fetch_me().await;
-    let is_current = matches!(
-        state.auth.get_cloned(),
-        Auth::Authenticated(current) if Rc::ptr_eq(&current, &session)
-    );
-    if !is_current {
-        return;
-    }
-
-    match result {
-        Ok(Some(_)) => {}
-        Ok(None) => {
-            end_session_to_login(&state, ApiError::Unauthorized);
+/// The single place where a probe decision becomes effects. Everything that ends,
+/// replaces or keeps the session is decided by the pure `decide_probe`; this only
+/// carries it out. Returns how the transport should be recovered, if at all.
+pub(crate) fn apply_probe(state: &AppState, transition: ProbeTransition) -> Option<Reopen> {
+    match transition {
+        ProbeTransition::Keep => None,
+        ProbeTransition::Reinstall(user) => {
+            install_session(state, user);
+            None
         }
-        Err(ApiError::SessionReplaced) => {
-            end_session_to_login(&state, ApiError::SessionReplaced);
+        ProbeTransition::End(note) => {
+            end_session_to_login(state, note);
+            None
         }
-        Err(error) => {
-            set_note(&state, error);
-            crate::realtime::sse::reopen_if_closed(state, session).await;
-        }
-    }
-}
-
-/// A targeted SSE revocation is only a hint: the cookie may already belong
-/// to the replacement session in this browser. Confirm it once through /api/me.
-pub(crate) async fn reconcile_revoked_session(state: AppState, session: Rc<Session>) {
-    let result = fetch_me().await;
-    let is_current = matches!(
-        state.auth.get_cloned(),
-        Auth::Authenticated(current) if Rc::ptr_eq(&current, &session)
-    );
-    if !is_current {
-        return;
-    }
-
-    match result {
-        Ok(Some(user)) => install_session(&state, user),
-        Ok(None) => {
-            end_session_to_login(&state, ApiError::Unauthorized);
-        }
-        Err(ApiError::SessionReplaced) => {
-            end_session_to_login(&state, ApiError::SessionReplaced);
-        }
-        Err(error) => {
-            set_note(&state, error);
-            crate::realtime::sse::reconnect_events(state, session);
+        ProbeTransition::Degraded { error, reopen } => {
+            set_note(state, error);
+            Some(reopen)
         }
     }
 }

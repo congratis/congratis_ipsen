@@ -656,12 +656,16 @@ impl AppState {
         }
     }
 
-    pub(crate) fn is_authenticated_session(&self, session: &Rc<Session>) -> bool {
+    /// Whether `session` is still the one `Auth` holds, ended or not.
+    pub(crate) fn holds_session(&self, session: &Rc<Session>) -> bool {
         matches!(
             self.auth.get_cloned(),
-            Auth::Authenticated(current)
-                if Rc::ptr_eq(&current, session) && current.ended.get().is_none()
+            Auth::Authenticated(current) if Rc::ptr_eq(&current, session)
         )
+    }
+
+    pub(crate) fn is_authenticated_session(&self, session: &Rc<Session>) -> bool {
+        self.holds_session(session) && session.ended.get().is_none()
     }
 
     /// Сбрасывает данные, принадлежащие сессии; начальные значения берутся из `new()`.
