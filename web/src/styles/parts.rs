@@ -478,11 +478,22 @@ fn avatar_with_margin(initials: bool, margin: &str) -> String {
 }
 pub(crate) fn ipsen_brand() -> String {
     sxe(
-        "position:fixed;top:18px;right:24px;z-index:20;display:block;width:168px;height:48px",
-        &[Ext::Media(
-            "(max-width:600px)",
-            "top:12px;right:14px;width:126px;height:36px",
-        )],
+        "position:relative;display:block;flex:none;width:168px;height:48px",
+        &[Ext::Media("(max-width:600px)", "width:126px;height:36px")],
+    )
+}
+
+pub(crate) fn participant_brand_slot() -> String {
+    sx("display:flex;flex:none;align-items:center;justify-content:flex-end;min-height:62px;padding:7px 22px 7px 12px")
+}
+
+pub(crate) fn participant_sidebar_scroll() -> String {
+    sxe(
+        "flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c69a4c #102b23;padding:0 28px 28px;display:flex;flex-direction:column;align-items:stretch;text-align:left",
+        &[
+            Ext::Media("(max-width:899px)", "align-items:center;text-align:center;padding:0 16px 24px"),
+            Ext::Media("(max-width:600px)", "scrollbar-width:thin"),
+        ],
     )
 }
 
@@ -581,10 +592,10 @@ pub(crate) fn participant_stage() -> String {
 /// Боковая панель на десктопе, шторка на мобильном.
 pub(crate) fn participant_sidebar() -> String {
     sxe(
-        "flex:1;min-height:0;overflow-y:auto;position:relative;z-index:2;margin-top:-16px;padding:0 16px 24px;display:flex;flex-direction:column;align-items:center;border-radius:22px 22px 0 0;border-top:1px solid var(--line);box-shadow:0 -12px 30px #0008;background:linear-gradient(180deg,var(--bg),var(--bg-deep))",
+        "position:relative;z-index:2;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;margin-top:-16px;padding:0;border-radius:22px 22px 0 0;border-top:1px solid var(--line);box-shadow:0 -12px 30px #0008;background:linear-gradient(180deg,var(--bg),var(--bg-deep))",
         &[Ext::Media(
             "(min-width:900px)",
-            "flex:none;margin-top:0;align-items:stretch;text-align:left;padding:84px 28px 28px;height:100%;border-radius:0;border-top:0;border-left:1px solid var(--line);box-shadow:none",
+            "flex:none;margin-top:0;height:100%;border-radius:0;border-top:0;border-left:1px solid var(--line);box-shadow:none",
         )],
     )
 }
@@ -1050,7 +1061,25 @@ pub(crate) fn feed_like_count() -> String {
     sx("display:inline-flex;align-items:center;justify-content:center;min-width:42px;padding:6px 9px;border-radius:999px;color:#ff8790;font-size:12px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums")
 }
 pub(crate) fn like_heart_stack() -> String {
-    sx("position:relative;z-index:1;display:inline-grid;place-items:center;width:28px;height:28px;font-size:23px;line-height:1")
+    sxe("position:relative;z-index:1;display:inline-grid;place-items:center;width:84px;height:84px;color:#e8e0d1;line-height:1;transition:color .18s ease;filter:drop-shadow(0 3px 8px #0005)", &[Ext::Media("(max-width:760px)", "width:72px;height:72px"), Ext::Media("(prefers-reduced-motion:reduce)", "transition:none")])
+}
+
+pub(crate) fn like_button_liked() -> String {
+    sx("color:#ff4058")
+}
+
+pub(crate) fn like_celebration() -> String {
+    sx("position:absolute;inset:0;z-index:2;pointer-events:none;overflow:visible")
+}
+
+pub(crate) fn like_trail_heart(index: usize) -> String {
+    let (x, y, delay, scale) = match index {
+        0 => ("-25px", "-42px", "0ms", ".72"),
+        1 => ("22px", "-54px", "90ms", ".58"),
+        2 => ("-5px", "-66px", "160ms", ".48"),
+        _ => ("34px", "-34px", "220ms", ".64"),
+    };
+    sx(&format!("position:absolute;left:50%;top:50%;color:#ff7182;font-size:17px;line-height:1;opacity:0;text-shadow:0 0 10px #ff536a88;--trail-x:{x};--trail-y:{y};--trail-scale:{scale};animation:like-heart-trail 900ms {delay} ease-out forwards"))
 }
 pub(crate) fn like_outline() -> String {
     sx("grid-area:1/1;color:var(--muted)")
@@ -1067,8 +1096,12 @@ pub(crate) fn like_filled() -> String {
 pub(crate) fn like_glow() -> String {
     sx("position:absolute;z-index:0;inset:5px;border-radius:50%;background:#ff788566;filter:blur(9px);box-shadow:0 0 14px 5px #ff788566;pointer-events:none")
 }
+pub(crate) fn presentation_like_control() -> String {
+    sxe("display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;margin:8px auto 0;color:#ff4058;filter:drop-shadow(0 0 14px #ff405855)", &[Ext::Media("(max-width:760px)", "margin-top:5px")])
+}
+
 pub(crate) fn presentation_like_count() -> String {
-    sxe("display:inline-flex;align-items:center;justify-content:center;gap:7px;margin:6px auto 0;color:#ff8790;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 14px #ff788544", &[Ext::Media("(max-width:760px)", "font-size:14px;margin-top:4px"), Ext::Media("(prefers-reduced-motion:reduce)", "transition:none")])
+    sxe("display:inline-flex;align-items:center;justify-content:center;color:#ff8790;font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 14px #ff788544", &[Ext::Media("(max-width:760px)", "font-size:17px")])
 }
 
 // Нижняя CTA-панель участника и её основные действия.
