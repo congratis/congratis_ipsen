@@ -8,9 +8,9 @@ use crate::data::{
 };
 use crate::draft::restore_draft;
 use crate::prelude::*;
-use crate::realtime::sse::connect_events;
-use crate::state::{AppState, Auth, Session};
+use crate::state::{AppState, Auth, Session, SessionId};
 use crate::util::{set_note, trace};
+use futures_signals::signal::Signal;
 
 /// One driver owns the idempotent /api/me restore. Changing Auth away from
 /// Restoring drops only this GET future; non-idempotent POSTs use app_tasks.
@@ -64,9 +64,11 @@ fn install_session(state: &AppState, user: User) {
     if user.role.is_participant() {
         restore_draft(state, &user.subject_id);
     }
-    let session = Rc::new(Session::new(user));
-    state.auth.set(Auth::Authenticated(session.clone()));
-    start_session_data(state, session);
+    // Auth is the only thing changed here: what a session owns is started by
+    // `start_session_driver` when the new session identity appears.
+    state
+        .auth
+        .set(Auth::Authenticated(Rc::new(Session::new(user))));
 }
 
 /// Applies an admin login response through the auth state machine.
@@ -260,22 +262,59 @@ pub(crate) fn apply_probe(state: &AppState, transition: ProbeTransition) -> Opti
 /// Clears data and tasks owned by the previous authenticated session.
 /// Auth itself is changed by the state-machine transition that called this.
 pub(crate) fn reset_session_state(state: &AppState) {
+    // Cancels the session's run task too: its stream, reconciler and probe stop at once.
     state.session_tasks.cancel_all();
     clear_avatar_preloads();
-    state.realtime.sse_connection.borrow_mut().take();
     // Звук ставится на паузу в `PresentationState::reset_for_session`.
     state.reset_session_data();
 }
 
-/// Session data requests are cancellable GET work and therefore belong to session_tasks.
-fn start_session_data(state: &AppState, session: Rc<Session>) {
-    let task_state = state.clone();
-    state.session_tasks.spawn(async move {
-        load_session_data_inner(task_state, session).await;
-    });
+/// Identity of the session `Auth` retains, one emission per change. A session stays the
+/// same through an invitation exchange and through a failed one (which re-wraps it in a
+/// new `Rc` with the same id), so neither restarts what it owns.
+fn session_keys(auth: &Mutable<Auth>) -> impl Signal<Item = Option<SessionId>> + 'static {
+    auth.signal_cloned()
+        .map(|auth| auth.session().map(|session| session.id))
+        .dedupe()
 }
 
-async fn load_session_data_inner(state: AppState, session: Rc<Session>) {
+/// Starts what a session owns when its identity appears in `Auth`. Same idiom as the
+/// presence watcher. The task lives in `session_tasks`, not in a signal combinator:
+/// the loaders apply a successful response without checking the session, so they rely
+/// on `reset_session_state` cancelling them synchronously, and dropping one tick later
+/// on the next signal poll would leave a window for stale writes.
+pub(crate) fn start_session_driver(state: AppState) {
+    let driver_state = state.clone();
+    let driver = session_keys(&state.auth).for_each(move |key| {
+        let state = driver_state.clone();
+        async move {
+            let session = key.and_then(|key| {
+                state
+                    .auth
+                    .get_cloned()
+                    .session()
+                    .filter(|session| session.id == key)
+            });
+            if let Some(session) = session {
+                state
+                    .session_tasks
+                    .clone()
+                    .spawn(run_session(state.clone(), session));
+            }
+        }
+    });
+    state.app_tasks.clone().spawn(driver);
+}
+
+/// A session's work for as long as it lives: load its data, then keep it fresh from
+/// the server stream. Everything inside is cancellable, so one cancel ends it all.
+async fn run_session(state: AppState, session: Rc<Session>) {
+    load_session_data(&state, &session).await;
+    trace("data: SSE connecting");
+    crate::realtime::sse::run(state, session).await;
+}
+
+async fn load_session_data(state: &AppState, session: &Session) {
     let is_admin = session.user.role.is_admin();
     if should_load_campaign_summary(is_admin) {
         trace("data: loading campaign");
@@ -289,8 +328,6 @@ async fn load_session_data_inner(state: AppState, session: Rc<Session>) {
         load_campaigns(state.clone()).await;
         trace("data: campaigns loaded");
     }
-    connect_events(state, session);
-    trace("data: SSE connected");
 }
 
 async fn exchange_invitation(token: String) -> Result<User, ApiError> {
@@ -508,5 +545,104 @@ mod session_transition_tests {
         apply_invitation_reconciliation(&state, Some(&session), Err(ApiError::SessionReplaced));
 
         assert!(matches!(state.auth.get_cloned(), Auth::Anonymous));
+    }
+}
+
+#[cfg(test)]
+mod session_lifecycle_tests {
+    use super::session_keys;
+    use crate::prelude::{Mutable, User};
+    use crate::state::{AppState, Auth, Session};
+    use congratis_api_types::auth::Role;
+    use futures_signals::signal::Signal;
+    use std::pin::{pin, Pin};
+    use std::rc::Rc;
+    use std::task::{Context, Poll, Waker};
+
+    fn session(subject_id: &str) -> Rc<Session> {
+        Rc::new(Session::new(User {
+            subject_id: subject_id.into(),
+            role: Role::Participant,
+            csrf_token: format!("csrf-{subject_id}"),
+        }))
+    }
+
+    fn poll<S: Signal>(signal: Pin<&mut S>) -> Poll<Option<S::Item>> {
+        signal.poll_change(&mut Context::from_waker(Waker::noop()))
+    }
+
+    fn exchanging(previous: Option<Rc<Session>>) -> Auth {
+        Auth::Exchanging {
+            ticket: Rc::new(()),
+            previous,
+            reconcile: false,
+            reconcile_revision: 0,
+        }
+    }
+
+    #[test]
+    fn a_session_keeps_its_key_through_an_exchange_and_a_rewrap() {
+        let first = session("participant");
+        let auth = Mutable::new(Auth::Restoring);
+        let mut keys = pin!(session_keys(&auth));
+        assert_eq!(poll(keys.as_mut()), Poll::Ready(Some(None)));
+
+        auth.set(Auth::Authenticated(first.clone()));
+        assert_eq!(poll(keys.as_mut()), Poll::Ready(Some(Some(first.id))));
+
+        // The session stays visible while an invitation exchange is pending.
+        auth.set(exchanging(Some(first.clone())));
+        assert_eq!(poll(keys.as_mut()), Poll::Pending);
+
+        // A failed exchange re-wraps the same session in a new Rc: still the same key.
+        auth.set(Auth::Authenticated(Rc::new((*first).clone())));
+        assert_eq!(poll(keys.as_mut()), Poll::Pending);
+    }
+
+    #[test]
+    fn a_new_session_or_no_session_is_a_new_key() {
+        let first = session("participant");
+        let second = session("participant");
+        let auth = Mutable::new(Auth::Authenticated(first.clone()));
+        let mut keys = pin!(session_keys(&auth));
+        assert_eq!(poll(keys.as_mut()), Poll::Ready(Some(Some(first.id))));
+
+        auth.set(Auth::Authenticated(second.clone()));
+        assert_eq!(poll(keys.as_mut()), Poll::Ready(Some(Some(second.id))));
+
+        auth.set(Auth::Anonymous);
+        assert_eq!(poll(keys.as_mut()), Poll::Ready(Some(None)));
+
+        // Leaving the session and the states without one are all "no session".
+        auth.set(Auth::Restoring);
+        assert_eq!(poll(keys.as_mut()), Poll::Pending);
+        auth.set(exchanging(None));
+        assert_eq!(poll(keys.as_mut()), Poll::Pending);
+    }
+
+    #[test]
+    fn holds_session_follows_identity_not_the_rc() {
+        let state = AppState::new();
+        let held = session("participant");
+        let other = session("participant");
+        assert!(!state.holds_session(&held));
+
+        state.auth.set(Auth::Authenticated(held.clone()));
+        assert!(state.holds_session(&held));
+        assert!(!state.holds_session(&other));
+
+        state
+            .auth
+            .set(Auth::Authenticated(Rc::new((*held).clone())));
+        assert!(
+            state.holds_session(&held),
+            "a re-wrapped session is the same session"
+        );
+
+        state.auth.set(exchanging(Some(held.clone())));
+        assert!(
+            !state.holds_session(&held),
+            "an exchange in flight does not hold it"
+        );
     }
 }

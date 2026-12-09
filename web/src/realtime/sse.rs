@@ -8,6 +8,7 @@ use crate::data::{
 use crate::prelude::*;
 use crate::session::apply_probe;
 use crate::state::{AppState, Session};
+use crate::util::drive_both;
 use futures_signals::signal::Signal;
 use gloo_timers::future::TimeoutFuture;
 use wasm_bindgen::{JsCast, JsValue};
@@ -57,11 +58,14 @@ fn needs_new_stream(ready_state: Option<u16>) -> bool {
     ready_state.is_none_or(|state| state == EventSource::CLOSED)
 }
 
-fn stream_needs_reopen(state: &AppState) -> bool {
+/// Подписка одной сессии. Её владелец — будущее `run`: оно держит единственную сильную
+/// ссылку (и зонд, который его же часть), а слушатели ссылаются на неё слабо, поэтому
+/// дроп `run` освобождает `Subscription` и закрывает `EventSource`.
+type Connection = Rc<RefCell<Option<Subscription>>>;
+
+fn stream_needs_reopen(connection: &Connection) -> bool {
     needs_new_stream(
-        state
-            .realtime
-            .sse_connection
+        connection
             .borrow()
             .as_ref()
             .map(|subscription| subscription.source.ready_state()),
@@ -117,9 +121,13 @@ const RECONCILE_EVENTS: [&str; 4] = ["open", "greeting_submitted", "resync", "ph
 /// Слушатели ничего не решают и ничего не запускают: они лишь записывают причину
 /// проверки сессии (`error`, `session_revoked`) или поднимают ревизию сверки данных.
 /// Решает `auth_flow::decide_probe`, исполняет единственный конвейер `session_probe`.
-fn open_event_stream(state: &AppState, causes: &Mutable<Option<ProbeCause>>) {
+fn open_event_stream(
+    state: &AppState,
+    connection: &Connection,
+    causes: &Mutable<Option<ProbeCause>>,
+) {
     // Taking the previous subscription runs Drop before opening its replacement.
-    state.realtime.sse_connection.borrow_mut().take();
+    connection.borrow_mut().take();
     let Ok(mut subscription) = Subscription::new("/api/events") else {
         return;
     };
@@ -131,12 +139,15 @@ fn open_event_stream(state: &AppState, causes: &Mutable<Option<ProbeCause>>) {
         });
     }
 
-    let connection = state.realtime.sse_connection.clone();
+    // Weak: the subscription owns this listener, so a strong reference would be a cycle.
+    let owner = Rc::downgrade(connection);
     let revoked_causes = causes.clone();
     subscription.listen("session_revoked", move |_: &web_sys::Event| {
         // Stop this stream synchronously before its server-side close can emit
         // a second generic "error" probe; the cause is recorded only after that.
-        connection.borrow_mut().take();
+        if let Some(connection) = owner.upgrade() {
+            connection.borrow_mut().take();
+        }
         revoked_causes.set(Some(ProbeCause::Revoked));
     });
 
@@ -145,7 +156,7 @@ fn open_event_stream(state: &AppState, causes: &Mutable<Option<ProbeCause>>) {
         error_causes.set(Some(ProbeCause::TransportError));
     });
 
-    *state.realtime.sse_connection.borrow_mut() = Some(subscription);
+    *connection.borrow_mut() = Some(subscription);
 }
 
 /// Причины проверки как сигнал решений. `map_future` вытесняет зонд, который ещё в
@@ -180,36 +191,41 @@ where
 /// Возвращает транспорт к жизни после зонда, который ничего не решил.
 async fn recover_stream(
     state: &AppState,
-    session: &Rc<Session>,
+    session: &Session,
+    connection: &Connection,
     causes: &Mutable<Option<ProbeCause>>,
     reopen: Reopen,
 ) {
     match reopen {
-        Reopen::Now => open_event_stream(state, causes),
+        Reopen::Now => open_event_stream(state, connection, causes),
         Reopen::WhenClosed => {
-            if !stream_needs_reopen(state) {
+            if !stream_needs_reopen(connection) {
                 return;
             }
             TimeoutFuture::new(REOPEN_DELAY_MS).await;
-            if state.is_authenticated_session(session) && stream_needs_reopen(state) {
-                open_event_stream(state, causes);
+            if state.holds_session(session)
+                && session.ended.get().is_none()
+                && stream_needs_reopen(connection)
+            {
+                open_event_stream(state, connection, causes);
             }
         }
     }
 }
 
-/// Один конвейер зонда на сессию; живёт в `session_tasks`, поэтому сброс сессии
-/// отменяет его вместе со всем остальным и ничего не переживает хозяина.
-/// Результат применяется, только пока `Auth` всё ещё держит эту сессию
-/// (например, не идёт обмен приглашения).
+/// Конвейер зонда: причины → решения (`probe_transitions`) → эффекты (`apply_probe`).
+/// Результат применяется, только пока `Auth` всё ещё держит эту сессию (например, не
+/// идёт обмен приглашения).
 fn session_probe(
     state: AppState,
     session: Rc<Session>,
+    connection: Connection,
     causes: Mutable<Option<ProbeCause>>,
 ) -> impl Future<Output = ()> + 'static {
     probe_transitions(&causes, fetch_me).for_each(move |transition| {
         let state = state.clone();
         let session = session.clone();
+        let connection = connection.clone();
         let causes = causes.clone();
         async move {
             let Some(transition) = transition else {
@@ -219,26 +235,26 @@ fn session_probe(
                 return;
             }
             if let Some(reopen) = apply_probe(&state, transition) {
-                recover_stream(&state, &session, &causes, reopen).await;
+                recover_stream(&state, &session, &connection, &causes, reopen).await;
             }
         }
     })
 }
 
-/// Initial session setup owns one data reconciler and one session probe. Reopening
-/// the stream replaces only the EventSource, so neither pipeline is ever duplicated.
-pub(crate) fn connect_events(state: AppState, session: Rc<Session>) {
+/// Всё реалтайм-хозяйство одной сессии как одно будущее: поток, сверка данных и зонд.
+/// Будущее никогда не завершается само, его жизнь — это жизнь сессии. Отмена задачи
+/// (`reset_session_state`) синхронно запрещает любой дальнейший код внутри и при
+/// ближайшем пробуждении дропает будущее, а с ним и `EventSource`.
+pub(crate) async fn run(state: AppState, session: Rc<Session>) {
     let is_admin = session.user.role.is_admin();
     let causes = Mutable::new(None);
-    state
-        .session_tasks
-        .clone()
-        .spawn(reconciler(state.clone(), is_admin));
-    state
-        .session_tasks
-        .clone()
-        .spawn(session_probe(state.clone(), session, causes.clone()));
-    open_event_stream(&state, &causes);
+    let connection = Connection::default();
+    open_event_stream(&state, &connection, &causes);
+    drive_both(
+        reconciler(state.clone(), is_admin),
+        session_probe(state, session, connection, causes),
+    )
+    .await;
 }
 
 #[cfg(test)]

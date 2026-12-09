@@ -25,7 +25,7 @@ mod views;
 use crate::app::{render, watch_routes};
 use crate::prelude::*;
 use crate::realtime::presence::watch_presence_events;
-use crate::session::start_auth_driver;
+use crate::session::{start_auth_driver, start_session_driver};
 use crate::state::AppState;
 
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
@@ -38,6 +38,7 @@ pub fn main() {
     // Route observation only enforces authorization; the auth driver restores the cookie session.
     watch_routes(state.clone());
     start_auth_driver(state.clone());
+    start_session_driver(state.clone());
     watch_presence_events(state.clone());
     crate::util::watch_timed_notices(&state);
 

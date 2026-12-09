@@ -656,11 +656,13 @@ impl AppState {
         }
     }
 
-    /// Whether `session` is still the one `Auth` holds, ended or not.
-    pub(crate) fn holds_session(&self, session: &Rc<Session>) -> bool {
+    /// Whether `Auth` is `Authenticated` with this session, ended or not. Identity is the
+    /// `SessionId`: a failed invitation exchange re-wraps the same session in a new `Rc`
+    /// (`auth_flow::resolve`), and that is still the same session.
+    pub(crate) fn holds_session(&self, session: &Session) -> bool {
         matches!(
             self.auth.get_cloned(),
-            Auth::Authenticated(current) if Rc::ptr_eq(&current, session)
+            Auth::Authenticated(current) if current.id == session.id
         )
     }
 

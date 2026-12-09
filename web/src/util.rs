@@ -23,6 +23,35 @@ pub(crate) fn spawn_cancelable(task: impl Future<Output = ()> + 'static) -> Task
     Box::new(handle)
 }
 
+/// Ведёт два будущих как одно. Результат готов, когда завершились оба; уже завершённое
+/// не опрашивается повторно. Дроп результата дропает оба, поэтому всё, чем они владеют,
+/// освобождается вместе с владельцем, а не отдельными задачами со своими дескрипторами.
+pub(crate) async fn drive_both(a: impl Future<Output = ()>, b: impl Future<Output = ()>) {
+    let mut a = std::pin::pin!(Some(a));
+    let mut b = std::pin::pin!(Some(b));
+    std::future::poll_fn(move |cx| {
+        poll_unfinished(a.as_mut(), cx);
+        poll_unfinished(b.as_mut(), cx);
+        if a.is_none() && b.is_none() {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await
+}
+
+fn poll_unfinished<F: Future<Output = ()>>(
+    mut slot: std::pin::Pin<&mut Option<F>>,
+    cx: &mut std::task::Context<'_>,
+) {
+    if let Some(future) = slot.as_mut().as_pin_mut() {
+        if future.poll(cx).is_ready() {
+            slot.set(None);
+        }
+    }
+}
+
 type TaskCompletion = std::rc::Rc<std::cell::Cell<bool>>;
 type ScopedTask = (TaskCompletion, TaskHandle);
 type ScopedTasks = std::rc::Rc<std::cell::RefCell<Vec<ScopedTask>>>;
@@ -221,5 +250,75 @@ mod session_end_error_tests {
             Some(EndReason::Replaced)
         );
         assert_eq!(end_reason_for_error(&ApiError::Network), None);
+    }
+}
+
+#[cfg(test)]
+mod drive_both_tests {
+    use super::drive_both;
+    use std::cell::Cell;
+    use std::future::{poll_fn, Future};
+    use std::pin::pin;
+    use std::rc::Rc;
+    use std::task::{Context, Poll, Waker};
+
+    /// Ready after `polls` polls; panics if polled again after completing.
+    fn after(polls: u32, finished: Rc<Cell<bool>>) -> impl Future<Output = ()> {
+        let mut left = polls;
+        poll_fn(move |_| {
+            assert!(!finished.get(), "polled after completion");
+            if left == 0 {
+                finished.set(true);
+                Poll::Ready(())
+            } else {
+                left -= 1;
+                Poll::Pending
+            }
+        })
+    }
+
+    fn poll_once<F: Future<Output = ()>>(future: &mut std::pin::Pin<&mut F>) -> Poll<()> {
+        future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+    }
+
+    #[test]
+    fn it_is_ready_only_when_both_are_and_never_repolls_a_finished_one() {
+        let (a, b) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let mut both = pin!(drive_both(after(0, a.clone()), after(2, b.clone())));
+
+        assert_eq!(poll_once(&mut both), Poll::Pending);
+        assert!(a.get() && !b.get());
+        assert_eq!(poll_once(&mut both), Poll::Pending);
+        assert_eq!(poll_once(&mut both), Poll::Ready(()));
+        assert!(a.get() && b.get());
+    }
+
+    #[test]
+    fn dropping_it_drops_both_futures() {
+        struct Flag(Rc<Cell<bool>>);
+        impl Drop for Flag {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let (a, b) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let (owned_a, owned_b) = (Flag(a.clone()), Flag(b.clone()));
+        {
+            let mut both = pin!(drive_both(
+                async move {
+                    let _owned = owned_a;
+                    std::future::pending::<()>().await;
+                },
+                async move {
+                    let _owned = owned_b;
+                    std::future::pending::<()>().await;
+                },
+            ));
+            assert_eq!(poll_once(&mut both), Poll::Pending);
+            assert!(!a.get() && !b.get());
+        }
+        assert!(a.get() && b.get());
     }
 }
