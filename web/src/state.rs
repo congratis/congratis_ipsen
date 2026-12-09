@@ -1,5 +1,7 @@
 //! Глобальное состояние приложения (`AppState`) и типы соединений.
 
+use crate::api::ApiError;
+use crate::auth_flow::{logout_cleared_cookie, sign_in_may_have_changed_cookie, ReadOrder};
 use crate::models::{
     CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink, LeaderboardEntry,
     ParticipantItemState,
@@ -478,53 +480,55 @@ impl SessionId {
     }
 }
 
-/// Порядок чтений `/api/me`, которыми вкладка сверяет cookie. Читают независимо несколько
-/// источников (чужое сообщение, собственный POST, выход, зонд SSE), и `map_future`
-/// упорядочивает лишь чтения внутри одного конвейера. Здесь порядок общий: чтение, начатое
-/// позже, свежее, и ответ более раннего не применяется после него. Ответ применяется
-/// к *текущему* `Auth`, а не к тому, в котором задан вопрос: более старое чтение могло
-/// успеть сменить `Auth`, и это не повод отбросить более новое. Собственный вход или выход
-/// вкладки отдельно обесценивает все чтения, начатые до него (`supersede`).
+/// Единственная ячейка, в которой живёт порядок чтений `/api/me` (`ReadOrder`). Сам порядок —
+/// значение с чистыми переходами в `auth_flow`; здесь переход лишь записывается. Читают
+/// независимо несколько источников (чужое сообщение, собственный POST, выход, зонд SSE),
+/// и `map_future` упорядочивает лишь чтения внутри одного конвейера. Чтение, начатое
+/// позже, свежее, и ответ более раннего не применяется после него. Ответ судится по
+/// *текущему* `Auth` (`auth_flow::judge_cookie_read`). Собственный вход или выход
+/// вкладки обесценивает все чтения, начатые до него (`supersede`).
+///
+/// Ячейка — `Mutable`, поэтому порядок наблюдаем, а запись одна на переход.
 #[derive(Clone, Default)]
-pub(crate) struct CookieReads {
-    started: Rc<std::cell::Cell<u64>>,
-    applied: Rc<std::cell::Cell<u64>>,
-}
+pub(crate) struct CookieReads(Mutable<ReadOrder>);
 
 impl CookieReads {
-    /// Номер чтения, берётся в момент отправки запроса.
+    /// Текущее значение порядка (для чистого суждения).
+    pub(crate) fn order(&self) -> ReadOrder {
+        self.0.get()
+    }
+
+    /// Записывает порядок, который вернуло чистое суждение.
+    pub(crate) fn replace(&self, order: ReadOrder) {
+        self.0.set(order);
+    }
+
+    /// Номер чтения, берётся в момент отправки запроса. Команда: каждое обращение
+    /// выдаёт новый номер.
     pub(crate) fn begin(&self) -> u64 {
-        let ticket = self.started.get() + 1;
-        self.started.set(ticket);
+        let (order, ticket) = self.0.get().begin();
+        self.0.set(order);
         ticket
     }
 
-    /// Собственный вход или выход этой вкладки сменил cookie: ответы всех чтений, начатых
-    /// до этого момента, могли быть сняты со старой cookie и больше не применяются.
+    /// Фиксирует ответ чтения `ticket` и сообщает, можно ли его применять. Это команда
+    /// (она двигает порядок), а не предикат; о том, что ответ не применяется после более
+    /// свежего, см. `ReadOrder::admit`.
+    pub(crate) fn commit(&self, ticket: u64, informative: bool) -> bool {
+        let (order, admitted) = self.0.get().admit(ticket, informative);
+        self.0.set(order);
+        admitted
+    }
+
+    /// Собственный вход или выход этой вкладки сменил cookie: см. `ReadOrder::supersede`.
     pub(crate) fn supersede(&self) {
-        // The mark takes a number of its own, so every read begun before it is strictly older.
-        let mark = self.begin();
-        self.applied.set(mark);
+        self.0.set(self.0.get().supersede());
     }
 
     /// Запоминает применённое чтение, у которого есть своё право на применение (конвейер
     /// восстановления, обмен приглашения): более раннее чтение после него уже не пройдёт.
     pub(crate) fn note_applied(&self, ticket: u64, informative: bool) {
-        let _ = self.accept(ticket, informative);
-    }
-
-    /// Можно ли применять ответ чтения `ticket`. Отвергает чтение, которого опередило
-    /// более позднее уже применённое. `informative` — ответ что-то сообщил о cookie:
-    /// провал проверки ничего не узнал, поэтому не должен закрывать дорогу более раннему
-    /// чтению, у которого ответ есть.
-    pub(crate) fn accept(&self, ticket: u64, informative: bool) -> bool {
-        if ticket < self.applied.get() {
-            return false;
-        }
-        if informative {
-            self.applied.set(ticket);
-        }
-        true
+        let _ = self.commit(ticket, informative);
     }
 }
 
@@ -774,6 +778,22 @@ impl AppState {
     pub(crate) fn cookie_changed_here(&self) {
         self.cookie_reads.supersede();
         self.tabs.announce();
+    }
+
+    /// Завершился POST входа (обмен приглашения, вход админа). Правило «мог ли он сменить
+    /// cookie» (`sign_in_may_have_changed_cookie`) живёт здесь один раз: вызывающему
+    /// (в том числе view) достаточно передать результат, не помня ни правила, ни порядка.
+    pub(crate) fn after_sign_in_post<T>(&self, result: &Result<T, ApiError>) {
+        if sign_in_may_have_changed_cookie(result) {
+            self.cookie_changed_here();
+        }
+    }
+
+    /// Завершился POST выхода: у браузера не осталось сессии, что бы ни показывала вкладка.
+    pub(crate) fn after_logout_post(&self, result: &Result<(), ApiError>) {
+        if logout_cleared_cookie(result) {
+            self.cookie_changed_here();
+        }
     }
 
     pub(crate) fn mark_auth_reconcile(&self) {

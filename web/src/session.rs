@@ -2,8 +2,8 @@
 
 use crate::api::{fetch_me, post_empty, post_json, ApiError};
 use crate::auth_flow::{
-    decide_cookie_sync, logout_cleared_cookie, logout_unauthorized_is_complete, resolve,
-    sign_in_may_have_changed_cookie, CookieSync, ProbeTransition, Reopen, Resolution,
+    judge_cookie_read, logout_unauthorized_is_complete, resolve, tells_about_cookie, CookieRead,
+    CookieSync, ProbeTransition, Reopen, Resolution,
 };
 use crate::avatars::clear_avatar_preloads;
 use crate::data::{
@@ -34,10 +34,9 @@ pub(crate) fn start_auth_driver(state: AppState) {
                 let read = state.cookie_reads.begin();
                 let result = fetch_me().await;
                 // Restoring owns its answer, but a later-sent read must still outrank it.
-                state.cookie_reads.note_applied(
-                    read,
-                    matches!(&result, Ok(_) | Err(ApiError::SessionReplaced)),
-                );
+                state
+                    .cookie_reads
+                    .note_applied(read, tells_about_cookie(&result));
                 match result {
                     Ok(Some(user)) if matches!(state.auth.get_cloned(), Auth::Restoring) => {
                         install_session(&state, user)
@@ -162,32 +161,30 @@ async fn reconcile_cookie_now(state: AppState, notes: ReconcileNotes) {
     settle_cookie_read(&state, notes, read, result);
 }
 
-/// The answer of one cookie read arrives: drop it if it is stale, otherwise decide against
-/// the `Auth` the tab has *now* and apply. A newer read must be able to correct what an
-/// older one has already changed, so the `Auth` of the moment the question was asked is
-/// deliberately not compared. Synchronous and free of I/O, so the ordering of concurrent
-/// reads is testable.
+/// The answer of one cookie read arrives. The judgement is pure
+/// (`auth_flow::judge_cookie_read`: stale? deferred? what does the cookie mean?); this
+/// shell stores the order it returns and carries out the verdict, so the ordering of
+/// concurrent reads is testable without a network.
 fn settle_cookie_read(
     state: &AppState,
     notes: ReconcileNotes,
     read: u64,
     result: Result<Option<User>, ApiError>,
 ) {
-    let current = state.auth.get_cloned();
-    if current.is_exchanging() {
-        // A sign-in of this tab is in flight and owns `Auth`; it reconciles when it ends.
-        state.mark_auth_reconcile();
-        return;
+    let (order, verdict) = judge_cookie_read(
+        &state.auth.get_cloned(),
+        state.cookie_reads.order(),
+        read,
+        result,
+    );
+    state.cookie_reads.replace(order);
+    match verdict {
+        CookieRead::DeferToExchange => state.mark_auth_reconcile(),
+        CookieRead::Stale => {}
+        CookieRead::Apply { had_session, sync } => {
+            apply_cookie_sync(state, notes, had_session, sync)
+        }
     }
-    // A failed check learned nothing about the cookie; it must not shut out an older read
-    // that did.
-    let informative = matches!(&result, Ok(_) | Err(ApiError::SessionReplaced));
-    if !state.cookie_reads.accept(read, informative) {
-        return;
-    }
-    let previous = current.session();
-    let sync = decide_cookie_sync(previous.as_deref(), result);
-    apply_cookie_sync(state, notes, previous.is_some(), sync);
 }
 
 /// The single place where a cookie decision becomes effects.
@@ -209,7 +206,10 @@ fn apply_cookie_sync(state: &AppState, notes: ReconcileNotes, had_session: bool,
             if had_session {
                 reset_session_state(state);
             }
-            state.auth.set(Auth::Anonymous);
+            // `Mutable::set` wakes every subscriber even for an equal value.
+            if !matches!(*state.auth.lock_ref(), Auth::Anonymous) {
+                state.auth.set(Auth::Anonymous);
+            }
         }
         CookieSync::Ended(error) => end_session_to_login(state, error),
         CookieSync::Failed(error) => set_note(state, (notes.failed)(&error)),
@@ -249,10 +249,8 @@ pub(crate) fn logout(state: AppState) {
     let csrf = session.user.csrf_token.clone();
     state.app_tasks.clone().spawn(async move {
         let result = within(REQUEST_TIMEOUT_MS, post_empty("/api/auth/logout", &csrf)).await;
-        // The browser has no session now, whatever this tab still shows: say so to the others.
-        if logout_cleared_cookie(&result) {
-            state.cookie_changed_here();
-        }
+        // The browser may have no session now, whatever this tab still shows.
+        state.after_logout_post(&result);
         match result {
             Ok(()) if state.auth.lock_ref().is_exchanging() => {
                 state.mark_auth_reconcile();
@@ -497,10 +495,9 @@ fn watch_invitation_reconciliation(state: AppState, ticket: Rc<()>, previous: Op
                 trace("invite: reconciling cookie");
                 let read = state.cookie_reads.begin();
                 let result = fetch_me().await;
-                state.cookie_reads.note_applied(
-                    read,
-                    matches!(&result, Ok(_) | Err(ApiError::SessionReplaced)),
-                );
+                state
+                    .cookie_reads
+                    .note_applied(read, tells_about_cookie(&result));
                 let is_current = matches!(
                     state.auth.get_cloned(),
                     Auth::Exchanging {
@@ -544,9 +541,7 @@ pub(crate) fn begin_invitation(state: AppState, token: String) {
         trace("invite: exchange started");
         let result = exchange_invitation(token).await;
         // The browser's cookie may have changed hands, so every other tab must look again.
-        if sign_in_may_have_changed_cookie(&result) {
-            state.cookie_changed_here();
-        }
+        state.after_sign_in_post(&result);
 
         let (previous, reconcile) = match state.auth.get_cloned() {
             Auth::Exchanging {
@@ -766,7 +761,10 @@ mod cookie_read_order_tests {
     use crate::prelude::User;
     use crate::state::{AppState, Auth};
     use congratis_api_types::auth::Role;
+    use futures_signals::signal::Signal;
+    use std::pin::pin;
     use std::rc::Rc;
+    use std::task::{Context, Poll, Waker};
 
     fn admin(subject_id: &str) -> User {
         // An admin, so installing it does not touch the participant draft storage.
@@ -886,13 +884,13 @@ mod cookie_read_order_tests {
         let first = state.cookie_reads.begin();
         let second = state.cookie_reads.begin();
         assert!(first < second);
-        assert!(state.cookie_reads.accept(second, true));
+        assert!(state.cookie_reads.commit(second, true));
         assert!(
-            !state.cookie_reads.accept(first, true),
+            !state.cookie_reads.commit(first, true),
             "older than an applied read"
         );
         assert!(
-            state.cookie_reads.accept(second, true),
+            state.cookie_reads.commit(second, true),
             "the applied read itself is fine"
         );
     }
@@ -903,6 +901,48 @@ mod cookie_read_order_tests {
         let older = state.cookie_reads.begin();
         let restoring = state.cookie_reads.begin();
         state.cookie_reads.note_applied(restoring, true);
-        assert!(!state.cookie_reads.accept(older, true));
+        assert!(!state.cookie_reads.commit(older, true));
+    }
+    #[test]
+    fn a_sign_out_answer_for_an_anonymous_tab_wakes_no_auth_subscriber() {
+        let state = anonymous_tab();
+        let mut changes = pin!(state.auth.signal_cloned());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(matches!(
+            changes.as_mut().poll_change(&mut cx),
+            Poll::Ready(Some(_))
+        ));
+
+        let read = state.cookie_reads.begin();
+        settle(&state, read, Ok(None));
+
+        assert!(matches!(
+            changes.as_mut().poll_change(&mut cx),
+            Poll::Pending
+        ));
+    }
+
+    #[test]
+    fn a_refused_sign_in_does_not_invalidate_reads_but_a_finished_one_does() {
+        let state = anonymous_tab();
+        let before = state.cookie_reads.begin();
+        state.after_sign_in_post::<()>(&Err(ApiError::Forbidden));
+        settle(&state, before, Ok(Some(admin("still-valid"))));
+        assert!(matches!(state.auth.get_cloned(), Auth::Authenticated(_)));
+
+        let state = anonymous_tab();
+        let before = state.cookie_reads.begin();
+        state.after_sign_in_post(&Ok(()));
+        settle(&state, before, Ok(Some(admin("old-cookie"))));
+        assert!(matches!(state.auth.get_cloned(), Auth::Anonymous));
+    }
+
+    #[test]
+    fn a_logout_that_found_no_session_invalidates_older_reads() {
+        let state = anonymous_tab();
+        let before = state.cookie_reads.begin();
+        state.after_logout_post(&Err(ApiError::Unauthorized));
+        settle(&state, before, Ok(Some(admin("old-cookie"))));
+        assert!(matches!(state.auth.get_cloned(), Auth::Anonymous));
     }
 }

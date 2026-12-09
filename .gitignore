@@ -1,4 +1,5 @@
 /target
+/web/target
 .env
 *.csv
 .DS_Store

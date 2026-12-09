@@ -1,7 +1,7 @@
 //! Реалтайм через Server-Sent Events.
 
 use crate::api::{fetch_me, ApiError};
-use crate::auth_flow::{decide_probe, ProbeCause, ProbeTransition, Reopen};
+use crate::auth_flow::{decide_probe, tells_about_cookie, ProbeCause, ProbeTransition, Reopen};
 use crate::data::{
     load_activity, load_campaign, load_greetings, refresh_selected, should_load_campaign_summary,
 };
@@ -11,6 +11,7 @@ use crate::state::{AppState, CookieReads, Session};
 use crate::util::drive_both;
 use futures_signals::signal::Signal;
 use gloo_timers::future::TimeoutFuture;
+use std::pin::Pin;
 use wasm_bindgen::{JsCast, JsValue};
 
 /// EventSource's own default reconnection delay. It paces our reopen of a stream
@@ -155,32 +156,58 @@ fn open_event_stream(
     *connection.borrow_mut() = Some(subscription);
 }
 
+/// Ответ зонда вместе с суждением о порядке чтений: `fresh` — ответ не обогнан более
+/// поздним применённым чтением `/api/me`. Суждение выносит источник (`ordered_fetch`),
+/// то есть граница с вводом-выводом, а не оператор сигнала.
+struct Observed {
+    result: Result<Option<User>, ApiError>,
+    fresh: bool,
+}
+
+/// Источник зонда с нумерацией: номер берётся при отправке, ответ фиксируется при
+/// получении. Это эффекты, и они здесь, на границе, а конвейер ниже их не касается.
+fn ordered_fetch<F, Fut>(
+    reads: CookieReads,
+    fetch: F,
+) -> impl Fn() -> Pin<Box<dyn Future<Output = Observed>>> + 'static
+where
+    F: Fn() -> Fut + 'static,
+    Fut: Future<Output = Result<Option<User>, ApiError>> + 'static,
+{
+    move || {
+        let ticket = reads.begin();
+        let response = fetch();
+        let reads = reads.clone();
+        Box::pin(async move {
+            let result = response.await;
+            let fresh = reads.commit(ticket, tells_about_cookie(&result));
+            Observed { result, fresh }
+        })
+    }
+}
+
 /// Причины проверки как сигнал решений. `map_future` вытесняет зонд, который ещё в
 /// полёте, когда приходит новая причина: устаревший ответ `/api/me` не дойдёт до
 /// решения, и «побеждает тот, кто закончил последним» невозможно. Состояние несёт
 /// сам сигнал; зонд передаётся параметром, поэтому вытеснение проверяется без сети.
+/// Сам конвейер чистый: только `decide_probe` и `settle_probe`.
 fn probe_transitions<F, Fut>(
     causes: &Mutable<Option<ProbeCause>>,
     session: Rc<Session>,
-    reads: CookieReads,
     fetch: F,
 ) -> impl Signal<Item = Option<ProbeTransition>> + 'static
 where
     F: Fn() -> Fut + 'static,
-    Fut: Future<Output = Result<Option<User>, ApiError>> + 'static,
+    Fut: Future<Output = Observed> + 'static,
 {
     causes
         .signal()
         .map_future(move |cause| {
             let probe = cause.map(|cause| {
-                let ticket = reads.begin();
-                let response = fetch();
+                let observed = fetch();
                 let session = session.clone();
-                let reads = reads.clone();
                 async move {
-                    let result = response.await;
-                    let informative = matches!(&result, Ok(_) | Err(ApiError::SessionReplaced));
-                    let fresh = reads.accept(ticket, informative);
+                    let Observed { result, fresh } = observed.await;
                     settle_probe(decide_probe(cause, &session, result), cause, fresh)
                 }
             });
@@ -242,8 +269,7 @@ fn session_probe(
     probe_transitions(
         &causes,
         session.clone(),
-        state.cookie_reads.clone(),
-        fetch_me,
+        ordered_fetch(state.cookie_reads.clone(), fetch_me),
     )
     .for_each(move |transition| {
         let state = state.clone();
@@ -283,7 +309,8 @@ pub(crate) async fn run(state: AppState, session: Rc<Session>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        needs_new_stream, probe_transitions, reconcile_requests, request_reconcile, EventSource,
+        needs_new_stream, ordered_fetch, probe_transitions, reconcile_requests, request_reconcile,
+        EventSource,
     };
     use crate::api::ApiError;
     use crate::auth_flow::{ProbeCause, ProbeTransition};
@@ -410,8 +437,7 @@ mod tests {
         let mut transitions = pin!(probe_transitions(
             &causes,
             held("same"),
-            CookieReads::default(),
-            probe
+            ordered_fetch(CookieReads::default(), probe)
         ));
 
         assert!(decisions(transitions.as_mut()).is_empty());
@@ -426,8 +452,7 @@ mod tests {
         let mut transitions = pin!(probe_transitions(
             &causes,
             held("same"),
-            CookieReads::default(),
-            probe
+            ordered_fetch(CookieReads::default(), probe)
         ));
 
         causes.set(Some(ProbeCause::TransportError));
@@ -454,8 +479,7 @@ mod tests {
         let mut transitions = pin!(probe_transitions(
             &causes,
             held("same"),
-            CookieReads::default(),
-            probe
+            ordered_fetch(CookieReads::default(), probe)
         ));
         assert!(decisions(transitions.as_mut()).is_empty());
 
@@ -480,8 +504,7 @@ mod tests {
         let mut transitions = pin!(probe_transitions(
             &causes,
             held("same"),
-            CookieReads::default(),
-            probe
+            ordered_fetch(CookieReads::default(), probe)
         ));
 
         causes.set(Some(ProbeCause::TransportError));
@@ -511,8 +534,7 @@ mod tests {
         let mut transitions = pin!(probe_transitions(
             &causes,
             held("same"),
-            CookieReads::default(),
-            probe
+            ordered_fetch(CookieReads::default(), probe)
         ));
 
         causes.set(Some(ProbeCause::TransportError));
@@ -533,15 +555,14 @@ mod tests {
         let mut transitions = pin!(probe_transitions(
             &causes,
             held("same"),
-            reads.clone(),
-            probe
+            ordered_fetch(reads.clone(), probe)
         ));
 
         causes.set(Some(ProbeCause::TransportError));
         assert!(decisions(transitions.as_mut()).is_empty());
         // Another source's newer read of /api/me is applied while the probe is in flight.
         let newer = reads.begin();
-        assert!(reads.accept(newer, true));
+        assert!(reads.commit(newer, true));
         slot.set(Some(Ok(Some(user("someone-else")))));
         // It says nothing about the cookie any more, but the stream is still looked after.
         assert!(matches!(

@@ -2,7 +2,7 @@
 
 use crate::api::ApiError;
 use crate::prelude::User;
-use crate::state::Session;
+use crate::state::{Auth, Session};
 use std::rc::Rc;
 
 /// A typed decision for the completed invitation POST.
@@ -100,8 +100,9 @@ pub(crate) fn decide_probe(
 /// learns the current identity only from `/api/me`; this is the decision for its answer.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CookieSync {
-    /// The cookie still belongs to the identity the tab shows (or the tab shows none
-    /// and the cookie has none either): nothing to rebuild.
+    /// The cookie still belongs to the identity the tab shows: nothing to rebuild.
+    /// A tab that shows nobody and finds no session gets `SignedOut`, which the effect
+    /// layer applies idempotently.
     Unchanged,
     /// The cookie belongs to a different identity (or to one the tab did not have):
     /// drop what the old identity owned and show the new one.
@@ -129,6 +130,101 @@ pub(crate) fn decide_cookie_sync(
         Err(ApiError::SessionReplaced) => CookieSync::Ended(ApiError::SessionReplaced),
         Err(error) => CookieSync::Failed(error),
     }
+}
+
+/// Did an `/api/me` answer tell anything about the cookie? A failed check learned
+/// nothing, so it must not shut out an older read that did.
+pub(crate) fn tells_about_cookie(result: &Result<Option<User>, ApiError>) -> bool {
+    matches!(result, Ok(_) | Err(ApiError::SessionReplaced))
+}
+
+/// The order of `/api/me` reads as a plain value. Several sources read the cookie
+/// independently (another tab's message, an own POST, logout, the SSE probe, restore on
+/// load) and `map_future` orders reads only inside one pipeline. A read begun later is
+/// fresher; an answer is never applied after a fresher one. Every transition is a pure
+/// function from the old value to the new one; the single cell that holds the value is
+/// `state::CookieReads`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ReadOrder {
+    started: u64,
+    applied: u64,
+}
+
+impl ReadOrder {
+    /// A read is sent: its ticket and the order that includes it.
+    pub(crate) fn begin(self) -> (Self, u64) {
+        let ticket = self.started + 1;
+        (
+            Self {
+                started: ticket,
+                ..self
+            },
+            ticket,
+        )
+    }
+
+    /// An answer for `ticket` arrives: may it be applied, and the order after it. A read
+    /// overtaken by a fresher applied one is rejected and changes nothing. A read that
+    /// is not `informative` is admitted without outranking older ones.
+    pub(crate) fn admit(self, ticket: u64, informative: bool) -> (Self, bool) {
+        if ticket < self.applied {
+            return (self, false);
+        }
+        let next = if informative {
+            Self {
+                applied: ticket,
+                ..self
+            }
+        } else {
+            self
+        };
+        (next, true)
+    }
+
+    /// This tab changed the cookie itself: every read begun before this moment may have
+    /// been served with the old cookie. The mark takes a ticket of its own, so a read
+    /// begun right before it is strictly older.
+    pub(crate) fn supersede(self) -> Self {
+        let (marked, ticket) = self.begin();
+        Self {
+            applied: ticket,
+            ..marked
+        }
+    }
+}
+
+/// What to do with the answer of one cookie read.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CookieRead {
+    /// A sign-in of this tab is in flight and owns `Auth`; it reconciles when it ends.
+    DeferToExchange,
+    /// A fresher read has been applied already.
+    Stale,
+    /// Apply `sync`; `had_session` says whether the tab showed an identity.
+    Apply { had_session: bool, sync: CookieSync },
+}
+
+/// Judge the answer of read `ticket` against the `Auth` the tab has *now* (a newer read
+/// must be able to correct what an older one has already changed, so the `Auth` of the
+/// moment the question was asked is deliberately not compared). Returns the order after
+/// the answer. No I/O, no state mutation.
+pub(crate) fn judge_cookie_read(
+    current: &Auth,
+    order: ReadOrder,
+    ticket: u64,
+    result: Result<Option<User>, ApiError>,
+) -> (ReadOrder, CookieRead) {
+    if current.is_exchanging() {
+        return (order, CookieRead::DeferToExchange);
+    }
+    let (order, admitted) = order.admit(ticket, tells_about_cookie(&result));
+    if !admitted {
+        return (order, CookieRead::Stale);
+    }
+    let previous = current.session();
+    let had_session = previous.is_some();
+    let sync = decide_cookie_sync(previous.as_deref(), result);
+    (order, CookieRead::Apply { had_session, sync })
 }
 
 /// Whether a finished sign-in POST (invitation exchange, admin login) may have replaced
@@ -161,12 +257,13 @@ pub(crate) fn logout_cleared_cookie(result: &Result<(), ApiError>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        decide_cookie_sync, decide_probe, logout_cleared_cookie, resolve,
-        sign_in_may_have_changed_cookie, CookieSync, ProbeCause, ProbeTransition, Reopen,
-        Resolution,
+        decide_cookie_sync, decide_probe, judge_cookie_read, logout_cleared_cookie, resolve,
+        sign_in_may_have_changed_cookie, tells_about_cookie, CookieRead, CookieSync, ProbeCause,
+        ProbeTransition, ReadOrder, Reopen, Resolution,
     };
     use crate::api::ApiError;
     use crate::prelude::User;
+    use crate::state::Auth;
     use crate::state::Session;
     use congratis_api_types::auth::Role;
     use std::rc::Rc;
@@ -497,5 +594,119 @@ mod tests {
         ))));
         assert!(!logout_cleared_cookie(&Err(ApiError::Network)));
         assert!(!logout_cleared_cookie(&Err(ApiError::SessionReplaced)));
+    }
+    // --- the order of /api/me reads is a pure value -------------------------------------
+
+    #[test]
+    fn tickets_grow_with_every_begun_read_and_begin_changes_nothing_else() {
+        let (order, first) = ReadOrder::default().begin();
+        let (order, second) = order.begin();
+        assert!(first < second);
+        // Beginning a read applies nothing: the first answer is still admitted.
+        assert!(order.admit(first, true).1);
+    }
+
+    #[test]
+    fn an_informative_answer_outranks_older_reads_but_not_itself() {
+        let (order, older) = ReadOrder::default().begin();
+        let (order, newer) = order.begin();
+        let (order, admitted) = order.admit(newer, true);
+        assert!(admitted);
+        assert!(!order.admit(older, true).1, "older than an applied read");
+        assert!(
+            order.admit(newer, true).1,
+            "the applied read itself is fine"
+        );
+    }
+
+    #[test]
+    fn a_rejected_answer_leaves_the_order_untouched() {
+        let (order, older) = ReadOrder::default().begin();
+        let (order, newer) = order.begin();
+        let (order, _) = order.admit(newer, true);
+        let (after, admitted) = order.admit(older, true);
+        assert!(!admitted);
+        assert_eq!(after, order);
+    }
+
+    #[test]
+    fn an_uninformative_answer_is_admitted_without_outranking_anyone() {
+        let (order, older) = ReadOrder::default().begin();
+        let (order, newer) = order.begin();
+        let (order, admitted) = order.admit(newer, false);
+        assert!(admitted);
+        assert!(order.admit(older, true).1);
+    }
+
+    #[test]
+    fn superseding_invalidates_every_read_begun_before_it_and_only_those() {
+        let (order, before) = ReadOrder::default().begin();
+        let order = order.supersede();
+        let (order, after) = order.begin();
+        assert!(!order.admit(before, true).1);
+        assert!(order.admit(after, true).1);
+    }
+
+    #[test]
+    fn transitions_are_pure_values_not_hidden_state() {
+        let start = ReadOrder::default();
+        assert_eq!(start.begin(), start.begin());
+        assert_eq!(start.supersede(), start.supersede());
+    }
+
+    #[test]
+    fn only_answers_that_say_something_about_the_cookie_are_informative() {
+        assert!(tells_about_cookie(&Ok(None)));
+        assert!(tells_about_cookie(&Ok(Some(user("a")))));
+        assert!(tells_about_cookie(&Err(ApiError::SessionReplaced)));
+        assert!(!tells_about_cookie(&Err(ApiError::Network)));
+        assert!(!tells_about_cookie(&Err(ApiError::Server)));
+    }
+
+    #[test]
+    fn a_read_is_judged_against_the_auth_the_tab_has_now() {
+        let (order, ticket) = ReadOrder::default().begin();
+        let shown = Auth::Authenticated(Rc::new(held("a")));
+        let (_, verdict) = judge_cookie_read(&shown, order, ticket, Ok(Some(user("b"))));
+        assert_eq!(
+            verdict,
+            CookieRead::Apply {
+                had_session: true,
+                sync: CookieSync::Switch(user("b")),
+            }
+        );
+        let (_, verdict) = judge_cookie_read(&Auth::Anonymous, order, ticket, Ok(None));
+        assert_eq!(
+            verdict,
+            CookieRead::Apply {
+                had_session: false,
+                sync: CookieSync::SignedOut,
+            }
+        );
+    }
+
+    #[test]
+    fn a_stale_read_is_dropped_and_the_order_is_unchanged() {
+        let (order, older) = ReadOrder::default().begin();
+        let (order, newer) = order.begin();
+        let (order, _) = judge_cookie_read(&Auth::Anonymous, order, newer, Ok(None));
+        let (after, verdict) =
+            judge_cookie_read(&Auth::Anonymous, order, older, Ok(Some(user("gone"))));
+        assert_eq!(verdict, CookieRead::Stale);
+        assert_eq!(after, order);
+    }
+
+    #[test]
+    fn an_answer_during_an_own_exchange_is_deferred_and_does_not_move_the_order() {
+        let (order, ticket) = ReadOrder::default().begin();
+        let exchanging = Auth::Exchanging {
+            ticket: Rc::new(()),
+            previous: None,
+            reconcile: false,
+            reconcile_revision: 0,
+        };
+        let (after, verdict) = judge_cookie_read(&exchanging, order, ticket, Ok(None));
+        assert_eq!(verdict, CookieRead::DeferToExchange);
+        assert_eq!(after, order);
     }
 }

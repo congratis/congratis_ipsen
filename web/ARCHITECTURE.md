@@ -15,7 +15,8 @@ src/
 ├── prelude.rs              общие импорты Dominator, futures-signals и web APIs
 ├── api.rs                  HTTP-клиент, API errors и JSON helpers
 ├── auth_flow.rs            чистые решения о переходах аутентификации (`resolve`, `decide_probe`,
-│                           `decide_cookie_sync`)
+│                           `decide_cookie_sync`) и порядок чтений `/api/me` как значение
+│                           (`ReadOrder`, `judge_cookie_read`)
 ├── session.rs              start_auth_driver, install_session, begin_invitation, logout,
 │                           start_session_driver, apply_probe, reset_session_state,
 │                           run_session и load_session_data
@@ -189,3 +190,15 @@ src/
 - **DOM bindings** используют сигнальные свойства (`prop_signal`, `text_signal` и т. п.),
   когда значение может меняться после построения элемента. Снимки `get()` допустимы
   только для намеренно одноразовых значений.
+
+### Порядок чтений `/api/me`
+
+Cookie читают независимо несколько источников: чужое сообщение вкладки, собственный POST,
+выход, зонд SSE и восстановление при загрузке. Порядок между ними задаёт `auth_flow::ReadOrder`:
+значение с чистыми переходами (`begin`, `admit`, `supersede`). Суждение об ответе
+(`judge_cookie_read`: отложить до конца обмена, отбросить как устаревшее или применить) тоже
+чистое и судит по *текущему* `Auth`. Состояние хранит единственная ячейка
+`state::CookieReads` (`Mutable<ReadOrder>`), в которую записывается готовый результат
+перехода. Нумерация и фиксация ответа зонда делаются на границе ввода-вывода
+(`sse::ordered_fetch`), поэтому сам конвейер зонда чистый. Правило «мог ли POST сменить
+cookie» живёт в `AppState::after_sign_in_post` и `after_logout_post`, а не в обработчиках.
