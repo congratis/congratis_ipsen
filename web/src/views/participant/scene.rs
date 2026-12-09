@@ -429,10 +429,21 @@ mod tests {
 
     #[test]
     fn voting_tree_positions_are_stable_and_independent_of_sidebar_order() {
-        let first_order = vec!["greeting-c".into(), "greeting-a".into(), "greeting-b".into()];
-        let another_session_order = vec!["greeting-b".into(), "greeting-c".into(), "greeting-a".into()];
+        let first_order = vec![
+            "greeting-c".into(),
+            "greeting-a".into(),
+            "greeting-b".into(),
+        ];
+        let another_session_order = vec![
+            "greeting-b".into(),
+            "greeting-c".into(),
+            "greeting-a".into(),
+        ];
         assert_eq!(voting_tree_position(&first_order, "greeting-a"), Some(1));
-        assert_eq!(voting_tree_position(&another_session_order, "greeting-a"), Some(1));
+        assert_eq!(
+            voting_tree_position(&another_session_order, "greeting-a"),
+            Some(1)
+        );
         assert_eq!(voting_tree_greeting_id(&first_order, 2), Some("greeting-b"));
     }
 
