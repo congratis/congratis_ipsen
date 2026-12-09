@@ -263,6 +263,21 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
                 .dedupe_cloned()
             })
         }))
+        // The slide host key intentionally excludes likes; this child subscribes
+        // directly to the selected row's count and never rebuilds the slide.
+        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
+            let numbers = items.iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+            match slide_kind(&numbers, cursor) {
+                SlideKind::Greeting(number) => items.into_iter()
+                    .find(|item| item.ornament_number == number)
+                    .map(|item| html!("span", {
+                        .class(styles::presentation_like_count())
+                        .attr_signal("aria-label", item.like_count.signal().map(|count| format!("Лайков: {count}")))
+                        .text_signal(item.like_count.signal().map(|count| format!("♥ {count}")))
+                    })),
+                SlideKind::Empty | SlideKind::Finale => None,
+            }
+        }))
         .apply_if(finale, |b| b.child(confetti()).child_signal(leaderboard(&state)))
     })
 }
