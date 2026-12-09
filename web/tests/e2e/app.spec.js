@@ -378,9 +378,9 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
     status: 200,
     contentType: "application/json",
     body: JSON.stringify(activityResponse([
-      { ornament_number: 1, display_name: "Иван Иванов", surname: "Иванов", first_name: "Иван" },
-      { ornament_number: 2, display_name: "Мария Иванова", surname: "Иванова", first_name: "Мария" },
-      { ornament_number: 4, display_name: "Пётр Петров", surname: "Петров", first_name: "Пётр" }
+      { participant_number: 7, ornament_number: 7, display_name: "Иван Иванов", surname: "Иванов", first_name: "Иван" },
+      { participant_number: 12, ornament_number: 12, display_name: "Мария Иванова", surname: "Иванова", first_name: "Мария" },
+      { participant_number: 16, ornament_number: 16, display_name: "Пётр Петров", surname: "Петров", first_name: "Пётр" }
     ], 4))
   }));
 
@@ -397,6 +397,22 @@ test("voting phase shows anonymous cards without roster, author, avatar, or resu
   await expect(page.locator("[data-testid=voting-card][data-own=true]")).toContainText("Пусть сбудутся мечты!");
   await expect(page.locator("[data-testid=ornament-3]")).toHaveAttribute("aria-label", "Ваш шар номер 3");
   await expect(page.locator("[data-testid=ornament-1]")).toHaveAttribute("aria-label", "Шар номер 1 с опубликованным поздравлением");
+  // Tree positions come from the anonymous Voting projection, never from roster activity numbers.
+  for (const [number, message] of [
+    [1, "Мира и добра!"],
+    [2, "Больше радостных встреч!"],
+    [3, "Пусть сбудутся мечты!"],
+    [4, "Здоровья всей семье!"]
+  ]) {
+    const ornament = page.locator(`[data-testid=ornament-${number}]`);
+    await expect(ornament).toHaveAttribute("data-filled", "true");
+    await ornament.click();
+    const dialog = page.locator("#greeting-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("greeting-message")).toHaveText(message);
+    await dialog.getByRole("button", { name: "Вернуться к ёлке" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
   await expect(page.locator("[data-testid=voting-card] img")).toHaveCount(0);
   await expect(page.getByLabel("Поздравления команды")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Презентация" })).toHaveCount(0);
