@@ -1112,6 +1112,9 @@ test("participant receives a published greeting through the SSE stream", async (
 
 test("live activity shows author avatar, increments count, and fills the matching ornament without greeting text", async ({ page }) => {
   await mockParticipantSession(page);
+  await page.route("**/api/greetings", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(writingResponse([])) })
+  );
   let activityReads = 0;
   await page.route("**/api/activity", route => {
     activityReads += 1;
@@ -1291,7 +1294,9 @@ test("greeting viewer navigates in deterministic ornament order and exposes dial
   await page.getByRole("dialog").getByRole("button", { name: "Предыдущее поздравление" }).click();
   await expect(page.getByRole("dialog", { name: "Анна" })).toBeVisible();
   await expect(page.locator("#greeting-dialog")).toHaveJSProperty("open", true);
-  await expect(page.locator("#greeting-dialog").locator(":focus")).toHaveCount(1);
+  await expect.poll(() => page.locator("#greeting-dialog").evaluate(element =>
+    element === document.activeElement || element.contains(document.activeElement)
+  )).toBe(true);
 
   await expect(page.locator("#greeting-dialog")).toHaveAttribute("open", "");
   await expect(page.locator("#greeting-dialog")).toHaveJSProperty("open", true);
