@@ -1060,9 +1060,6 @@ pub(crate) fn feed_message() -> String {
 pub(crate) fn feed_like_button() -> String {
     sxe("position:relative;display:flex;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:96px;height:96px;min-width:96px;padding:4px;border:0;border-radius:16px;background:transparent", &[Ext::Media("(max-width:760px)", "width:84px;height:84px;min-width:84px")])
 }
-pub(crate) fn feed_like_count() -> String {
-    sx("display:inline-flex;align-items:center;justify-content:center;min-width:42px;padding:6px 9px;border-radius:999px;color:#ff8790;font-size:12px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums")
-}
 pub(crate) fn like_heart_stack() -> String {
     sxe("position:relative;z-index:1;display:inline-grid;place-items:center;width:84px;height:84px;color:#e8e0d1;line-height:1;transition:color .18s ease;filter:drop-shadow(0 3px 8px #0005)", &[Ext::Media("(max-width:760px)", "width:72px;height:72px"), Ext::Media("(prefers-reduced-motion:reduce)", "transition:none")])
 }
@@ -1092,18 +1089,6 @@ pub(crate) fn ornament_filled_glow() -> String {
     sxe(
         "animation:ornament-gold-glow 2.8s ease-in-out infinite",
         &[Ext::Media("(prefers-reduced-motion:reduce)", "animation:none")],
-    )
-}
-pub(crate) fn like_outline() -> String {
-    sx("grid-area:1/1;color:var(--muted)")
-}
-pub(crate) fn like_filled() -> String {
-    sxe(
-        "grid-area:1/1;color:#ff7885;transition:opacity .18s ease",
-        &[Ext::Media(
-            "(prefers-reduced-motion:reduce)",
-            "transition:none",
-        )],
     )
 }
 pub(crate) fn like_glow() -> String {
