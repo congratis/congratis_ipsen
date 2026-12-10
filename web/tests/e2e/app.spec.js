@@ -581,7 +581,7 @@ for (const participantCount of [1, 2, 20, 35]) {
       const ornaments = page.locator("[data-testid^=ornament-]");
       await expect(ornaments).toHaveCount(participantCount);
       await expect(ornaments.first()).toHaveAttribute("aria-label", "Ваш шар номер 1");
-      await expect(ornaments.last()).toHaveAttribute("aria-label", participantCount === 1 ? "Ваш шар номер 1" : `Свободный шар номер ${participantCount}`);
+      await expect(ornaments.last()).toHaveAttribute("aria-label", participantCount === 1 ? "Ваш шар номер 1" : `Пустое место номер ${participantCount}`);
 
       const layout = await page.evaluate(() => {
         const frame = document.querySelector("[data-testid=scene]").getBoundingClientRect();
@@ -3465,9 +3465,25 @@ test("scrollbar: one global narrow gold style, standard scrollbar properties do 
     return { width: style.scrollbarWidth, color: style.scrollbarColor };
   });
   expect(standard).toEqual({ width: "auto", color: "auto" });
+  // Chromium does not expose scrollbar pseudo-element margins through getComputedStyle.
+  // Inspect the injected CSSOM rule instead: this verifies the actual vertical-track contract.
   const track = await page.evaluate(() => {
-    const style = getComputedStyle(document.documentElement, "::-webkit-scrollbar-track");
-    return { top: style.marginTop, bottom: style.marginBottom };
+    const matches = [];
+    const visit = rules => {
+      for (const rule of rules) {
+        if (rule.selectorText?.includes("::-webkit-scrollbar-track:vertical")) {
+          matches.push({
+            top: rule.style.marginTop,
+            bottom: rule.style.marginBottom
+          });
+        }
+        if (rule.cssRules) visit(rule.cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      try { visit(sheet.cssRules); } catch { /* Ignore inaccessible external stylesheets. */ }
+    }
+    return matches;
   });
-  expect(track).toEqual({ top: "24px", bottom: "24px" });
+  expect(track).toContainEqual({ top: "24px", bottom: "24px" });
 });
