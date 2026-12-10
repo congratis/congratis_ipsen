@@ -28,6 +28,11 @@ pub(crate) fn like_view(phase: Option<CampaignPhase>, own: bool) -> LikeView {
     }
 }
 
+/// Лайкать можно только чужое поздравление и только в Voting.
+pub(crate) fn can_toggle_like(phase: Option<CampaignPhase>, own: bool) -> bool {
+    like_view(phase, own) == LikeView::Interactive
+}
+
 pub(crate) fn is_voting(phase: Option<CampaignPhase>) -> bool {
     phase == Some(CampaignPhase::Voting)
 }
@@ -187,9 +192,18 @@ pub(crate) fn like_slot(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_voting, like_allowed, like_view, LikeView};
+    use super::{can_toggle_like, is_voting, like_allowed, like_view, LikeView};
     use crate::prelude::Mutable;
     use congratis_api_types::campaigns::CampaignPhase::{Presentation, Voting, Writing};
+
+    #[test]
+    fn own_greeting_can_never_be_liked() {
+        assert!(can_toggle_like(Some(Voting), false));
+        assert!(!can_toggle_like(Some(Voting), true));
+        assert!(!can_toggle_like(Some(Writing), false));
+        assert!(!can_toggle_like(Some(Presentation), false));
+        assert!(!can_toggle_like(None, false));
+    }
 
     #[test]
     fn like_view_is_owned_by_phase_and_can_like_only_narrows_voting() {

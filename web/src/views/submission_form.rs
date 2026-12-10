@@ -11,6 +11,9 @@ use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::util::{set_note, set_submission_note};
 use crate::views::components::field_with_disabled;
+use crate::views::tree_rules::{
+    can_submit, phase_of, submission_dialog_open, NOTE_SUBMISSIONS_CLOSED,
+};
 use futures_signals::signal::Signal;
 
 /// Нативное событие отмены диалога выбора файла.
@@ -31,17 +34,8 @@ fn clear_avatar_selection(state: &AppState, selected_file: &Mutable<Option<gloo_
 
 /// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
 pub(crate) fn show_form(state: AppState) {
-    let writing = state
-        .greetings_projection
-        .lock_ref()
-        .as_ref()
-        .is_some_and(|projection| {
-            matches!(
-                projection,
-                congratis_api_types::greetings::GreetingsResponse::Writing { .. }
-            )
-        });
-    if writing && state.authenticated_session().is_some() {
+    let phase = phase_of(&state.greetings_projection.lock_ref());
+    if can_submit(phase) && state.authenticated_session().is_some() {
         state.active_dialog.set(Some(ActiveDialog::Submission));
     }
 }
@@ -50,12 +44,36 @@ pub(crate) fn show_form(state: AppState) {
 /// состояния Submission и удаляет его вместе со слушателями при смене состояния.
 pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<Dom>> {
     let state = state.clone();
-    state
-        .active_dialog
-        .signal_cloned()
-        .map(|active| active == Some(ActiveDialog::Submission))
-        .dedupe()
-        .map(clone!(state => move |open| open.then(|| dialog(&state))))
+    // Форма существует только пока и запрошена, и фаза — Writing: смена фазы
+    // по SSE убирает диалог вместе со слушателями, без ручной проверки.
+    map_ref! {
+        let active = state.active_dialog.signal_cloned(),
+        let phase = state.greetings_projection.signal_ref(phase_of) =>
+            submission_dialog_open(matches!(active, Some(ActiveDialog::Submission)), *phase)
+    }
+    .dedupe()
+    .map(clone!(state => move |open| open.then(|| dialog(&state))))
+}
+
+/// Наблюдатель за фазой: когда приём поздравлений закрыт, снимает запрос формы
+/// (иначе `active_dialog` остался бы `Submission`) и сообщает об этом участнику.
+/// Черновик в локальном хранилище не трогается.
+pub(crate) fn watch_submission_phase(state: &AppState) {
+    let observer_state = state.clone();
+    let phases = state.greetings_projection.signal_ref(phase_of).dedupe();
+    state.app_tasks.clone().spawn(phases.for_each(move |phase| {
+        let requested = matches!(
+            observer_state.active_dialog.get_cloned(),
+            Some(ActiveDialog::Submission)
+        );
+        if requested && !can_submit(phase) {
+            crate::dialog::close_submission(&observer_state);
+            if phase.is_some() {
+                crate::util::set_note(&observer_state, NOTE_SUBMISSIONS_CLOSED);
+            }
+        }
+        async {}
+    }));
 }
 
 fn dialog(state: &AppState) -> Dom {

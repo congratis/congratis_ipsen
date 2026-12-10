@@ -246,6 +246,14 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     let Some(row) = row else {
         return;
     };
+    // Собственное поздравление лайкать нельзя, даже если контрол как-то оказался доступен.
+    let phase = state
+        .greetings_projection
+        .get_cloned()
+        .map(|projection| projection.phase());
+    if !crate::like::can_toggle_like(phase, row.is_mine.get()) {
+        return;
+    }
     let previous = row.to_api();
 
     // A row-local signal drives its own glow; the keyed set prevents duplicate POSTs.

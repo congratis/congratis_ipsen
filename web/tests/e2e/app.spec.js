@@ -3370,3 +3370,87 @@ for (const transport of ["BroadcastChannel", "storage"]) {
     await expect(watcher.getByTestId("guest-scene")).toBeVisible();
   });
 }
+
+// ---------------------------------------------------------------------------
+// Поведение шаров ёлки по фазам (согласованная таблица):
+//   Writing      — свой пустой открывает форму, свободные шары с «+», легенда видна.
+//   Voting       — шары без подписей, легенда видна, форма недоступна.
+//   Presentation — свой пустой шар инертен (форма не открывается), легенда скрыта.
+// ---------------------------------------------------------------------------
+
+async function openParticipantInPhase(page, phase, { events = false } = {}) {
+  if (events) await mockEventSource(page);
+  await mockParticipantSession(page);
+  const state = { phase };
+  const votingItems = [
+    { id: "40000000-0000-4000-8000-000000000001", ornament_number: 1, message: "Мира и добра!", is_mine: false, liked_by_me: false, can_like: true },
+    { id: "40000000-0000-4000-8000-000000000002", ornament_number: 2, message: "Счастья!", is_mine: true, liked_by_me: false, can_like: false },
+    { id: "40000000-0000-4000-8000-000000000003", ornament_number: 3, message: "Радости!", is_mine: false, liked_by_me: false, can_like: true }
+  ];
+  await page.route("**/api/campaign", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ phase: state.phase, participant_count: 20, submitted_count: 3, campaign_name: "Зимняя кампания" })
+  }));
+  await page.route("**/api/greetings", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(state.phase === "writing"
+      ? writingResponse([])
+      : state.phase === "voting"
+        ? votingResponse(votingItems)
+        : presentationResponse([]))
+  }));
+  await page.goto("/#invite=valid-invite-token");
+  await page.getByTestId("activate-invitation").click();
+  await expect(page.locator(`main[data-phase=${phase}]`)).toBeVisible();
+  return state;
+}
+
+test("tree rules / Writing: legend and free-ornament markers are visible, own ornament opens the form", async ({ page }) => {
+  await openParticipantInPhase(page, "writing");
+  await expect(page.getByRole("group", { name: "Обозначения на ёлке" })).toContainText("Нажмите на свой шар, чтобы добавить пожелание");
+  await expect(page.getByTestId("ornament-2")).toHaveText("+");
+  await expect(page.getByTestId("ornament-1")).toHaveText("вы");
+  await page.getByTestId("ornament-1").click();
+  await expect(page.getByRole("heading", { name: "Добавь своё пожелание" })).toBeVisible();
+});
+
+test("tree rules / Voting: legend is visible, ornaments carry no markers and no form opens", async ({ page }) => {
+  await openParticipantInPhase(page, "voting");
+  await expect(page.getByRole("group", { name: "Обозначения на ёлке" })).toContainText("Нажмите на пожелание");
+  await expect(page.getByTestId("ornament-4")).toHaveText("");
+  await page.getByTestId("ornament-4").click();
+  await expect(page.locator("#submission-dialog")).toHaveCount(0);
+});
+
+test("tree rules / Presentation: legend is hidden and the own empty ornament never opens the form", async ({ page }) => {
+  await openParticipantInPhase(page, "presentation");
+  await expect(page.getByRole("group", { name: "Обозначения на ёлке" })).toHaveCount(0);
+  await expect(page.getByTestId("ornament-2")).toHaveText("");
+
+  // Чужой пустой шар: ничего не происходит, даже заметки.
+  await page.getByTestId("ornament-2").click();
+  await expect(page.getByText("Этот шар пока свободен")).toHaveCount(0);
+  await expect(page.locator("#submission-dialog")).toHaveCount(0);
+
+  // Свой пустой шар: форма не открывается, участник видит причину.
+  await page.getByTestId("ornament-1").click();
+  await expect(page.getByText("Приём поздравлений завершён")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Добавь своё пожелание" })).toHaveCount(0);
+  await expect(page.locator("#submission-dialog")).toHaveCount(0);
+});
+
+test("tree rules / an open submission form is closed when the phase leaves Writing", async ({ page }) => {
+  const state = await openParticipantInPhase(page, "writing", { events: true });
+  await page.getByTestId("ornament-1").click();
+  await expect(page.getByRole("heading", { name: "Добавь своё пожелание" })).toBeVisible();
+
+  await page.waitForFunction(() => window.__hasCongratisEventListener("phase_changed"));
+  state.phase = "presentation";
+  await page.evaluate(() => window.__emitCongratisEvent("phase_changed"));
+
+  await expect(page.locator("main[data-phase=presentation]")).toBeVisible();
+  await expect(page.locator("#submission-dialog")).toHaveCount(0);
+  await expect(page.getByText("Приём поздравлений завершён")).toBeVisible();
+});

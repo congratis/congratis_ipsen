@@ -37,6 +37,7 @@ pub fn main() {
 
     let state = AppState::new();
     crate::like::watch_likes_used(&state);
+    crate::views::submission_form::watch_submission_phase(&state);
 
     // Route observation only enforces authorization; the auth driver restores the cookie session.
     watch_routes(state.clone());

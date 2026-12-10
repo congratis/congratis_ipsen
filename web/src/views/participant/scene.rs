@@ -10,16 +10,16 @@ use crate::styles;
 use crate::util::set_note;
 use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::submission_form::show_form;
+use crate::views::tree_rules::{
+    click_intent, legend, ornament_text, phase_of, ClickFacts, ClickIntent, Legend,
+};
+use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::GreetingsResponse;
 use futures_signals::signal::{Broadcaster, Signal};
 use std::collections::BTreeSet;
 
 fn is_voting(projection: &Option<GreetingsResponse>) -> bool {
     matches!(projection, Some(GreetingsResponse::Voting { .. }))
-}
-
-fn is_presentation(projection: &Option<GreetingsResponse>) -> bool {
-    matches!(projection, Some(GreetingsResponse::Presentation { .. }))
 }
 
 /// Чей шар «свой»: в голосовании это шар собственного поздравления, иначе номер из сессии.
@@ -86,10 +86,10 @@ fn filled_numbers(state: &AppState) -> Broadcaster<impl Signal<Item = BTreeSet<i
 }
 
 /// Общие сигналы сцены, которые раздаются всем шарам.
-struct TreeSignals<O: Signal, V: Signal, F: Signal, S: Signal> {
+struct TreeSignals<O: Signal, P: Signal, F: Signal, S: Signal> {
     fallback_own: Option<i16>,
     own: Broadcaster<O>,
-    voting: Broadcaster<V>,
+    phase: Broadcaster<P>,
     filled: Broadcaster<F>,
     selected: Broadcaster<S>,
 }
@@ -100,6 +100,11 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let voting = state
         .greetings_projection
         .signal_ref(is_voting)
+        .dedupe()
+        .broadcast();
+    let phase = state
+        .greetings_projection
+        .signal_ref(phase_of)
         .dedupe()
         .broadcast();
     let greetings_for_own = state.greetings.signal_vec_cloned().to_signal_cloned();
@@ -133,8 +138,8 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
                 .attr("alt", "Иллюстрированная новогодняя ёлка")
             }))
             // Пересборка только при смене числа шаров: фокус кнопок не сбрасывается.
-            .child_signal(state.campaign_count.signal().dedupe().map(clone!(state, own, voting => move |count| {
-                Some(hotspots(&state, count, fallback_own, &own, &voting))
+            .child_signal(state.campaign_count.signal().dedupe().map(clone!(state, own, phase => move |count| {
+                Some(hotspots(&state, count, fallback_own, &own, &phase))
             })))
         }))
         .apply(|b| match super::hello::hello(state, user) {
@@ -142,20 +147,22 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
             None => b,
         })
         .child(progress(state))
-        .child_signal(voting.signal().map(|voting| Some(scene_legend(voting))))
+        .child_signal(phase.signal().map(|phase| {
+            legend(phase).map(|legend| scene_legend(legend == Legend::Voting))
+        }))
     })
 }
 
-fn hotspots<O, V>(
+fn hotspots<O, P>(
     state: &AppState,
     count: usize,
     fallback_own: Option<i16>,
     own: &Broadcaster<O>,
-    voting: &Broadcaster<V>,
+    phase: &Broadcaster<P>,
 ) -> Dom
 where
     O: Signal<Item = Option<i16>> + 'static,
-    V: Signal<Item = bool> + 'static,
+    P: Signal<Item = Option<CampaignPhase>> + 'static,
 {
     let points = ornament_positions_in_image(count);
     let dense = points.len() > 20;
@@ -167,7 +174,7 @@ where
     let signals = TreeSignals {
         fallback_own,
         own: own.clone(),
-        voting: voting.clone(),
+        phase: phase.clone(),
         filled: filled_numbers(state),
         selected,
     };
@@ -179,16 +186,16 @@ where
     })
 }
 
-fn ornament<O, V, F, S>(
+fn ornament<O, P, F, S>(
     state: &AppState,
     number: i16,
     (x, y): (f64, f64),
     dense: bool,
-    signals: &TreeSignals<O, V, F, S>,
+    signals: &TreeSignals<O, P, F, S>,
 ) -> Dom
 where
     O: Signal<Item = Option<i16>> + 'static,
-    V: Signal<Item = bool> + 'static,
+    P: Signal<Item = Option<CampaignPhase>> + 'static,
     F: Signal<Item = BTreeSet<i16>> + 'static,
     S: Signal<Item = Option<i16>> + 'static,
 {
@@ -219,11 +226,11 @@ where
     }
     .dedupe()
     .broadcast();
-    // (mine, filled, voting): подпись и текст шара.
+    // (mine, filled, phase): подпись и текст шара.
     let label = map_ref! {
         let mine = is_mine.signal(),
         let filled = is_filled.signal(),
-        let voting = signals.voting.signal() => (*mine, *filled, *voting)
+        let phase = signals.phase.signal() => (*mine, *filled, *phase)
     }
     .dedupe()
     .broadcast();
@@ -252,15 +259,15 @@ where
         .style_signal("z-index", presenting.signal().map(|p| p.then_some("5")))
         .style("left", &format!("{x}%"))
         .style("top", &format!("{y}%"))
-        .attr_signal("aria-label", label.signal().map(move |(mine, is_filled, voting)| {
+        .attr_signal("aria-label", label.signal().map(move |(mine, is_filled, phase)| {
             if mine {
                 format!("Ваш шар номер {number}")
             } else if is_filled {
                 format!("Шар номер {number} с опубликованным поздравлением")
-            } else if voting {
-                format!("Пустое место номер {number}")
-            } else {
+            } else if phase == Some(CampaignPhase::Writing) {
                 format!("Свободный шар номер {number}")
+            } else {
+                format!("Пустое место номер {number}")
             }
         }))
         .attr("data-testid", &format!("ornament-{number}"))
@@ -268,21 +275,16 @@ where
         .attr("data-dense", if dense { "true" } else { "false" })
         .attr_signal("data-filled", is_filled.signal().map(|value| if value { "true" } else { "false" }))
         .attr_signal("data-presenting", presenting.signal().map(|value| if value { "true" } else { "false" }))
-        .text_signal(label.signal().map(|(mine, is_filled, voting)| {
-            if mine { "вы" } else if is_filled || voting { "" } else { "+" }.to_owned()
+        .text_signal(label.signal().map(|(mine, is_filled, phase)| {
+            ornament_text(mine, is_filled, phase).to_owned()
         }))
         .event(clone!(state => move |event: events::Click| {
-            // Граница с императивным миром: актуальный снимок на момент клика,
-            // а не значение, замороженное при сборке кнопки.
-            let voting = is_voting(&state.greetings_projection.lock_ref());
-            let own_greeting = state
-                .greetings
-                .lock_ref()
-                .iter()
-                .find(|g| g.is_mine.get())
-                .map(|g| g.ornament_number);
-            let mine = own_for(voting, own_greeting, fallback_own) == Some(number);
-            let greeting_number = {
+            // Граница с императивным миром: снимок фактов на момент клика, а не
+            // значения, замороженные при сборке кнопки. Решение принимает чистая
+            // `click_intent`; здесь только исполнение.
+            let phase = phase_of(&state.greetings_projection.lock_ref());
+            let voting = phase == Some(CampaignPhase::Voting);
+            let greeting = {
                 let greetings = state.greetings.lock_ref();
                 if voting {
                     let ids = greetings.iter().map(|greeting| greeting.id.clone()).collect::<Vec<_>>();
@@ -296,18 +298,28 @@ where
                         .map(|greeting| greeting.ornament_number)
                 }
             };
-            if let Some(greeting_number) = greeting_number {
-                remember_dialog_trigger(&state, &event);
-                state.active_dialog.set(Some(ActiveDialog::Greeting(greeting_number)));
-            } else if mine && !is_presentation(&state.greetings_projection.lock_ref()) {
-                // The participant may submit only during Writing. In Presentation,
-                // an empty own ornament is inert; existing greetings remain viewable.
-                remember_dialog_trigger(&state, &event);
-                show_form(state.clone());
-            } else if state.activity.lock_ref().iter().any(|item| item.participant_number == number) {
-                set_note(&state, "Поздравление уже отправлено");
-            } else if !voting {
-                set_note(&state, "Этот шар пока свободен");
+            let facts = ClickFacts {
+                phase,
+                // В Voting номера шаров анонимны: «свой» шар определяется только поздравлением.
+                mine: !voting && fallback_own == Some(number),
+                greeting,
+                activity_filled: state
+                    .activity
+                    .lock_ref()
+                    .iter()
+                    .any(|item| item.participant_number == number),
+            };
+            match click_intent(facts) {
+                ClickIntent::OpenGreeting(greeting_number) => {
+                    remember_dialog_trigger(&state, &event);
+                    state.active_dialog.set(Some(ActiveDialog::Greeting(greeting_number)));
+                }
+                ClickIntent::OpenForm => {
+                    remember_dialog_trigger(&state, &event);
+                    show_form(state.clone());
+                }
+                ClickIntent::Note(text) => set_note(&state, text),
+                ClickIntent::Inert => {}
             }
         }))
     })
@@ -429,25 +441,8 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        filled_number_set, is_presentation, voting_tree_greeting_id, voting_tree_position,
-    };
-    use congratis_api_types::greetings::GreetingsResponse;
+    use super::{filled_number_set, voting_tree_greeting_id, voting_tree_position};
     use std::collections::BTreeSet;
-
-    #[test]
-    fn presentation_phase_is_not_interactive() {
-        assert!(is_presentation(&Some(GreetingsResponse::Presentation {
-            items: Vec::new()
-        })));
-        assert!(!is_presentation(&Some(GreetingsResponse::Writing {
-            items: Vec::new()
-        })));
-        assert!(!is_presentation(&Some(GreetingsResponse::Voting {
-            items: Vec::new()
-        })));
-        assert!(!is_presentation(&None));
-    }
 
     #[test]
     fn voting_tree_positions_are_stable_and_independent_of_sidebar_order() {
