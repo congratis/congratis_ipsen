@@ -5,10 +5,10 @@ use crate::icons::{icon, Icon};
 use crate::ids::{dialog_order, GreetingSlot};
 use crate::models::GreetingItemState;
 use crate::prelude::*;
-use crate::state::{is_voting, ActiveDialog, AppState};
+use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::views::components::avatar_dom;
-use futures_signals::signal::Signal;
+use futures_signals::signal::{Broadcaster, Signal};
 
 #[derive(Clone)]
 struct DialogView {
@@ -86,9 +86,14 @@ fn dialog_body(state: &AppState) -> Dom {
     let close = clone!(state => move |_: events::Click| {
         state.active_dialog.set(None);
     });
+    // Одна подписка на состояние: тело, счётчик и кнопки читают общий вывод.
+    let view = dialog_view_signal(state).broadcast();
     // Единственное поздравление (своё в фазе написания): листать некуда, навигацию не показываем.
-    let has_neighbours = dialog_view_signal(state)
-        .map(|view| view.is_some_and(|view| view.previous.is_some() || view.next.is_some()))
+    let has_neighbours = view
+        .signal_ref(|view| {
+            view.as_ref()
+                .is_some_and(|view| view.previous.is_some() || view.next.is_some())
+        })
         .dedupe();
 
     html!("section", {
@@ -107,7 +112,7 @@ fn dialog_body(state: &AppState) -> Dom {
             .event(close.clone())
         }))
         .child(html!("div", {.class(styles::kicker()).text("CHRISTMAS WISH")}))
-        .child_signal(dialog_view_signal(state).map(|view| {
+        .child_signal(view.signal_cloned().map(|view| {
             view.map(|view| html!("div", {
                 .class(styles::greeting_content())
                 .child_signal(map_ref! {
@@ -130,8 +135,8 @@ fn dialog_body(state: &AppState) -> Dom {
                 }))
             }))
         }))
-        .child_signal(has_neighbours.map(clone!(state => move |has_neighbours| {
-            has_neighbours.then(|| navigation(&state))
+        .child_signal(has_neighbours.map(clone!(state, view => move |has_neighbours| {
+            has_neighbours.then(|| navigation(&state, &view))
         })))
         .child(html!("button", {
             .class(styles::primary())
@@ -149,65 +154,66 @@ fn dialog_body(state: &AppState) -> Dom {
 }
 
 /// Кнопки «Назад»/«Вперёд» и счётчик; монтируются только если есть соседние поздравления.
-fn navigation(state: &AppState) -> Dom {
-    let previous_state = state.clone();
-    let next_state = state.clone();
+fn navigation<V>(state: &AppState, view: &Broadcaster<V>) -> Dom
+where
+    V: Signal<Item = Option<DialogView>> + 'static,
+{
     html!("div", {
         .class(styles::greeting_navigation())
-        .child(html!("button", {
-            .class(styles::nav_secondary_dialog())
-            .attr("type", "button")
-            .attr("aria-label", "Предыдущее поздравление")
-            .prop_signal("disabled", dialog_view_signal(state).map(|view| {
-                view.is_none_or(|view| view.previous.is_none())
-            }))
-            .child(icon(Icon::Prev))
-            .child(html!("span", {.text("Назад")}))
-            .event(move |_: events::Click| navigate_greeting(&previous_state, false))
-        }))
+        .child(nav_button(
+            state,
+            view.signal_ref(|view| view.as_ref().and_then(|view| view.previous.clone())),
+            "Предыдущее поздравление",
+            Icon::Prev,
+            "Назад",
+        ))
         .child(html!("span", {
             .class(styles::greeting_counter())
-            .text_signal(dialog_view_signal(state).map(|view| {
-                view.map(|view| view.counter).unwrap_or_default()
+            .text_signal(view.signal_ref(|view| {
+                view.as_ref().map(|view| view.counter.clone()).unwrap_or_default()
             }))
         }))
-        .child(html!("button", {
-            .class(styles::nav_secondary_dialog())
-            .attr("type", "button")
-            .attr("aria-label", "Следующее поздравление")
-            .prop_signal("disabled", dialog_view_signal(state).map(|view| {
-                view.is_none_or(|view| view.next.is_none())
-            }))
-            .child(icon(Icon::Next))
-            .child(html!("span", {.text("Вперёд")}))
-            .event(move |_: events::Click| navigate_greeting(&next_state, true))
-        }))
+        .child(nav_button(
+            state,
+            view.signal_ref(|view| view.as_ref().and_then(|view| view.next.clone())),
+            "Следующее поздравление",
+            Icon::Next,
+            "Вперёд",
+        ))
     })
 }
 
-fn navigate_greeting(state: &AppState, next: bool) {
-    let selected = match state.active_dialog.get_cloned() {
-        Some(ActiveDialog::Greeting(slot)) => Some(slot),
-        _ => None,
-    };
-    let voting = is_voting(state.phase());
-    let order = navigation_order(&state.greetings.lock_ref(), voting);
-    let Some(index) = selected.and_then(|slot| order.iter().position(|item| item.slot() == slot))
-    else {
-        return;
-    };
-    let target = if next {
-        order.get(index + 1)
-    } else {
-        index
-            .checked_sub(1)
-            .and_then(|previous| order.get(previous))
-    };
-    if let Some(greeting) = target {
-        state
-            .active_dialog
-            .set(Some(ActiveDialog::Greeting(greeting.slot())));
-    }
+/// Кнопка перехода к соседу: и `disabled`, и цель клика идут из одного сигнала.
+fn nav_button<T>(
+    state: &AppState,
+    target: T,
+    aria_label: &'static str,
+    glyph: Icon,
+    text: &'static str,
+) -> Dom
+where
+    T: Signal<Item = Option<GreetingItemState>> + 'static,
+{
+    // Зеркало сигнала для синхронного обработчика; живёт вместе с кнопкой.
+    let current = Mutable::new(None::<GreetingItemState>);
+    html!("button", {
+        .future(target.for_each(clone!(current => move |next| {
+            current.set(next);
+            async {}
+        })))
+        .class(styles::nav_secondary_dialog())
+        .attr("type", "button")
+        .attr("aria-label", aria_label)
+        .prop_signal("disabled", current.signal_ref(Option::is_none))
+        .child(icon(glyph))
+        .child(html!("span", {.text(text)}))
+        .event(clone!(state => move |_: events::Click| {
+            // Слот читается в момент клика: он меняется на месте при смене фазы.
+            if let Some(slot) = current.lock_ref().as_ref().map(GreetingItemState::slot) {
+                state.active_dialog.set(Some(ActiveDialog::Greeting(slot)));
+            }
+        }))
+    })
 }
 
 #[cfg(test)]
