@@ -4,7 +4,7 @@
 //! «можно ли открывать форму». Ни DOM, ни `Mutable` здесь нет: решение —
 //! функция от снимка фактов, поэтому оно тестируется без браузера.
 
-use crate::ids::{GreetingSlot, TreePos};
+use crate::ids::{tree_pos_of, GreetingSlot, TreePos};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::GreetingsResponse;
 use std::collections::BTreeMap;
@@ -79,6 +79,15 @@ pub(crate) fn click_intent(facts: ClickFacts) -> ClickIntent {
     }
 }
 
+/// Срез одного поздравления, нужный правилам дерева: без реактивных ячеек и текста.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GreetingRow {
+    pub(crate) id: String,
+    pub(crate) slot: GreetingSlot,
+    /// Поздравление текущего участника.
+    pub(crate) mine: bool,
+}
+
 /// Таблица «шар на ёлке -> поздравление, которое он открывает».
 ///
 /// В Voting шары — анонимные места 1..N по возрастанию `id` (одинаково у всех, не зависит
@@ -86,25 +95,30 @@ pub(crate) fn click_intent(facts: ClickFacts) -> ClickIntent {
 /// поэтому в таблицу попадают только поздравления с ключом `Roster`.
 pub(crate) fn greeting_slots_by_pos(
     voting: bool,
-    items: &[(String, GreetingSlot)],
+    rows: &[GreetingRow],
 ) -> BTreeMap<TreePos, GreetingSlot> {
     if voting {
-        let mut sorted = items.iter().collect::<Vec<_>>();
-        sorted.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        let mut sorted = rows.iter().collect::<Vec<_>>();
+        sorted.sort_unstable_by(|left, right| left.id.cmp(&right.id));
         sorted
             .into_iter()
             .enumerate()
-            .filter_map(|(index, (_, slot))| {
+            .filter_map(|(index, row)| {
                 let pos = i16::try_from(index + 1).ok()?;
-                Some((TreePos::new(pos), *slot))
+                Some((TreePos::new(pos), row.slot))
             })
             .collect()
     } else {
-        items
-            .iter()
-            .filter_map(|(_, slot)| Some((TreePos::of_roster(slot.roster()?), *slot)))
+        rows.iter()
+            .filter_map(|row| Some((TreePos::of_roster(row.slot.roster()?), row.slot)))
             .collect()
     }
+}
+
+/// Шар собственного поздравления на ёлке в Voting (по месту в порядке `id`).
+pub(crate) fn own_greeting_pos(rows: &[GreetingRow]) -> Option<TreePos> {
+    let own = rows.iter().find(|row| row.mine)?;
+    tree_pos_of(rows.iter().map(|row| row.id.as_str()), &own.id)
 }
 
 /// Какая легенда показывается поверх ёлки; `None` — легенда скрыта.
@@ -258,10 +272,30 @@ mod tests {
         );
     }
 
-    fn items(rows: &[(&str, GreetingSlot)]) -> Vec<(String, GreetingSlot)> {
+    fn items(rows: &[(&str, GreetingSlot)]) -> Vec<GreetingRow> {
         rows.iter()
-            .map(|(id, slot)| ((*id).to_owned(), *slot))
+            .map(|(id, slot)| GreetingRow {
+                id: (*id).to_owned(),
+                slot: *slot,
+                mine: false,
+            })
             .collect()
+    }
+
+    #[test]
+    fn own_greeting_pos_is_the_id_order_place_of_my_row() {
+        let mut rows = items(&[("c", card(1)), ("a", card(2)), ("b", card(3))]);
+        assert_eq!(own_greeting_pos(&rows), None);
+        rows[0].mine = true; // "c" — третье место по id, как бы ни лежала карточка
+        assert_eq!(own_greeting_pos(&rows), Some(TreePos::new(3)));
+        rows[0].mine = false;
+        rows[1].mine = true; // "a"
+        assert_eq!(own_greeting_pos(&rows), Some(TreePos::new(1)));
+    }
+
+    #[test]
+    fn own_greeting_pos_of_empty_rows_is_none() {
+        assert_eq!(own_greeting_pos(&[]), None);
     }
 
     #[test]
