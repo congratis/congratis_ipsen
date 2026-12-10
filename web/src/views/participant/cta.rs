@@ -9,7 +9,7 @@ use crate::prelude::*;
 use crate::presentation::start_presentation;
 use crate::state::AppState;
 use crate::styles;
-use crate::views::tree_rules::{click_intent, phase_of, ClickFacts, ClickIntent};
+use crate::views::tree_rules::{click_intent, ClickFacts, ClickIntent};
 
 pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
     let state = state.clone();
@@ -36,7 +36,7 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
 /// Кнопка — тот же клик по своему шару: решение принимает `click_intent`.
 fn my_greeting_button(state: &AppState, own: RosterSlot) -> Dom {
     let intent_signal = map_ref! {
-        let phase = state.greetings_projection.signal_ref(phase_of),
+        let phase = state.phase_signal(),
         let greeting = own_greeting_slot_signal(&state.greetings, own) =>
             click_intent(ClickFacts {
                 phase: *phase,

@@ -6,23 +6,12 @@
 
 use crate::ids::{sort_tree_order, GreetingSlot, TreePos};
 use congratis_api_types::campaigns::CampaignPhase;
-use congratis_api_types::greetings::GreetingsResponse;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 pub(crate) const NOTE_SUBMISSIONS_CLOSED: &str = "Приём поздравлений завершён";
 pub(crate) const NOTE_ALREADY_SENT: &str = "Поздравление уже отправлено";
 pub(crate) const NOTE_FREE_ORNAMENT: &str = "Этот шар пока свободен";
-
-/// Фаза из проекции; `None` — проекция ещё не загружена.
-pub(crate) fn phase_of(projection: &Option<GreetingsResponse>) -> Option<CampaignPhase> {
-    projection.as_ref().map(GreetingsResponse::phase)
-}
-
-/// Проекция загружена и находится в Voting.
-pub(crate) fn is_voting(projection: &Option<GreetingsResponse>) -> bool {
-    phase_of(projection) == Some(CampaignPhase::Voting)
-}
 
 /// Писать поздравление можно только в Writing.
 pub(crate) fn can_submit(phase: Option<CampaignPhase>) -> bool {

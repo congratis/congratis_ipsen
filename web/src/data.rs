@@ -225,16 +225,6 @@ pub(crate) fn spawn_toggle_like(state: &AppState, slot: GreetingSlot) {
 }
 
 pub(crate) async fn toggle_greeting_like(state: AppState, slot: GreetingSlot) {
-    // The phase gate is deliberately the first operation: no request or pending state
-    // can be created by a stale control after Voting has ended.
-    if !crate::like::is_voting(
-        state
-            .greetings_projection
-            .get_cloned()
-            .map(|projection| projection.phase()),
-    ) {
-        return;
-    }
     let Some(session) = state.authenticated_session() else {
         return;
     };
@@ -247,12 +237,9 @@ pub(crate) async fn toggle_greeting_like(state: AppState, slot: GreetingSlot) {
     let Some(row) = row else {
         return;
     };
-    // Собственное поздравление лайкать нельзя, даже если контрол как-то оказался доступен.
-    let phase = state
-        .greetings_projection
-        .get_cloned()
-        .map(|projection| projection.phase());
-    if !crate::like::can_toggle_like(phase, row.is_mine.get()) {
+    // Гейт стоит до pending и запроса: лайк возможен только в Voting и только на чужое,
+    // даже если устаревший контрол остался доступен.
+    if !crate::like::can_toggle_like(state.phase(), row.is_mine.get()) {
         return;
     }
     let previous = row.to_api();
@@ -405,10 +392,7 @@ pub(crate) async fn load_greetings(state: AppState) {
         "Не удалось загрузить поздравления",
         result,
     ) {
-        let previous_phase = state
-            .greetings_projection
-            .get_cloned()
-            .map(|previous| previous.phase());
+        let previous_phase = state.phase();
         if !should_apply_phase_response(response.phase(), previous_phase) {
             return;
         }

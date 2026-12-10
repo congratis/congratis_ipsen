@@ -11,9 +11,7 @@ use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::util::{set_note, set_submission_note};
 use crate::views::components::field_with_disabled;
-use crate::views::tree_rules::{
-    can_submit, phase_of, submission_dialog_open, NOTE_SUBMISSIONS_CLOSED,
-};
+use crate::views::tree_rules::{can_submit, submission_dialog_open, NOTE_SUBMISSIONS_CLOSED};
 use futures_signals::signal::Signal;
 
 /// Нативное событие отмены диалога выбора файла.
@@ -45,7 +43,7 @@ pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<D
     // по SSE убирает диалог вместе со слушателями, без ручной проверки.
     map_ref! {
         let active = state.active_dialog.signal_cloned(),
-        let phase = state.greetings_projection.signal_ref(phase_of) =>
+        let phase = state.phase_signal() =>
             submission_dialog_open(matches!(active, Some(ActiveDialog::Submission)), *phase)
     }
     .dedupe()
@@ -61,7 +59,7 @@ pub(crate) fn watch_submission_phase(state: &AppState) {
         let requested = state.active_dialog.signal_ref(|active| {
             matches!(active, Some(ActiveDialog::Submission))
         }),
-        let phase = state.greetings_projection.signal_ref(phase_of) =>
+        let phase = state.phase_signal() =>
             (*requested && !can_submit(*phase)).then_some(*phase)
     }
     .dedupe();

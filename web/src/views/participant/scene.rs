@@ -6,12 +6,12 @@ use super::intent;
 use super::{own_ornament, progress::progress};
 use crate::ids::{GreetingSlot, RosterSlot, TreePos};
 use crate::prelude::*;
-use crate::state::AppState;
+use crate::state::{is_voting, AppState};
 use crate::styles;
 use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::tree_rules::{
-    click_intent, greeting_slots_by_pos, is_voting, legend, ornament_text, own_greeting_pos,
-    phase_of, ClickFacts, ClickIntent, GreetingRow, Legend, TreeRows,
+    click_intent, greeting_slots_by_pos, legend, ornament_text, own_greeting_pos, ClickFacts,
+    ClickIntent, GreetingRow, Legend, TreeRows,
 };
 use congratis_api_types::campaigns::CampaignPhase;
 use futures_signals::signal::{Broadcaster, Signal};
@@ -51,10 +51,13 @@ fn filled_number_set(
 }
 
 /// Одна реактивная сводка на всё дерево, а не O(n)-проход на каждую кнопку.
-fn filled_numbers(
+fn filled_numbers<V>(
     state: &AppState,
-) -> Broadcaster<impl Signal<Item = BTreeSet<TreePos>> + 'static> {
-    let voting = state.greetings_projection.signal_ref(is_voting);
+    voting: V,
+) -> Broadcaster<impl Signal<Item = BTreeSet<TreePos>> + 'static>
+where
+    V: Signal<Item = bool> + 'static,
+{
     let greeting_count = state.greetings.signal_vec_cloned().len();
     let activity_numbers = state
         .activity
@@ -96,20 +99,16 @@ fn tree_rows(state: &AppState) -> Broadcaster<impl Signal<Item = TreeRows> + 'st
 
 /// Одна реактивная таблица «шар -> поздравление, которое он открывает» на всё дерево.
 /// Пересобирается при смене состава, фазы или ключа любого поздравления.
-fn greeting_slots<R, P>(
+fn greeting_slots<R, V>(
     rows: &Broadcaster<R>,
-    phase: &Broadcaster<P>,
+    voting: &Broadcaster<V>,
 ) -> Broadcaster<impl Signal<Item = BTreeMap<TreePos, GreetingSlot>> + 'static>
 where
     R: Signal<Item = TreeRows> + 'static,
-    P: Signal<Item = Option<CampaignPhase>> + 'static,
+    V: Signal<Item = bool> + 'static,
 {
-    let voting = phase
-        .signal()
-        .map(|phase| phase == Some(CampaignPhase::Voting))
-        .dedupe();
     map_ref! {
-        let voting = voting,
+        let voting = voting.signal(),
         let rows = rows.signal_cloned() => greeting_slots_by_pos(*voting, rows)
     }
     .dedupe_cloned()
@@ -127,17 +126,9 @@ struct TreeSignals<O: Signal, P: Signal, F: Signal, S: Signal, G: Signal> {
 
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     let fallback_own = own_ornament(user);
-    // Один раз на дерево и легенду: без клонирования всей проекции на каждый сигнал.
-    let voting = state
-        .greetings_projection
-        .signal_ref(is_voting)
-        .dedupe()
-        .broadcast();
-    let phase = state
-        .greetings_projection
-        .signal_ref(phase_of)
-        .dedupe()
-        .broadcast();
+    // Фаза выводится один раз на дерево, `voting` — из неё.
+    let phase = state.phase_signal().broadcast();
+    let voting = phase.signal().map(is_voting).dedupe().broadcast();
     let rows = tree_rows(state);
     let own_greeting = rows.signal_ref(own_greeting_pos).dedupe();
     let own = map_ref! {
@@ -157,8 +148,8 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
                 .attr("alt", "Иллюстрированная новогодняя ёлка")
             }))
             // Пересборка только при смене числа шаров: фокус кнопок не сбрасывается.
-            .child_signal(state.campaign_count.signal().dedupe().map(clone!(state, own, phase, rows => move |count| {
-                Some(hotspots(&state, count, &own, &phase, &rows))
+            .child_signal(state.campaign_count.signal().dedupe().map(clone!(state, own, phase, voting, rows => move |count| {
+                Some(hotspots(&state, count, &own, &phase, &voting, &rows))
             })))
         }))
         .apply(|b| match super::hello::hello(state, user) {
@@ -172,16 +163,18 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
     })
 }
 
-fn hotspots<O, P, R>(
+fn hotspots<O, P, V, R>(
     state: &AppState,
     count: usize,
     own: &Broadcaster<O>,
     phase: &Broadcaster<P>,
+    voting: &Broadcaster<V>,
     rows: &Broadcaster<R>,
 ) -> Dom
 where
     O: Signal<Item = Option<TreePos>> + 'static,
     P: Signal<Item = Option<CampaignPhase>> + 'static,
+    V: Signal<Item = bool> + 'static,
     R: Signal<Item = TreeRows> + 'static,
 {
     let points = ornament_positions_in_image(count);
@@ -195,9 +188,9 @@ where
     let signals = TreeSignals {
         own: own.clone(),
         phase: phase.clone(),
-        filled: filled_numbers(state),
+        filled: filled_numbers(state, voting.signal()),
         selected,
-        greeting_slots: greeting_slots(rows, phase),
+        greeting_slots: greeting_slots(rows, voting),
     };
     html!("div", {
         .class(styles::hotspots())
@@ -429,7 +422,7 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
         .ornament_signal(&state.roster, &state.active_dialog)
         .map(|slot| slot.map(TreePos::of_roster))
         .broadcast();
-    let filled_set = filled_numbers(state);
+    let filled_set = filled_numbers(state, state.voting_signal());
     html!("div", {
         .class(styles::hotspots())
         .children(points.iter().enumerate().map(|(index, (x, y))| {

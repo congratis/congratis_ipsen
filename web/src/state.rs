@@ -9,6 +9,7 @@ use crate::models::{
 };
 use crate::prelude::*;
 use crate::presentation::{resolve_slots, Clock, Cursor, Playback};
+use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
 use futures_signals::signal::{Broadcaster, LocalBoxSignal};
 use futures_signals::signal_map::MutableBTreeMap;
@@ -719,6 +720,24 @@ impl AppState {
         roster_of(&self.greetings.lock_ref())
     }
 
+    /// Фаза кампании сейчас; `None` — проекция ещё не загружена. Для обработчиков событий.
+    pub(crate) fn phase(&self) -> Option<CampaignPhase> {
+        phase_of(&self.greetings_projection.lock_ref())
+    }
+
+    /// Единственный реактивный вывод фазы из проекции.
+    pub(crate) fn phase_signal(
+        &self,
+    ) -> impl futures_signals::signal::Signal<Item = Option<CampaignPhase>> + 'static {
+        self.greetings_projection.signal_ref(phase_of).dedupe()
+    }
+
+    pub(crate) fn voting_signal(
+        &self,
+    ) -> impl futures_signals::signal::Signal<Item = bool> + 'static {
+        self.phase_signal().map(is_voting).dedupe()
+    }
+
     pub(crate) fn current_session(&self) -> Option<Rc<Session>> {
         self.auth.lock_ref().session()
     }
@@ -859,6 +878,15 @@ impl AppState {
             .map(|session| session.user.csrf_token.clone())
             .unwrap_or_default()
     }
+}
+
+fn phase_of(projection: &Option<GreetingsResponse>) -> Option<CampaignPhase> {
+    projection.as_ref().map(GreetingsResponse::phase)
+}
+
+/// Единственный предикат Voting для экрана участника; незагруженная проекция — не Voting.
+pub(crate) fn is_voting(phase: Option<CampaignPhase>) -> bool {
+    phase == Some(CampaignPhase::Voting)
 }
 
 #[cfg(test)]
@@ -1101,5 +1129,18 @@ mod auth_reconcile_tests {
                 ..
             }
         ));
+    }
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::{is_voting, CampaignPhase};
+
+    #[test]
+    fn only_a_loaded_voting_phase_is_voting() {
+        assert!(is_voting(Some(CampaignPhase::Voting)));
+        assert!(!is_voting(Some(CampaignPhase::Writing)));
+        assert!(!is_voting(Some(CampaignPhase::Presentation)));
+        assert!(!is_voting(None));
     }
 }

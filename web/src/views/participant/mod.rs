@@ -34,12 +34,9 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
     let role = user.role;
     // Шторка на мобильном: локальное состояние экрана, не поле `AppState`.
     let sheet_open = Mutable::new(false);
-    let phase = state.greetings_projection.signal_ref(|projection| {
-        projection
-            .as_ref()
-            .map(|response| response.phase().as_str())
-            .unwrap_or("unknown")
-    });
+    let phase = state
+        .phase_signal()
+        .map(|phase| phase.map_or("unknown", |phase| phase.as_str()));
     let sidebar = state
         .greetings_projection
         .signal_ref(move |projection| sidebar_view(role, projection))

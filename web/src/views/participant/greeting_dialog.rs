@@ -5,10 +5,9 @@ use crate::icons::{icon, Icon};
 use crate::ids::{dialog_order, GreetingSlot};
 use crate::models::GreetingItemState;
 use crate::prelude::*;
-use crate::state::{ActiveDialog, AppState};
+use crate::state::{is_voting, ActiveDialog, AppState};
 use crate::styles;
 use crate::views::components::avatar_dom;
-use crate::views::tree_rules::is_voting;
 use futures_signals::signal::Signal;
 
 #[derive(Clone)]
@@ -40,7 +39,7 @@ fn dialog_view(order: &[GreetingItemState], selected: Option<GreetingSlot>) -> O
 fn dialog_view_signal(state: &AppState) -> impl Signal<Item = Option<DialogView>> {
     let active_dialog = state.active_dialog.clone();
     let greetings = state.greetings.clone();
-    let voting = state.greetings_projection.signal_ref(is_voting).dedupe();
+    let voting = state.voting_signal();
     map_ref! {
         let selected = active_dialog.signal_ref(|active| match active {
             Some(ActiveDialog::Greeting(slot)) => Some(*slot),
@@ -191,7 +190,7 @@ fn navigate_greeting(state: &AppState, next: bool) {
         Some(ActiveDialog::Greeting(slot)) => Some(slot),
         _ => None,
     };
-    let voting = is_voting(&state.greetings_projection.lock_ref());
+    let voting = is_voting(state.phase());
     let order = navigation_order(&state.greetings.lock_ref(), voting);
     let Some(index) = selected.and_then(|slot| order.iter().position(|item| item.slot() == slot))
     else {

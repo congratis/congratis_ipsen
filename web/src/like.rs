@@ -33,10 +33,6 @@ pub(crate) fn can_toggle_like(phase: Option<CampaignPhase>, own: bool) -> bool {
     like_view(phase, own) == LikeView::Interactive
 }
 
-pub(crate) fn is_voting(phase: Option<CampaignPhase>) -> bool {
-    phase == Some(CampaignPhase::Voting)
-}
-
 /// Pure gate for an already-visible Voting control.
 pub(crate) fn like_allowed(
     liked: bool,
@@ -122,10 +118,7 @@ pub(crate) fn like_slot(
     state: &AppState,
     greeting: &GreetingItemState,
 ) -> impl Signal<Item = Option<Dom>> + 'static {
-    let phase = state
-        .greetings_projection
-        .signal_cloned()
-        .map(|value| value.map(|value| value.phase()));
+    let phase = state.phase_signal();
     let own = greeting.is_mine.clone();
     map_ref! {
         let phase = phase,
@@ -188,7 +181,7 @@ pub(crate) fn like_slot(
 
 #[cfg(test)]
 mod tests {
-    use super::{can_toggle_like, is_voting, like_allowed, like_view, LikeView};
+    use super::{can_toggle_like, like_allowed, like_view, LikeView};
     use crate::prelude::Mutable;
     use congratis_api_types::campaigns::CampaignPhase::{Presentation, Voting, Writing};
 
@@ -218,14 +211,6 @@ mod tests {
         assert!(!like_allowed(false, 1, 1, false, false));
         assert!(!like_allowed(false, 0, 1, true, false));
         assert!(!like_allowed(false, 0, 1, false, true));
-    }
-
-    #[test]
-    fn mutations_are_rejected_outside_voting() {
-        assert!(!is_voting(None));
-        assert!(!is_voting(Some(Writing)));
-        assert!(is_voting(Some(Voting)));
-        assert!(!is_voting(Some(Presentation)));
     }
 
     #[test]

@@ -16,8 +16,7 @@ pub(super) fn toolbar(state: &AppState, user: &User) -> Dom {
     html!("div", {
         .class(styles::toolbar())
         .child(html!("span", {.class(styles::pill()).text(&pill_label)}))
-        .child_signal(state.greetings_projection.signal_cloned().map(move |projection| {
-            let voting = matches!(projection, Some(congratis_api_types::greetings::GreetingsResponse::Voting { .. }));
+        .child_signal(state.voting_signal().map(move |voting| {
             (!voting).then(|| html!("span", {
                 .class(styles::online_count())
                 .attr("aria-label", "Участников онлайн")
