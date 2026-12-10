@@ -86,6 +86,7 @@ pub(crate) fn install() {
     at_rule("@keyframes button-spinner-rotate{to{transform:rotate(360deg)}}");
     at_rule("@keyframes like-heart-trail{0%{opacity:0;transform:translate(-50%,-50%) scale(.25)}12%{opacity:.82}100%{opacity:0;transform:translate(calc(-50% + var(--trail-x)),calc(-50% + var(--trail-y))) scale(var(--trail-scale))}}");
     at_rule("@keyframes ornament-gold-glow{0%,100%{box-shadow:0 0 12px #f5d98f66,inset -6px -7px 9px #0005,inset 4px 4px 7px #ffffff66}50%{box-shadow:0 0 27px #f5d98fcc,inset -6px -7px 9px #0005,inset 4px 4px 7px #ffffff66}}");
+    at_rule("@keyframes ornament-halo-flicker{0%,100%{opacity:.35;transform:scale(.92)}30%{opacity:.9;transform:scale(1.08)}45%{opacity:.55;transform:scale(.98)}65%{opacity:1;transform:scale(1.14)}}");
     at_rule("@keyframes like-pending-pulse{from{opacity:.42;transform:scale(.88)}to{opacity:1;transform:scale(1.12)}}");
     at_rule("@keyframes presentation-glow{to{box-shadow:0 0 18px #ffe7a0,0 0 30px #f2c96d}}");
     at_rule("@keyframes story-progress{from{width:0}to{width:100%}}");

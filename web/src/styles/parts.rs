@@ -91,7 +91,7 @@ pub(crate) fn button_spinner() -> String {
 }
 
 pub(crate) fn note() -> String {
-    sx("font-size:13px;color:#ffd0a0;min-height:18px;margin-top:12px;white-space:pre-wrap")
+    sx("font-size:13px;color:#ffd0a0;min-height:18px;margin-top:var(--sf-note-gap,12px);white-space:pre-wrap")
 }
 
 pub(crate) fn muted() -> String {
@@ -99,7 +99,7 @@ pub(crate) fn muted() -> String {
 }
 
 pub(crate) fn muted_in_dialog() -> String {
-    sx("font-size:13px;color:#e5e6d8;text-align:center;line-height:1.65;white-space:pre-wrap")
+    sx("font-size:13px;color:#e5e6d8;text-align:center;line-height:1.65;white-space:pre-wrap;margin:var(--sf-text-gap,13px) 0")
 }
 
 /// Рамка сцены заполняет свою ячейку (колонку на десктопе, верх экрана на мобильном).
@@ -178,7 +178,7 @@ pub(crate) fn dialog_box() -> String {
     sxe("position:relative;display:flex;flex-direction:column;width:min(100%,480px);max-height:min(88vh,760px);overflow-y:auto;padding:38px 32px 30px;border:1px solid #d8b96d66;border-radius:20px;background:linear-gradient(145deg,#174336,#0a251f);box-shadow:0 25px 90px #0009;text-align:center", &[Ext::Media("(max-width:480px)", "padding:38px 18px 22px")])
 }
 pub(crate) fn dialog_title() -> String {
-    sx("font:600 28px 'Playfair Display',serif;margin:12px 0")
+    sx("font:600 28px 'Playfair Display',serif;font-size:var(--sf-title,28px);margin:var(--sf-title-gap,12px) 0")
 }
 /// Обёртка аватара, заголовка и текста: может сжиматься, чтобы скроллился только текст.
 pub(crate) fn greeting_content() -> String {
@@ -725,23 +725,30 @@ pub(crate) fn guest_lock() -> String {
 
 /// Токенизированная оболочка формы участника.
 pub(crate) fn submission_dialog_box() -> String {
-    sxe("position:relative;display:flex;flex-direction:column;width:min(100%,520px);max-height:min(90dvh,800px);overflow:hidden;padding:30px 32px 24px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(145deg,var(--bg),var(--bg-deep));box-shadow:0 25px 90px #0009;text-align:left", &[Ext::Media("(max-width:480px)", "padding:30px 18px 18px")])
+    sxe("position:relative;display:flex;flex-direction:column;width:min(100%,520px);max-height:min(calc(100dvh - 36px),800px);overflow:hidden;padding:30px 32px 24px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(145deg,var(--bg),var(--bg-deep));box-shadow:0 25px 90px #0009;text-align:left", &[
+        Ext::Media("(max-width:480px)", "padding:30px 18px 18px"),
+        Ext::Media("(max-height:760px)", "padding-top:16px;padding-bottom:14px;--sf-gap:6px;--sf-label-end:0px;--sf-input-gap:4px;--sf-input-pad:7px;--sf-title:22px;--sf-title-gap:4px;--sf-text-gap:0px;--sf-note-gap:4px;--sf-submit-gap:8px;--sf-submit-pad:9px;--sf-kicker:none"),
+    ])
 }
 pub(crate) fn form_field_label() -> String {
-    sx("display:block;margin:16px 0 6px;font-size:13px;color:var(--muted)")
+    sx("display:block;margin:var(--sf-gap,16px) 0 var(--sf-label-end,6px);font-size:13px;color:var(--muted)")
 }
 pub(crate) fn form_field_input() -> String {
-    sx("display:block;width:100%;margin-top:8px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream);resize:vertical")
+    sx("display:block;width:100%;margin-top:var(--sf-input-gap,8px);padding:var(--sf-input-pad,12px) 13px;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream);resize:vertical")
+}
+/// Message label is the only part of the form that gives up height.
+pub(crate) fn form_message_label() -> String {
+    sx("display:flex;flex-direction:column;flex:1 1 auto;min-height:76px;margin:var(--sf-gap,16px) 0 var(--sf-label-end,6px);font-size:13px;color:var(--muted)")
 }
 /// Message field owns the only vertical scrollbar in the submission dialog.
 pub(crate) fn form_message_input() -> String {
-    sx("display:block;width:100%;min-height:88px;max-height:min(22dvh,160px);margin-top:8px;padding:12px 13px;overflow-y:auto;overflow-wrap:anywhere;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream)")
+    sx("display:block;flex:1 1 auto;width:100%;min-height:44px;max-height:160px;margin-top:var(--sf-input-gap,8px);padding:var(--sf-input-pad,12px) 13px;overflow-y:auto;overflow-wrap:anywhere;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream)")
 }
 pub(crate) fn form_file_input() -> String {
-    sx("display:block;width:100%;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted)")
+    sx("display:block;width:100%;margin-top:var(--sf-input-gap,8px);padding:var(--sf-input-pad,10px);border:1px dashed var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted)")
 }
 pub(crate) fn submission_submit() -> String {
-    sx("display:block;width:100%;margin-top:12px;padding:13px 18px;border:1px solid var(--line);border-radius:999px;background:linear-gradient(120deg,var(--gold),var(--gold-2));color:var(--ink);font-weight:700")
+    sx("display:block;flex-shrink:0;width:100%;margin-top:var(--sf-submit-gap,12px);padding:var(--sf-submit-pad,13px) 18px;border:1px solid var(--line);border-radius:999px;background:linear-gradient(120deg,var(--gold),var(--gold-2));color:var(--ink);font-weight:700")
 }
 
 pub(crate) fn adm_header() -> String {
@@ -1087,10 +1094,14 @@ pub(crate) fn like_trail_heart(index: usize) -> String {
 pub(crate) fn ornament_filled_glow() -> String {
     sxe(
         "animation:ornament-gold-glow 2.8s ease-in-out infinite",
-        &[Ext::Media(
-            "(prefers-reduced-motion:reduce)",
-            "animation:none",
-        )],
+        &[
+            // Центр градиента прозрачен: ореол не перекрывает сам шар и номер.
+            Ext::Pseudo("::before", "content:\"\";position:absolute;inset:-70%;border-radius:50%;pointer-events:none;background:radial-gradient(circle closest-side,transparent 38%,#ffd86bcc 44%,#f2b84655 68%,transparent 100%);animation:var(--halo-animation,ornament-halo-flicker 2.4s ease-in-out var(--halo-delay,0s) infinite)"),
+            Ext::Media(
+                "(prefers-reduced-motion:reduce)",
+                "animation:none;--halo-animation:none",
+            ),
+        ],
     )
 }
 pub(crate) fn like_glow() -> String {

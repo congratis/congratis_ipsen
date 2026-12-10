@@ -123,6 +123,7 @@ fn dialog(state: &AppState) -> Dom {
             .child(html!("div", {
                 .class(styles::kicker())
                 .style("text-align", "center")
+                .style("display", "var(--sf-kicker,block)")
                 .text("YOUR PERSONAL ORNAMENT")
             }))
             .child(html!("h2", {

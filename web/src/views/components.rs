@@ -214,7 +214,7 @@ pub(crate) fn field_with_disabled<S: Signal<Item = bool> + 'static>(
     disabled: S,
 ) -> Dom {
     if is_textarea {
-        html!("label", { .class(styles::form_field_label()).text(label).child(html!("textarea", {
+        html!("label", { .class(styles::form_message_label()).text(label).child(html!("textarea", {
             .class(styles::form_message_input())
             .attr("rows", "4").attr("maxlength", "500").attr("placeholder", placeholder)
             .prop_signal("disabled", disabled)
