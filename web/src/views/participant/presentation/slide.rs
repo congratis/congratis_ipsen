@@ -1,10 +1,11 @@
 //! Содержимое слайда: прогресс-сегменты, текст, лайк, финал.
 
 use super::leaderboard::leaderboard;
+use crate::ids::RosterSlot;
 use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::presentation::{
-    is_paused, now, position_numbers, remaining, resolve_numbers, Cursor, SLIDE_MS,
+    is_paused, now, position_slots, remaining, resolve_slots, Cursor, SLIDE_MS,
 };
 #[cfg(test)]
 use crate::presentation::{position, resolve};
@@ -26,7 +27,7 @@ pub(super) fn slide_content(greetings: &[Greeting], cursor: Cursor) -> Slide<'_>
     match cursor {
         Cursor::Greeting(number) => greetings
             .iter()
-            .find(|greeting| greeting.ornament_number == number)
+            .find(|greeting| greeting.ornament_number == number.get())
             .map(Slide::Greeting)
             .unwrap_or(Slide::Finale),
         Cursor::End if greetings.is_empty() => Slide::Empty,
@@ -92,35 +93,35 @@ fn counter_text(greetings: &[Greeting], cursor: Cursor) -> String {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SlideKind {
-    Greeting(i16),
+    Greeting(RosterSlot),
     Empty,
     Finale,
 }
 
-fn slide_kind(numbers: &[i16], cursor: Cursor) -> SlideKind {
-    match resolve_numbers(numbers, cursor) {
+fn slide_kind(slots: &[RosterSlot], cursor: Cursor) -> SlideKind {
+    match resolve_slots(slots, cursor) {
         Cursor::Greeting(number) => SlideKind::Greeting(number),
-        Cursor::End if numbers.is_empty() => SlideKind::Empty,
+        Cursor::End if slots.is_empty() => SlideKind::Empty,
         Cursor::End => SlideKind::Finale,
     }
 }
 
 /// Identity used by the presentation host: visible text is bound to item signals,
 /// so only the resolved greeting and list size participate in host reconciliation.
-pub(super) fn slide_identity_key(numbers: &[i16], cursor: Cursor) -> (SlideKind, usize) {
-    (slide_kind(numbers, cursor), numbers.len())
+pub(super) fn slide_identity_key(slots: &[RosterSlot], cursor: Cursor) -> (SlideKind, usize) {
+    (slide_kind(slots, cursor), slots.len())
 }
 
-fn progress_position_numbers(numbers: &[i16], cursor: Cursor) -> (usize, usize) {
+fn progress_position_slots(slots: &[RosterSlot], cursor: Cursor) -> (usize, usize) {
     (
-        position_numbers(numbers, resolve_numbers(numbers, cursor)),
-        numbers.len(),
+        position_slots(slots, resolve_slots(slots, cursor)),
+        slots.len(),
     )
 }
 
-fn counter_text_numbers(numbers: &[i16], cursor: Cursor) -> String {
-    let (index, count) = progress_position_numbers(numbers, cursor);
-    match slide_kind(numbers, cursor) {
+fn counter_text_slots(slots: &[RosterSlot], cursor: Cursor) -> String {
+    let (index, count) = progress_position_slots(slots, cursor);
+    match slide_kind(slots, cursor) {
         SlideKind::Greeting(_) => format!("Поздравление {} из {}", index + 1, count),
         SlideKind::Empty => "Пока пусто".to_owned(),
         SlideKind::Finale => format!("Все {count} поздравлений просмотрены"),
@@ -144,8 +145,8 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
             let playback = state.presentation.playback.clone();
             map_ref! {
                 let numbers = greetings.signal_vec_cloned().to_signal_cloned()
-                    .map(|items| items.into_iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>()),
-                let playback = playback.signal() => progress_position_numbers(numbers, playback.cursor)
+                    .map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()),
+                let playback = playback.signal() => progress_position_slots(numbers, playback.cursor)
             }
             .dedupe()
             .map(clone!(playback => move |(index, count)| {
@@ -172,19 +173,19 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
         .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let numbers = items.iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>();
+            let numbers = items.iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>();
             match slide_kind(&numbers, cursor) {
                 SlideKind::Greeting(number) => items.into_iter()
-                    .find(|item| item.roster_number() == Some(number))
+                    .find(|item| item.roster_slot() == Some(number))
                     .map(|item| greeting_author(&item)),
                 SlideKind::Empty | SlideKind::Finale => None,
             }
         }))
         .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let numbers = items.iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>();
+            let numbers = items.iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>();
             match slide_kind(&numbers, cursor) {
                 SlideKind::Greeting(number) => items.into_iter()
-                    .find(|item| item.roster_number() == Some(number))
+                    .find(|item| item.roster_slot() == Some(number))
                     .map(|item| html!("h2", {
                         .class(styles::presentation_title(finale))
                         .attr("id", "presentation-title")
@@ -231,10 +232,10 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
             }
         }))
         .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let numbers = items.iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>();
+            let numbers = items.iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>();
             match slide_kind(&numbers, cursor) {
                 SlideKind::Greeting(number) => items.into_iter()
-                    .find(|item| item.roster_number() == Some(number))
+                    .find(|item| item.roster_slot() == Some(number))
                     .map(|item| html!("q", {
                         .class(styles::presentation_message(finale))
                         .class(styles::presentation_quote())
@@ -257,8 +258,8 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
                 let playback = state.presentation.playback.clone();
                 map_ref! {
                     let numbers = greetings.signal_vec_cloned().to_signal_cloned()
-                        .map(|items| items.into_iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>()),
-                    let playback = playback.signal() => counter_text_numbers(numbers, playback.cursor)
+                        .map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()),
+                    let playback = playback.signal() => counter_text_slots(numbers, playback.cursor)
                 }
                 .dedupe_cloned()
             })
@@ -297,6 +298,7 @@ fn greeting_author(greeting: &GreetingItemState) -> Dom {
 #[cfg(test)]
 mod slide_content_tests {
     use super::{slide_content, Slide};
+    use crate::ids::RosterSlot;
     use crate::presentation::Cursor;
     use congratis_api_types::greetings::Greeting;
 
@@ -319,7 +321,7 @@ mod slide_content_tests {
     #[test]
     fn slide_content_uses_ornament_identity_after_insertions() {
         let greetings = [greeting(2), greeting(4), greeting(6)];
-        match slide_content(&greetings, Cursor::Greeting(4)) {
+        match slide_content(&greetings, Cursor::Greeting(RosterSlot::new(4))) {
             Slide::Greeting(greeting) => assert_eq!(greeting.ornament_number, 4),
             _ => panic!("expected the greeting identified by ornament number"),
         }
@@ -328,12 +330,12 @@ mod slide_content_tests {
     #[test]
     fn missing_cursor_resolves_to_nearest_greater_greeting_or_finale() {
         let greetings = [greeting(2), greeting(6)];
-        match slide_content(&greetings, Cursor::Greeting(4)) {
+        match slide_content(&greetings, Cursor::Greeting(RosterSlot::new(4))) {
             Slide::Greeting(greeting) => assert_eq!(greeting.ornament_number, 6),
             _ => panic!("expected the nearest greater greeting"),
         }
         assert!(matches!(
-            slide_content(&greetings, Cursor::Greeting(7)),
+            slide_content(&greetings, Cursor::Greeting(RosterSlot::new(7))),
             Slide::Finale
         ));
     }
@@ -343,21 +345,30 @@ mod slide_content_tests {
         use super::slide_key;
 
         let mut item = greeting(2);
-        let before = slide_key(&[item.clone()], Cursor::Greeting(2));
+        let before = slide_key(&[item.clone()], Cursor::Greeting(RosterSlot::new(2)));
         item.liked_by_me = true;
         item.like_count = 1;
-        assert_eq!(slide_key(&[item.clone()], Cursor::Greeting(2)), before);
+        assert_eq!(
+            slide_key(&[item.clone()], Cursor::Greeting(RosterSlot::new(2))),
+            before
+        );
 
         item.message.push_str(" updated");
-        assert_ne!(slide_key(&[item.clone()], Cursor::Greeting(2)), before);
-        assert_ne!(slide_key(&[greeting(6)], Cursor::Greeting(2)), before);
+        assert_ne!(
+            slide_key(&[item.clone()], Cursor::Greeting(RosterSlot::new(2))),
+            before
+        );
+        assert_ne!(
+            slide_key(&[greeting(6)], Cursor::Greeting(RosterSlot::new(2))),
+            before
+        );
     }
 
     #[test]
     fn progress_and_counter_recompute_after_list_changes() {
         use super::{counter_text, progress_position};
 
-        let cursor = Cursor::Greeting(4);
+        let cursor = Cursor::Greeting(RosterSlot::new(4));
         let initial = [greeting(2), greeting(4), greeting(6)];
         assert_eq!(progress_position(&initial, cursor), (1, 3));
         assert_eq!(counter_text(&initial, cursor), "Поздравление 2 из 3");

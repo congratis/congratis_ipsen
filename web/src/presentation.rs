@@ -2,6 +2,7 @@
 
 use crate::api::get_json;
 use crate::dialog::restore_dialog_focus;
+use crate::ids::RosterSlot;
 use crate::models::LeaderboardEntry;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
@@ -161,7 +162,7 @@ pub(crate) fn now() -> f64 {
 /// End — отдельное состояние финального слайда, не зависящее от длины списка.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cursor {
-    Greeting(i16),
+    Greeting(RosterSlot),
     End,
 }
 
@@ -171,33 +172,33 @@ pub(crate) struct Playback {
     pub(crate) clock: Clock,
 }
 
-fn greater_than(numbers: &[i16], number: i16) -> Option<i16> {
-    numbers
+fn greater_than(slots: &[RosterSlot], slot: RosterSlot) -> Option<RosterSlot> {
+    slots
         .iter()
         .copied()
-        .filter(|&candidate| candidate > number)
+        .filter(|&candidate| candidate > slot)
         .min()
 }
 
-fn less_than(numbers: &[i16], number: i16) -> Option<i16> {
-    numbers
+fn less_than(slots: &[RosterSlot], slot: RosterSlot) -> Option<RosterSlot> {
+    slots
         .iter()
         .copied()
-        .filter(|&candidate| candidate < number)
+        .filter(|&candidate| candidate < slot)
         .max()
 }
 
 /// Нормализует отсутствующую идентичность до следующего доступного слайда.
-pub(crate) fn resolve_numbers(numbers: &[i16], cursor: Cursor) -> Cursor {
+pub(crate) fn resolve_slots(slots: &[RosterSlot], cursor: Cursor) -> Cursor {
     match cursor {
-        Cursor::Greeting(number) if !numbers.contains(&number) => next_number(numbers, cursor),
+        Cursor::Greeting(slot) if !slots.contains(&slot) => next_slot(slots, cursor),
         cursor => cursor,
     }
 }
 
-/// Первый слайд в порядке ornament_number, независимо от порядка списка.
-pub(crate) fn first_number(numbers: &[i16]) -> Cursor {
-    numbers
+/// Первый слайд в порядке слотов участников, независимо от порядка списка.
+pub(crate) fn first_slot(slots: &[RosterSlot]) -> Cursor {
+    slots
         .iter()
         .copied()
         .min()
@@ -205,20 +206,18 @@ pub(crate) fn first_number(numbers: &[i16]) -> Cursor {
 }
 
 /// Следующее поздравление в актуальном порядке; после последнего — финал.
-pub(crate) fn next_number(numbers: &[i16], cursor: Cursor) -> Cursor {
+pub(crate) fn next_slot(slots: &[RosterSlot], cursor: Cursor) -> Cursor {
     match cursor {
-        Cursor::Greeting(number) => {
-            greater_than(numbers, number).map_or(Cursor::End, Cursor::Greeting)
-        }
+        Cursor::Greeting(slot) => greater_than(slots, slot).map_or(Cursor::End, Cursor::Greeting),
         Cursor::End => Cursor::End,
     }
 }
 
 /// Предыдущее поздравление; перед первым остаёмся на нём.
-pub(crate) fn prev_number(numbers: &[i16], cursor: Cursor) -> Cursor {
+pub(crate) fn prev_slot(slots: &[RosterSlot], cursor: Cursor) -> Cursor {
     match cursor {
-        Cursor::Greeting(number) => less_than(numbers, number).map_or(cursor, Cursor::Greeting),
-        Cursor::End => numbers
+        Cursor::Greeting(slot) => less_than(slots, slot).map_or(cursor, Cursor::Greeting),
+        Cursor::End => slots
             .iter()
             .copied()
             .max()
@@ -227,13 +226,10 @@ pub(crate) fn prev_number(numbers: &[i16], cursor: Cursor) -> Cursor {
 }
 
 /// Позиция для счётчика и прогресса; End равен длине списка.
-pub(crate) fn position_numbers(numbers: &[i16], cursor: Cursor) -> usize {
+pub(crate) fn position_slots(slots: &[RosterSlot], cursor: Cursor) -> usize {
     match cursor {
-        Cursor::Greeting(number) => numbers
-            .iter()
-            .filter(|&&candidate| candidate < number)
-            .count(),
-        Cursor::End => numbers.len(),
+        Cursor::Greeting(slot) => slots.iter().filter(|&&candidate| candidate < slot).count(),
+        Cursor::End => slots.len(),
     }
 }
 
@@ -241,44 +237,44 @@ pub(crate) fn position_numbers(numbers: &[i16], cursor: Cursor) -> usize {
 pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     let numbers = greetings
         .iter()
-        .map(|item| item.ornament_number)
+        .map(|item| RosterSlot::new(item.ornament_number))
         .collect::<Vec<_>>();
-    resolve_numbers(&numbers, cursor)
+    resolve_slots(&numbers, cursor)
 }
 
 pub(crate) fn first(greetings: &[Greeting]) -> Cursor {
     let numbers = greetings
         .iter()
-        .map(|item| item.ornament_number)
+        .map(|item| RosterSlot::new(item.ornament_number))
         .collect::<Vec<_>>();
-    first_number(&numbers)
+    first_slot(&numbers)
 }
 
 #[cfg(test)]
 pub(crate) fn next(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     let numbers = greetings
         .iter()
-        .map(|item| item.ornament_number)
+        .map(|item| RosterSlot::new(item.ornament_number))
         .collect::<Vec<_>>();
-    next_number(&numbers, cursor)
+    next_slot(&numbers, cursor)
 }
 
 #[cfg(test)]
 pub(crate) fn prev(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     let numbers = greetings
         .iter()
-        .map(|item| item.ornament_number)
+        .map(|item| RosterSlot::new(item.ornament_number))
         .collect::<Vec<_>>();
-    prev_number(&numbers, cursor)
+    prev_slot(&numbers, cursor)
 }
 
 #[cfg(test)]
 pub(crate) fn position(greetings: &[Greeting], cursor: Cursor) -> usize {
     let numbers = greetings
         .iter()
-        .map(|item| item.ornament_number)
+        .map(|item| RosterSlot::new(item.ornament_number))
         .collect::<Vec<_>>();
-    position_numbers(&numbers, cursor)
+    position_slots(&numbers, cursor)
 }
 
 /// Переключает Fullscreen API на узле, переданном presentation view.
@@ -319,8 +315,8 @@ pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 
     map_ref! {
         let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
         let playback = state.presentation.playback.signal(),
-        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>()) =>
-            timer_target(*active, playback.clock, resolve_numbers(greetings, playback.cursor))
+        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()) =>
+            timer_target(*active, playback.clock, resolve_slots(greetings, playback.cursor))
     }
     .dedupe()
     .map_future(|target| async move {
@@ -337,10 +333,10 @@ pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 
         if let Some(fired_cursor) = fired_cursor {
             let current_cursor = current.presentation.playback.get().cursor;
             let following = {
-                let greetings = current.greetings.lock_ref().iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>();
-                let resolved = resolve_numbers(&greetings, current_cursor);
+                let greetings = current.greetings.lock_ref().iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>();
+                let resolved = resolve_slots(&greetings, current_cursor);
                 if resolved == fired_cursor {
-                    next_number(&greetings, resolved)
+                    next_slot(&greetings, resolved)
                 } else {
                     current_cursor
                 }
@@ -375,16 +371,16 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
     };
     state.presentation.playback.set(Playback { cursor, clock });
 }
-fn step_with(state: &AppState, step: fn(&[i16], Cursor) -> Cursor) {
+fn step_with(state: &AppState, step: fn(&[RosterSlot], Cursor) -> Cursor) {
     let cursor = state.presentation.playback.get().cursor;
     let target = {
         let greetings = state
             .greetings
             .lock_ref()
             .iter()
-            .filter_map(|item| item.roster_number())
+            .filter_map(|item| item.roster_slot())
             .collect::<Vec<_>>();
-        step(&greetings, resolve_numbers(&greetings, cursor))
+        step(&greetings, resolve_slots(&greetings, cursor))
     };
     if target != cursor {
         set_presentation_cursor(state, target);
@@ -392,11 +388,11 @@ fn step_with(state: &AppState, step: fn(&[i16], Cursor) -> Cursor) {
 }
 
 pub(crate) fn step_prev(state: &AppState) {
-    step_with(state, prev_number);
+    step_with(state, prev_slot);
 }
 
 pub(crate) fn step_next(state: &AppState) {
-    step_with(state, next_number);
+    step_with(state, next_slot);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -566,9 +562,9 @@ pub(crate) fn start_presentation(state: AppState) {
             .greetings
             .lock_ref()
             .iter()
-            .filter_map(|item| item.roster_number())
+            .filter_map(|item| item.roster_slot())
             .collect::<Vec<_>>();
-        first_number(&greetings)
+        first_slot(&greetings)
     };
     let clock = if matches!(first_cursor, Cursor::Greeting(_)) {
         start(now(), SLIDE_MS)
@@ -694,6 +690,7 @@ mod audio_play_error_tests {
 #[cfg(test)]
 mod navigation_tests {
     use super::{key_action, next, position, prev, Cursor, KeyAction, Layer};
+    use crate::ids::RosterSlot;
     use crate::prelude::Greeting;
 
     fn greeting(ornament_number: i16) -> Greeting {
@@ -716,40 +713,76 @@ mod navigation_tests {
     fn cursor_navigation_uses_ornament_identity_and_current_order() {
         let greetings = [greeting(1), greeting(3), greeting(5)];
 
-        assert_eq!(next(&greetings, Cursor::Greeting(1)), Cursor::Greeting(3));
-        assert_eq!(next(&greetings, Cursor::Greeting(3)), Cursor::Greeting(5));
-        assert_eq!(next(&greetings, Cursor::Greeting(5)), Cursor::End);
+        assert_eq!(
+            next(&greetings, Cursor::Greeting(RosterSlot::new(1))),
+            Cursor::Greeting(RosterSlot::new(3))
+        );
+        assert_eq!(
+            next(&greetings, Cursor::Greeting(RosterSlot::new(3))),
+            Cursor::Greeting(RosterSlot::new(5))
+        );
+        assert_eq!(
+            next(&greetings, Cursor::Greeting(RosterSlot::new(5))),
+            Cursor::End
+        );
         assert_eq!(next(&greetings, Cursor::End), Cursor::End);
 
-        assert_eq!(prev(&greetings, Cursor::Greeting(1)), Cursor::Greeting(1));
-        assert_eq!(prev(&greetings, Cursor::Greeting(5)), Cursor::Greeting(3));
-        assert_eq!(prev(&greetings, Cursor::End), Cursor::Greeting(5));
+        assert_eq!(
+            prev(&greetings, Cursor::Greeting(RosterSlot::new(1))),
+            Cursor::Greeting(RosterSlot::new(1))
+        );
+        assert_eq!(
+            prev(&greetings, Cursor::Greeting(RosterSlot::new(5))),
+            Cursor::Greeting(RosterSlot::new(3))
+        );
+        assert_eq!(
+            prev(&greetings, Cursor::End),
+            Cursor::Greeting(RosterSlot::new(5))
+        );
     }
 
     #[test]
     fn insertion_before_or_after_cursor_does_not_change_its_identity() {
         let mut greetings = vec![greeting(2), greeting(4), greeting(6)];
-        let cursor = Cursor::Greeting(4);
+        let cursor = Cursor::Greeting(RosterSlot::new(4));
 
         greetings.insert(0, greeting(1));
-        assert_eq!(next(&greetings, cursor), Cursor::Greeting(6));
-        assert_eq!(prev(&greetings, cursor), Cursor::Greeting(2));
+        assert_eq!(
+            next(&greetings, cursor),
+            Cursor::Greeting(RosterSlot::new(6))
+        );
+        assert_eq!(
+            prev(&greetings, cursor),
+            Cursor::Greeting(RosterSlot::new(2))
+        );
         assert_eq!(position(&greetings, cursor), 2);
 
         greetings.push(greeting(8));
-        assert_eq!(next(&greetings, cursor), Cursor::Greeting(6));
+        assert_eq!(
+            next(&greetings, cursor),
+            Cursor::Greeting(RosterSlot::new(6))
+        );
         assert_eq!(position(&greetings, cursor), 2);
     }
 
     #[test]
     fn missing_cursor_uses_nearest_greater_for_next_and_insertion_position() {
         let greetings = [greeting(1), greeting(4), greeting(9)];
-        let missing = Cursor::Greeting(6);
+        let missing = Cursor::Greeting(RosterSlot::new(6));
 
-        assert_eq!(next(&greetings, missing), Cursor::Greeting(9));
-        assert_eq!(prev(&greetings, missing), Cursor::Greeting(4));
+        assert_eq!(
+            next(&greetings, missing),
+            Cursor::Greeting(RosterSlot::new(9))
+        );
+        assert_eq!(
+            prev(&greetings, missing),
+            Cursor::Greeting(RosterSlot::new(4))
+        );
         assert_eq!(position(&greetings, missing), 2);
-        assert_eq!(next(&greetings, Cursor::Greeting(9)), Cursor::End);
+        assert_eq!(
+            next(&greetings, Cursor::Greeting(RosterSlot::new(9))),
+            Cursor::End
+        );
     }
 
     #[test]
@@ -757,7 +790,7 @@ mod navigation_tests {
         use super::first;
         assert_eq!(
             first(&[greeting(9), greeting(2), greeting(5)]),
-            Cursor::Greeting(2)
+            Cursor::Greeting(RosterSlot::new(2))
         );
         assert_eq!(first(&[]), Cursor::End);
     }
@@ -765,13 +798,22 @@ mod navigation_tests {
     #[test]
     fn cursor_navigation_handles_empty_lists_and_end() {
         let empty: [Greeting; 0] = [];
-        assert_eq!(next(&empty, Cursor::Greeting(3)), Cursor::End);
+        assert_eq!(
+            next(&empty, Cursor::Greeting(RosterSlot::new(3))),
+            Cursor::End
+        );
         assert_eq!(prev(&empty, Cursor::End), Cursor::End);
         assert_eq!(position(&empty, Cursor::End), 0);
 
         let greetings = [greeting(2), greeting(7)];
-        assert_eq!(position(&greetings, Cursor::Greeting(2)), 0);
-        assert_eq!(position(&greetings, Cursor::Greeting(7)), 1);
+        assert_eq!(
+            position(&greetings, Cursor::Greeting(RosterSlot::new(2))),
+            0
+        );
+        assert_eq!(
+            position(&greetings, Cursor::Greeting(RosterSlot::new(7))),
+            1
+        );
         assert_eq!(position(&greetings, Cursor::End), 2);
     }
     #[test]
@@ -779,15 +821,22 @@ mod navigation_tests {
         use super::{timer_target, Clock};
 
         let running = Clock::Running { deadline: 4100.0 };
-        assert_eq!(timer_target(false, running, Cursor::Greeting(1)), None);
         assert_eq!(
-            timer_target(true, Clock::Paused { remaining: 2000 }, Cursor::Greeting(1)),
+            timer_target(false, running, Cursor::Greeting(RosterSlot::new(1))),
+            None
+        );
+        assert_eq!(
+            timer_target(
+                true,
+                Clock::Paused { remaining: 2000 },
+                Cursor::Greeting(RosterSlot::new(1))
+            ),
             None
         );
         assert_eq!(timer_target(true, running, Cursor::End), None);
         assert_eq!(
-            timer_target(true, running, Cursor::Greeting(1)),
-            Some((Cursor::Greeting(1), 4100.0))
+            timer_target(true, running, Cursor::Greeting(RosterSlot::new(1))),
+            Some((Cursor::Greeting(RosterSlot::new(1)), 4100.0))
         );
     }
     #[test]
@@ -866,11 +915,17 @@ mod navigation_tests {
     fn resolving_missing_cursor_is_idempotent() {
         use super::resolve;
         let greetings = [greeting(1), greeting(4), greeting(9)];
-        let missing = Cursor::Greeting(6);
+        let missing = Cursor::Greeting(RosterSlot::new(6));
         let resolved = resolve(&greetings, missing);
-        assert_eq!(resolved, Cursor::Greeting(9));
+        assert_eq!(resolved, Cursor::Greeting(RosterSlot::new(9)));
         assert_eq!(resolve(&greetings, resolved), resolved);
-        assert_eq!(resolve(&greetings, Cursor::Greeting(10)), Cursor::End);
-        assert_eq!(resolve(&[], Cursor::Greeting(2)), Cursor::End);
+        assert_eq!(
+            resolve(&greetings, Cursor::Greeting(RosterSlot::new(10))),
+            Cursor::End
+        );
+        assert_eq!(
+            resolve(&[], Cursor::Greeting(RosterSlot::new(2))),
+            Cursor::End
+        );
     }
 }

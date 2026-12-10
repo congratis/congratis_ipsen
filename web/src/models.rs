@@ -251,11 +251,6 @@ impl GreetingItemState {
         self.slot().roster()
     }
 
-    /// Номер слота для слайдов презентации: курсор там — номера участников.
-    pub(crate) fn roster_number(&self) -> Option<i16> {
-        self.roster_slot().map(RosterSlot::get)
-    }
-
     pub(crate) fn to_api(&self) -> congratis_api_types::greetings::Greeting {
         congratis_api_types::greetings::Greeting {
             id: self.id.clone(),
@@ -361,7 +356,7 @@ mod greeting_slot_tests {
         row.update_from(&update, CampaignPhase::Presentation);
 
         assert_eq!(row.slot(), GreetingSlot::Roster(RosterSlot::new(3)));
-        assert_eq!(row.roster_number(), Some(3));
+        assert_eq!(row.roster_slot(), Some(RosterSlot::new(3)));
     }
 
     #[test]

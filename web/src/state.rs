@@ -8,7 +8,7 @@ use crate::models::{
     ParticipantItemState,
 };
 use crate::prelude::*;
-use crate::presentation::{resolve_numbers, Clock, Cursor, Playback};
+use crate::presentation::{resolve_slots, Clock, Cursor, Playback};
 use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
 use futures_signals::signal_map::MutableBTreeMap;
 use std::collections::HashSet;
@@ -82,8 +82,8 @@ impl PresentationState {
         map_ref! {
             let active = active_dialog.signal_cloned().map(|dialog| matches!(dialog, Some(ActiveDialog::Presentation))),
             let playback = playback.signal(),
-            let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_slot().map(RosterSlot::get)).collect::<Vec<_>>()) =>
-                current_ornament_numbers(*active, playback.cursor, greetings).map(RosterSlot::new)
+            let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()) =>
+                current_ornament_slots(*active, playback.cursor, greetings)
         }
         .dedupe()
     }
@@ -140,16 +140,16 @@ impl PresentationState {
 }
 
 /// Возвращает орнамент текущего слайда только при активной презентации.
-pub(crate) fn current_ornament_numbers(
+pub(crate) fn current_ornament_slots(
     active: bool,
     cursor: Cursor,
-    ornament_numbers: &[i16],
-) -> Option<i16> {
+    ornament_slots: &[RosterSlot],
+) -> Option<RosterSlot> {
     if !active {
         return None;
     }
 
-    match resolve_numbers(ornament_numbers, cursor) {
+    match resolve_slots(ornament_slots, cursor) {
         Cursor::Greeting(number) => Some(number),
         Cursor::End => None,
     }
@@ -161,12 +161,12 @@ pub(crate) fn current_ornament(
     active: bool,
     cursor: Cursor,
     greetings: &[Greeting],
-) -> Option<i16> {
-    let ornament_numbers = greetings
+) -> Option<RosterSlot> {
+    let ornament_slots = greetings
         .iter()
-        .map(|item| item.ornament_number)
+        .map(|item| RosterSlot::new(item.ornament_number))
         .collect::<Vec<_>>();
-    current_ornament_numbers(active, cursor, &ornament_numbers)
+    current_ornament_slots(active, cursor, &ornament_slots)
 }
 
 // Форма поздравления участника.
@@ -831,6 +831,7 @@ impl AppState {
 #[cfg(test)]
 mod reset_tests {
     use super::{AdminState, AppState, ParticipantFilter, PresentationState};
+    use crate::ids::RosterSlot;
     use crate::presentation::{Clock, Cursor, Playback};
 
     #[test]
@@ -870,7 +871,7 @@ mod reset_tests {
     fn presentation_reset_restores_playback_but_keeps_sound_preferences() {
         let presentation = PresentationState::new();
         presentation.playback.set(Playback {
-            cursor: Cursor::Greeting(3),
+            cursor: Cursor::Greeting(RosterSlot::new(3)),
             clock: Clock::Idle,
         });
         presentation.music_playing.set(true);
@@ -913,6 +914,7 @@ mod tests {
     }
 
     use super::{current_ornament, SubmissionState};
+    use crate::ids::RosterSlot;
     use crate::prelude::Greeting;
     use crate::presentation::Cursor;
 
@@ -936,42 +938,48 @@ mod tests {
     fn ornament_highlight_tracks_cursor_identity_not_list_position() {
         let greetings = [greeting(7), greeting(8)];
         assert_eq!(
-            current_ornament(false, Cursor::Greeting(7), &greetings),
+            current_ornament(false, Cursor::Greeting(RosterSlot::new(7)), &greetings),
             None
         );
         assert_eq!(
-            current_ornament(true, Cursor::Greeting(7), &greetings),
-            Some(7)
+            current_ornament(true, Cursor::Greeting(RosterSlot::new(7)), &greetings),
+            Some(RosterSlot::new(7))
         );
         assert_eq!(
-            current_ornament(true, Cursor::Greeting(8), &greetings),
-            Some(8)
+            current_ornament(true, Cursor::Greeting(RosterSlot::new(8)), &greetings),
+            Some(RosterSlot::new(8))
         );
         assert_eq!(current_ornament(true, Cursor::End, &greetings), None);
         assert_eq!(
-            current_ornament(true, Cursor::Greeting(9), &greetings),
+            current_ornament(true, Cursor::Greeting(RosterSlot::new(9)), &greetings),
             None
         );
-        assert_eq!(current_ornament(true, Cursor::Greeting(7), &[]), None);
+        assert_eq!(
+            current_ornament(true, Cursor::Greeting(RosterSlot::new(7)), &[]),
+            None
+        );
     }
 
     #[test]
     fn missing_ornament_cursor_highlights_the_resolved_greeting() {
         let greetings = [greeting(8), greeting(11)];
         assert_eq!(
-            current_ornament(true, Cursor::Greeting(7), &greetings),
-            Some(8)
+            current_ornament(true, Cursor::Greeting(RosterSlot::new(7)), &greetings),
+            Some(RosterSlot::new(8))
         );
     }
 
     #[test]
     fn ornament_highlight_survives_insertions_before_current_greeting() {
         let mut greetings = vec![greeting(7), greeting(8)];
-        let cursor = Cursor::Greeting(8);
+        let cursor = Cursor::Greeting(RosterSlot::new(8));
 
         greetings.insert(0, greeting(3));
 
-        assert_eq!(current_ornament(true, cursor, &greetings), Some(8));
+        assert_eq!(
+            current_ornament(true, cursor, &greetings),
+            Some(RosterSlot::new(8))
+        );
     }
 
     #[test]
