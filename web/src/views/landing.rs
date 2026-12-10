@@ -6,6 +6,7 @@ use crate::prelude::*;
 use crate::route::{parse_invitation_input, INVITATION_TIMEOUT_MS};
 use crate::state::AppState;
 use crate::styles;
+use crate::views::components::button_spinner;
 use crate::views::ornaments::ornament_positions_in_image;
 
 fn guest_ornaments(count: usize) -> Dom {
@@ -30,6 +31,35 @@ pub(crate) fn loading_screen() -> Dom {
         .class(styles::shell(false))
         .attr("aria-busy", "true")
         .child(html!("h1", {.text("Загрузка…")}))
+    })
+}
+
+/// Кнопка обмена приглашения: пока идёт запрос, она заблокирована и показывает спиннер.
+fn exchange_button(
+    state: &AppState,
+    label: &'static str,
+    test_id: &'static str,
+    on_click: impl FnMut(events::Click) + 'static,
+) -> Dom {
+    let pending = state
+        .auth
+        .signal_ref(|auth| auth.is_exchanging())
+        .dedupe()
+        .broadcast();
+    html!("button", {
+        .class(styles::primary_block(4))
+        .style("position", "relative")
+        .attr("type", "button")
+        .attr("data-testid", test_id)
+        .attr_signal("aria-busy", crate::browser::aria_bool(pending.signal()))
+        .prop_signal("disabled", pending.signal())
+        .child(html!("span", {
+            // Прозрачность, а не удаление: размер и доступное имя кнопки сохраняются.
+            .style_signal("opacity", pending.signal().map(|pending| if pending { "0" } else { "1" }))
+            .text(label)
+        }))
+        .child(button_spinner(pending.signal()))
+        .event(on_click)
     })
 }
 
@@ -71,16 +101,14 @@ pub(crate) fn invitation_screen(state: AppState, token: String) -> Dom {
                 .class(styles::guest_invitation_description())
                 .text("Нажми кнопку, чтобы активировать личное приглашение и войти на ёлку команды.")
             }))
-            .child(html!("button", {
-                .class(styles::primary_block(4))
-                .attr("type", "button")
-                .attr("data-testid", "activate-invitation")
-                .prop_signal("disabled", state.auth.signal_cloned().map(|auth| auth.is_exchanging()))
-                .text("Войти на ёлку")
-                .event(clone!(state, token => move |_: events::Click| {
+            .child(exchange_button(
+                &state,
+                "Войти на ёлку",
+                "activate-invitation",
+                clone!(state, token => move |_: events::Click| {
                     crate::session::begin_invitation(state.clone(), token.clone());
-                }))
-            }))
+                }),
+            ))
             .child(html!("p", {
                 .class(styles::guest_invitation_description())
                 .text(&format!(
@@ -153,20 +181,19 @@ pub(crate) fn landing_screen(state: AppState) -> Dom {
                     .event(bind(&state.invitation_input))
                 }))
             }))
-            .child(html!("button", {
-                .class(styles::primary_block(4))
-                .attr("type", "button")
-                .prop_signal("disabled", state.auth.signal_cloned().map(|auth| auth.is_exchanging()))
-                .text("Открыть приглашение")
-                .event(clone!(state => move |_: events::Click| {
+            .child(exchange_button(
+                &state,
+                "Открыть приглашение",
+                "open-invitation",
+                clone!(state => move |_: events::Click| {
                     match parse_invitation_input(&state.invitation_input.get_cloned()) {
                         Some(token) => {
                             crate::session::begin_invitation(state.clone(), token);
                         }
                         None => state.note.set("Вставь корректную ссылку или код приглашения".to_owned()),
                     }
-                }))
-            }))
+                }),
+            ))
         }))
         .child(html!("div", {
             .class(styles::note())
