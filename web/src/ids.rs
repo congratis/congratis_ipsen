@@ -78,30 +78,19 @@ impl GreetingSlot {
     }
 }
 
-/// Одна и та же сортировка для всех участников: индексы по возрастанию `id`.
-fn sorted_by_id<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
-    let mut sorted = ids.into_iter().collect::<Vec<_>>();
-    sorted.sort_unstable();
-    sorted
-}
-
-/// Позиция поздравления на ёлке в Voting; не зависит от сессионной перестановки.
-pub(crate) fn tree_pos_of<'a>(
-    ids: impl IntoIterator<Item = &'a str>,
-    greeting_id: &str,
-) -> Option<TreePos> {
-    sorted_by_id(ids)
-        .iter()
-        .position(|id| *id == greeting_id)
-        .and_then(|index| i16::try_from(index + 1).ok())
-        .map(TreePos::new)
+/// Единственное определение порядка шаров на ёлке в Voting: `id` по возрастанию.
+/// Одинаково у всех участников и не зависит от сессионной перестановки карточек.
+/// Всё, что говорит «место на ёлке» (таблица шаров, свой шар, обход диалога),
+/// опирается на эту функцию. `id` уникальны, поэтому нестабильная сортировка безопасна.
+pub(crate) fn sort_tree_order<T>(items: &mut [T], id: impl Fn(&T) -> &str) {
+    items.sort_unstable_by(|left, right| id(left).cmp(id(right)));
 }
 
 /// Порядок обхода в диалоге: в Voting — по шарам на ёлке, иначе — как в списке.
 pub(crate) fn dialog_order<T: Clone>(voting: bool, items: &[T], id: impl Fn(&T) -> &str) -> Vec<T> {
     let mut ordered = items.to_vec();
     if voting {
-        ordered.sort_by(|left, right| id(left).cmp(id(right)));
+        sort_tree_order(&mut ordered, id);
     }
     ordered
 }
@@ -111,13 +100,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tree_pos_ignores_the_session_permutation() {
-        let one = ["c", "a", "b"];
-        let other = ["b", "c", "a"];
-        assert_eq!(tree_pos_of(one, "a"), Some(TreePos::new(1)));
-        assert_eq!(tree_pos_of(other, "a"), Some(TreePos::new(1)));
-        assert_eq!(tree_pos_of(one, "b"), Some(TreePos::new(2)));
-        assert_eq!(tree_pos_of(one, "zzz"), None);
+    fn tree_order_ignores_the_input_permutation() {
+        let mut one = ["c", "a", "b"];
+        let mut other = ["b", "c", "a"];
+        sort_tree_order(&mut one, |id| id);
+        sort_tree_order(&mut other, |id| id);
+        assert_eq!(one, ["a", "b", "c"]);
+        assert_eq!(other, one);
     }
 
     #[test]

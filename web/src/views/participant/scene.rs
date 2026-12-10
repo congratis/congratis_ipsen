@@ -13,7 +13,7 @@ use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::submission_form::show_form;
 use crate::views::tree_rules::{
     click_intent, greeting_slots_by_pos, is_voting, legend, ornament_text, own_greeting_pos,
-    phase_of, ClickFacts, ClickIntent, GreetingRow, Legend,
+    phase_of, ClickFacts, ClickIntent, GreetingRow, Legend, TreeRows,
 };
 use congratis_api_types::campaigns::CampaignPhase;
 use futures_signals::signal::{Broadcaster, Signal};
@@ -73,9 +73,9 @@ fn filled_numbers(
     .broadcast()
 }
 
-/// Срез всех поздравлений для правил дерева: одна подписка на ключ и признак «моё» каждого
-/// поздравления, общая для таблицы шаров и собственной позиции.
-fn greeting_rows(state: &AppState) -> Broadcaster<impl Signal<Item = Vec<GreetingRow>> + 'static> {
+/// Срез всех поздравлений в порядке ёлки: одна подписка на ключ и признак «моё» каждого
+/// поздравления и одна сортировка на изменение, общие для таблицы шаров и своей позиции.
+fn tree_rows(state: &AppState) -> Broadcaster<impl Signal<Item = TreeRows> + 'static> {
     state
         .greetings
         .signal_vec_cloned()
@@ -91,6 +91,7 @@ fn greeting_rows(state: &AppState) -> Broadcaster<impl Signal<Item = Vec<Greetin
             }
         })
         .to_signal_cloned()
+        .map(TreeRows::new)
         .dedupe_cloned()
         .broadcast()
 }
@@ -102,7 +103,7 @@ fn greeting_slots<R, P>(
     phase: &Broadcaster<P>,
 ) -> Broadcaster<impl Signal<Item = BTreeMap<TreePos, GreetingSlot>> + 'static>
 where
-    R: Signal<Item = Vec<GreetingRow>> + 'static,
+    R: Signal<Item = TreeRows> + 'static,
     P: Signal<Item = Option<CampaignPhase>> + 'static,
 {
     let voting = phase
@@ -139,8 +140,8 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
         .signal_ref(phase_of)
         .dedupe()
         .broadcast();
-    let rows = greeting_rows(state);
-    let own_greeting = rows.signal_ref(|rows| own_greeting_pos(rows)).dedupe();
+    let rows = tree_rows(state);
+    let own_greeting = rows.signal_ref(own_greeting_pos).dedupe();
     let own = map_ref! {
         let own_greeting = own_greeting,
         let voting = voting.signal() => own_for(*voting, *own_greeting, fallback_own)
@@ -183,7 +184,7 @@ fn hotspots<O, P, R>(
 where
     O: Signal<Item = Option<TreePos>> + 'static,
     P: Signal<Item = Option<CampaignPhase>> + 'static,
-    R: Signal<Item = Vec<GreetingRow>> + 'static,
+    R: Signal<Item = TreeRows> + 'static,
 {
     let points = ornament_positions_in_image(count);
     let dense = points.len() > 20;

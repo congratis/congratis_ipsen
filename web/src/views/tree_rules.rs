@@ -4,10 +4,11 @@
 //! «можно ли открывать форму». Ни DOM, ни `Mutable` здесь нет: решение —
 //! функция от снимка фактов, поэтому оно тестируется без браузера.
 
-use crate::ids::{tree_pos_of, GreetingSlot, TreePos};
+use crate::ids::{sort_tree_order, GreetingSlot, TreePos};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::GreetingsResponse;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 pub(crate) const NOTE_SUBMISSIONS_CLOSED: &str = "Приём поздравлений завершён";
 pub(crate) const NOTE_ALREADY_SENT: &str = "Поздравление уже отправлено";
@@ -88,37 +89,50 @@ pub(crate) struct GreetingRow {
     pub(crate) mine: bool,
 }
 
+/// Поздравления в порядке шаров на ёлке (`sort_tree_order`). Порядок считается один раз при
+/// создании, поэтому таблица шаров и позиция своего шара читают его без своих сортировок и
+/// аллокаций. Тип не даёт передать несортированный срез. Клон дешёвый (`Rc`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TreeRows(Rc<[GreetingRow]>);
+
+impl TreeRows {
+    pub(crate) fn new(mut rows: Vec<GreetingRow>) -> Self {
+        sort_tree_order(&mut rows, |row| row.id.as_str());
+        Self(rows.into())
+    }
+}
+
+/// Номер шара по индексу в порядке ёлки: места нумеруются с единицы.
+fn pos_at(index: usize) -> Option<TreePos> {
+    i16::try_from(index + 1).ok().map(TreePos::new)
+}
+
 /// Таблица «шар на ёлке -> поздравление, которое он открывает».
 ///
-/// В Voting шары — анонимные места 1..N по возрастанию `id` (одинаково у всех, не зависит
+/// В Voting шары — анонимные места 1..N в порядке ёлки (одинаково у всех, не зависит
 /// от сессионной перестановки карточек). В остальных фазах шар — это слот участника,
 /// поэтому в таблицу попадают только поздравления с ключом `Roster`.
 pub(crate) fn greeting_slots_by_pos(
     voting: bool,
-    rows: &[GreetingRow],
+    rows: &TreeRows,
 ) -> BTreeMap<TreePos, GreetingSlot> {
     if voting {
-        let mut sorted = rows.iter().collect::<Vec<_>>();
-        sorted.sort_unstable_by(|left, right| left.id.cmp(&right.id));
-        sorted
-            .into_iter()
+        rows.0
+            .iter()
             .enumerate()
-            .filter_map(|(index, row)| {
-                let pos = i16::try_from(index + 1).ok()?;
-                Some((TreePos::new(pos), row.slot))
-            })
+            .filter_map(|(index, row)| Some((pos_at(index)?, row.slot)))
             .collect()
     } else {
-        rows.iter()
+        rows.0
+            .iter()
             .filter_map(|row| Some((TreePos::of_roster(row.slot.roster()?), row.slot)))
             .collect()
     }
 }
 
-/// Шар собственного поздравления на ёлке в Voting (по месту в порядке `id`).
-pub(crate) fn own_greeting_pos(rows: &[GreetingRow]) -> Option<TreePos> {
-    let own = rows.iter().find(|row| row.mine)?;
-    tree_pos_of(rows.iter().map(|row| row.id.as_str()), &own.id)
+/// Шар собственного поздравления на ёлке в Voting.
+pub(crate) fn own_greeting_pos(rows: &TreeRows) -> Option<TreePos> {
+    pos_at(rows.0.iter().position(|row| row.mine)?)
 }
 
 /// Какая легенда показывается поверх ёлки; `None` — легенда скрыта.
@@ -272,37 +286,53 @@ mod tests {
         );
     }
 
-    fn items(rows: &[(&str, GreetingSlot)]) -> Vec<GreetingRow> {
-        rows.iter()
-            .map(|(id, slot)| GreetingRow {
-                id: (*id).to_owned(),
-                slot: *slot,
-                mine: false,
-            })
-            .collect()
+    /// Строки в произвольном порядке прихода; `mine_id` помечает собственное поздравление.
+    fn rows(rows: &[(&str, GreetingSlot)], mine_id: Option<&str>) -> TreeRows {
+        TreeRows::new(
+            rows.iter()
+                .map(|(id, slot)| GreetingRow {
+                    id: (*id).to_owned(),
+                    slot: *slot,
+                    mine: Some(*id) == mine_id,
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn tree_rows_do_not_depend_on_arrival_order() {
+        let one = rows(&[("c", card(1)), ("a", card(2)), ("b", card(3))], Some("a"));
+        let other = rows(&[("b", card(3)), ("c", card(1)), ("a", card(2))], Some("a"));
+        assert_eq!(one, other);
     }
 
     #[test]
     fn own_greeting_pos_is_the_id_order_place_of_my_row() {
-        let mut rows = items(&[("c", card(1)), ("a", card(2)), ("b", card(3))]);
-        assert_eq!(own_greeting_pos(&rows), None);
-        rows[0].mine = true; // "c" — третье место по id, как бы ни лежала карточка
-        assert_eq!(own_greeting_pos(&rows), Some(TreePos::new(3)));
-        rows[0].mine = false;
-        rows[1].mine = true; // "a"
-        assert_eq!(own_greeting_pos(&rows), Some(TreePos::new(1)));
+        let all = [("c", card(1)), ("a", card(2)), ("b", card(3))];
+        assert_eq!(own_greeting_pos(&rows(&all, None)), None);
+        // "c" — третье место по id, как бы ни лежала карточка.
+        assert_eq!(
+            own_greeting_pos(&rows(&all, Some("c"))),
+            Some(TreePos::new(3))
+        );
+        assert_eq!(
+            own_greeting_pos(&rows(&all, Some("a"))),
+            Some(TreePos::new(1))
+        );
     }
 
     #[test]
     fn own_greeting_pos_of_empty_rows_is_none() {
-        assert_eq!(own_greeting_pos(&[]), None);
+        assert_eq!(own_greeting_pos(&TreeRows::default()), None);
     }
 
     #[test]
     fn voting_positions_follow_id_order_not_the_card_permutation() {
         // Карточки приходят в сессионном порядке (c, a, b), а шары — по возрастанию id.
-        let rows = items(&[("c", card(1)), ("a", card(2)), ("b", card(3))]);
-        let table = greeting_slots_by_pos(true, &rows);
+        let table = greeting_slots_by_pos(
+            true,
+            &rows(&[("c", card(1)), ("a", card(2)), ("b", card(3))], None),
+        );
         assert_eq!(table.get(&TreePos::new(1)), Some(&card(2)));
         assert_eq!(table.get(&TreePos::new(2)), Some(&card(3)));
         assert_eq!(table.get(&TreePos::new(3)), Some(&card(1)));
@@ -312,8 +342,7 @@ mod tests {
 
     #[test]
     fn roster_positions_are_participant_slots() {
-        let rows = items(&[("x", slot(7)), ("y", slot(2))]);
-        let table = greeting_slots_by_pos(false, &rows);
+        let table = greeting_slots_by_pos(false, &rows(&[("x", slot(7)), ("y", slot(2))], None));
         assert_eq!(table.len(), 2);
         assert_eq!(table.get(&TreePos::new(7)), Some(&slot(7)));
         assert_eq!(table.get(&TreePos::new(2)), Some(&slot(2)));
@@ -322,14 +351,14 @@ mod tests {
 
     #[test]
     fn card_slots_never_leak_into_the_roster_table() {
-        let rows = items(&[("x", card(1))]);
-        assert!(greeting_slots_by_pos(false, &rows).is_empty());
+        assert!(greeting_slots_by_pos(false, &rows(&[("x", card(1))], None)).is_empty());
     }
 
     #[test]
     fn empty_input_gives_empty_table() {
-        assert!(greeting_slots_by_pos(true, &[]).is_empty());
-        assert!(greeting_slots_by_pos(false, &[]).is_empty());
+        let empty = TreeRows::default();
+        assert!(greeting_slots_by_pos(true, &empty).is_empty());
+        assert!(greeting_slots_by_pos(false, &empty).is_empty());
     }
 
     #[test]
