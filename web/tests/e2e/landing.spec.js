@@ -466,6 +466,11 @@ test("a reconnect that discovers a revoked session closes the SSE retry loop", a
   });
 
   await page.goto("/");
+  // Wait for the initial authenticated /api/me response before asserting the
+  // participant scene; otherwise the assertion races asynchronous session restore.
+  await page.waitForResponse(response =>
+    response.url().includes("/api/me") && response.status() === 200
+  );
   await expect(page.locator("[data-testid=scene]")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Ссылка или код приглашения" })).toBeVisible();
   await expect.poll(() => meCalls).toBe(2);
