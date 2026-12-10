@@ -581,7 +581,7 @@ for (const participantCount of [1, 2, 20, 35]) {
       const ornaments = page.locator("[data-testid^=ornament-]");
       await expect(ornaments).toHaveCount(participantCount);
       await expect(ornaments.first()).toHaveAttribute("aria-label", "Ваш шар номер 1");
-      await expect(ornaments.last()).toHaveAttribute("aria-label", participantCount === 1 ? "Ваш шар номер 1" : `Свободный шар номер ${participantCount}`);
+      await expect(ornaments.last()).toHaveAttribute("aria-label", participantCount === 1 ? "Ваш шар номер 1" : `Пустое место номер ${participantCount}`);
 
       const layout = await page.evaluate(() => {
         const frame = document.querySelector("[data-testid=scene]").getBoundingClientRect();
@@ -3466,7 +3466,7 @@ test("scrollbar: one global narrow gold style, standard scrollbar properties do 
   });
   expect(standard).toEqual({ width: "auto", color: "auto" });
   const track = await page.evaluate(() => {
-    const style = getComputedStyle(document.documentElement, "::-webkit-scrollbar-track");
+    const style = getComputedStyle(document.documentElement, "::-webkit-scrollbar-track:vertical");
     return { top: style.marginTop, bottom: style.marginBottom };
   });
   expect(track).toEqual({ top: "24px", bottom: "24px" });
