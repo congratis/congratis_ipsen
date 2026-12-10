@@ -113,7 +113,6 @@ mod tests {
     #[test]
     fn webkit_track_is_inset_on_both_axes_beyond_the_largest_container_radius() {
         let [_, webkit] = scrollbar_rules();
-        assert!(SCROLLBAR_INSET_PX >= 24);
         assert!(webkit.contains("track:vertical{margin-top:24px;margin-bottom:24px}"));
         assert!(webkit.contains("track:horizontal{margin-left:24px;margin-right:24px}"));
     }

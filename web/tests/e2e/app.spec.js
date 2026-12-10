@@ -3454,3 +3454,20 @@ test("tree rules / an open submission form is closed when the phase leaves Writi
   await expect(page.locator("#submission-dialog")).toHaveCount(0);
   await expect(page.getByText("Приём поздравлений завершён")).toBeVisible();
 });
+
+test("scrollbar: one global narrow gold style, standard scrollbar properties do not override it in Chromium", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "::-webkit-scrollbar styling is verified in Chromium only");
+  await page.goto("/");
+  // Любой scrollbar-width/scrollbar-color вне @supports-ветки Firefox отключает
+  // ::-webkit-scrollbar (и отступы дорожки от скруглённых углов) в Chromium 121+.
+  const standard = await page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return { width: style.scrollbarWidth, color: style.scrollbarColor };
+  });
+  expect(standard).toEqual({ width: "auto", color: "auto" });
+  const track = await page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement, "::-webkit-scrollbar-track");
+    return { top: style.marginTop, bottom: style.marginBottom };
+  });
+  expect(track).toEqual({ top: "24px", bottom: "24px" });
+});
