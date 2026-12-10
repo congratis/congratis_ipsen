@@ -144,7 +144,7 @@ pub(crate) fn like_slot(
             }))
         })),
         LikeView::Interactive => {
-            let number = greeting.ornament_number;
+            let slot = greeting.slot();
             let liked = greeting.liked_by_me.clone();
             let pending = greeting.like_pending.clone();
             let allowed = map_ref! {
@@ -180,7 +180,7 @@ pub(crate) fn like_slot(
                     .child(html!("span", { .class(styles::like_trail_heart(2)).text("♥") }))
                     .child(html!("span", { .class(styles::like_trail_heart(3)).text("♥") }))
                 }))))
-                .event(clone!(state => move |_: events::Click| spawn_toggle_like(&state, number)))
+                .event(clone!(state => move |_: events::Click| spawn_toggle_like(&state, slot)))
             }))
         }
     }))

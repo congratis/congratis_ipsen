@@ -43,7 +43,7 @@ pub(super) fn greeting_feed(state: &AppState, user: &User) -> Dom {
 }
 
 fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
-    let ornament_number = greeting.ornament_number;
+    let slot = greeting.slot();
     html!("article", {
         .class(styles::feed_card())
         .child(html!("button", {
@@ -74,7 +74,7 @@ fn greeting_card(state: &AppState, greeting: GreetingItemState) -> Dom {
             }))
             .event(clone!(state => move |event: events::Click| {
                 remember_dialog_trigger(&state, &event);
-                state.active_dialog.set(Some(ActiveDialog::Greeting(ornament_number)));
+                state.active_dialog.set(Some(ActiveDialog::Greeting(slot)));
             }))
         }))
         .child_signal(crate::like::like_slot(state, &greeting))

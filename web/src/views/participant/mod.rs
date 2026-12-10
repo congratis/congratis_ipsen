@@ -13,6 +13,7 @@ mod toolbar;
 mod voting;
 mod writing;
 
+use crate::ids::RosterSlot;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -20,10 +21,11 @@ use crate::views::components::ipsen_brand;
 use crate::views::submission_form::submission_dialog;
 
 /// Номер собственного шара участника (`None` для администратора).
-pub(crate) fn own_ornament(user: &User) -> Option<i16> {
+pub(crate) fn own_ornament(user: &User) -> Option<RosterSlot> {
     (user.role.is_participant())
         .then(|| user.subject_id.parse::<i16>().ok())
         .flatten()
+        .map(RosterSlot::new)
 }
 
 pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {

@@ -2,6 +2,7 @@
 
 use super::own_ornament;
 use crate::dialog::remember_dialog_trigger;
+use crate::models::own_greeting;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
@@ -14,11 +15,7 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
         .greetings
         .signal_vec_cloned()
         .to_signal_cloned()
-        .map(move |items| {
-            items
-                .into_iter()
-                .find(|item| Some(item.ornament_number) == own)
-        });
+        .map(move |items| own.and_then(|own| own_greeting(&items, own).cloned()));
     let progress = map_ref! {
         let submitted = state.submitted_count.signal(),
         let total = state.campaign_count.signal() => {
@@ -67,7 +64,7 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                         .child(crate::icons::icon(crate::icons::Icon::Eye))
                         .event(clone!(state, greeting => move |event: events::Click| {
                             remember_dialog_trigger(&state, &event);
-                            state.active_dialog.set(Some(ActiveDialog::Greeting(greeting.ornament_number)));
+                            state.active_dialog.set(Some(ActiveDialog::Greeting(greeting.slot())));
                         }))
                     }))
                 }),

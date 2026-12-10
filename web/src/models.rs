@@ -1,6 +1,7 @@
 //! DTO ответов API.
 
 // Общие DTO живут в `congratis-api-types`: один источник истины для сервера и браузера.
+use crate::ids::{CardPos, GreetingSlot, RosterSlot};
 use crate::prelude::*;
 pub(crate) use congratis_api_types::campaigns::{
     CampaignAdminItem, CampaignSummary, CreateCampaignResponse,
@@ -183,7 +184,8 @@ impl ParticipantItemState {
 #[derive(Clone)]
 pub(crate) struct GreetingItemState {
     pub(crate) id: String,
-    pub(crate) ornament_number: i16,
+    /// Что значит число с сервера, определяет фаза: слот участника или позиция карточки.
+    slot: Mutable<GreetingSlot>,
     pub(crate) display_name: Mutable<String>,
     pub(crate) surname: Mutable<String>,
     pub(crate) first_name: Mutable<String>,
@@ -198,10 +200,15 @@ pub(crate) struct GreetingItemState {
 }
 
 impl GreetingItemState {
-    pub(crate) fn new(item: &congratis_api_types::greetings::Greeting) -> Self {
+    /// `phase` нужна, чтобы дать числу с сервера тип: в Voting это синтетическая
+    /// позиция карточки, в Writing и Presentation — слот участника.
+    pub(crate) fn new(
+        item: &congratis_api_types::greetings::Greeting,
+        phase: congratis_api_types::campaigns::CampaignPhase,
+    ) -> Self {
         Self {
             id: item.id.clone(),
-            ornament_number: item.ornament_number,
+            slot: Mutable::new(slot_for(phase, item.ornament_number)),
             display_name: Mutable::new(item.display_name.clone()),
             surname: Mutable::new(item.surname.clone()),
             first_name: Mutable::new(item.first_name.clone()),
@@ -216,7 +223,18 @@ impl GreetingItemState {
         }
     }
 
-    pub(crate) fn update_from(&self, item: &congratis_api_types::greetings::Greeting) {
+    /// Ключ поздравления. Строка переживает смену фазы (сопоставление по `id`),
+    /// поэтому смысл номера обновляется вместе с остальными полями.
+    pub(crate) fn slot(&self) -> GreetingSlot {
+        self.slot.get()
+    }
+
+    pub(crate) fn update_from(
+        &self,
+        item: &congratis_api_types::greetings::Greeting,
+        phase: congratis_api_types::campaigns::CampaignPhase,
+    ) {
+        self.slot.set_neq(slot_for(phase, item.ornament_number));
         self.display_name.set_neq(item.display_name.clone());
         self.surname.set_neq(item.surname.clone());
         self.first_name.set_neq(item.first_name.clone());
@@ -228,10 +246,20 @@ impl GreetingItemState {
         self.can_like.set_neq(item.can_like);
     }
 
+    /// Слот участника; `None` для карточек Voting.
+    pub(crate) fn roster_slot(&self) -> Option<RosterSlot> {
+        self.slot().roster()
+    }
+
+    /// Номер слота для слайдов презентации: курсор там — номера участников.
+    pub(crate) fn roster_number(&self) -> Option<i16> {
+        self.roster_slot().map(RosterSlot::get)
+    }
+
     pub(crate) fn to_api(&self) -> congratis_api_types::greetings::Greeting {
         congratis_api_types::greetings::Greeting {
             id: self.id.clone(),
-            ornament_number: self.ornament_number,
+            ornament_number: self.slot().wire(),
             display_name: self.display_name.get_cloned(),
             surname: self.surname.get_cloned(),
             first_name: self.first_name.get_cloned(),
@@ -242,6 +270,132 @@ impl GreetingItemState {
             is_mine: self.is_mine.get(),
             can_like: self.can_like.get(),
         }
+    }
+}
+
+/// Единственное место, где число с сервера получает смысл.
+pub(crate) fn slot_for(
+    phase: congratis_api_types::campaigns::CampaignPhase,
+    number: i16,
+) -> GreetingSlot {
+    use congratis_api_types::campaigns::CampaignPhase;
+    match phase {
+        CampaignPhase::Voting => GreetingSlot::Card(CardPos::new(number)),
+        CampaignPhase::Writing | CampaignPhase::Presentation => {
+            GreetingSlot::Roster(RosterSlot::new(number))
+        }
+    }
+}
+
+/// Собственное поздравление. В Voting номера анонимны, поэтому «своё» определяет
+/// только признак `is_mine`; слот участника годится лишь там, где он и есть ключ.
+pub(crate) fn own_greeting(
+    greetings: &[GreetingItemState],
+    own: RosterSlot,
+) -> Option<&GreetingItemState> {
+    greetings
+        .iter()
+        .find(|greeting| greeting.is_mine.get())
+        .or_else(|| {
+            greetings
+                .iter()
+                .find(|greeting| greeting.slot() == GreetingSlot::Roster(own))
+        })
+}
+
+pub(crate) fn own_greeting_slot(
+    greetings: &[GreetingItemState],
+    own: RosterSlot,
+) -> Option<GreetingSlot> {
+    own_greeting(greetings, own).map(|greeting| greeting.slot())
+}
+
+#[cfg(test)]
+mod greeting_slot_tests {
+    use super::*;
+    use congratis_api_types::campaigns::CampaignPhase;
+    use congratis_api_types::greetings::Greeting;
+
+    fn item(number: i16, mine: bool, phase: CampaignPhase) -> GreetingItemState {
+        GreetingItemState::new(
+            &Greeting {
+                id: format!("g-{number}"),
+                ornament_number: number,
+                display_name: String::new(),
+                surname: String::new(),
+                first_name: String::new(),
+                avatar_url: None,
+                message: String::new(),
+                like_count: 0,
+                liked_by_me: false,
+                is_mine: mine,
+                can_like: false,
+            },
+            phase,
+        )
+    }
+
+    #[test]
+    fn phase_decides_what_the_wire_number_means() {
+        assert_eq!(
+            slot_for(CampaignPhase::Voting, 4),
+            GreetingSlot::Card(CardPos::new(4))
+        );
+        assert_eq!(
+            slot_for(CampaignPhase::Writing, 4),
+            GreetingSlot::Roster(RosterSlot::new(4))
+        );
+        assert_eq!(
+            slot_for(CampaignPhase::Presentation, 4),
+            GreetingSlot::Roster(RosterSlot::new(4))
+        );
+    }
+
+    #[test]
+    fn a_row_kept_across_a_phase_change_gets_the_new_meaning_of_its_number() {
+        let row = item(7, false, CampaignPhase::Voting);
+        assert_eq!(row.slot(), GreetingSlot::Card(CardPos::new(7)));
+
+        let mut update = row.to_api();
+        update.ornament_number = 3;
+        row.update_from(&update, CampaignPhase::Presentation);
+
+        assert_eq!(row.slot(), GreetingSlot::Roster(RosterSlot::new(3)));
+        assert_eq!(row.roster_number(), Some(3));
+    }
+
+    #[test]
+    fn to_api_round_trips_the_wire_number() {
+        let row = item(7, false, CampaignPhase::Voting);
+        assert_eq!(row.to_api().ornament_number, 7);
+    }
+
+    #[test]
+    fn voting_own_greeting_ignores_a_coinciding_roster_slot() {
+        // Роль участника №2, но на карточке №2 чужое поздравление; своё — на карточке №5.
+        let greetings = vec![
+            item(2, false, CampaignPhase::Voting),
+            item(5, true, CampaignPhase::Voting),
+        ];
+        assert_eq!(
+            own_greeting_slot(&greetings, RosterSlot::new(2)),
+            Some(GreetingSlot::Card(CardPos::new(5)))
+        );
+    }
+
+    #[test]
+    fn voting_without_own_greeting_never_falls_back_to_a_card_with_the_same_number() {
+        let greetings = vec![item(2, false, CampaignPhase::Voting)];
+        assert_eq!(own_greeting_slot(&greetings, RosterSlot::new(2)), None);
+    }
+
+    #[test]
+    fn writing_and_presentation_find_own_greeting_by_roster_slot() {
+        let greetings = vec![item(2, false, CampaignPhase::Presentation)];
+        assert_eq!(
+            own_greeting_slot(&greetings, RosterSlot::new(2)),
+            Some(GreetingSlot::Roster(RosterSlot::new(2)))
+        );
     }
 }
 

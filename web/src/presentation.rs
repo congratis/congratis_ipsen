@@ -319,7 +319,7 @@ pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 
     map_ref! {
         let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
         let playback = state.presentation.playback.signal(),
-        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
+        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>()) =>
             timer_target(*active, playback.clock, resolve_numbers(greetings, playback.cursor))
     }
     .dedupe()
@@ -337,7 +337,7 @@ pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 
         if let Some(fired_cursor) = fired_cursor {
             let current_cursor = current.presentation.playback.get().cursor;
             let following = {
-                let greetings = current.greetings.lock_ref().iter().map(|item| item.ornament_number).collect::<Vec<_>>();
+                let greetings = current.greetings.lock_ref().iter().filter_map(|item| item.roster_number()).collect::<Vec<_>>();
                 let resolved = resolve_numbers(&greetings, current_cursor);
                 if resolved == fired_cursor {
                     next_number(&greetings, resolved)
@@ -382,7 +382,7 @@ fn step_with(state: &AppState, step: fn(&[i16], Cursor) -> Cursor) {
             .greetings
             .lock_ref()
             .iter()
-            .map(|item| item.ornament_number)
+            .filter_map(|item| item.roster_number())
             .collect::<Vec<_>>();
         step(&greetings, resolve_numbers(&greetings, cursor))
     };
@@ -566,7 +566,7 @@ pub(crate) fn start_presentation(state: AppState) {
             .greetings
             .lock_ref()
             .iter()
-            .map(|item| item.ornament_number)
+            .filter_map(|item| item.roster_number())
             .collect::<Vec<_>>();
         first_number(&greetings)
     };

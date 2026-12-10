@@ -4,6 +4,7 @@
 //! «можно ли открывать форму». Ни DOM, ни `Mutable` здесь нет: решение —
 //! функция от снимка фактов, поэтому оно тестируется без браузера.
 
+use crate::ids::GreetingSlot;
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::GreetingsResponse;
 
@@ -14,6 +15,11 @@ pub(crate) const NOTE_FREE_ORNAMENT: &str = "Этот шар пока свобо
 /// Фаза из проекции; `None` — проекция ещё не загружена.
 pub(crate) fn phase_of(projection: &Option<GreetingsResponse>) -> Option<CampaignPhase> {
     projection.as_ref().map(GreetingsResponse::phase)
+}
+
+/// Проекция загружена и находится в Voting.
+pub(crate) fn is_voting(projection: &Option<GreetingsResponse>) -> bool {
+    phase_of(projection) == Some(CampaignPhase::Voting)
 }
 
 /// Писать поздравление можно только в Writing.
@@ -29,7 +35,7 @@ pub(crate) fn submission_dialog_open(requested: bool, phase: Option<CampaignPhas
 /// Что делает клик по шару.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClickIntent {
-    OpenGreeting(i16),
+    OpenGreeting(GreetingSlot),
     OpenForm,
     Note(&'static str),
     Inert,
@@ -41,15 +47,15 @@ pub(crate) struct ClickFacts {
     pub(crate) phase: Option<CampaignPhase>,
     /// Это шар текущего участника.
     pub(crate) mine: bool,
-    /// Номер поздравления, которое открывается по этому шару (если есть).
-    pub(crate) greeting: Option<i16>,
+    /// Ключ поздравления, которое открывается по этому шару (если есть).
+    pub(crate) greeting: Option<GreetingSlot>,
     /// Для этого шара в ленте активности есть отправленное поздравление.
     pub(crate) activity_filled: bool,
 }
 
 pub(crate) fn click_intent(facts: ClickFacts) -> ClickIntent {
-    if let Some(number) = facts.greeting {
-        return ClickIntent::OpenGreeting(number);
+    if let Some(slot) = facts.greeting {
+        return ClickIntent::OpenGreeting(slot);
     }
     match facts.phase {
         Some(CampaignPhase::Writing) => {
@@ -105,7 +111,16 @@ pub(crate) fn ornament_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::{CardPos, RosterSlot};
     use CampaignPhase::{Presentation, Voting, Writing};
+
+    fn slot(number: i16) -> GreetingSlot {
+        GreetingSlot::Roster(RosterSlot::new(number))
+    }
+
+    fn card(number: i16) -> GreetingSlot {
+        GreetingSlot::Card(CardPos::new(number))
+    }
 
     fn facts(
         phase: Option<CampaignPhase>,
@@ -116,7 +131,7 @@ mod tests {
         ClickFacts {
             phase,
             mine,
-            greeting,
+            greeting: greeting.map(slot),
             activity_filled,
         }
     }
@@ -146,7 +161,7 @@ mod tests {
         );
         assert_eq!(
             click_intent(facts(p, true, Some(3), true)),
-            ClickIntent::OpenGreeting(3)
+            ClickIntent::OpenGreeting(slot(3))
         );
         assert_eq!(
             click_intent(facts(p, false, None, true)),
@@ -162,12 +177,18 @@ mod tests {
     fn voting_clicks_open_greetings_only() {
         let p = Some(Voting);
         assert_eq!(
-            click_intent(facts(p, false, Some(2), true)),
-            ClickIntent::OpenGreeting(2)
+            click_intent(ClickFacts {
+                greeting: Some(card(2)),
+                ..facts(p, false, None, true)
+            }),
+            ClickIntent::OpenGreeting(card(2))
         );
         assert_eq!(
-            click_intent(facts(p, true, Some(1), true)),
-            ClickIntent::OpenGreeting(1)
+            click_intent(ClickFacts {
+                greeting: Some(card(1)),
+                ..facts(p, true, None, true)
+            }),
+            ClickIntent::OpenGreeting(card(1))
         );
         assert_eq!(
             click_intent(facts(p, false, None, false)),
@@ -192,11 +213,11 @@ mod tests {
         );
         assert_eq!(
             click_intent(facts(p, false, Some(5), true)),
-            ClickIntent::OpenGreeting(5)
+            ClickIntent::OpenGreeting(slot(5))
         );
         assert_eq!(
             click_intent(facts(p, true, Some(1), true)),
-            ClickIntent::OpenGreeting(1)
+            ClickIntent::OpenGreeting(slot(1))
         );
     }
 

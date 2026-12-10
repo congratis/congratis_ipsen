@@ -2,11 +2,13 @@
 
 use crate::dialog::{mount_modal, restore_dialog_focus, DialogClose};
 use crate::icons::{icon, Icon};
+use crate::ids::{dialog_order, GreetingSlot};
 use crate::models::GreetingItemState;
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
 use crate::views::components::avatar_dom;
+use crate::views::tree_rules::is_voting;
 use futures_signals::signal::Signal;
 
 #[derive(Clone)]
@@ -17,29 +19,36 @@ struct DialogView {
     counter: String,
 }
 
-fn dialog_view(greetings: &[GreetingItemState], selected: Option<i16>) -> Option<DialogView> {
-    let number = selected?;
-    let index = greetings
-        .iter()
-        .position(|item| item.ornament_number == number)?;
+/// Порядок обхода диалога: в Voting — по шарам на ёлке (по `id`, одинаково у всех),
+/// в остальных фазах — как в списке. Порядок карточек в сайдбаре Voting сессионный
+/// и в навигации диалога не участвует.
+fn navigation_order(greetings: &[GreetingItemState], voting: bool) -> Vec<GreetingItemState> {
+    dialog_order(voting, greetings, |greeting| greeting.id.as_str())
+}
+
+fn dialog_view(order: &[GreetingItemState], selected: Option<GreetingSlot>) -> Option<DialogView> {
+    let slot = selected?;
+    let index = order.iter().position(|item| item.slot() == slot)?;
     Some(DialogView {
-        greeting: greetings[index].clone(),
-        previous: index.checked_sub(1).and_then(|i| greetings.get(i)).cloned(),
-        next: greetings.get(index + 1).cloned(),
-        counter: format!("Поздравление {} из {}", index + 1, greetings.len()),
+        greeting: order[index].clone(),
+        previous: index.checked_sub(1).and_then(|i| order.get(i)).cloned(),
+        next: order.get(index + 1).cloned(),
+        counter: format!("Поздравление {} из {}", index + 1, order.len()),
     })
 }
 
 fn dialog_view_signal(state: &AppState) -> impl Signal<Item = Option<DialogView>> {
     let active_dialog = state.active_dialog.clone();
     let greetings = state.greetings.clone();
+    let voting = state.greetings_projection.signal_ref(is_voting).dedupe();
     map_ref! {
         let selected = active_dialog.signal_ref(|active| match active {
-            Some(ActiveDialog::Greeting(number)) => Some(*number),
+            Some(ActiveDialog::Greeting(slot)) => Some(*slot),
             _ => None,
         }),
+        let voting = voting,
         let greetings = greetings.signal_vec_cloned().to_signal_cloned() =>
-            dialog_view(greetings, *selected)
+            dialog_view(&navigation_order(greetings, *voting), *selected)
     }
 }
 
@@ -179,71 +188,150 @@ fn navigation(state: &AppState) -> Dom {
 
 fn navigate_greeting(state: &AppState, next: bool) {
     let selected = match state.active_dialog.get_cloned() {
-        Some(ActiveDialog::Greeting(number)) => Some(number),
+        Some(ActiveDialog::Greeting(slot)) => Some(slot),
         _ => None,
     };
-    let greetings = state.greetings.lock_ref();
-    let Some(index) = selected.and_then(|number| {
-        greetings
-            .iter()
-            .position(|item| item.ornament_number == number)
-    }) else {
+    let voting = is_voting(&state.greetings_projection.lock_ref());
+    let order = navigation_order(&state.greetings.lock_ref(), voting);
+    let Some(index) = selected.and_then(|slot| order.iter().position(|item| item.slot() == slot))
+    else {
         return;
     };
     let target = if next {
-        greetings.get(index + 1)
+        order.get(index + 1)
     } else {
         index
             .checked_sub(1)
-            .and_then(|previous| greetings.get(previous))
+            .and_then(|previous| order.get(previous))
     };
     if let Some(greeting) = target {
         state
             .active_dialog
-            .set(Some(ActiveDialog::Greeting(greeting.ornament_number)));
+            .set(Some(ActiveDialog::Greeting(greeting.slot())));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::dialog_view;
+    use super::{dialog_view, navigation_order};
+    use crate::ids::{CardPos, GreetingSlot, RosterSlot};
     use crate::models::GreetingItemState;
+    use congratis_api_types::campaigns::CampaignPhase;
     use congratis_api_types::greetings::Greeting;
 
+    fn greeting_in(phase: CampaignPhase, id: &str, number: i16) -> GreetingItemState {
+        GreetingItemState::new(
+            &Greeting {
+                id: id.to_owned(),
+                ornament_number: number,
+                display_name: format!("Guest {number}"),
+                surname: String::new(),
+                first_name: String::new(),
+                avatar_url: None,
+                message: format!("Message {number}"),
+                like_count: 0,
+                liked_by_me: false,
+                is_mine: false,
+                can_like: false,
+            },
+            phase,
+        )
+    }
+
     fn greeting(number: i16) -> GreetingItemState {
-        GreetingItemState::new(&Greeting {
-            id: format!("greeting-{number}"),
-            ornament_number: number,
-            display_name: format!("Guest {number}"),
-            surname: String::new(),
-            first_name: String::new(),
-            avatar_url: None,
-            message: format!("Message {number}"),
-            like_count: 0,
-            liked_by_me: false,
-            is_mine: false,
-            can_like: false,
-        })
+        greeting_in(
+            CampaignPhase::Presentation,
+            &format!("greeting-{number}"),
+            number,
+        )
+    }
+
+    fn roster(number: i16) -> Option<GreetingSlot> {
+        Some(GreetingSlot::Roster(RosterSlot::new(number)))
+    }
+
+    fn card(number: i16) -> Option<GreetingSlot> {
+        Some(GreetingSlot::Card(CardPos::new(number)))
     }
 
     #[test]
     fn dialog_view_tracks_navigation_and_counter_after_list_changes() {
         let initial = vec![greeting(2), greeting(4), greeting(6)];
-        let view = dialog_view(&initial, Some(4)).unwrap();
-        assert_eq!(view.greeting.ornament_number, 4);
-        assert_eq!(view.previous.unwrap().ornament_number, 2);
-        assert_eq!(view.next.unwrap().ornament_number, 6);
+        let view = dialog_view(&initial, roster(4)).unwrap();
+        assert_eq!(view.greeting.slot(), roster(4).unwrap());
+        assert_eq!(view.previous.unwrap().slot(), roster(2).unwrap());
+        assert_eq!(view.next.unwrap().slot(), roster(6).unwrap());
         assert_eq!(view.counter, "Поздравление 2 из 3");
 
         let updated = vec![greeting(1), greeting(2), greeting(4), greeting(6)];
-        let view = dialog_view(&updated, Some(4)).unwrap();
-        assert_eq!(view.previous.unwrap().ornament_number, 2);
+        let view = dialog_view(&updated, roster(4)).unwrap();
+        assert_eq!(view.previous.unwrap().slot(), roster(2).unwrap());
         assert_eq!(view.counter, "Поздравление 3 из 4");
     }
 
     #[test]
     fn dialog_view_disappears_when_selected_greeting_is_removed() {
-        assert!(dialog_view(&[greeting(2)], Some(4)).is_none());
+        assert!(dialog_view(&[greeting(2)], roster(4)).is_none());
         assert!(dialog_view(&[greeting(2)], None).is_none());
+    }
+
+    #[test]
+    fn card_and_roster_slot_with_the_same_number_are_not_confused() {
+        let list = vec![greeting(3)];
+        assert!(dialog_view(&list, card(3)).is_none());
+    }
+
+    #[test]
+    fn voting_navigation_and_counter_follow_the_tree_not_the_sidebar() {
+        // Сайдбар (сессионная перестановка): карточки 1..3 содержат c, a, b.
+        let sidebar = vec![
+            greeting_in(CampaignPhase::Voting, "c", 1),
+            greeting_in(CampaignPhase::Voting, "a", 2),
+            greeting_in(CampaignPhase::Voting, "b", 3),
+        ];
+        let order = navigation_order(&sidebar, true);
+        // Открыт шар 1 на ёлке («a», карточка 2): «Назад» нет, «Вперёд» — «b» (карточка 3).
+        let view = dialog_view(&order, card(2)).unwrap();
+        assert_eq!(view.greeting.id, "a");
+        assert!(view.previous.is_none());
+        assert_eq!(view.next.unwrap().id, "b");
+        assert_eq!(view.counter, "Поздравление 1 из 3");
+        // Середина ёлки: «b» — между «a» и «c».
+        let view = dialog_view(&order, card(3)).unwrap();
+        assert_eq!(view.previous.unwrap().id, "a");
+        assert_eq!(view.next.unwrap().id, "c");
+        assert_eq!(view.counter, "Поздравление 2 из 3");
+    }
+
+    #[test]
+    fn voting_navigation_is_identical_for_every_session_permutation() {
+        let first = vec![
+            greeting_in(CampaignPhase::Voting, "c", 1),
+            greeting_in(CampaignPhase::Voting, "a", 2),
+            greeting_in(CampaignPhase::Voting, "b", 3),
+        ];
+        let second = vec![
+            greeting_in(CampaignPhase::Voting, "b", 1),
+            greeting_in(CampaignPhase::Voting, "c", 2),
+            greeting_in(CampaignPhase::Voting, "a", 3),
+        ];
+        let ids = |items: &[GreetingItemState]| {
+            navigation_order(items, true)
+                .into_iter()
+                .map(|item| item.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&first), ["a", "b", "c"]);
+        assert_eq!(ids(&second), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn non_voting_navigation_keeps_list_order() {
+        let list = vec![greeting(2), greeting(4), greeting(6)];
+        let ids = navigation_order(&list, false)
+            .into_iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["greeting-2", "greeting-4", "greeting-6"]);
     }
 }

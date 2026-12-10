@@ -2,6 +2,7 @@
 
 use crate::api::ApiError;
 use crate::auth_flow::{logout_cleared_cookie, sign_in_may_have_changed_cookie, ReadOrder};
+use crate::ids::{GreetingSlot, RosterSlot};
 use crate::models::{
     CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink, LeaderboardEntry,
     ParticipantItemState,
@@ -68,20 +69,21 @@ pub(crate) struct PresentationState {
     pub(crate) heading_focused: Mutable<bool>,
 }
 impl PresentationState {
-    /// Орнамент подсвечивается только во время активной презентации.
+    /// Орнамент подсвечивается только во время активной презентации; слайды Presentation
+    /// идут по слотам участников.
     pub(crate) fn ornament_signal(
         &self,
         greetings: &MutableVec<GreetingItemState>,
         active_dialog: &Mutable<Option<ActiveDialog>>,
-    ) -> impl futures_signals::signal::Signal<Item = Option<i16>> + 'static {
+    ) -> impl futures_signals::signal::Signal<Item = Option<RosterSlot>> + 'static {
         let active_dialog = active_dialog.clone();
         let playback = self.playback.clone();
         let greetings = greetings.clone();
         map_ref! {
             let active = active_dialog.signal_cloned().map(|dialog| matches!(dialog, Some(ActiveDialog::Presentation))),
             let playback = playback.signal(),
-            let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.ornament_number).collect::<Vec<_>>()) =>
-                current_ornament_numbers(*active, playback.cursor, greetings)
+            let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_slot().map(RosterSlot::get)).collect::<Vec<_>>()) =>
+                current_ornament_numbers(*active, playback.cursor, greetings).map(RosterSlot::new)
         }
         .dedupe()
     }
@@ -463,7 +465,7 @@ impl AdminState {
 /// Единственный источник истины для модального слоя участника.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ActiveDialog {
-    Greeting(i16),
+    Greeting(GreetingSlot),
     Submission,
     Presentation,
     Admin(String),
@@ -626,7 +628,7 @@ pub(crate) struct AppState {
     pub(crate) activity: MutableVec<GreetingActivity>,
     /// Authoritative phase-specific API projection; kept typed until a phase view consumes it.
     pub(crate) greetings_projection: Mutable<Option<GreetingsResponse>>,
-    pub(crate) pending_likes: Mutable<HashSet<i16>>,
+    pub(crate) pending_likes: Mutable<HashSet<GreetingSlot>>,
     /// Shared aggregate; each like control observes one signal instead of rescanning every row.
     pub(crate) likes_used: Mutable<usize>,
     pub(crate) leaderboard: Mutable<Vec<LeaderboardEntry>>,

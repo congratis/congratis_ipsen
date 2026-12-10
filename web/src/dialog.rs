@@ -206,13 +206,16 @@ fn apply_key_action(state: &AppState, action: KeyAction) {
 #[cfg(test)]
 mod keyboard_layer_tests {
     use super::modal_layer;
+    use crate::ids::{GreetingSlot, RosterSlot};
     use crate::presentation::Layer;
     use crate::state::ActiveDialog;
 
     #[test]
     fn active_greeting_maps_to_greeting_layer() {
         assert_eq!(
-            modal_layer(Some(ActiveDialog::Greeting(7))),
+            modal_layer(Some(ActiveDialog::Greeting(GreetingSlot::Roster(
+                RosterSlot::new(7)
+            )))),
             Some(Layer::Greeting)
         );
     }

@@ -4,6 +4,7 @@
 
 use super::{own_ornament, progress::progress};
 use crate::dialog::remember_dialog_trigger;
+use crate::ids::{greeting_id_at, tree_pos_of, GreetingSlot, RosterSlot, TreePos};
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
@@ -11,63 +12,49 @@ use crate::util::set_note;
 use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::submission_form::show_form;
 use crate::views::tree_rules::{
-    click_intent, legend, ornament_text, phase_of, ClickFacts, ClickIntent, Legend,
+    click_intent, is_voting, legend, ornament_text, phase_of, ClickFacts, ClickIntent, Legend,
 };
 use congratis_api_types::campaigns::CampaignPhase;
-use congratis_api_types::greetings::GreetingsResponse;
 use futures_signals::signal::{Broadcaster, Signal};
 use std::collections::BTreeSet;
 
-fn is_voting(projection: &Option<GreetingsResponse>) -> bool {
-    matches!(projection, Some(GreetingsResponse::Voting { .. }))
-}
-
-/// Чей шар «свой»: в голосовании это шар собственного поздравления, иначе номер из сессии.
-fn own_for(voting: bool, own_greeting: Option<i16>, fallback_own: Option<i16>) -> Option<i16> {
+/// Чей шар «свой»: в голосовании это шар собственного поздравления, иначе слот участника.
+fn own_for(
+    voting: bool,
+    own_greeting: Option<TreePos>,
+    fallback_own: Option<RosterSlot>,
+) -> Option<TreePos> {
     if voting {
         own_greeting
     } else {
-        fallback_own
+        fallback_own.map(TreePos::of_roster)
     }
 }
 
-/// Стабильная позиция анонимного пожелания на дереве. ID не зависит от
-/// сессионной перестановки карточек; сортировка одинаковая у всех участников.
-fn voting_tree_position(greeting_ids: &[String], greeting_id: &str) -> Option<i16> {
-    let mut sorted = greeting_ids.iter().map(String::as_str).collect::<Vec<_>>();
-    sorted.sort_unstable();
-    sorted
-        .iter()
-        .position(|id| *id == greeting_id)
-        .and_then(|index| i16::try_from(index + 1).ok())
-}
-
-/// Обратное соответствие: позиция на дереве -> анонимный ID пожелания.
-fn voting_tree_greeting_id(greeting_ids: &[String], number: i16) -> Option<&str> {
-    let index = usize::try_from(number.checked_sub(1)?).ok()?;
-    let mut sorted = greeting_ids.iter().map(String::as_str).collect::<Vec<_>>();
-    sorted.sort_unstable();
-    sorted.get(index).copied()
-}
-
 /// В Voting заполненные позиции — стабильные анонимные места 1..N.
-/// В остальных фазах остаются исходные номера участников из activity.
+/// В остальных фазах шар на ёлке — слот участника из activity.
 fn filled_number_set(
     voting: bool,
     greeting_count: usize,
     activity_numbers: &[i16],
-) -> BTreeSet<i16> {
+) -> BTreeSet<TreePos> {
     if voting {
         (1..=greeting_count)
             .filter_map(|number| i16::try_from(number).ok())
+            .map(TreePos::new)
             .collect()
     } else {
-        activity_numbers.iter().copied().collect()
+        activity_numbers
+            .iter()
+            .map(|number| TreePos::of_roster(RosterSlot::new(*number)))
+            .collect()
     }
 }
 
 /// Одна реактивная сводка на всё дерево, а не O(n)-проход на каждую кнопку.
-fn filled_numbers(state: &AppState) -> Broadcaster<impl Signal<Item = BTreeSet<i16>> + 'static> {
+fn filled_numbers(
+    state: &AppState,
+) -> Broadcaster<impl Signal<Item = BTreeSet<TreePos>> + 'static> {
     let voting = state.greetings_projection.signal_ref(is_voting);
     let greeting_count = state.greetings.signal_vec_cloned().len();
     let activity_numbers = state
@@ -87,7 +74,7 @@ fn filled_numbers(state: &AppState) -> Broadcaster<impl Signal<Item = BTreeSet<i
 
 /// Общие сигналы сцены, которые раздаются всем шарам.
 struct TreeSignals<O: Signal, P: Signal, F: Signal, S: Signal> {
-    fallback_own: Option<i16>,
+    fallback_own: Option<RosterSlot>,
     own: Broadcaster<O>,
     phase: Broadcaster<P>,
     filled: Broadcaster<F>,
@@ -118,7 +105,9 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
         let greetings = greetings_for_own,
         let own_id = own_id => {
             let ids = greetings.iter().map(|greeting| greeting.id.clone()).collect::<Vec<_>>();
-            own_id.as_ref().and_then(|id| voting_tree_position(&ids, id))
+            own_id
+                .as_ref()
+                .and_then(|id| tree_pos_of(ids.iter().map(String::as_str), id))
         }
     };
     let own = map_ref! {
@@ -156,12 +145,12 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
 fn hotspots<O, P>(
     state: &AppState,
     count: usize,
-    fallback_own: Option<i16>,
+    fallback_own: Option<RosterSlot>,
     own: &Broadcaster<O>,
     phase: &Broadcaster<P>,
 ) -> Dom
 where
-    O: Signal<Item = Option<i16>> + 'static,
+    O: Signal<Item = Option<TreePos>> + 'static,
     P: Signal<Item = Option<CampaignPhase>> + 'static,
 {
     let points = ornament_positions_in_image(count);
@@ -170,6 +159,7 @@ where
     let selected = state
         .presentation
         .ornament_signal(&state.greetings, &state.active_dialog)
+        .map(|slot| slot.map(TreePos::of_roster))
         .broadcast();
     let signals = TreeSignals {
         fallback_own,
@@ -181,23 +171,28 @@ where
     html!("div", {
         .class(styles::hotspots())
         .children(points.iter().enumerate().map(|(index, (x, y))| {
-            ornament(state, (index + 1) as i16, (*x, *y), dense, &signals)
+            ornament(state, tree_pos(index), (*x, *y), dense, &signals)
         }))
     })
 }
 
+/// Шар с индексом `index` (с нуля) — это позиция `index + 1` на ёлке.
+fn tree_pos(index: usize) -> TreePos {
+    TreePos::new(i16::try_from(index + 1).unwrap_or(i16::MAX))
+}
+
 fn ornament<O, P, F, S>(
     state: &AppState,
-    number: i16,
+    number: TreePos,
     (x, y): (f64, f64),
     dense: bool,
     signals: &TreeSignals<O, P, F, S>,
 ) -> Dom
 where
-    O: Signal<Item = Option<i16>> + 'static,
+    O: Signal<Item = Option<TreePos>> + 'static,
     P: Signal<Item = Option<CampaignPhase>> + 'static,
-    F: Signal<Item = BTreeSet<i16>> + 'static,
-    S: Signal<Item = Option<i16>> + 'static,
+    F: Signal<Item = BTreeSet<TreePos>> + 'static,
+    S: Signal<Item = Option<TreePos>> + 'static,
 {
     let fallback_own = signals.fallback_own;
     let is_mine = signals
@@ -287,32 +282,32 @@ where
             let greeting = {
                 let greetings = state.greetings.lock_ref();
                 if voting {
-                    let ids = greetings.iter().map(|greeting| greeting.id.clone()).collect::<Vec<_>>();
-                    voting_tree_greeting_id(&ids, number)
+                    greeting_id_at(greetings.iter().map(|greeting| greeting.id.as_str()), number)
                         .and_then(|id| greetings.iter().find(|greeting| greeting.id == id))
-                        .map(|greeting| greeting.ornament_number)
+                        .map(|greeting| greeting.slot())
                 } else {
+                    let slot = GreetingSlot::Roster(number.roster_slot());
                     greetings
                         .iter()
-                        .find(|greeting| greeting.ornament_number == number)
-                        .map(|greeting| greeting.ornament_number)
+                        .find(|greeting| greeting.slot() == slot)
+                        .map(|greeting| greeting.slot())
                 }
             };
             let facts = ClickFacts {
                 phase,
                 // В Voting номера шаров анонимны: «свой» шар определяется только поздравлением.
-                mine: !voting && fallback_own == Some(number),
+                mine: !voting && fallback_own == Some(number.roster_slot()),
                 greeting,
                 activity_filled: state
                     .activity
                     .lock_ref()
                     .iter()
-                    .any(|item| item.participant_number == number),
+                    .any(|item| item.participant_number == number.get()),
             };
             match click_intent(facts) {
-                ClickIntent::OpenGreeting(greeting_number) => {
+                ClickIntent::OpenGreeting(slot) => {
                     remember_dialog_trigger(&state, &event);
-                    state.active_dialog.set(Some(ActiveDialog::Greeting(greeting_number)));
+                    state.active_dialog.set(Some(ActiveDialog::Greeting(slot)));
                 }
                 ClickIntent::OpenForm => {
                     remember_dialog_trigger(&state, &event);
@@ -372,7 +367,7 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
     let camera = map_ref! {
         let count = state.campaign_count.signal(),
         let selected = state.presentation.ornament_signal(&state.greetings, &state.active_dialog) =>
-            ornament_camera(*count, *selected)
+            ornament_camera(*count, selected.map(TreePos::of_roster))
     };
     html!("div", {
         .class(styles::presentation_scene())
@@ -392,10 +387,14 @@ pub(super) fn presentation_scene(state: &AppState) -> Dom {
     })
 }
 
-fn ornament_camera(count: usize, selected: Option<i16>) -> String {
+fn ornament_camera(count: usize, selected: Option<TreePos>) -> String {
     let positions = ornament_positions_in_image(count);
     let (x, y, zoom) = selected
-        .and_then(|number| positions.get(number.saturating_sub(1) as usize).copied())
+        .and_then(|number| {
+            positions
+                .get(usize::from(number.get().saturating_sub(1).max(0) as u16))
+                .copied()
+        })
         .map(|(x, y)| (x, y, 2.15))
         .unwrap_or((50.0, 50.0, 1.0));
     format!("translate(calc(25% - {x}%), calc(50% - {y}%)) scale({zoom})")
@@ -406,12 +405,13 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
     let selected_ornament = state
         .presentation
         .ornament_signal(&state.greetings, &state.active_dialog)
+        .map(|slot| slot.map(TreePos::of_roster))
         .broadcast();
     let filled_set = filled_numbers(state);
     html!("div", {
         .class(styles::hotspots())
         .children(points.iter().enumerate().map(|(index, (x, y))| {
-            let number = (index + 1) as i16;
+            let number = tree_pos(index);
             let is_filled = filled_set
                 .signal_ref(move |set| set.contains(&number))
                 .dedupe()
@@ -441,38 +441,37 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
 
 #[cfg(test)]
 mod tests {
-    use super::{filled_number_set, voting_tree_greeting_id, voting_tree_position};
+    use super::{filled_number_set, own_for};
+    use crate::ids::{RosterSlot, TreePos};
     use std::collections::BTreeSet;
 
-    #[test]
-    fn voting_tree_positions_are_stable_and_independent_of_sidebar_order() {
-        let first_order = vec![
-            "greeting-c".into(),
-            "greeting-a".into(),
-            "greeting-b".into(),
-        ];
-        let another_session_order = vec![
-            "greeting-b".into(),
-            "greeting-c".into(),
-            "greeting-a".into(),
-        ];
-        assert_eq!(voting_tree_position(&first_order, "greeting-a"), Some(1));
-        assert_eq!(
-            voting_tree_position(&another_session_order, "greeting-a"),
-            Some(1)
-        );
-        assert_eq!(voting_tree_greeting_id(&first_order, 2), Some("greeting-b"));
+    fn tree(numbers: &[i16]) -> BTreeSet<TreePos> {
+        numbers.iter().copied().map(TreePos::new).collect()
     }
 
     #[test]
     fn voting_tree_uses_anonymous_positions_not_roster_numbers() {
         let filled = filled_number_set(true, 3, &[1, 5, 9]);
-        assert_eq!(filled, BTreeSet::from([1, 2, 3]));
+        assert_eq!(filled, tree(&[1, 2, 3]));
     }
 
     #[test]
     fn non_voting_tree_keeps_roster_activity_positions() {
         let filled = filled_number_set(false, 3, &[1, 5, 9]);
-        assert_eq!(filled, BTreeSet::from([1, 5, 9]));
+        assert_eq!(filled, tree(&[1, 5, 9]));
+    }
+
+    #[test]
+    fn own_ornament_is_the_roster_slot_outside_voting_and_the_greeting_in_voting() {
+        let roster = Some(RosterSlot::new(4));
+        assert_eq!(
+            own_for(false, Some(TreePos::new(2)), roster),
+            Some(TreePos::new(4))
+        );
+        assert_eq!(
+            own_for(true, Some(TreePos::new(2)), roster),
+            Some(TreePos::new(2))
+        );
+        assert_eq!(own_for(true, None, roster), None);
     }
 }

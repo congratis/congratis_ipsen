@@ -3,6 +3,7 @@
 use crate::api::admin::{self as admin_api, AdvanceError};
 use crate::api::{get_json, post_json};
 use crate::avatars::preload_avatar_images;
+use crate::ids::GreetingSlot;
 use crate::like::Pending;
 use crate::models::{
     CampaignAdminItem, CampaignItemState, CampaignSummary, GreetingItemState, LikeResponse,
@@ -216,14 +217,14 @@ pub(crate) fn sync_keyed<T, I>(
 }
 
 /// Runs the non-idempotent like mutation only while the authoritative projection is Voting.
-pub(crate) fn spawn_toggle_like(state: &AppState, ornament_number: i16) {
+pub(crate) fn spawn_toggle_like(state: &AppState, slot: GreetingSlot) {
     let task_state = state.clone();
     state.app_tasks.clone().spawn(async move {
-        toggle_greeting_like(task_state, ornament_number).await;
+        toggle_greeting_like(task_state, slot).await;
     });
 }
 
-pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) {
+pub(crate) async fn toggle_greeting_like(state: AppState, slot: GreetingSlot) {
     // The phase gate is deliberately the first operation: no request or pending state
     // can be created by a stale control after Voting has ended.
     if !crate::like::is_voting(
@@ -241,7 +242,7 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
         .greetings
         .lock_ref()
         .iter()
-        .find(|greeting| greeting.ornament_number == ornament_number)
+        .find(|greeting| greeting.slot() == slot)
         .cloned();
     let Some(row) = row else {
         return;
@@ -257,11 +258,9 @@ pub(crate) async fn toggle_greeting_like(state: AppState, ornament_number: i16) 
     let previous = row.to_api();
 
     // A row-local signal drives its own glow; the keyed set prevents duplicate POSTs.
-    let Some(pending) = Pending::acquire(
-        state.pending_likes.clone(),
-        ornament_number,
-        row.like_pending.clone(),
-    ) else {
+    let Some(pending) =
+        Pending::acquire(state.pending_likes.clone(), slot, row.like_pending.clone())
+    else {
         return;
     };
 
@@ -414,6 +413,7 @@ pub(crate) async fn load_greetings(state: AppState) {
             return;
         }
         let same_phase = previous_phase == Some(response.phase());
+        let response_phase = response.phase();
         state.greetings_projection.set_neq(Some(response.clone()));
         let is_presentation = matches!(&response, GreetingsResponse::Presentation { .. });
         let items: Vec<Greeting> = match response {
@@ -482,12 +482,13 @@ pub(crate) async fn load_greetings(state: AppState) {
 
         // Reconcile by immutable greeting id: retain each item's Mutable handles and
         // emit only insert/move/remove diffs for the collection itself.
+        let phase = response_phase;
         sync_keyed(
             &mut state.greetings.lock_mut(),
             &items,
             |row, item| row.id == item.id,
-            GreetingItemState::update_from,
-            GreetingItemState::new,
+            |row, item| row.update_from(item, phase),
+            |item| GreetingItemState::new(item, phase),
         );
         state.greetings_status.set(Remote::Ready {
             data: (),
@@ -832,7 +833,10 @@ mod reducer_tests {
 
     #[test]
     fn apply_like_updates_the_reactive_greeting_from_server_response() {
-        let row = GreetingItemState::new(&greeting(2, "two"));
+        let row = GreetingItemState::new(
+            &greeting(2, "two"),
+            congratis_api_types::campaigns::CampaignPhase::Voting,
+        );
         let response = LikeResponse {
             liked: true,
             like_count: 4,

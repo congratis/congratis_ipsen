@@ -1,6 +1,7 @@
 //! Приветствие на сцене: «Привет!» до отправки, «Привет, Имя» после (решение D2).
 
 use super::own_ornament;
+use crate::models::own_greeting;
 use crate::prelude::*;
 use crate::state::AppState;
 use crate::styles;
@@ -11,12 +12,7 @@ pub(super) fn hello(state: &AppState, user: &User) -> Option<Dom> {
         .greetings
         .signal_vec_cloned()
         .to_signal_cloned()
-        .map(move |items| {
-            items
-                .into_iter()
-                .find(|item| item.ornament_number == own)
-                .map(|item| item.first_name.signal_cloned())
-        });
+        .map(move |items| own_greeting(&items, own).map(|item| item.first_name.signal_cloned()));
     Some(html!("h2", {
         .class(styles::hello())
         .child_signal(name.map(|name| {

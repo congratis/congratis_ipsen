@@ -3,6 +3,7 @@
 use super::own_ornament;
 use crate::dialog::remember_dialog_trigger;
 use crate::icons::{icon, Icon};
+use crate::models::own_greeting_slot;
 use crate::prelude::*;
 use crate::presentation::start_presentation;
 use crate::state::{ActiveDialog, AppState};
@@ -20,10 +21,11 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
             .class(styles::cta_primary())
             .text("Моё поздравление")
             .event(clone!(state => move |event: events::Click| {
-                if let Some(number) = own {
-                    if state.greetings.lock_ref().iter().any(|item| item.ornament_number == number) {
+                if let Some(own) = own {
+                    let slot = own_greeting_slot(&state.greetings.lock_ref(), own);
+                    if let Some(slot) = slot {
                         remember_dialog_trigger(&state, &event);
-                        state.active_dialog.set(Some(ActiveDialog::Greeting(number)));
+                        state.active_dialog.set(Some(ActiveDialog::Greeting(slot)));
                     } else {
                         remember_dialog_trigger(&state, &event);
                         show_form(state.clone());
