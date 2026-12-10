@@ -478,7 +478,11 @@ pub(crate) fn ipsen_brand() -> String {
 }
 
 pub(crate) fn participant_brand_slot() -> String {
-    sx("display:flex;flex:none;align-items:center;justify-content:flex-end;min-height:62px;padding:7px 22px 7px 12px")
+    // Отрицательные поля гасят боковой padding контейнера прокрутки.
+    sxe(
+        "display:flex;flex:none;align-self:stretch;align-items:center;justify-content:flex-end;min-height:62px;margin:0 -28px;padding:7px 22px 7px 12px",
+        &[Ext::Media("(max-width:899px)", "margin:0 -16px")],
+    )
 }
 
 pub(crate) fn participant_sidebar_scroll() -> String {

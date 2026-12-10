@@ -64,14 +64,15 @@ pub(crate) fn participant_tree(state: AppState, user: User) -> Dom {
             .child(html!("aside", {
                 .attr("id", "participant-sidebar")
                 .class(styles::participant_sidebar())
-                .apply_if(is_mine, |builder| builder.child(html!("div", {
-                    .class(styles::participant_brand_slot())
-                    .child(ipsen_brand())
-                })))
                 .child(html!("div", {
                     .class(styles::participant_sidebar_scroll())
                     .style("width", "100%")
                     .child(sheet_handle(&sheet_open))
+                    // Логотип в потоке прокрутки: уезжает вместе с содержимым.
+                    .apply_if(is_mine, |builder| builder.child(html!("div", {
+                        .class(styles::participant_brand_slot())
+                        .child(ipsen_brand())
+                    })))
                     .child_signal(sidebar)
                 }))
             }))
