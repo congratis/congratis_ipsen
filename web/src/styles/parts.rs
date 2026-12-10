@@ -185,25 +185,9 @@ pub(crate) fn greeting_content() -> String {
     sx("display:flex;flex-direction:column;flex:1 1 auto;min-height:0")
 }
 
-/// Текст поздравления: единственный скролл диалога, узкий и в золотой гамме кнопки «Вернуться к ёлке».
-/// `::-webkit-scrollbar` для Chromium/Safari; Firefox получает стандартные `scrollbar-*`
-/// (в Chromium 121+ они отключили бы кастомный `::-webkit-scrollbar`, поэтому стоят под @supports).
+/// Текст поздравления: единственный скролл диалога; скроллбар глобальный (см. `global.rs`).
 pub(crate) fn greeting_message() -> String {
-    sxe(
-        &format!("{DIALOG_P};flex:1 1 auto;min-height:6em;overflow-y:auto;overflow-wrap:anywhere;text-align:left;padding:0 8px 0 4px"),
-        &[
-            Ext::Pseudo("::-webkit-scrollbar", "width:6px"),
-            Ext::Pseudo("::-webkit-scrollbar-track", "border-radius:6px;background:#ffffff1a"),
-            Ext::Pseudo(
-                "::-webkit-scrollbar-thumb",
-                "border-radius:6px;background:linear-gradient(120deg,#f0d58d,var(--gold-2))",
-            ),
-            Ext::Supports(
-                "not selector(::-webkit-scrollbar)",
-                "scrollbar-width:thin;scrollbar-color:#e8c77b #ffffff1a",
-            ),
-        ],
-    )
+    sx(&format!("{DIALOG_P};flex:1 1 auto;min-height:6em;overflow-y:auto;overflow-wrap:anywhere;text-align:left;padding:0 8px 0 4px"))
 }
 
 pub(crate) fn close() -> String {
@@ -499,14 +483,8 @@ pub(crate) fn participant_brand_slot() -> String {
 
 pub(crate) fn participant_sidebar_scroll() -> String {
     sxe(
-        "flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c69a4c #102b23;padding:0 28px 28px;display:flex;flex-direction:column;align-items:stretch;text-align:left",
-        &[
-            Ext::Media("(max-width:899px)", "align-items:center;text-align:center;padding:0 16px 24px"),
-            Ext::Pseudo("::-webkit-scrollbar", "width:6px"),
-            Ext::Pseudo("::-webkit-scrollbar-track", "background:#102b23;border-radius:99px"),
-            Ext::Pseudo("::-webkit-scrollbar-thumb", "background:linear-gradient(180deg,#f0d58d,#a9782f);border-radius:99px;border:1px solid #102b23"),
-            Ext::Pseudo("::-webkit-scrollbar-thumb:hover", "background:#f5d98f"),
-        ],
+        "flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 28px 28px;display:flex;flex-direction:column;align-items:stretch;text-align:left",
+        &[Ext::Media("(max-width:899px)", "align-items:center;text-align:center;padding:0 16px 24px")],
     )
 }
 
@@ -757,15 +735,7 @@ pub(crate) fn form_field_input() -> String {
 }
 /// Message field owns the only vertical scrollbar in the submission dialog.
 pub(crate) fn form_message_input() -> String {
-    sxe(
-        "display:block;width:100%;min-height:88px;max-height:min(22dvh,160px);margin-top:8px;padding:12px 13px;overflow-y:auto;overflow-wrap:anywhere;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream)",
-        &[
-            Ext::Pseudo("::-webkit-scrollbar", "width:6px"),
-            Ext::Pseudo("::-webkit-scrollbar-track", "border-radius:6px;background:#ffffff1a"),
-            Ext::Pseudo("::-webkit-scrollbar-thumb", "border-radius:6px;background:linear-gradient(120deg,#f0d58d,var(--gold-2))"),
-            Ext::Supports("not selector(::-webkit-scrollbar)", "scrollbar-width:thin;scrollbar-color:#e8c77b #ffffff1a"),
-        ],
-    )
+    sx("display:block;width:100%;min-height:88px;max-height:min(22dvh,160px);margin-top:8px;padding:12px 13px;overflow-y:auto;overflow-wrap:anywhere;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--bg-deep);color:var(--cream)")
 }
 pub(crate) fn form_file_input() -> String {
     sx("display:block;width:100%;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:10px;background:var(--bg-deep);color:var(--muted)")
@@ -1084,6 +1054,10 @@ pub(crate) fn voting_message() -> String {
 }
 pub(crate) fn feed_like_button() -> String {
     sxe("position:relative;display:flex;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:96px;height:96px;min-width:96px;padding:4px;border:0;border-radius:16px;background:transparent", &[Ext::Media("(max-width:760px)", "width:84px;height:84px;min-width:84px")])
+}
+/// Крупное SVG-сердце: единственный источник размера (атрибуты `width`/`height` не дублируются).
+pub(crate) fn heart_svg() -> String {
+    sx("display:block;flex:none;width:84px;height:84px;min-width:84px;min-height:84px")
 }
 pub(crate) fn like_heart_stack() -> String {
     sxe("position:relative;z-index:1;display:inline-grid;place-items:center;width:84px;height:84px;color:#e8e0d1;line-height:1;transition:color .18s ease;filter:drop-shadow(0 3px 8px #0005)", &[Ext::Media("(max-width:760px)", "width:72px;height:72px"), Ext::Media("(prefers-reduced-motion:reduce)", "transition:none")])

@@ -19,6 +19,8 @@ pub(crate) enum Ext<'a> {
     /// Медиазапрос: `Ext::Media("(max-width:600px)", "padding:10px")`.
     Media(&'a str, &'a str),
     /// Условное правило: `Ext::Supports("not selector(::-webkit-scrollbar)", "scrollbar-width:thin")`.
+    #[allow(dead_code)]
+    // скроллбар теперь глобальный; движок оставляет @supports для будущих правил
     Supports(&'a str, &'a str),
 }
 

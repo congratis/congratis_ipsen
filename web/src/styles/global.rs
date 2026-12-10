@@ -2,13 +2,41 @@
 
 use super::engine::{at_rule, global};
 
+/// Вертикальный отступ дорожки скроллбара от краёв контейнера: не меньше самого
+/// большого `border-radius` прокручиваемых контейнеров (26px), чтобы ползунок
+/// не упирался в скруглённые углы.
+const SCROLLBAR_INSET_PX: u32 = 24;
+
+/// Единый узкий золотой скроллбар для всего проекта. Per-component переопределения
+/// не нужны и вредны: любой `scrollbar-width`/`scrollbar-color` вне `@supports not selector(...)`
+/// отключает `::-webkit-scrollbar` в Chromium 121+ вместе с отступами дорожки.
+fn scrollbar_rules() -> [String; 2] {
+    let inset = SCROLLBAR_INSET_PX;
+    [
+        // Firefox: стандартные свойства (отступы дорожки там недоступны).
+        "@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:#e8c77b #ffffff1a}}"
+            .to_owned(),
+        // Chromium/Safari: узкая дорожка с отступами по длине скроллбара.
+        format!(
+            "@supports selector(::-webkit-scrollbar){{\
+             *::-webkit-scrollbar{{width:6px;height:6px}}\
+             *::-webkit-scrollbar-button{{display:none;width:0;height:0}}\
+             *::-webkit-scrollbar-corner{{background:transparent}}\
+             *::-webkit-scrollbar-track{{background:#ffffff1a;border-radius:6px}}\
+             *::-webkit-scrollbar-track:vertical{{margin-top:{inset}px;margin-bottom:{inset}px}}\
+             *::-webkit-scrollbar-track:horizontal{{margin-left:{inset}px;margin-right:{inset}px}}\
+             *::-webkit-scrollbar-thumb{{background:linear-gradient(120deg,#f0d58d,#b88a3d);border-radius:6px;min-height:32px;min-width:32px}}\
+             *::-webkit-scrollbar-thumb:hover{{background:#f0d58d}}}}"
+        ),
+    ]
+}
+
 pub(crate) fn install() {
     super::tokens::install();
-    global("*", "box-sizing:border-box;scrollbar-width:thin");
-    // Firefox uses the standard scrollbar properties; WebKit/Blink gets a custom
-    // track with vertical insets so the thumb never runs into rounded container corners.
-    at_rule("@supports not selector(::-webkit-scrollbar){*{scrollbar-color:#e8c77b #ffffff1a}}");
-    at_rule("@supports selector(::-webkit-scrollbar){*::-webkit-scrollbar{width:6px;height:6px}*::-webkit-scrollbar-button{display:none;width:0;height:0}*::-webkit-scrollbar-track{background:#ffffff1a;border-radius:6px;margin-block:12px}*::-webkit-scrollbar-thumb{background:linear-gradient(120deg,#f0d58d,#b88a3d);border-radius:6px}*::-webkit-scrollbar-thumb:hover{background:#f0d58d}}");
+    global("*", "box-sizing:border-box");
+    for rule in scrollbar_rules() {
+        at_rule(&rule);
+    }
     global(
         "body",
         "margin:0;min-height:100vh;color:var(--cream);font-family:'DM Sans',sans-serif;\
@@ -67,4 +95,26 @@ pub(crate) fn install() {
         "@media(prefers-reduced-motion:reduce){body::before{animation:none}\
          *,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}",
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standard_scrollbar_properties_never_apply_where_webkit_styling_is_supported() {
+        let [firefox, webkit] = scrollbar_rules();
+        assert!(firefox.starts_with("@supports not selector(::-webkit-scrollbar)"));
+        assert!(firefox.contains("scrollbar-width:thin"));
+        assert!(!webkit.contains("scrollbar-width"));
+        assert!(!webkit.contains("scrollbar-color"));
+    }
+
+    #[test]
+    fn webkit_track_is_inset_on_both_axes_beyond_the_largest_container_radius() {
+        let [_, webkit] = scrollbar_rules();
+        assert!(SCROLLBAR_INSET_PX >= 24);
+        assert!(webkit.contains("track:vertical{margin-top:24px;margin-bottom:24px}"));
+        assert!(webkit.contains("track:horizontal{margin-left:24px;margin-right:24px}"));
+    }
 }
