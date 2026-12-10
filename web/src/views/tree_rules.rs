@@ -69,14 +69,10 @@ pub(crate) fn click_intent(facts: ClickFacts) -> ClickIntent {
                 ClickIntent::Note(NOTE_FREE_ORNAMENT)
             }
         }
-        Some(CampaignPhase::Voting) | None => ClickIntent::Inert,
-        Some(CampaignPhase::Presentation) => {
-            if facts.mine {
-                ClickIntent::Note(NOTE_SUBMISSIONS_CLOSED)
-            } else {
-                ClickIntent::Inert
-            }
+        Some(CampaignPhase::Voting | CampaignPhase::Presentation) if facts.mine => {
+            ClickIntent::Note(NOTE_SUBMISSIONS_CLOSED)
         }
+        Some(CampaignPhase::Voting | CampaignPhase::Presentation) | None => ClickIntent::Inert,
     }
 }
 
@@ -253,7 +249,7 @@ mod tests {
         );
         assert_eq!(
             click_intent(facts(p, true, None, false)),
-            ClickIntent::Inert
+            ClickIntent::Note(NOTE_SUBMISSIONS_CLOSED)
         );
     }
 

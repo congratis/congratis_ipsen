@@ -6,6 +6,7 @@ mod feed;
 mod greeting_dialog;
 mod hello;
 mod hero;
+mod intent;
 mod presentation;
 mod progress;
 mod scene;

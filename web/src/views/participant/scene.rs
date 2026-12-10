@@ -2,15 +2,13 @@
 //! а состояния (`own`, `voting`, `filled`, `presenting`) приходят на каждую кнопку
 //! общими `Broadcaster`-сигналами, поэтому смена фазы или активности DOM не пересобирает.
 
+use super::intent;
 use super::{own_ornament, progress::progress};
-use crate::dialog::remember_dialog_trigger;
 use crate::ids::{GreetingSlot, RosterSlot, TreePos};
 use crate::prelude::*;
-use crate::state::{ActiveDialog, AppState};
+use crate::state::AppState;
 use crate::styles;
-use crate::util::set_note;
 use crate::views::ornaments::ornament_positions_in_image;
-use crate::views::submission_form::show_form;
 use crate::views::tree_rules::{
     click_intent, greeting_slots_by_pos, is_voting, legend, ornament_text, own_greeting_pos,
     phase_of, ClickFacts, ClickIntent, GreetingRow, Legend, TreeRows,
@@ -334,18 +332,7 @@ where
         }))
         .event(clone!(state, current_intent => move |event: events::Click| {
             // Только исполнение: решение уже принято чистой `click_intent` в сигнале выше.
-            match current_intent.get() {
-                ClickIntent::OpenGreeting(slot) => {
-                    remember_dialog_trigger(&state, &event);
-                    state.active_dialog.set(Some(ActiveDialog::Greeting(slot)));
-                }
-                ClickIntent::OpenForm => {
-                    remember_dialog_trigger(&state, &event);
-                    show_form(state.clone());
-                }
-                ClickIntent::Note(text) => set_note(&state, text),
-                ClickIntent::Inert => {}
-            }
+            intent::perform(&state, current_intent.get(), &event);
         }))
     })
 }

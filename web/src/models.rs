@@ -12,6 +12,7 @@ pub(crate) use congratis_api_types::invitations::{
 };
 pub(crate) use congratis_api_types::leaderboard::LeaderboardEntry;
 pub(crate) use congratis_api_types::participants::Participant;
+use futures_signals::signal::Signal;
 
 #[derive(Clone)]
 pub(crate) struct InvitationLink {
@@ -293,16 +294,42 @@ pub(crate) fn own_greeting(
     greetings: &[GreetingItemState],
     own: RosterSlot,
 ) -> Option<&GreetingItemState> {
-    greetings
-        .iter()
-        .find(|greeting| greeting.is_mine.get())
-        .or_else(|| {
-            greetings
-                .iter()
-                .find(|greeting| greeting.slot() == GreetingSlot::Roster(own))
-        })
+    pick_own(greetings, own, |greeting| {
+        (greeting.is_mine.get(), greeting.slot())
+    })
 }
 
+/// Правило «своё»: признак `is_mine`, иначе слот участника.
+fn pick_own<T>(
+    items: &[T],
+    own: RosterSlot,
+    facts: impl Fn(&T) -> (bool, GreetingSlot),
+) -> Option<&T> {
+    items.iter().find(|item| facts(item).0).or_else(|| {
+        items
+            .iter()
+            .find(|item| facts(item).1 == GreetingSlot::Roster(own))
+    })
+}
+
+/// Слот своего поздравления: следит за составом списка, `is_mine` и слотом каждой строки.
+pub(crate) fn own_greeting_slot_signal(
+    greetings: &MutableVec<GreetingItemState>,
+    own: RosterSlot,
+) -> impl Signal<Item = Option<GreetingSlot>> {
+    greetings
+        .signal_vec_cloned()
+        .map_signal(|greeting| {
+            map_ref! {
+                let mine = greeting.is_mine.signal(),
+                let slot = greeting.slot_signal() => (*mine, *slot)
+            }
+        })
+        .to_signal_cloned()
+        .map(move |rows| pick_own(&rows, own, |row| *row).map(|&(_, slot)| slot))
+}
+
+#[cfg(test)]
 pub(crate) fn own_greeting_slot(
     greetings: &[GreetingItemState],
     own: RosterSlot,

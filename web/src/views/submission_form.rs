@@ -32,12 +32,9 @@ fn clear_avatar_selection(state: &AppState, selected_file: &Mutable<Option<gloo_
     state.submission.avatar_data_url.set(None);
 }
 
-/// Открывает форму. Сам диалог строит `submission_dialog` в дереве участника.
-pub(crate) fn show_form(state: AppState) {
-    let phase = phase_of(&state.greetings_projection.lock_ref());
-    if can_submit(phase) && state.authenticated_session().is_some() {
-        state.active_dialog.set(Some(ActiveDialog::Submission));
-    }
+/// Просит открыть форму. Когда она допустима, решают сигналы ниже.
+pub(crate) fn show_form(state: &AppState) {
+    state.active_dialog.set(Some(ActiveDialog::Submission));
 }
 
 /// Диалог формы как реактивный потомок: Dominator создаёт узел только для активного
@@ -55,25 +52,31 @@ pub(crate) fn submission_dialog(state: &AppState) -> impl Signal<Item = Option<D
     .map(clone!(state => move |open| open.then(|| dialog(&state))))
 }
 
-/// Наблюдатель за фазой: когда приём поздравлений закрыт, снимает запрос формы
-/// (иначе `active_dialog` остался бы `Submission`) и сообщает об этом участнику.
+/// Наблюдатель за запросом формы и фазой: вне Writing снимает запрос (иначе
+/// `active_dialog` остался бы `Submission`) и сообщает об этом участнику.
 /// Черновик в локальном хранилище не трогается.
 pub(crate) fn watch_submission_phase(state: &AppState) {
     let observer_state = state.clone();
-    let phases = state.greetings_projection.signal_ref(phase_of).dedupe();
-    state.app_tasks.clone().spawn(phases.for_each(move |phase| {
-        let requested = matches!(
-            observer_state.active_dialog.get_cloned(),
-            Some(ActiveDialog::Submission)
-        );
-        if requested && !can_submit(phase) {
-            crate::dialog::close_submission(&observer_state);
-            if phase.is_some() {
-                crate::util::set_note(&observer_state, NOTE_SUBMISSIONS_CLOSED);
+    let rejected = map_ref! {
+        let requested = state.active_dialog.signal_ref(|active| {
+            matches!(active, Some(ActiveDialog::Submission))
+        }),
+        let phase = state.greetings_projection.signal_ref(phase_of) =>
+            (*requested && !can_submit(*phase)).then_some(*phase)
+    }
+    .dedupe();
+    state
+        .app_tasks
+        .clone()
+        .spawn(rejected.for_each(move |rejected| {
+            if let Some(phase) = rejected {
+                close_submission(&observer_state);
+                if phase.is_some() {
+                    set_note(&observer_state, NOTE_SUBMISSIONS_CLOSED);
+                }
             }
-        }
-        async {}
-    }));
+            async {}
+        }));
 }
 
 fn dialog(state: &AppState) -> Dom {

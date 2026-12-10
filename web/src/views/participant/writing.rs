@@ -81,7 +81,7 @@ pub(super) fn writing_panel(state: &AppState, user: &User) -> Dom {
                         .text("Написать поздравление")
                         .event(clone!(state => move |event: events::Click| {
                             remember_dialog_trigger(&state, &event);
-                            show_form(state.clone());
+                            show_form(&state);
                         }))
                     }))
                 })

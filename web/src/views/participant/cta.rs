@@ -1,14 +1,15 @@
 //! Нижняя панель действий участника.
 
-use super::own_ornament;
+use super::{intent, own_ornament};
 use crate::dialog::remember_dialog_trigger;
 use crate::icons::{icon, Icon};
-use crate::models::own_greeting_slot;
+use crate::ids::RosterSlot;
+use crate::models::own_greeting_slot_signal;
 use crate::prelude::*;
 use crate::presentation::start_presentation;
-use crate::state::{ActiveDialog, AppState};
+use crate::state::AppState;
 use crate::styles;
-use crate::views::submission_form::show_form;
+use crate::views::tree_rules::{click_intent, phase_of, ClickFacts, ClickIntent};
 
 pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
     let state = state.clone();
@@ -16,23 +17,7 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
     html!("section", {
         .class(styles::cta_panel())
         .attr("aria-label", "Основные действия")
-        .apply_if(own.is_some(), |b| b.child(html!("button", {
-            .attr("type", "button")
-            .class(styles::cta_primary())
-            .text("Моё поздравление")
-            .event(clone!(state => move |event: events::Click| {
-                if let Some(own) = own {
-                    let slot = own_greeting_slot(&state.greetings.lock_ref(), own);
-                    if let Some(slot) = slot {
-                        remember_dialog_trigger(&state, &event);
-                        state.active_dialog.set(Some(ActiveDialog::Greeting(slot)));
-                    } else {
-                        remember_dialog_trigger(&state, &event);
-                        show_form(state.clone());
-                    }
-                }
-            }))
-        })))
+        .children(own.map(|own| my_greeting_button(&state, own)))
         .child(html!("button", {
             .attr("type", "button")
             .class(styles::cta_secondary())
@@ -44,6 +29,35 @@ pub(super) fn cta_panel(state: &AppState, user: &User) -> Dom {
                 remember_dialog_trigger(&state, &event);
                 start_presentation(state.clone());
             }))
+        }))
+    })
+}
+
+/// Кнопка — тот же клик по своему шару: решение принимает `click_intent`.
+fn my_greeting_button(state: &AppState, own: RosterSlot) -> Dom {
+    let intent_signal = map_ref! {
+        let phase = state.greetings_projection.signal_ref(phase_of),
+        let greeting = own_greeting_slot_signal(&state.greetings, own) =>
+            click_intent(ClickFacts {
+                phase: *phase,
+                mine: true,
+                greeting: *greeting,
+                activity_filled: false,
+            })
+    }
+    .dedupe();
+    // Зеркало сигнала для обработчика; живёт вместе с DOM-узлом кнопки.
+    let current = Mutable::new(ClickIntent::Inert);
+    html!("button", {
+        .future(intent_signal.for_each(clone!(current => move |next| {
+            current.set_neq(next);
+            async {}
+        })))
+        .attr("type", "button")
+        .class(styles::cta_primary())
+        .text("Моё поздравление")
+        .event(clone!(state => move |event: events::Click| {
+            intent::perform(&state, current.get(), &event);
         }))
     })
 }
