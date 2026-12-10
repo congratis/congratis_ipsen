@@ -229,6 +229,11 @@ impl GreetingItemState {
         self.slot.get()
     }
 
+    /// Тот же ключ как сигнал: нужен там, где таблицу «шар -> поздравление» строят реактивно.
+    pub(crate) fn slot_signal(&self) -> impl futures_signals::signal::Signal<Item = GreetingSlot> {
+        self.slot.signal()
+    }
+
     pub(crate) fn update_from(
         &self,
         item: &congratis_api_types::greetings::Greeting,

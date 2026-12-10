@@ -4,7 +4,7 @@
 
 use super::{own_ornament, progress::progress};
 use crate::dialog::remember_dialog_trigger;
-use crate::ids::{greeting_id_at, tree_pos_of, GreetingSlot, RosterSlot, TreePos};
+use crate::ids::{tree_pos_of, GreetingSlot, RosterSlot, TreePos};
 use crate::prelude::*;
 use crate::state::{ActiveDialog, AppState};
 use crate::styles;
@@ -12,11 +12,12 @@ use crate::util::set_note;
 use crate::views::ornaments::ornament_positions_in_image;
 use crate::views::submission_form::show_form;
 use crate::views::tree_rules::{
-    click_intent, is_voting, legend, ornament_text, phase_of, ClickFacts, ClickIntent, Legend,
+    click_intent, greeting_slots_by_pos, is_voting, legend, ornament_text, phase_of, ClickFacts,
+    ClickIntent, Legend,
 };
 use congratis_api_types::campaigns::CampaignPhase;
 use futures_signals::signal::{Broadcaster, Signal};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Чей шар «свой»: в голосовании это шар собственного поздравления, иначе слот участника.
 fn own_for(
@@ -72,13 +73,42 @@ fn filled_numbers(
     .broadcast()
 }
 
+/// Одна реактивная таблица «шар -> поздравление, которое он открывает» на всё дерево.
+/// Пересобирается при смене состава, фазы или ключа любого поздравления.
+fn greeting_slots<P>(
+    state: &AppState,
+    phase: &Broadcaster<P>,
+) -> Broadcaster<impl Signal<Item = BTreeMap<TreePos, GreetingSlot>> + 'static>
+where
+    P: Signal<Item = Option<CampaignPhase>> + 'static,
+{
+    let voting = phase
+        .signal()
+        .map(|phase| phase == Some(CampaignPhase::Voting))
+        .dedupe();
+    let items = state
+        .greetings
+        .signal_vec_cloned()
+        .map_signal(|greeting| {
+            let id = greeting.id.clone();
+            greeting.slot_signal().map(move |slot| (id.clone(), slot))
+        })
+        .to_signal_cloned();
+    map_ref! {
+        let voting = voting,
+        let items = items => greeting_slots_by_pos(*voting, items)
+    }
+    .dedupe_cloned()
+    .broadcast()
+}
+
 /// Общие сигналы сцены, которые раздаются всем шарам.
-struct TreeSignals<O: Signal, P: Signal, F: Signal, S: Signal> {
-    fallback_own: Option<RosterSlot>,
+struct TreeSignals<O: Signal, P: Signal, F: Signal, S: Signal, G: Signal> {
     own: Broadcaster<O>,
     phase: Broadcaster<P>,
     filled: Broadcaster<F>,
     selected: Broadcaster<S>,
+    greeting_slots: Broadcaster<G>,
 }
 
 pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
@@ -128,7 +158,7 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
             }))
             // Пересборка только при смене числа шаров: фокус кнопок не сбрасывается.
             .child_signal(state.campaign_count.signal().dedupe().map(clone!(state, own, phase => move |count| {
-                Some(hotspots(&state, count, fallback_own, &own, &phase))
+                Some(hotspots(&state, count, &own, &phase))
             })))
         }))
         .apply(|b| match super::hello::hello(state, user) {
@@ -145,7 +175,6 @@ pub(super) fn tree_frame(state: &AppState, user: &User) -> Dom {
 fn hotspots<O, P>(
     state: &AppState,
     count: usize,
-    fallback_own: Option<RosterSlot>,
     own: &Broadcaster<O>,
     phase: &Broadcaster<P>,
 ) -> Dom
@@ -162,11 +191,11 @@ where
         .map(|slot| slot.map(TreePos::of_roster))
         .broadcast();
     let signals = TreeSignals {
-        fallback_own,
         own: own.clone(),
         phase: phase.clone(),
         filled: filled_numbers(state),
         selected,
+        greeting_slots: greeting_slots(state, phase),
     };
     html!("div", {
         .class(styles::hotspots())
@@ -181,20 +210,20 @@ fn tree_pos(index: usize) -> TreePos {
     TreePos::new(i16::try_from(index + 1).unwrap_or(i16::MAX))
 }
 
-fn ornament<O, P, F, S>(
+fn ornament<O, P, F, S, G>(
     state: &AppState,
     number: TreePos,
     (x, y): (f64, f64),
     dense: bool,
-    signals: &TreeSignals<O, P, F, S>,
+    signals: &TreeSignals<O, P, F, S, G>,
 ) -> Dom
 where
     O: Signal<Item = Option<TreePos>> + 'static,
     P: Signal<Item = Option<CampaignPhase>> + 'static,
     F: Signal<Item = BTreeSet<TreePos>> + 'static,
     S: Signal<Item = Option<TreePos>> + 'static,
+    G: Signal<Item = BTreeMap<TreePos, GreetingSlot>> + 'static,
 {
-    let fallback_own = signals.fallback_own;
     let is_mine = signals
         .own
         .signal()
@@ -229,7 +258,32 @@ where
     }
     .dedupe()
     .broadcast();
+    // Что сделает клик, — тоже сигнал от тех же общих потоков, что и вид шара.
+    // Своих `lock_ref()` и пересчёта `own`/`filled`/`voting` в обработчике больше нет.
+    let greeting = signals
+        .greeting_slots
+        .signal_ref(move |slots| slots.get(&number).copied())
+        .dedupe();
+    let intent = map_ref! {
+        let phase = signals.phase.signal(),
+        let mine = is_mine.signal(),
+        let filled = is_filled.signal(),
+        let greeting = greeting => click_intent(ClickFacts {
+            phase: *phase,
+            mine: *mine,
+            greeting: *greeting,
+            activity_filled: *filled,
+        })
+    }
+    .dedupe();
+    // Единственная «ячейка» на границе с императивным миром: зеркало сигнала `intent`,
+    // живёт ровно столько же, сколько кнопка (`.future` привязан к её DOM-узлу).
+    let current_intent = Mutable::new(ClickIntent::Inert);
     html!("button", {
+        .future(intent.for_each(clone!(current_intent => move |next| {
+            current_intent.set_neq(next);
+            async {}
+        })))
         .class(styles::ornament(dense))
         .class_signal(styles::ornament_presenting(), presenting.signal())
         .style_signal("background", is_filled.signal().map(styles::ornament_bg))
@@ -273,38 +327,9 @@ where
         .text_signal(label.signal().map(|(mine, is_filled, phase)| {
             ornament_text(mine, is_filled, phase).to_owned()
         }))
-        .event(clone!(state => move |event: events::Click| {
-            // Граница с императивным миром: снимок фактов на момент клика, а не
-            // значения, замороженные при сборке кнопки. Решение принимает чистая
-            // `click_intent`; здесь только исполнение.
-            let phase = phase_of(&state.greetings_projection.lock_ref());
-            let voting = phase == Some(CampaignPhase::Voting);
-            let greeting = {
-                let greetings = state.greetings.lock_ref();
-                if voting {
-                    greeting_id_at(greetings.iter().map(|greeting| greeting.id.as_str()), number)
-                        .and_then(|id| greetings.iter().find(|greeting| greeting.id == id))
-                        .map(|greeting| greeting.slot())
-                } else {
-                    let slot = GreetingSlot::Roster(number.roster_slot());
-                    greetings
-                        .iter()
-                        .find(|greeting| greeting.slot() == slot)
-                        .map(|greeting| greeting.slot())
-                }
-            };
-            let facts = ClickFacts {
-                phase,
-                // В Voting номера шаров анонимны: «свой» шар определяется только поздравлением.
-                mine: !voting && fallback_own == Some(number.roster_slot()),
-                greeting,
-                activity_filled: state
-                    .activity
-                    .lock_ref()
-                    .iter()
-                    .any(|item| item.participant_number == number.get()),
-            };
-            match click_intent(facts) {
+        .event(clone!(state, current_intent => move |event: events::Click| {
+            // Только исполнение: решение уже принято чистой `click_intent` в сигнале выше.
+            match current_intent.get() {
                 ClickIntent::OpenGreeting(slot) => {
                     remember_dialog_trigger(&state, &event);
                     state.active_dialog.set(Some(ActiveDialog::Greeting(slot)));

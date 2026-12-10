@@ -4,9 +4,10 @@
 //! «можно ли открывать форму». Ни DOM, ни `Mutable` здесь нет: решение —
 //! функция от снимка фактов, поэтому оно тестируется без браузера.
 
-use crate::ids::GreetingSlot;
+use crate::ids::{GreetingSlot, TreePos};
 use congratis_api_types::campaigns::CampaignPhase;
 use congratis_api_types::greetings::GreetingsResponse;
+use std::collections::BTreeMap;
 
 pub(crate) const NOTE_SUBMISSIONS_CLOSED: &str = "Приём поздравлений завершён";
 pub(crate) const NOTE_ALREADY_SENT: &str = "Поздравление уже отправлено";
@@ -75,6 +76,34 @@ pub(crate) fn click_intent(facts: ClickFacts) -> ClickIntent {
                 ClickIntent::Inert
             }
         }
+    }
+}
+
+/// Таблица «шар на ёлке -> поздравление, которое он открывает».
+///
+/// В Voting шары — анонимные места 1..N по возрастанию `id` (одинаково у всех, не зависит
+/// от сессионной перестановки карточек). В остальных фазах шар — это слот участника,
+/// поэтому в таблицу попадают только поздравления с ключом `Roster`.
+pub(crate) fn greeting_slots_by_pos(
+    voting: bool,
+    items: &[(String, GreetingSlot)],
+) -> BTreeMap<TreePos, GreetingSlot> {
+    if voting {
+        let mut sorted = items.iter().collect::<Vec<_>>();
+        sorted.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        sorted
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, (_, slot))| {
+                let pos = i16::try_from(index + 1).ok()?;
+                Some((TreePos::new(pos), *slot))
+            })
+            .collect()
+    } else {
+        items
+            .iter()
+            .filter_map(|(_, slot)| Some((TreePos::of_roster(slot.roster()?), *slot)))
+            .collect()
     }
 }
 
@@ -227,6 +256,46 @@ mod tests {
             click_intent(facts(None, true, None, false)),
             ClickIntent::Inert
         );
+    }
+
+    fn items(rows: &[(&str, GreetingSlot)]) -> Vec<(String, GreetingSlot)> {
+        rows.iter()
+            .map(|(id, slot)| ((*id).to_owned(), *slot))
+            .collect()
+    }
+
+    #[test]
+    fn voting_positions_follow_id_order_not_the_card_permutation() {
+        // Карточки приходят в сессионном порядке (c, a, b), а шары — по возрастанию id.
+        let rows = items(&[("c", card(1)), ("a", card(2)), ("b", card(3))]);
+        let table = greeting_slots_by_pos(true, &rows);
+        assert_eq!(table.get(&TreePos::new(1)), Some(&card(2)));
+        assert_eq!(table.get(&TreePos::new(2)), Some(&card(3)));
+        assert_eq!(table.get(&TreePos::new(3)), Some(&card(1)));
+        assert_eq!(table.get(&TreePos::new(0)), None);
+        assert_eq!(table.get(&TreePos::new(4)), None);
+    }
+
+    #[test]
+    fn roster_positions_are_participant_slots() {
+        let rows = items(&[("x", slot(7)), ("y", slot(2))]);
+        let table = greeting_slots_by_pos(false, &rows);
+        assert_eq!(table.len(), 2);
+        assert_eq!(table.get(&TreePos::new(7)), Some(&slot(7)));
+        assert_eq!(table.get(&TreePos::new(2)), Some(&slot(2)));
+        assert_eq!(table.get(&TreePos::new(1)), None);
+    }
+
+    #[test]
+    fn card_slots_never_leak_into_the_roster_table() {
+        let rows = items(&[("x", card(1))]);
+        assert!(greeting_slots_by_pos(false, &rows).is_empty());
+    }
+
+    #[test]
+    fn empty_input_gives_empty_table() {
+        assert!(greeting_slots_by_pos(true, &[]).is_empty());
+        assert!(greeting_slots_by_pos(false, &[]).is_empty());
     }
 
     #[test]

@@ -52,11 +52,6 @@ impl TreePos {
     pub(crate) const fn of_roster(slot: RosterSlot) -> Self {
         Self(slot.get())
     }
-
-    /// Обратное соответствие для фаз, где шар на ёлке — слот участника.
-    pub(crate) const fn roster_slot(self) -> RosterSlot {
-        RosterSlot::new(self.0)
-    }
 }
 
 /// Ключ поздравления для диалога и лайков: «чей это номер» указан в самом значении.
@@ -102,15 +97,6 @@ pub(crate) fn tree_pos_of<'a>(
         .map(TreePos::new)
 }
 
-/// Обратное соответствие: шар на ёлке -> `id` поздравления.
-pub(crate) fn greeting_id_at<'a>(
-    ids: impl IntoIterator<Item = &'a str>,
-    pos: TreePos,
-) -> Option<&'a str> {
-    let index = usize::try_from(pos.get().checked_sub(1)?).ok()?;
-    sorted_by_id(ids).get(index).copied()
-}
-
 /// Порядок обхода в диалоге: в Voting — по шарам на ёлке, иначе — как в списке.
 pub(crate) fn dialog_order<T: Clone>(voting: bool, items: &[T], id: impl Fn(&T) -> &str) -> Vec<T> {
     let mut ordered = items.to_vec();
@@ -130,9 +116,8 @@ mod tests {
         let other = ["b", "c", "a"];
         assert_eq!(tree_pos_of(one, "a"), Some(TreePos::new(1)));
         assert_eq!(tree_pos_of(other, "a"), Some(TreePos::new(1)));
-        assert_eq!(greeting_id_at(one, TreePos::new(2)), Some("b"));
-        assert_eq!(greeting_id_at(one, TreePos::new(0)), None);
-        assert_eq!(greeting_id_at(one, TreePos::new(4)), None);
+        assert_eq!(tree_pos_of(one, "b"), Some(TreePos::new(2)));
+        assert_eq!(tree_pos_of(one, "zzz"), None);
     }
 
     #[test]
