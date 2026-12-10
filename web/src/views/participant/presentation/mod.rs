@@ -119,8 +119,8 @@ fn dialog(state: &AppState) -> Dom {
             .child(controls::tap_zone(false, "Следующее поздравление", state, step_next))
             .child_signal(map_ref! {
                 let playback = state.presentation.playback.signal(),
-                let ornament_numbers = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()) =>
-                    (playback.cursor, slide::slide_identity_key(ornament_numbers, playback.cursor))
+                let slots = state.roster.signal_cloned() =>
+                    (playback.cursor, slide::slide_identity_key(slots, playback.cursor))
             }
             .dedupe_cloned()
             .map(clone!(state => move |(cursor, (kind, _len))| {

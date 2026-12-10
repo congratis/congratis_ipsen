@@ -191,7 +191,7 @@ where
     // Build the expensive greetings/playback projection once for the whole tree.
     let selected = state
         .presentation
-        .ornament_signal(&state.greetings, &state.active_dialog)
+        .ornament_signal(&state.roster, &state.active_dialog)
         .map(|slot| slot.map(TreePos::of_roster))
         .broadcast();
     let signals = TreeSignals {
@@ -401,7 +401,7 @@ fn scene_legend(voting: bool) -> Dom {
 pub(super) fn presentation_scene(state: &AppState) -> Dom {
     let camera = map_ref! {
         let count = state.campaign_count.signal(),
-        let selected = state.presentation.ornament_signal(&state.greetings, &state.active_dialog) =>
+        let selected = state.presentation.ornament_signal(&state.roster, &state.active_dialog) =>
             ornament_camera(*count, selected.map(TreePos::of_roster))
     };
     html!("div", {
@@ -439,7 +439,7 @@ fn presentation_hotspots(state: &AppState, count: usize) -> Dom {
     let points = ornament_positions_in_image(count);
     let selected_ornament = state
         .presentation
-        .ornament_signal(&state.greetings, &state.active_dialog)
+        .ornament_signal(&state.roster, &state.active_dialog)
         .map(|slot| slot.map(TreePos::of_roster))
         .broadcast();
     let filled_set = filled_numbers(state);

@@ -3,9 +3,9 @@
 use crate::icons::{icon, icon_signal, Icon};
 use crate::prelude::*;
 use crate::presentation::{
-    exit_presentation, first, is_paused, play_presentation_audio, resolve, set_music_volume,
-    set_presentation_cursor, step_next, step_prev, toggle_music_mute, toggle_presentation_media,
-    toggle_presentation_pause, Cursor,
+    exit_presentation, first_slot, is_paused, play_presentation_audio, resolve_slots,
+    set_music_volume, set_presentation_cursor, step_next, step_prev, toggle_music_mute,
+    toggle_presentation_media, toggle_presentation_pause, Cursor,
 };
 use crate::state::AppState;
 use crate::styles;
@@ -140,8 +140,8 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
     let state = state.clone();
     map_ref! {
         let playback = state.presentation.playback.signal(),
-        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().map(|item| item.to_api()).collect::<Vec<_>>()) =>
-            (resolve(greetings, playback.cursor) == Cursor::End, !greetings.is_empty())
+        let slots = state.roster.signal_cloned() =>
+            (resolve_slots(slots, playback.cursor) == Cursor::End, !slots.is_empty())
     }
     .dedupe()
     .map(clone!(state => move |(at_end, has_greetings)| {
@@ -153,8 +153,7 @@ pub(super) fn footer_controls(state: &AppState) -> impl Signal<Item = Option<Dom
                 .attr("data-testid", "presentation-repeat")
                 .text("↻ Повторить презентацию")
                 .event(clone!(state => move |_: events::Click| {
-                    let greetings = state.greetings.lock_ref().iter().map(|item| item.to_api()).collect::<Vec<_>>();
-                    let first_cursor = first(&greetings);
+                    let first_cursor = first_slot(&state.roster_slots());
                     set_presentation_cursor(&state, first_cursor);
                     play_presentation_audio(state.clone());
                 }))

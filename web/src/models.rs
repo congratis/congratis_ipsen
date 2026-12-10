@@ -310,6 +310,14 @@ pub(crate) fn own_greeting_slot(
     own_greeting(greetings, own).map(|greeting| greeting.slot())
 }
 
+/// Слоты участников в порядке списка — единственное правило этой выборки.
+pub(crate) fn roster_of(items: &[GreetingItemState]) -> Vec<RosterSlot> {
+    items
+        .iter()
+        .filter_map(GreetingItemState::roster_slot)
+        .collect()
+}
+
 #[cfg(test)]
 mod greeting_slot_tests {
     use super::*;

@@ -234,6 +234,7 @@ pub(crate) fn position_slots(slots: &[RosterSlot], cursor: Cursor) -> usize {
 }
 
 // DTO wrappers remain useful for pure domain-facing tests and callers outside the keyed UI.
+#[cfg(test)]
 pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     let numbers = greetings
         .iter()
@@ -242,6 +243,7 @@ pub(crate) fn resolve(greetings: &[Greeting], cursor: Cursor) -> Cursor {
     resolve_slots(&numbers, cursor)
 }
 
+#[cfg(test)]
 pub(crate) fn first(greetings: &[Greeting]) -> Cursor {
     let numbers = greetings
         .iter()
@@ -315,8 +317,8 @@ pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 
     map_ref! {
         let active = state.active_dialog.signal_cloned().map(|dialog| dialog == Some(ActiveDialog::Presentation)),
         let playback = state.presentation.playback.signal(),
-        let greetings = state.greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()) =>
-            timer_target(*active, playback.clock, resolve_slots(greetings, playback.cursor))
+        let slots = state.roster.signal_cloned() =>
+            timer_target(*active, playback.clock, resolve_slots(slots, playback.cursor))
     }
     .dedupe()
     .map_future(|target| async move {
@@ -333,7 +335,7 @@ pub(crate) fn presentation_timer(state: AppState) -> impl Future<Output = ()> + 
         if let Some(fired_cursor) = fired_cursor {
             let current_cursor = current.presentation.playback.get().cursor;
             let following = {
-                let greetings = current.greetings.lock_ref().iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>();
+                let greetings = current.roster_slots();
                 let resolved = resolve_slots(&greetings, current_cursor);
                 if resolved == fired_cursor {
                     next_slot(&greetings, resolved)
@@ -374,12 +376,7 @@ pub(crate) fn set_presentation_cursor(state: &AppState, cursor: Cursor) {
 fn step_with(state: &AppState, step: fn(&[RosterSlot], Cursor) -> Cursor) {
     let cursor = state.presentation.playback.get().cursor;
     let target = {
-        let greetings = state
-            .greetings
-            .lock_ref()
-            .iter()
-            .filter_map(|item| item.roster_slot())
-            .collect::<Vec<_>>();
+        let greetings = state.roster_slots();
         step(&greetings, resolve_slots(&greetings, cursor))
     };
     if target != cursor {
@@ -557,15 +554,7 @@ pub(crate) fn start_presentation(state: AppState) {
     state.presentation.audio_play_request.set(None);
     state.active_dialog.set(Some(ActiveDialog::Presentation));
     state.leaderboard.set(Vec::new());
-    let first_cursor = {
-        let greetings = state
-            .greetings
-            .lock_ref()
-            .iter()
-            .filter_map(|item| item.roster_slot())
-            .collect::<Vec<_>>();
-        first_slot(&greetings)
-    };
+    let first_cursor = first_slot(&state.roster_slots());
     let clock = if matches!(first_cursor, Cursor::Greeting(_)) {
         start(now(), SLIDE_MS)
     } else {

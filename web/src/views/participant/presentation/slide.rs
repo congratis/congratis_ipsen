@@ -2,7 +2,7 @@
 
 use super::leaderboard::leaderboard;
 use crate::ids::RosterSlot;
-use crate::models::GreetingItemState;
+use crate::models::{roster_of, GreetingItemState};
 use crate::prelude::*;
 use crate::presentation::{
     is_paused, now, position_slots, remaining, resolve_slots, Cursor, SLIDE_MS,
@@ -136,16 +136,30 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
     let focus_heading_after_insert = state.presentation.focus_heading_after_insert.clone();
     let heading_focused = state.presentation.heading_focused.clone();
     let finale = identity_kind == SlideKind::Finale;
+    let current = state
+        .greetings
+        .signal_vec_cloned()
+        .to_signal_cloned()
+        .map(move |items| {
+            let kind = slide_kind(&roster_of(&items), cursor);
+            let item = match kind {
+                SlideKind::Greeting(number) => items
+                    .into_iter()
+                    .find(|item| item.roster_slot() == Some(number)),
+                SlideKind::Empty | SlideKind::Finale => None,
+            };
+            (kind, item)
+        })
+        .broadcast();
 
     html!("div", {
         .class(styles::presentation_content(finale))
         .apply_if(finale, |b| b.attr("data-testid", "presentation-finale"))
         .child_signal({
-            let greetings = state.greetings.clone();
+            let roster = state.roster.clone();
             let playback = state.presentation.playback.clone();
             map_ref! {
-                let numbers = greetings.signal_vec_cloned().to_signal_cloned()
-                    .map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()),
+                let numbers = roster.signal_cloned(),
                 let playback = playback.signal() => progress_position_slots(numbers, playback.cursor)
             }
             .dedupe()
@@ -172,20 +186,16 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
             }))
         })
         .child(html!("div", {.class(styles::kicker()).text("CONGRATIS · NEW YEAR PRESENTATION")}))
-        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let numbers = items.iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>();
-            match slide_kind(&numbers, cursor) {
-                SlideKind::Greeting(number) => items.into_iter()
-                    .find(|item| item.roster_slot() == Some(number))
+        .child_signal(current.signal_cloned().map(move |(kind, item)| {
+            match kind {
+                SlideKind::Greeting(_) => item
                     .map(|item| greeting_author(&item)),
                 SlideKind::Empty | SlideKind::Finale => None,
             }
         }))
-        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let numbers = items.iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>();
-            match slide_kind(&numbers, cursor) {
-                SlideKind::Greeting(number) => items.into_iter()
-                    .find(|item| item.roster_slot() == Some(number))
+        .child_signal(current.signal_cloned().map(move |(kind, item)| {
+            match kind {
+                SlideKind::Greeting(_) => item
                     .map(|item| html!("h2", {
                         .class(styles::presentation_title(finale))
                         .attr("id", "presentation-title")
@@ -231,11 +241,9 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
                 })),
             }
         }))
-        .child_signal(state.greetings.signal_vec_cloned().to_signal_cloned().map(move |items| {
-            let numbers = items.iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>();
-            match slide_kind(&numbers, cursor) {
-                SlideKind::Greeting(number) => items.into_iter()
-                    .find(|item| item.roster_slot() == Some(number))
+        .child_signal(current.signal_cloned().map(move |(kind, item)| {
+            match kind {
+                SlideKind::Greeting(_) => item
                     .map(|item| html!("q", {
                         .class(styles::presentation_message(finale))
                         .class(styles::presentation_quote())
@@ -254,11 +262,10 @@ pub(super) fn slide(state: &AppState, cursor: Cursor, identity_kind: SlideKind) 
         .child(html!("div", {
             .class(styles::presentation_counter())
             .text_signal({
-                let greetings = state.greetings.clone();
+                let roster = state.roster.clone();
                 let playback = state.presentation.playback.clone();
                 map_ref! {
-                    let numbers = greetings.signal_vec_cloned().to_signal_cloned()
-                        .map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()),
+                    let numbers = roster.signal_cloned(),
                     let playback = playback.signal() => counter_text_slots(numbers, playback.cursor)
                 }
                 .dedupe_cloned()

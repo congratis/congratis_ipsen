@@ -4,12 +4,13 @@ use crate::api::ApiError;
 use crate::auth_flow::{logout_cleared_cookie, sign_in_may_have_changed_cookie, ReadOrder};
 use crate::ids::{GreetingSlot, RosterSlot};
 use crate::models::{
-    CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink, LeaderboardEntry,
-    ParticipantItemState,
+    roster_of, CampaignItemState, CampaignLinks, GreetingItemState, InvitationLink,
+    LeaderboardEntry, ParticipantItemState,
 };
 use crate::prelude::*;
 use crate::presentation::{resolve_slots, Clock, Cursor, Playback};
 use congratis_api_types::greetings::{GreetingActivity, GreetingsResponse};
+use futures_signals::signal::{Broadcaster, LocalBoxSignal};
 use futures_signals::signal_map::MutableBTreeMap;
 use std::collections::HashSet;
 
@@ -48,6 +49,28 @@ macro_rules! session_state {
     };
 }
 
+/// Слоты участников всех поздравлений: одна подписка и один проход на всех потребителей.
+pub(crate) type RosterProjection = Broadcaster<LocalBoxSignal<'static, Rc<[RosterSlot]>>>;
+
+/// Следит и за составом списка, и за слотом каждой строки: `update_from` меняет слот
+/// на месте (карточка Voting -> слот участника), коллекция об этом не сообщает.
+fn roster_projection(greetings: &MutableVec<GreetingItemState>) -> RosterProjection {
+    Broadcaster::new(
+        greetings
+            .signal_vec_cloned()
+            .map_signal(|greeting| greeting.slot_signal())
+            .to_signal_cloned()
+            .map(|slots| {
+                slots
+                    .into_iter()
+                    .filter_map(GreetingSlot::roster)
+                    .collect::<Rc<[_]>>()
+            })
+            .dedupe_cloned()
+            .boxed_local(),
+    )
+}
+
 /// Презентация и фоновая музыка.
 #[derive(Clone)]
 pub(crate) struct PresentationState {
@@ -73,17 +96,16 @@ impl PresentationState {
     /// идут по слотам участников.
     pub(crate) fn ornament_signal(
         &self,
-        greetings: &MutableVec<GreetingItemState>,
+        roster: &RosterProjection,
         active_dialog: &Mutable<Option<ActiveDialog>>,
     ) -> impl futures_signals::signal::Signal<Item = Option<RosterSlot>> + 'static {
         let active_dialog = active_dialog.clone();
         let playback = self.playback.clone();
-        let greetings = greetings.clone();
         map_ref! {
             let active = active_dialog.signal_cloned().map(|dialog| matches!(dialog, Some(ActiveDialog::Presentation))),
             let playback = playback.signal(),
-            let greetings = greetings.signal_vec_cloned().to_signal_cloned().map(|items| items.into_iter().filter_map(|item| item.roster_slot()).collect::<Vec<_>>()) =>
-                current_ornament_slots(*active, playback.cursor, greetings)
+            let slots = roster.signal_cloned() =>
+                current_ornament_slots(*active, playback.cursor, slots)
         }
         .dedupe()
     }
@@ -623,6 +645,8 @@ pub(crate) struct AppState {
     /// Long-lived application observers and non-idempotent auth POST waiters.
     pub(crate) app_tasks: crate::util::TaskScope,
     pub(crate) greetings: MutableVec<GreetingItemState>,
+    /// Производная от `greetings`.
+    pub(crate) roster: RosterProjection,
     pub(crate) greetings_status: Mutable<Remote<()>>,
     /// Safe author-only activity snapshot, independent of the current greeting phase.
     pub(crate) activity: MutableVec<GreetingActivity>,
@@ -659,11 +683,13 @@ pub(crate) struct AppState {
 }
 impl AppState {
     pub(crate) fn new() -> Self {
+        let greetings = MutableVec::new();
         Self {
             auth: Mutable::new(Auth::Restoring),
             session_tasks: crate::util::TaskScope::default(),
             app_tasks: crate::util::TaskScope::default(),
-            greetings: MutableVec::new(),
+            roster: roster_projection(&greetings),
+            greetings,
             greetings_status: Mutable::new(Remote::Loading),
             activity: MutableVec::new(),
             greetings_projection: Mutable::new(None),
@@ -688,6 +714,11 @@ impl AppState {
             dialog_fallback_focus: Mutable::new(None),
         }
     }
+    /// Синхронный снимок для обработчиков событий: проекция обновляется лишь при опросе.
+    pub(crate) fn roster_slots(&self) -> Vec<RosterSlot> {
+        roster_of(&self.greetings.lock_ref())
+    }
+
     pub(crate) fn current_session(&self) -> Option<Rc<Session>> {
         self.auth.lock_ref().session()
     }
@@ -732,6 +763,8 @@ impl AppState {
             // Долгоживущие наблюдатели приложения переживают смену сессии.
             app_tasks: _,
             greetings,
+            // Производная проекция: очищается вместе с `greetings`.
+            roster: _,
             greetings_status,
             activity,
             greetings_projection,
