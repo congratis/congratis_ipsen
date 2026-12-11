@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const distDir = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
@@ -33,6 +33,25 @@ const jsVersion = await fingerprintDir("js");
 
 const htmlPath = join(distDir, "index.html");
 let html = await readFile(htmlPath, "utf8");
+
+// Без подсказок браузер узнаёт о wasm только после загрузки и разбора index.js:
+// html -> index.js -> чанки -> wasm. Preload запускает загрузку wasm параллельно с JS.
+// URL должны совпадать с теми, по которым их запросит загрузчик: тот же `?v=` у index.js и
+// имя wasm с хешем из Rollup. `crossorigin` нужен, потому что wasm-bindgen грузит wasm через fetch().
+const toUrl = file => "./" + file.split(sep).join("/");
+const wasmFiles = (await filesIn("js")).filter(file => file.endsWith(".wasm")).sort();
+if (wasmFiles.length === 0) {
+    console.warn("No .wasm found in dist/js: skipping wasm preload (inlineWasm build?)");
+}
+const preloadLinks = [
+    `<link rel="modulepreload" href="${toUrl(join("js", "index.js"))}?v=${jsVersion}">`,
+    ...wasmFiles.map(file => `<link rel="preload" as="fetch" href="${toUrl(file)}" crossorigin>`),
+].join("\n");
+
+if (!html.includes("<!--__PRELOAD_LINKS__-->")) {
+    throw new Error("Missing preload placeholder: <!--__PRELOAD_LINKS__-->");
+}
+html = html.replace("<!--__PRELOAD_LINKS__-->", preloadLinks);
 
 for (const [placeholder, version] of [
     ["__JS_VERSION__", jsVersion],

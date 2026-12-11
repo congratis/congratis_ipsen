@@ -5,9 +5,18 @@ map $http_upgrade $connection_upgrade {
 
 map $uri $congratis_cache_control {
     default "no-store";
-    ~*\.(?:css|js)$ "public, max-age=31536000, immutable";
+    # wasm безопасно кешировать навсегда: Rollup кладёт его как assets/<имя>-<хеш>.wasm.
+    ~*\.(?:css|js|wasm)$ "public, max-age=31536000, immutable";
     ~^/avatars/[a-f0-9]+\.png$ "public, max-age=31536000, immutable";
 }
+
+# Статика сжимается на лету. `application/wasm` по умолчанию не входит в gzip_types.
+# JSON API намеренно не сжимается: ответы с csrf_token не должны попадать под BREACH.
+gzip on;
+gzip_comp_level 6;
+gzip_min_length 1024;
+gzip_vary on;
+gzip_types application/wasm application/javascript text/javascript text/css image/svg+xml;
 
 limit_req_zone $binary_remote_addr zone=congratis_auth:10m rate=30r/m;
 limit_req_zone $binary_remote_addr zone=congratis_admin_login:10m rate=5r/m;

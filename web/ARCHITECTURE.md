@@ -202,3 +202,16 @@ Cookie читают независимо несколько источников
 перехода. Нумерация и фиксация ответа зонда делаются на границе ввода-вывода
 (`sse::ordered_fetch`), поэтому сам конвейер зонда чистый. Правило «мог ли POST сменить
 cookie» живёт в `AppState::after_sign_in_post` и `after_logout_post`, а не в обработчиках.
+
+## Загрузка и кеш приложения
+
+- `index.html` отдаётся с `no-store`, поэтому всегда свежий. `finalize-assets.mjs` подставляет в него
+  `?v=<хеш всего dist/js>` для `index.js` и вписывает на место `<!--__PRELOAD_LINKS__-->` ссылки
+  `modulepreload` (тот же URL с `?v=`) и `preload as=fetch` для `assets/<имя>-<хеш>.wasm`.
+  Благодаря этому wasm скачивается параллельно с разбором JS, а не после него.
+- nginx (`deploy/nginx/*.template`): `.css`, `.js` и `.wasm` получают
+  `public, max-age=31536000, immutable`, всё остальное `no-store`. Версия приложения в кеше
+  определяется URL: новая сборка меняет `?v=` у `index.js` и хеш в имени wasm. Для wasm
+  это работает, только пока имя файла содержит хеш (Rollup по умолчанию: `assets/[name]-[hash][extname]`;
+  не переопределять `assetFileNames` без хеша).
+- gzip включён для wasm, js, css и svg. JSON API не сжимается намеренно (BREACH: в ответах есть csrf_token).
