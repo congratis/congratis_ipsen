@@ -8,6 +8,9 @@ map $uri $congratis_cache_control {
     # wasm безопасно кешировать навсегда: Rollup кладёт его как assets/<имя>-<хеш>.wasm.
     ~*\.(?:css|js|wasm)$ "public, max-age=31536000, immutable";
     ~^/avatars/[a-f0-9]+\.png$ "public, max-age=31536000, immutable";
+    # Медиа без хеша в имени (/christmas-tree.webp, музыка): сутки из кеша без запросов к серверу.
+    # Заменённый файл может устареть у посетителей не дольше чем на max-age.
+    ~*\.(?:webp|mp3)$ "public, max-age=86400";
 }
 
 # Статика сжимается на лету. `application/wasm` по умолчанию не входит в gzip_types.
