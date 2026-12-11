@@ -18,6 +18,8 @@ WORKDIR /app/web
 RUN npm ci --no-audit --no-fund --fetch-retries=5 --fetch-timeout=300000 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 \
     && npm run build \
     && cp index.html dist/index.html \
+    && cp favicon.svg dist/favicon.svg \
+    && cp apple-touch-icon.png dist/apple-touch-icon.png \
     && cp ../frontend/christmas-tree.webp dist/christmas-tree.webp \
     && npm run finalize:assets
 
